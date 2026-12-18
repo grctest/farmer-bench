@@ -1,114 +1,110 @@
 # One-metre-grid farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/04-one-metre-grid-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/04-one-metre-grid-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Grid telemetry drawer publishes cell size (requested versus allocated), geometry, chunks, LOD state, memory estimate, zone strips, checksum and the day-close receipt (`grid-telemetry.tsx:320-1086`), but there is no map-detail selector, no coverage brush with a cap meter, no tick count for the season and no in-dialog simplification receipt.
+Partially supported. The Grid telemetry board already publishes allocated cell size, rows × columns, chunk size, LOD state with reason and phase, coverage caps, per-field checksums and honest "no raster yet" states (`src/_astro/src/components/game/grid-telemetry.tsx:377-498`, `src/_elysia/app/src/protocol.ts:4120-4173`). What does not exist is the *choice and consequence* loop: there is no season-setup detail rung selector (1 m / 5 m / 10 m), no coverage brush or cap meter, no "Coverage simplified" banner driven by a live pass and no tick-count-versus-1,460 report. The player can inspect the grid, but cannot choose its precision or see a pass degrade in the moment.
 
 ## What the prompt asks for
 
-- Map scale made visible before the player relies on cell data: whether a grid exists, its cell size, and its ruleset gating.
-- Honest geometry: a 1 m field shows the expected rows, columns and total cell count.
-- Trust allocation: layers the map displays are really allocated for the field, not only described.
-- Trust identity: the same cell stays the same cell across zoom, chunk layout and layer changes.
-- Feel the year: a 365-day, four-phase season advances the grid 1,460 ticks and the report shows it.
-- See the limit: a pass past the cell-mask cap degrades visibly, with a logged reason, rather than returning nothing or claiming full cover.
-- A season report with pass, fail or unavailable for geometry, allocation, addressing, cadence, the cap and settlement.
-- Season setup detail choice (1 m / 5 m / 10 m), a zoom readout, a cap meter, a "Coverage simplified" banner and a Grid evidence card.
-- A cap warning before commit and a simplified receipt that says "simplified" in words.
-- Split-at-the-cap as one press, with each piece counted before commit.
-- Recovery for unbuildable coverage, a non-simulated season, a memory-forced downgrade and a low tick count.
-- A crew that walks the simplified coverage; automation may split but the split is shown before commit.
-- Accessibility: plain cell size and cap text ("380 of 256"), icon plus label plus hatch, keyboard zoom/paint, reduced motion, and a first-use definition of "cell mask cap".
+- A season-setup "Map detail: 1 m / 5 m / 10 m" choice with ruleset gating visible before relying on cell data.
+- Honest geometry: expected rows, columns and total cell count for a 1 m field.
+- Layers actually allocated for the field, not merely described.
+- Stable cell identity across zoom, chunk layout and layer changes.
+- A 365-day, four-phase season advancing the grid the full 1,460 ticks, shown in the report.
+- A pass past the cell-mask cap degrading visibly, with a logged reason, never null coverage or a claim of full cover.
+- A season report with pass, fail or unavailable for geometry, allocation, addressing, cadence, cap and settlement.
+- A cap meter, a "Coverage simplified" banner and a split-pass action.
+- A grid status drawer with layers allocated, tick count and last tick.
+- Keyboard zoom/paint, text on the cap meter and reduced-motion chunk handling.
+- A bounded, labelled detail rung with a remembered default, and deal-before-Apply showing cells, cap, simplification and cost.
+- An in-dialog simplification receipt rather than only a journal line.
 
 ## Current UX support
 
+Legend: yes = the surface carries the requirement today; partial = a published value or generic surface exists but the core interaction is missing; no = no player-facing affordance.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Cell size, cells, chunks | yes | partial | no | `grid-telemetry.tsx:381-460` table; `get_grid_status` publishes `cellM`, `lod.cells`, `lod.chunks` (`grid.ts:97-130`); type `protocol.ts:3644-3697` |
-| Requested versus allocated geometry | yes | partial | no | `grid-telemetry.tsx:462-484` prints width × height, chunk cells, requested m and allocated m; source `observation.ts:4204-4300` |
-| LOD state and reason | yes | partial | no | `grid-telemetry.tsx:428-439`, `485-497`; ladder caption `379`; `lodDegraded`, `lodWarning`, `lodPhase` (`protocol.ts:3655-3657`) |
-| Memory estimate | yes | no | no | `grid-telemetry.tsx:1052-1060` from `estimateMB` (`protocol.ts:3692`, `observation.ts:4148-4149`) |
-| Zone strips and headland | yes | partial | no | `grid-telemetry.tsx:843-959`; strips via `zoneStripsForField` (`observation.ts:4210-4260`); glossary `glossary.ts:987-1000` |
-| Coverage caps | yes | no | no | `coverage-receipt.tsx:294-298`; `spatial.coverageCaps` (`protocol.ts:3787-3791`) |
-| Cap fallback / simplification state | yes | no | no | `coverage-receipt.tsx:89-116`, `152-174`, `299-316`; engine notice `scheduler/index.ts:1162` |
-| Map detail selector | no | no | no | No detail control exists; `cellM` appears only in grid telemetry (`grid-telemetry.tsx:41-43`) |
-| Coverage brush and cap meter | no | no | no | No brush exists; spray/fertilize expose rate only (`action-fields.ts:544-562`) |
-| Tick count this season / full-year seal | no | no | no | Only `lastTickPhase` and the last-close day are shown (`grid-telemetry.tsx:66-67`, `692-718`); no tick count anywhere |
-| Per-cell addressing / identity | no | no | no | Values are field means and bounded ranges, never cells (`protocol.ts:3690-3696`); the day-close samples carry a cell index only (`protocol.ts:3617-3627`) |
-| Split pass at the cap | no | no | no | No planning control exists in the dialog |
-| In-dialog simplification receipt | partial | partial | no | The generic receipt keeps money lines and a seal (`action-dialog.tsx:883-980`); no worked percentage, chunks or cap |
-| Ruleset gate explanation | no | no | no | `grid-telemetry.tsx:373` says the first Night tick creates the grid; no ruleset reason is given |
-| Grid evidence card | partial | no | no | `season-recap.ts:589-756` has Grid world, checksums, LOD, parity, day close, zone strips, layers and burn threshold rows, but values are not pass/fail/unavailable per guarantee |
-
-Legend: yes = the surface carries the requirement today; partial = some published value or a generic surface exists but the requirement's core interaction is missing; no = no player-facing affordance.
+| Cell size and geometry | yes | yes | no | `src/_astro/src/components/game/grid-telemetry.tsx:411-424` shows allocated/requested cell size and cells; `463-485` shows `widthCells × heightCells` and chunk size |
+| Total cell count | yes | yes | no | `grid-telemetry.tsx:421-424` (`cells.toLocaleString`); `src/_elysia/app/src/protocol.ts:4122-4125` |
+| Allocated layers and channels | yes | partial | no | `grid-telemetry.tsx:961-1062` groups soil/growth/channels with units and `seed only`/`advanced` status; source `observation.ts:5181-5204` |
+| LOD state, reason and phase | yes | partial | no | `grid-telemetry.tsx:429-441` badge with title, `486-498` downgrade list with reason and decided phase |
+| Live checksum and coverage | yes | no | no | `grid-telemetry.tsx:1042-1052` short checksum plus a "covers …" sentence from `src/_elysia/app/src/sessions/observation.ts:5175-5180` |
+| Coverage caps published | yes | no | no | `src/_astro/src/components/game/coverage-receipt.tsx:305-309`; `src/_elysia/app/src/protocol.ts:4262-4267` |
+| Simplified/unavailable map state | yes | no | no | `coverage-receipt.tsx:91-130`, `163-185` distinguish simplified, cell-cap and unsupported-resolution states |
+| Cap fallback notice | yes | no | no | `coverage-receipt.tsx:195-197`, `310-327` from `WORK_ORDER_MASK_FALLBACK` (`src/_astro/src/game/language.ts:1039-1040`) |
+| Season detail rung selector | no | no | no | Start screen offers seed and mode only (`src/_astro/src/components/game/start-farm-screen.tsx:37-147`); no 1/5/10 m control anywhere |
+| Cap meter / live brush cell count | no | no | no | No brush exists; the farm map is a card board (`src/_astro/src/components/game/farm-board.tsx:128-176`) |
+| Tick count / 1,460 comparison | no | no | no | `SpatialView` has cache bumps and per-field chunk stats but no season tick count (`src/_elysia/app/src/protocol.ts:4241-4271`) |
+| Split-pass action | no | no | no | No tool or control splits a pass into cap-sized pieces; `action-fields.ts` has no mask field |
+| Degradation banner in briefing | partial | no | no | Downgrade appears as a drawer list (`grid-telemetry.tsx:486-498`) and a season recap row (`src/_astro/src/game/season-recap.ts:695-705`), not in a morning briefing |
+| Evidence rows | partial | no | no | `src/_astro/src/game/season-recap.ts:623-792` has Grid world, cache, checksums, LOD, Day close, Zone strips and Layer inventory; no explicit cap or tick-cadence row |
 
 ## Gaps
 
-- There is no zoom, no brush and no 1 m map view; the only "map" is schematic field tiles (`farm-map.tsx:89-121`), so the player never sees a cell, let alone keeps its identity across zoom.
-- Map detail is chosen nowhere. `requestedCellM` is displayed after the fact (`grid-telemetry.tsx:414-418`, `475-480`) but season setup offers no rung, no rows × columns, and no memory note.
-- The cap is explained only after an order runs, in the Coverage receipt (`coverage-receipt.tsx:89-116`); nothing warns before commit or offers to split.
-- There is no tick count, tick budget or full-year milestone; the player cannot verify the 1,460-tick claim from any surface.
-- The grid drawer is a wall of tables with seven sections and no progressive disclosure (`grid-telemetry.tsx:320-1086`); a first-time player meets field ids, checksums and channel weights before any plain-language summary.
-- Raw identifiers are everywhere on this surface: `fieldId` in the main table (`411-412`), zone ids in strips (`893-895`), layer names and weights (`986-1030`). The prompt's "no chunk id, layer id or raw cap field name" is not met.
-- LOD downgrade is a warning list (`grid-telemetry.tsx:485-497`) but there is no "smoothed" label on any value, and the weather strip never repeats it.
-- The ruleset gate is not explained: the empty state blames the Night tick, not the season ruleset (`grid-telemetry.tsx:371-374`).
-- Memory is shown per field but not at the point of choosing detail, so the trade-off arrives after the choice.
-- `coverage-receipt.tsx:317-323` states plainly that mask runs are a view while the percentage is exact - the right principle - but the grid drawer never carries the same reconciliation sentence for strips.
+- **No detail choice.** The start-farm screen collects a seed and mode (`start-farm-screen.tsx:37-147`); there is no 1 m / 5 m / 10 m selector, no memory estimate at selection and no remembered default. The player cannot choose precision.
+- **No cap meter or brush.** `get_grid_status` is offered as a tool button in the grid drawer (`grid-telemetry.tsx:1068-1083`), but painting and live cell counting are absent. The cap is a sentence in a receipt (`coverage-receipt.tsx:305-309`), not a fill bar.
+- **No simplification banner at commit.** The mask-fallback notice is rendered after the fact in the Coverage receipt (`coverage-receipt.tsx:310-327`); the Apply footer has no "simplified coverage" warning.
+- **No cadence evidence.** Nothing in `src/_elysia/app/src/protocol.ts:4241-4271` reports ticks this season or a 1,460-tick target, and the recap has no cadence row (`season-recap.ts:695-792`).
+- **Cell identity cannot be observed.** The projection has per-field checksums and sampled cells in the day-close receipt (`protocol.ts:4137`, `4092-4113`), but no cell picker on a map and no zoom/layer-change identity view.
+- **Ruleset gate is a bare id.** A real ruleset is shown in the farm summary (`farm-summary.tsx:273-277`) and history desk, but nothing says "1 m grids are available in Realism seasons only" or disables a control with that reason.
+- **Layer inventory exposes raw engine names.** `grid-telemetry.tsx:988-1028` renders names like `moistureMm` and `gddAccum` in a monospace button; units are derived by suffix (`layerUnit`, `224-234`) rather than shown as a plain-language label.
+- **"Not published" is the dominant empty state.** `grid-telemetry.tsx:372-375`, `524-527`, `554-561` and `1064-1067` repeatedly defer to `get_grid_status`, which is an engine read the player cannot see as a designed surface.
 
 ## Proposed UX
 
-- **Map detail card in season setup:** three rungs (1 m / 5 m / 10 m), each with rows × columns, cell count, a memory estimate and a one-word trade-off ("precise", "balanced", "light"). Default to the last used, show the current rung in a badge.
-- **Zoom readout on the field map:** "1 m - 24 × 12 cells · 288 cells" beside the zoom control, with plus/minus keys and a "fit field" button.
-- **Coverage brush with a cap meter:** a fill bar carrying both numbers ("380 of 256"), the remaining headroom, and the simplified zone marked. At the cap, the Apply button says "simplified coverage" in words and offers "Split at the cap".
-- **Simplification banner:** "Coverage simplified to a bounded estimate. Your pass still applies, but cell-level detail is reduced." with a link to split.
-- **Grid status drawer:** one summary line (cell size, cells, chunks, ticks this season, last tick), then expandable sections. Keep ids inside a details disclosure.
-- **Evidence card:** geometry, allocation, addressing, cadence, cap, visibility and settlement rows, each pass/fail/unavailable with a short evidence line.
-- **Receipt stage:** worked percentage, chunks logged, cap, with "Split the pass" and "Close".
-- **Ruleset notice:** "1 m grids are available in Realism seasons only" beside the disabled rung, with a link to season setup.
+- **Season setup detail card:** three radio cards — "1 m · finest", "5 m · balanced", "10 m · coarsest" — each with rows × columns, a cell-count estimate and a memory note. Gate 1 m to Realism with a visible disabled reason and a link to ruleset settings; default to the last used rung. Reuse the schema-driven form and curated field metadata (`src/_astro/src/game/action-fields.ts:22-27`).
+- **Grid status drawer:** keep the existing field table (`grid-telemetry.tsx:377-461`) but move the tick count and last tick to the top, with a plain "Year 1, 365 days, four phases — 1,460 ticks" line when published, or "Tick count unavailable" otherwise.
+- **Coverage brush with cap meter:** a fill bar reading "380 of 256 cells" with the remaining headroom; the bar carries text, not colour alone. Applying past the cap opens a dialog: "This pass covers 380 cells; the cap is 256. Coverage will be simplified." with "Split the pass" and "Cancel".
+- **Degradation banner:** persistent in the briefing and on the map badge — "Coverage simplified to a bounded estimate. Your pass still applies, but cell-level detail is reduced." Link to the split action.
+- **Split at the cap:** one press fills the mask into cap-sized pieces, each counted before commit; the plan is shown, not silently applied.
+- **Apply footer:** cells covered, cap, simplification state and crew cost in one block; Apply reads "Apply simplified coverage" in words when it will degrade, and is disabled with "Coverage unavailable" when the mask cannot be built.
+- **Receipt:** reuse `src/_astro/src/components/game/action-dialog.tsx:1061-1129` to keep worked percentage, chunks logged and cap beside the drawn mask, with "Split the pass" and "Close".
+- **Evidence card:** add geometry, allocation, addressing, cadence, cap and settlement rows to Spatial evidence (`src/_astro/src/components/game/season-recap.tsx:186-194`) with real pass/fail/unavailable states (`season-recap.ts:11-23`).
 
 ## Data and server needs
 
-- Publish a tick count for the season (and per phase) in `SpatialView` or the field row; today only `lastTickPhase` exists (`protocol.ts:3677`).
-- Publish the cap and headroom in the pre-commit preview so the cap meter is not guessed from `coverageCaps` alone.
-- Publish a bounded simplification summary on the order result (worked percentage, chunks logged, cap) so the receipt is not a generic money list.
-- Add a season-setup argument or route for the detail rung so the choice is real; `cellM` is currently a field geometry value read after allocation (`observation.ts:4226-4231`).
-- Expose a per-cell addressing check (a stable sample cell id across rungs) or an evidence flag; today the client cannot verify identity.
-- Carry the ruleset and grid-enabled reason so the UI can say "not simulated in this season" instead of "first Night tick creates it" (`grid-tick.ts:584-588`).
+- Publish a season tick counter and the expected 1,460-tick target; today `SpatialView` has no cadence field (`src/_elysia/app/src/protocol.ts:4241-4271`).
+- Publish the cap as a live value in the application preview, not only as static caps plus a post-hoc note (`protocol.ts:4262-4267`, `coverage-receipt.tsx:305-309`).
+- Publish a mask summary with worked cells, cap and a simplification reason on the order so the dialog and receipt read one source; `SpatialApplicationView` already carries `workedFraction` and `parity` as a good precedent (`protocol.ts:4205-4220`).
+- Publish the resolved detail rung and its ruleset gate at session start; the start screen only posts seed and mode (`start-farm-screen.tsx:42-49`).
+- Publish a stable cell-address view (cell index, chunk, row/column) so identity across zoom can be shown; the day-close receipt has sampled cell indices (`protocol.ts:4092-4113`) but the map has no cell picker.
+- No personal data is involved; checksums are short and expanded in a details disclosure.
 
 ## Accessibility
 
-- Cell size and cap must be plain text: the cap meter should read "380 of 256 cells", not just a bar.
-- Degradation must use icon, label and hatch, never colour alone; the current LOD badge is colour plus word (`grid-telemetry.tsx:428-439`), which is acceptable but has no hatch on values.
-- Keyboard: plus/minus zoom, arrows paint, and the cap warning announced when it appears; no map keyboard path exists today.
-- Reduced motion removes chunk pop-in; the map changes in one step.
-- At 360 px the detail card, cap meter and receipt stack without overflow; the current grid tables use `overflow-auto` (`grid-telemetry.tsx:376`), which scrolls instead of stacking.
-- Axe: the tables have captions and scoped headers (`grid-telemetry.tsx:377-408`, `757-784`), but the strip table has no caption (`872-891`) and the burn table none (`577-598`).
-- "Cell mask cap" needs a first-use explanation ("the most cells one pass can remember exactly"); the glossary has layer, headland and zone strip but no cap entry (`glossary.ts:982-1000`).
+- Cell size and cap are plain units; the cap meter carries text ("380 of 256"), matching the existing exact-value labels (`grid-telemetry.tsx:281-294`).
+- Degradation uses an icon, a label and a hatch pattern, never colour alone; the existing LOD badge uses a word and a title (`grid-telemetry.tsx:429-435`).
+- Keyboard: plus/minus zooms, arrows paint, and the cap warning is announced through an aria-live region; no such handlers exist today.
+- Reduced motion removes chunk pop-in; the map changes in one step, consistent with `src/_astro/src/styles/global.css:216-235`.
+- "Cell mask cap" gets a first-use sentence: "the most cells one pass can remember exactly".
+- At 360 px the detail card, cap meter and receipt stack without overflow; current tables scroll (`grid-telemetry.tsx:377`), so new controls need a stacked layout.
+- Axe-clean with the brush open; the cap meter's accessible name reads "380 of 256 cells" to match its visible text.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a field can be divided into small cells and that more detail costs memory.
-- **Likely misconception:** "1 m means every cell is exact no matter how big the pass." The cap meter and the simplified receipt correct that.
-- **First success:** seeing the 1 m map and painting a small pass exactly.
-- **Teaching order:** detail selector, cell count, small pass, cap warning, simplified receipt.
-- **Safe practice:** a practice field; a simplified pass is labelled and can be cancelled before commit.
+- **Likely misconception:** "1 m means every cell is exact no matter how big the pass." The cap meter and simplified receipt correct it.
+- **First success:** seeing the 1 m map and painting a small pass that stays exact.
+- **Teaching order:** detail selector, cell count, small pass, cap warning, simplified receipt, cadence report.
+- **Safe practice:** a practice field; a simplified pass is labelled and can be cancelled before commit (practice badge at `session-list.tsx:52-56`).
 
 ## Usability risks
 
-- **The player believes a simplified pass was exact** - prevention: the banner, hatch and receipt all say simplified; recovery: split the pass.
-- **Coverage that could not be built silently becomes full cover** - prevention: the apply action disables with "Coverage unavailable"; recovery: reduce the area.
-- **Trust risk: the cap meter disagrees with the receipt** - prevention: both read the same source; recovery: the evidence card lists both numbers.
-- **1 m is chosen on a huge field and detail is lost later** - prevention: a memory estimate at selection; recovery: switch detail.
-- **The pass is painted before the cap is noticed** - prevention: remaining headroom is shown, not only the two numbers; recovery: "Split at the cap" keeps the drawn mask in cap-sized pieces.
-- **Changing the detail rung silently rescales the mask** - prevention: preview the change with the new cell count; recovery: undo restores the previous rung and mask.
+- **The player believes a simplified pass was exact** - prevention: banner, hatch and receipt all say "simplified"; recovery: split the pass.
+- **Coverage that could not be built silently becomes full cover** - prevention: Apply disables with "Coverage unavailable"; recovery: reduce the area.
+- **Trust risk: the cap meter disagrees with the receipt** - prevention: both read the same order summary; recovery: the evidence card lists both numbers.
+- **1 m is chosen on a huge field and detail is lost later** - prevention: a memory estimate at selection; recovery: switch rung or field.
+- **The pass is painted before the cap is noticed** - prevention: show remaining headroom, not only two numbers; recovery: "Split at the cap" keeps the drawn mask.
+- **Changing the rung silently rescales the mask** - prevention: preview the new cell count; recovery: undo restores the previous rung and mask.
 
 ## Emotional experience and pacing
 
 - **Before:** the excitement of precision.
-- **During:** careful painting while the cap meter fills.
-- **After:** satisfaction when the cells are exact; frustration when simplified - but trust, because it was visible.
+- **During:** careful painting while the cap meter fills; keep the dialog at juice level 1.
+- **After:** satisfaction when cells are exact; frustration when simplified, but trust because it was visible.
 - **Peak and ending:** the cap warning arriving before the pass is the peak; the ending is a season report with ticks and cap events explained. Remove the feeling of a silent downgrade.
 
 ## Juice and feedback moments
@@ -116,13 +112,14 @@ Legend: yes = the surface carries the requirement today; partial = some publishe
 - **Detail switch** (level 1): the map sharpens from 5 m to 1 m; reduced motion: instant; sound: none.
 - **Cap warning** (level 1): the meter turns amber with a text line; reduced motion: static; sound: none.
 - **Simplified pass applied** (level 2): the hatch settles with a "72% worked" chip; reduced motion: static; sound: one low note.
-- **Full-year tick milestone** (level 3): at 1,460 ticks a small "full year" seal; reduced motion: static; sound: a quiet chime.
+- **Full-year tick milestone** (level 3): at 1,460 ticks a small "full year" seal; reduced motion: static; sound: a quiet chime. Earned once, never routine.
 
 ## Open questions
 
 - What is the right default detail for a first season?
-- Should the cap be a hard limit or an automatic split?
-- How much of the tick count belongs in the player's view?
+- Should the cap be a hard limit or an automatic split, and who chooses?
+- How much of the tick count belongs in the player's view versus the evidence view?
+- Can the engine publish a stable cell address for a zoom/layer identity view?
 
 ## Acceptance criteria
 
@@ -130,20 +127,19 @@ Legend: yes = the surface carries the requirement today; partial = some publishe
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] A 1 m field shows the expected cell count, and a cell keeps its identity after zoom and layer changes.
-- [ ] The season advances the grid once per phase, and the report compares the tick count with 1,460.
+- [ ] The season advances the grid once per phase and the report compares the tick count with 1,460, or says unavailable.
 - [ ] Exceeding the mask cap produces a visible, logged simplification, never null coverage shown as full.
 - [ ] Coverage that cannot be built is not applied.
 - [ ] Map detail is gated by ruleset with a visible reason.
 - [ ] Evidence rows for geometry, allocation, cadence, cap and settlement are pass, fail or unavailable.
-- [ ] Map detail is a bounded, labelled choice (1 m / 5 m / 10 m) with the current rung, cell count and a remembered default; no free-text cell size.
-- [ ] The deal (cells, cap, simplification, cost) is visible before Apply, and a simplified pass ends in a receipt that says "simplified" in words.
-- [ ] No chunk id, layer id or raw cap field name appears on the player surface; the logged reason is a sentence with ids in a details disclosure.
-- [ ] At 360 px there is no horizontal overflow, the paint controls are 44 px targets, and axe is clean with the brush open.
+- [ ] Map detail is a bounded labelled choice with the current rung, cell count and remembered default; no free-text cell size.
+- [ ] The deal (cells, cap, simplification, cost) is visible before Apply, and a simplified pass ends in a receipt saying "simplified" in words.
+- [ ] No chunk id, layer id or raw cap field name appears on the player surface; ids live in a details disclosure.
+- [ ] At 360 px there is no horizontal overflow, paint controls are 44 px and axe is clean with the brush open.
 - [ ] A test names the behaviour: painting past the cap yields a simplified receipt whose worked percentage equals the drawn mask, never "full cover".
 
 ## Core dependencies (out of scope)
 
-- Grid geometry, raster allocation, tick cadence and the mask cap are engine-owned (`farmbench/engine/spatial/grid.ts`, `grid-tick.ts`, `coverage.ts`).
-- The UI displays the cap and the fallback; it never invents a coverage mask.
-- Per-cell identity across LOD rungs is an engine addressing concern; the UI can only display a published check.
+- Grid geometry, raster allocation, tick cadence and the mask cap are engine-owned; the UI displays the cap and fallback and never invents a coverage mask.
+- The 1 m ruleset gate and the resolved detail rung are engine/session config concerns; the UI can only show what is published.
 - Unavailable coverage is shown as unavailable, not as an estimate.

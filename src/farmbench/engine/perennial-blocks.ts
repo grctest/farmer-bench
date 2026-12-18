@@ -1370,6 +1370,14 @@ export function removeBlock(
   // already been written down by nightly wear. Crediting the undepreciated
   // establishment cost would mint cash above the removed asset basis.
   const carriedSalvageCents = Math.max(0, structure.resaleValueCents);
+  const structureWithBasis = structure as typeof structure & {
+    readonly fullResaleValueCents?: number;
+  };
+  const navBasisCents = Math.max(
+    0,
+    structureWithBasis.fullResaleValueCents ??
+      structureWithBasis.resaleValueCents,
+  );
   // A harvest in the establishment year has already taken the year's fruit;
   // returning the full structure resale on top would refund the establishment
   // capital and turn establish/harvest/remove into a repeatable free option.
@@ -1445,6 +1453,8 @@ export function removeBlock(
       cropId,
       salvageValueCents,
       salvageBasis: 'structure-resale',
+      navBasisCents,
+      removalHaircutCents: Math.max(0, navBasisCents - salvageValueCents),
       sameYearRemovalChargeCents,
       removedStructureId: structureId,
       removedDiseasePct,

@@ -1,149 +1,176 @@
-# Zone observability and paged reads - gameplay UX analysis
+# Zone observability farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/observability/08-zone-observability-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/observability/08-zone-observability-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Static analysis only; no Playwright run.
 
 ## Verdict
 
-Partially supported - the Zone Board renders per-zone rows with quality and strip data, and `get_zone_detail` pages cells with validated cursor and limit, but cause chains never reach the board or briefing, the board has no paging controls, and no fidelity badge distinguishes Standard from Realism at the zone surface.
+Partially supported. The Zone Board now joins real spatial truth - strip rows, cells, strip ranges, neutral-zone notes, settled nutrient quality, committed zone stamps and a field overlay that admits when totals disagree - and the engine serves zone alerts with a severity and a cause chain, pages zone cells at 25 with validated cursor and limit, and exposes zone-scoped field work. But no player surface renders a page of zone cells with a range line or controls, no surface renders a cause chain as steps, the Zone Board carries no severity or cause, the only "fidelity" badge describes observability rather than Standard/Realism (there is one ruleset), and stress alerts still lose their zone id. The core loop - notice an alert, read the chain, page the cells, act, verify the next page - cannot be completed in any mode.
 
 ## What the prompt asks for
 
-- Every zone alert carries a cause chain and a severity, not a bare "problem in zone B4".
-- The cause chain and severity survive into the farm briefing.
-- A page size cap is enforced and limit or cursor input is validated before a read.
-- Walking every page shows each cell exactly once in a stable order - no drops, no duplicates.
-- Zone cause chains and paged reads are additive Realism features; Standard observations stay unchanged.
-- The player can act on a zone alert through a real tool and settle it.
-- The zone board shows one card per zone with severity, a one-line cause and a cell count.
-- A cause-chain detail numbers the steps (condition, consequence, affected area) with plain-language notes.
-- A paged table shows "Showing 1-50 of 213 cells", the order label, page controls and page size.
-- A fidelity badge says "Standard" or "Realism" with a tooltip wherever zone detail appears.
-- The briefing card repeats the zone alert with its cause chain, never flattened to a generic warning.
-- An empty state explains that Realism adds zone cause chains and links to the setting.
-- Zone, grid and herd are pickers from served context, never free-text ids; the limit is bounded and echoes the applied value.
-- After a zone action the receipt names cells affected, cost and severity change, and the table resets to page 1.
+A zone-observability experience for a student walking a large farm page by page, where every zone alert explains itself, paging never loses or repeats a cell, and the Standard/Realism distinction is legible wherever zone detail appears.
+
+- **Explain the cause:** each zone alert carries severity, a cause chain and the affected cells, not a bare "problem in zone B4".
+- **Keep it through the briefing:** the same chain and severity survive into the farm briefing.
+- **Page safely:** a published page-size cap, validated limit and cursor, stable order, no drops or duplicates across a full walk.
+- **Respect fidelity:** zone cause chains and paged reads are additive Realism features; Standard observations stay unchanged and the surface says which one produced what it shows.
+- **Act on a zone:** preview, confirm and receipt for a real zone action, then the alert and paged data refresh.
+- **Serve every mode:** Guided Farm gets the zone board, paged table, chain detail, fidelity badge and briefing card; Manual gets zone/grid/herd pickers plus limit and cursor; the AI cockpit gets a per-read cursor/limit/returned/coverage view.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Zone alert with cause and severity | partial | partial | no | `ZoneAlert` carries `severity`, `causeChain`, `requires`, `enablingTool`, `zoneId`, `fieldId` (`src/farmbench/engine/zone-observability.ts:473-495`) built in `buildZoneAlerts` (`:544-712`); the UI alert path flattens it to `[type] message Cause: a <- b` and downgrades critical to high (`zone-observation.ts:38-56`) |
-| Cause chain in the briefing | no | no | no | The day recap has no alert or zone section (`day-recap-dialog.tsx:248-337`); the journal Alerts tab shows the flattened message only (`journal-panel.tsx:485-542`) |
-| Page cap enforced | partial | yes | no | Registry reads cap at 25 (`src/farmbench/tools/registry/observability.ts:5,198-211`, `zone-observability.ts:16`), with `pagingError` validation (`zone-observability.ts:63-81`, `observability.ts:510-524,1236-1245`); the Zone Board table is a bounded scroll (`field-desk.tsx:757-760`), not paged |
-| Validated limit/cursor | no | yes | no | Validation exists only inside the tool call (`observability.ts:510-524`); no dashboard field exposes limit or cursor |
-| Stable pagination, no drops/duplicates | partial | partial | no | `paginate` slices a caller-supplied rows array (`zone-observability.ts:39-61`); order stability depends on the tool's row order (`observability.ts:1209,1331`); no page-walk audit or duplicate detection exists |
-| Standard unchanged by Realism | partial | partial | no | Realism readers return empty slices without zones (`zone-observation.ts:1-9`); the dashboard shows no fidelity badge for the axis, only `rulesetId` in Run details (`farm-summary.tsx:276-300`) |
-| Act on a zone alert | partial | yes | no | `get_zone_detail`/`get_zone_alerts` are openable tools (`field-desk.tsx:220` matches them); the alert row offers the enabling tool (`journal-panel.tsx:516-530`); no zone action is tied to an alert |
-| Zone board with severity and cause | partial | no | no | The Zone Board table lists field, zone, acres, weight, rows, cells, strip rows, stage, GDD, status, quality, nutrient (`field-desk.tsx:725-850`) - no severity or cause column |
-| Cause-chain detail | no | no | no | No numbered-step component exists anywhere |
-| Paged table with range line | no | partial | no | The tool returns a page and the Manual tool result shows raw data; no range line, controls or page-size selector is rendered |
-| Fidelity badge at zone detail | no | no | no | The observability badge (`farm-summary.tsx:287-300`) is a different axis (full/noisy/delayed/missing); Standard/Realism is not surfaced |
-| Briefing preserves the chain | no | no | no | Nothing renders zone alerts in the briefing |
-| Empty state | partial | no | no | The board renders an empty table; the Realism explanation is absent (`field-desk.tsx:725-760`) |
-| Pickers from served context | yes | partial | no | Zone rows come from `context.fields[].zones` (`field-desk.tsx:581-700`); the tool requires `zoneId` as a string arg (`observability.ts:1247-1253`), typed or agent-supplied in Manual |
-| Receipt and reset to page 1 | no | no | no | No zone-action receipt or table reset exists |
+| Zone alert with cause and severity | partial | partial | partial | `ZoneAlert` carries `severity`, `causeChain`, `requires`, `enablingTool`, optional `zoneId`/`fieldId` (`src/farmbench/engine/zone-observability.ts:488-506`); the briefing fan-in keeps them (`src/farmbench/engine/realism/zone-observation.ts:45-69`, `src/farmbench/engine/observe-views.ts:5034-5040`); the Journal shows a severity badge, the joined message and an enabling-tool button (`src/_astro/src/components/game/journal-panel.tsx:739-796`, `src/_astro/src/components/common/game-ui.tsx:64-140`); no cause-chain component exists |
+| Cause chain in the briefing | partial | partial | no | The only briefing is the alert feed: message is `[type] ... Cause: a <- b` (`src/farmbench/engine/realism/zone-observation.ts:49`); the day recap has no alert or zone section (`src/_astro/src/components/game/day-recap-dialog.tsx:142-247`); no frontend file reads `causeChain` |
+| Page cap enforced | no | partial | no | Tool caps at 25 (`src/farmbench/engine/zone-observability.ts:16,78-81`; `src/farmbench/tools/registry/observability.ts:1232-1242`); the Zone Board is a bounded scroll table, not paged (`src/_astro/src/components/game/field-desk.tsx:754-857`) |
+| Validated limit/cursor | no | partial | no | `pagingError` validates type, integer and range (`src/farmbench/engine/zone-observability.ts:65-82`); form inputs come from the generated schema with no maximum (`src/farmbench/tools/input-schema-fallbacks.ts:1840-1857`; `src/_astro/src/components/forms/schema-form.tsx:435-467`); no page UI exists |
+| Stable pagination, no drops/duplicates | no | partial | no | `paginate` slices a caller-supplied array by numeric offset (`src/farmbench/engine/zone-observability.ts:41-62`); the read returns no order key, page count or coverage verdict (`src/farmbench/tools/registry/observability.ts:1367-1371`); no audit exists |
+| Standard unchanged by Realism | partial | partial | no | Realism readers return empty slices without zones (`src/farmbench/engine/realism/zone-observation.ts:1-5`, `src/farmbench/engine/realism/zone-nav.ts:1-8`); the only fidelity badge is the observability axis (`src/_astro/src/components/game/farm-summary.tsx:283-296`); no Standard/Realism badge or switch |
+| Act on a zone alert | partial | partial | no | Zone-scoped field work exists (`src/farmbench/tools/registry/field-work.ts:224-281`); the stress alert names only `scout_field`, a read (`src/farmbench/engine/zone-observability.ts:518-522`); enabling tools open with no zone prefill (`src/_astro/src/components/game/field-desk.tsx:1022`) |
+| Zone board with severity and cause | partial | no | no | The board's 12 columns are field, zone, acres, weight, rows, cells, strip rows, stage, GDD, status, quality, nutrient - no severity, cause or alert (`src/_astro/src/components/game/field-desk.tsx:759-797`) |
+| Cause-chain detail | no | no | no | No numbered-step component; `ChainViewPanel` renders entity carrier chains, not cause chains (`src/_astro/src/components/game/chain-view.tsx:23-80`) |
+| Paged table with range line | no | partial | partial | `get_zone_detail` returns `cells`, `cellsTotal`, `nextCursor` (`src/farmbench/tools/registry/observability.ts:1367-1371`); inbox text lists those keys (`src/_elysia/app/src/sessions/manager.ts:318-335`); no range line, controls or page-size selector exists anywhere; only RunDetail has paging (`src/_astro/src/islands/RunDetail.tsx:507-515`) |
+| Fidelity badge at zone detail | no | no | no | No Standard/Realism badge; `rulesetId` appears only in Run details (`src/_astro/src/components/game/farm-summary.tsx:273-282`) and there is no fidelity setting to link to |
+| Briefing preserves the chain | no | no | no | The day recap has no zone section and the alert message is a flat string |
+| Empty state | no | no | no | `ZoneBoard` returns `null` when no zone rows exist (`src/_astro/src/components/game/field-desk.tsx:730-732`) |
+| Pickers from served context | partial | partial | no | `fieldId` and `herdId` have served options (`src/_astro/src/game/entity-options.ts:171-211`); `zoneId` has none and is free text; a selected zone record can prefill `zoneId` in quick actions (`src/_astro/src/components/game/field-desk.tsx:42-51`) |
+| Receipt and reset to page 1 | no | no | no | No zone action receipt; the receipt filters to settlement keys so page fields never show (`src/_astro/src/game/settlement-preview.ts:37-50,63-64`) |
 
 Legend: yes = the mode has a working surface for this; partial = raw data or a generic form exists but not the described experience; no = nothing renders it.
 
 ## Gaps
 
-- `src/_astro/src/components/game/field-desk.tsx:725-1010` is a single wide table: no severity, no cause chain, no page controls, no range line, no fidelity badge. At 360 px it relies on an inner scroll (`:757-760`) with twelve columns.
-- `src/farmbench/engine/realism/zone-observation.ts:38-56` loses `zoneId`/`fieldId` and the original severity when it maps zone alerts into the generic alert feed, so the tray and map cannot locate the zone.
-- `src/farmbench/tools/registry/observability.ts:1227-1390` is a full-featured paged read, but its page size default is 25 while the prompt's UX assumes a player-facing default of 50 and a visible applied value; the dashboard never displays either.
-- `src/farmbench/engine/zone-observability.ts:16` caps at 25 with no published player-facing explanation of the cap.
-- No page-walk audit ("every cell exactly once") exists; `paginate` trusts the rows array and the client cannot detect a duplicate across pages.
-- Standard/Realism is a ruleset fact (`src/_elysia/app/src/sessions/manager.ts:1238-1263`) but no zone surface says which mode produced what it shows.
-- The Zone Board has no action entry: the player cannot select a zone row and open a zone tool with it preselected.
+Resolved since the last run: the alert projection no longer downgrades severity - `zoneBriefingAlerts` keeps `critical` as `critical` and maps `warn` to `medium`, and the Journal's `AlertRow` now renders a severity badge, the enabling-tool button and typed entity links (`src/farmbench/engine/realism/zone-observation.ts:50-55`; `src/_astro/src/components/common/game-ui.tsx:64-140`; `src/_astro/src/components/game/journal-panel.tsx:771-784`). The cause chain and alert type now survive on the alert object and in `data` (`src/farmbench/engine/realism/zone-observation.ts:57,62-67`), even though no UI consumes them. The Zone Board is no longer a bare table: it joins strip allocation, strip ranges, neutral-zone notes, settled nutrient quality, committed zone stamps and a strip overlay that says "totals disagree - report this" (`src/_astro/src/components/game/field-desk.tsx:558-656,868-955`), and it offers the zone read tools (`:1013-1028`). Ruleset visibility improved: `SessionView` publishes `rulesetId` and Run details shows it (`src/_elysia/app/src/protocol.ts:1098-1099`; `src/_astro/src/components/game/farm-summary.tsx:273-282`). Still open from the last run: no severity or cause on the board, no page controls or range line, no Standard/Realism badge, and stress alerts still carry no zone or field id.
+
+### [Critical]
+
+- **No player-facing paged zone read anywhere.** The Zone Board lists every zone in one 12-column table inside `max-h-80 overflow-auto` with no range line, total, page size, previous/next or cursor (`src/_astro/src/components/game/field-desk.tsx:754-857`); `get_zone_detail` returns `cells`, `cellsTotal` and `nextCursor` (`src/farmbench/tools/registry/observability.ts:1330,1367-1371`) but neither Guided Farm nor Manual nor the cockpit renders them as a page (`src/_astro/src/islands/PlayScreen.tsx:659-695`). Core-loop steps 3 and 6 ("page through the zone table, confirming the range shown and the total" and "verify that the next page continues where the last one ended") are impossible, and every acceptance criterion about clamping, cursor refusal and duplicate detection is untestable by a player.
+- **The cause chain is never presented as a chain, and the briefing has no zone section.** The only rendering is the flat message `[ZONE_STRESS_ALERT] Zone z1 on F1 stressed (...) Cause: zone z1 stress max=55% <- last scouted ... <- sensor noise preserved...` in the alert list (`src/farmbench/engine/realism/zone-observation.ts:49`; `src/_astro/src/components/game/journal-panel.tsx:774`). `AlertRow` has no `causeChain` or affected-cell prop (`src/_astro/src/components/common/game-ui.tsx:64-140`), the day recap renders only Night Close work orders and finance (`src/_astro/src/components/game/day-recap-dialog.tsx:142-247`), and the chain is not shown in the field, crop or grid desks. "Open it to read the cause chain and the affected cells" cannot happen.
+
+### [High]
+
+- **The Zone Board carries no severity and no cause, and alerts are never joined to zones.** A stressed zone looks identical to a calm one on the board: the columns are field, zone, acres, weight, rows, cells, strip rows, stage, GDD, status, quality, nutrient (`src/_astro/src/components/game/field-desk.tsx:759-797`). The alert data is already in `context.alerts` on the same screen, but `ZoneBoard` never reads it (`:726-731`). The player must leave the Field desk and search the Journal to discover that a zone they are looking at is critical.
+- **No fidelity badge for Standard versus Realism, and the existing "fidelity" badge is a different axis.** The only fidelity chip is observability (`full/noisy/delayed/missing`) with the title "how much of the farm's true state this run reports" (`src/_astro/src/components/game/farm-summary.tsx:283-296`), while `rulesetId` (`realism_v1`) appears only in Run details (`:273-282`, `src/_elysia/app/src/protocol.ts:1098-1099`). There is no Standard/Realism choice: every run uses one realism mode with zones and grid on (`src/farmbench/engine/run-config.ts:1-6,80-86`; `src/farmbench/engine/scenario.ts:495-499`), so "switch to Standard and compare" has no UI, and reusing the word "fidelity" beside zone detail would teach the wrong axis.
+- **`ZONE_STRESS_ALERT` loses the zone and field ids.** `buildZoneAlerts` sets `zoneId` and `fieldId` only on the flower-cut alert (`src/farmbench/engine/zone-observability.ts:637-657`); the stress branch builds severity and cause but no ids (`:599-621`). The Journal can only link ids that appear in the message text, and the Zone Board has no id to join on, so the alert cannot open the zone it is about.
+- **The remedy text is dropped and the named tool cannot settle the alert.** `AlertObservation.requires` exists (`src/farmbench/engine/observe.ts:2015-2018`) and the stress guidance says "scout_field on the stressed zone, then treat pest/disease pressure" (`src/farmbench/engine/zone-observability.ts:518-522`), but the Journal passes only `enablingTool` and `basis` to `AlertRow` (`src/_astro/src/components/game/journal-panel.tsx:764-777`), whose props have no `requires` (`src/_astro/src/components/common/game-ui.tsx:76-88`). The single button says "Open scout_field" - a read-only tool and a raw tool name - and opens the form with no zone preselected (`src/_astro/src/components/game/field-desk.tsx:1022`; entity options have no `zoneId`, `src/_astro/src/game/entity-options.ts:171-211`).
+- **No zone action with preview, confirmation and receipt.** Zone rows are not selectable and the zone tool buttons only open reads (`get_zone_detail`, `get_zone_alerts`, `get_grid_status`, `get_nav_breakdown`, `src/_astro/src/components/game/field-desk.tsx:658-659,1013-1028`). Zone-scoped work verbs exist (`src/farmbench/tools/registry/field-work.ts:224-281`), but nothing ties them to an alert or zone row, and the receipt stage only itemizes settlement-keyed details, so `cellsTotal`, `nextCursor` or a severity change can never appear (`src/_astro/src/game/settlement-preview.ts:37-50,63-64`). There is also no table to reset to page 1.
+
+### [Medium]
+
+- **The paged read is synthetic field-grid cells, not zone cells, and it contradicts the Zone Board.** `get_zone_detail` builds `totalCells = widthCells * heightCells` of the whole field and labels every cell with the requested `zoneId` (`src/farmbench/tools/registry/observability.ts:1322-1329`); with no grid it guesses `zone.acres * 2` (`:1324-1325`). The Zone Board's Cells column is the zone's real strip cells (`src/_astro/src/components/game/field-desk.tsx:821-823`). The same zone therefore shows two different cell totals with no basis label, and each page row is only `{cellIdx, zoneId}` - no row, column or per-cell state (`observability.ts:1326-1329`).
+- **The page cap is unpublished and does not clamp or echo.** The cap and default are 25 (`src/farmbench/engine/zone-observability.ts:16`; `src/farmbench/tools/registry/observability.ts:206-207`), while the prompt assumes a default of 50. The generated schema gives `limit` no `maximum` (`src/farmbench/tools/input-schema-fallbacks.ts:1840-1857`), the form renders no min/max hint (`src/_astro/src/components/forms/schema-form.tsx:435-467`), and an over-cap limit is refused with `BATCH_TOO_LARGE` instead of clamped with "Limit 200 applied as 25" (`src/farmbench/tools/registry/observability.ts:1232-1242`).
+- **The cursor is a bare offset with no staleness check or recovery.** `paginate` treats the cursor as an index into a freshly built array and silently coerces an invalid one to 0 (`src/farmbench/engine/zone-observability.ts:41-50`); a cursor past the end returns an empty page with `nextCursor: null` and the unchanged total, no error. Changing the limit between pages re-slices by offset, so rows can repeat or be skipped, and a cursor carried across turns can point into a changed grid. No UI keeps the last good page, shows a note, or offers "back to first page".
+- **No page-walk audit or coverage verdict.** Nothing walks `nextCursor` to null and checks that every `cellIdx` appeared once; the response has no page count, order key or duplicate/gap flag (`src/farmbench/tools/registry/observability.ts:1367-1371`). Within one turn at a fixed limit the synthetic array makes duplicates impossible by construction, but the player cannot know that from the UI, and the prompt's open question - how to verify "every cell exactly once" without auditing by hand - has no answer on screen.
+- **Page metadata is invisible in Manual and the AI cockpit.** The Manual "Last turn" card shows only the ok badge, tool name, message and ignored args (`src/_astro/src/islands/PlayScreen.tsx:659-695`); the cockpit transcript lists only tool names per round (`src/_astro/src/islands/RunDetail.tsx:71-92`; `src/_elysia/app/src/protocol.ts:607-614`). `ToolEnvelopeSummary` does hold primitive `details`, but the UI renders only settlement-keyed lines (`src/_elysia/app/src/protocol.ts:4790-4814`; `src/_astro/src/game/settlement-preview.ts:37-50`), so cursor, limit, returned count and coverage are nowhere.
+- **No empty state.** `ZoneBoard` returns `null` when there are no zone rows (`src/_astro/src/components/game/field-desk.tsx:730-732`), so a Standard or legacy farm sees nothing at all - no "No zone alerts in this fidelity. Realism adds zone cause chains.", no severity legend and no link to a setting.
+- **The spatial join is silently truncated.** `SpatialView.fields` is sliced to 40 and each field's strips to 40 zones (`src/_elysia/app/src/sessions/observation.ts:301,5145,5164`), and `SpatialFieldView` has no `truncated` flag (`src/_elysia/app/src/protocol.ts:4120-4173`). On a large farm, Zone Board rows past the cut show "not published" and are explained as "the field has no live grid yet" (`src/_astro/src/components/game/field-desk.tsx:982-984`), which is a false reason.
+- **Zone alerts are capped at 10 in the Journal with no zone filter.** `ALERT_LIMIT = 10` truncates the ordered list and only says "Showing 10 of N alerts" (`src/_astro/src/components/game/journal-panel.tsx:739,757-758,789-793`). `get_zone_alerts` pages at 25 (`src/farmbench/tools/registry/observability.ts:1523-1563`) but the board never calls it, so a busy farm can hide a zone alert behind unrelated ones.
+- **The zone card shows no assigned worker or hours.** `ZoneBoard` reads work orders only for `committedZones` (`src/_astro/src/components/game/field-desk.tsx:585-591`); `WorkOrderView` publishes `zoneId`, `zoneProgress` and `committedZones` (`src/_elysia/app/src/protocol.ts:4652-4656`) but the Work Orders desk never mentions zones (grep: no "zone" in `src/_astro/src/components/game/work-orders-desk.tsx`). The crew-working-a-zone story is visible only as progress bars in the Coverage Receipt (`src/_astro/src/components/game/coverage-receipt.tsx:254-280`).
+
+### [Low]
+
+- **Controls miss the 44 px target and the table is not a keyboard grid.** Zone tool buttons use `size="sm"` = `h-7` (28 px) (`src/_astro/src/components/ui/button.tsx:25`), and there are no page controls at all; table rows are not focusable, Page Up/Down are not handled, and there is no live region for a range line (`src/_astro/src/components/game/field-desk.tsx:754-857`). At 360 px the table does scroll inside its container rather than the page, but it is a dense 12-column table, not one card per zone.
+- **Zone ids are raw ids with no friendly name.** The board prints `F1` and `z1` in mono with no label or legend (`src/_astro/src/components/game/field-desk.tsx:802-803`), and the strip overlay uses the same raw ids (`:887`). The prompt asks for a friendly name on first use.
+- **Severity is translated, not preserved.** `critical` stays `critical`, `warn` becomes `medium` and `info` becomes `low` (`src/farmbench/engine/realism/zone-observation.ts:50-55`); the native "warn" word never reaches the player, and `AlertObservation` declares only `low/medium/high` while `critical` is cast in (`src/farmbench/engine/observe.ts:2012`).
+- **No juice on the zone surface.** There is no page-turn feedback, no chain-resolve moment and no zone-clear moment; reduced motion is globally honoured (`src/_astro/src/styles/global.css:216-230`) but there is nothing zone-specific to reduce.
 
 ## Proposed UX
 
-- **Zone Board** becomes a list of zone cards, one per zone: zone name (friendly name on first use, id in mono), acres and weight share, a severity chip when an alert exists, a one-line cause ("overgrazed pasture -> thin residue"), and a cell count with "open table".
-- **Cause-chain detail** opens from a card or an alert: numbered steps, each with condition, consequence and affected area, a plain-language note, and the affected cell range. A final line names the resolving verb ("Rest the zone", "Treat 12 cells").
-- **Paged table** in the detail: "Showing 1-25 of 213 cells · stable order: strip, row, cell", page size selector (default 25, cap published), previous/next, first page, and a jump-to-page field that clamps with an echo ("Limit 200 applied as 25").
-- **Range reconciliation:** the range line always matches the rows shown, and the total is labelled "engine total" so a short page is never read as a shrunken zone.
-- **Fidelity badge** on every zone detail: "Standard" or "Realism", with a popover listing what each adds; in Standard the chain area says cause chains are a Realism feature and links to the setting.
-- **Briefing card** repeats the same alert component with the same chain, so the briefing cannot flatten it; expanding leads to the full detail.
-- **Zone action** from the detail: preview cost, cells affected and expected severity change; confirm reads "Treat 12 cells - $340, severity high to medium"; the receipt names cells, cost and before/after severity and the table visibly resets to page 1.
-- **Primary flow:** map or board -> zone card -> cause chain -> page through the cells -> act with preview -> receipt -> the card's severity drops and the table resets.
-- **Manual:** the zone read form with zone picker, limit, cursor, and a raw before/after panel for experts.
-- **AI cockpit:** the job view lists each paged read with cursor, limit, returned count, total, and a coverage verdict ("pages 1-9 cover 213 of 213 - no gap").
+- **Zone board as cards, one per zone**, keeping the current data: zone id with a friendly name on first use (`F1 · North strip`, mono id on hover), acres and weight share, a severity chip (icon + word + count of alerts) when an alert exists, a one-line cause ("stress 55% · last scouted d12"), rows and cells with the strip range (`rows 0-5, 8-9 · 128 cells`), a committed stamp, and two buttons: **Open zone** and **Act**. The existing 12-column table moves behind an "All zones (expert table)" disclosure with the same severity and cause columns.
+- **Cause-chain detail sheet** opened from a card or alert: numbered steps, each step rendered as condition -> consequence with the affected area (`z1 · rows 0-5 · 128 cells`) and a plain-language note, then a **What resolves it** line that prints `requires` verbatim ("Scout z1, then treat pest/disease pressure") with buttons for each named tool. The data already exists as `causeChain[]`, `requires` and `enablingTool`; the sheet is a shared component the briefing reuses.
+- **Paged cell table** in the detail: range line `Showing 1-25 of 213 cells · order: cell index (stable) · total: engine read`, page size select (10 / 25, the published cap), first / previous / next, and an Advanced cursor field that keeps its last good value. A limit over the cap shows `Limit 200 applied as 25` beside the input; an invalid cursor keeps the last page on screen with "Cursor 350 is past the end (213 cells). Back to first page". A **Check pages** button walks `nextCursor` to null in one turn and reports `9 pages cover 213 of 213 - no gap, no duplicate` from the returned `cellIdx` set, answering the audit open question.
+- **Fidelity badge** wherever zone detail is shown: `Zone detail: Realism` when zones are published, `Zone detail: Standard (none published)` when not, with a popover that explains zones and grid are part of the single `realism_v1` mode and explicitly says the `fidelity: full/noisy/...` chip in Run details is a different axis (observability). No "switch to Standard" link unless a mode switch exists; link to the glossary instead.
+- **Briefing card** in the day recap: a "Zone alerts" section that renders the same chain component collapsed to the first step plus "+2 steps", with severity chips and an expand-to-detail link. Because the alert feed already carries the chain, this is one component, not a second projection.
+- **Zone action** from the detail: list the zone-scoped work verbs applicable now (spray, fertilise, harvest, plant) with the usual preview; the confirm reads like `Spray z1 · 12.0 ac · $340 est. · order queued`, and the receipt shows order id, zone, acres, estimated cost and status with the line "severity re-reads when the pass completes". After the receipt the detail re-reads from page 1 and the range line visibly resets; the alert chip stays until the engine re-derives it.
+- **Manual:** zone picker fed from `context.fields[].zones` (or `get_management_zones`), field/grid picker as today, herd picker as today, and an Advanced paging group for cursor and limit with the cap in help text and the applied value echoed. The result panel shows a range line and the rows, not only the envelope.
+- **AI cockpit:** a "Zone reads" table in the job view with cursor, limit, returned, total, pages seen and a coverage verdict (`pages 1-9 cover 213 of 213 - no gap`), read from the inbox details/raw; transcript rows for paged reads show the args summary (`get_zone_detail field F1 zone z1 cursor 50 limit 25`).
+- **Primary flow:** board card -> chain -> page the cells -> act with preview -> receipt -> the card's severity re-reads and the table resets to page 1.
 
 ## Data and server needs
 
-- Publish the engine's page total and a stable order key beside each page so the range line reconciles without the client guessing.
-- Keep `ZoneAlert.zoneId`/`fieldId` and the native severity in the alert projection instead of the flattened message (`zone-observation.ts:38-56`).
-- Expose a zone-alert view in the briefing projection, not only the generic alert feed.
-- Publish the page cap and default as data (`OBS_PAGE_MAX` is 25 today, `zone-observability.ts:16`) so Manual and Guided agree.
-- Expose the ruleset/realism flag on the session view (currently only `rulesetId` in Run details) for the fidelity badge.
-- Return the zone action's receipt (cells, cost, severity before/after) in a typed result field.
+- Echo `cursor`, `limit` and a `totalBasis` (`zone-strip-cells` or `field-grid-cells`) in `get_zone_detail`'s data; today only `cellsTotal` and `nextCursor` are returned (`src/farmbench/tools/registry/observability.ts:1367-1371`).
+- Publish `OBS_PAGE_MAX` in the tool schema as `maximum: 25` and in the action's help text so the form and the engine agree (`src/farmbench/engine/zone-observability.ts:16`; `src/farmbench/tools/input-schema-fallbacks.ts:1840-1857`).
+- Set `zoneId` and `fieldId` on every `ZoneAlert` (stress, pen, withdrawal as applicable), and keep a `nativeSeverity` field so `warn` is not lost in the `low/medium/high` translation (`src/farmbench/engine/zone-observability.ts:599-657`; `src/farmbench/engine/realism/zone-observation.ts:50-55`).
+- Publish the remedy text (`requires`) on the observation so the alert row can show what resolves it, not only the first tool (`src/farmbench/engine/observe.ts:2015-2018`).
+- Serve `zoneId` options for the zone read and zone-scoped work actions, derived from `context.fields[].zones`, so Manual and Guided get a picker instead of free text (`src/_astro/src/game/entity-options.ts:171-211`).
+- Add a zone-detail fidelity field to the served session or observation (`zoneDetail: 'realism' | 'standard'`) rather than reusing `observability`; if the product keeps one ruleset, say so in the payload (`src/_elysia/app/src/protocol.ts:1098-1101`).
+- Return a typed zone-action receipt (`orderId`, `zoneIds`, `acres`, `costCents`, `status`, `severityBefore` when known) so the UI can itemize it without parsing message text.
+- Add a `truncated` flag (and the true count) to `SpatialView` and `SpatialFieldView` when the 40-field or 40-zone cap cuts rows (`src/_elysia/app/src/sessions/observation.ts:301,5145,5164`; `src/_elysia/app/src/protocol.ts:4120-4173`).
 
 ## Accessibility
 
-- The paged table is a keyboard grid with a visible focus cell; Page Up/Down move by page and Home/End go to the range edges.
-- Severity and fidelity are icon plus text, never colour alone.
-- Cell coordinates and counts use tabular figures; the range line is a live region so a page turn is announced.
-- Reduced motion removes page transitions; rows swap in place.
-- Cause chains use short sentences, and a zone id gets a friendly name on first use.
-- At 360 px the board is one card per row and the table scrolls inside its own container without page-level horizontal overflow; page controls keep 44 px targets.
-- With the cause-chain detail open, axe should be clean and the fidelity badge's accessible name should read "Fidelity: Realism", matching its visible text.
+- The paged table is a real keyboard grid: `role="grid"` (or a table with roving tabindex), a visible focus cell, Page Up/Down moving by page, Home/End to the range edges, and Enter opening the cell's detail.
+- The range line is a polite live region so a page turn is announced (`Showing 26-50 of 213`), and the page buttons have explicit names ("Next page, rows 26-50").
+- Severity and fidelity are icon plus text, never colour alone; the strip bands keep their text summary (`src/_astro/src/components/game/field-desk.tsx:902-905,931-944`).
+- Cell coordinates and counts use tabular figures; the board already uses `tabular-nums` on numeric cells (`:804-851`) and the paged table must too.
+- Reduced motion removes page transitions and row swaps happen in place; the global rule already disables animations under `prefers-reduced-motion` (`src/_astro/src/styles/global.css:216-230`), so the page turn must not depend on animation to be legible.
+- Cause-chain steps are short sentences; a zone id gets a friendly name on first use and a legend in the detail.
+- At 360 px the board is one card per row and the table scrolls inside its own container with no page-level horizontal overflow; page controls keep 44 px targets (today's `h-7` buttons are 28 px, `src/_astro/src/components/ui/button.tsx:25`).
+- Axe: unverified static. With the chain detail open the checks to run are the fidelity badge's accessible name (`Fidelity: Realism`, matching visible text), table header associations, button names, dialog focus trap and focus return (`useFocusTrap` is already used by the day recap, `src/_astro/src/components/game/day-recap-dialog.tsx:266`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the player knows the farm is divided into zones and that a large table can have pages.
-- **Likely misconception:** "The page I see is the whole zone." The range line, the total and the page controls teach that it is one slice, and the stable order makes the rest predictable.
-- **First success:** following a cause chain from an alert to the exact cells and acting on them.
+- **Prerequisites:** the student knows the farm is divided into zones and that a big table can have pages.
+- **Likely misconception:** "The page I see is the whole zone", made worse today by two different cell totals (`get_zone_detail`'s field-grid count versus the Zone Board's strip count). The range line, the labelled total basis and the stable order must teach that a page is a slice, and the audit button must show the slice set sums to the total.
+- **First success:** following a cause chain from an alert to the exact cells and opening a zone action from the same sheet.
 - **Teaching order:** zone alert -> cause chain -> paged table -> page size cap -> fidelity badge -> full-zone audit.
-- **Safe practice:** practice mode; paging and changing page size never change the farm.
+- **Safe practice:** practice mode; paging and changing page size never change the farm, and the zone action is the only state change, behind a preview.
 
 ## Usability risks
 
-- **A page drops or duplicates cells** - prevention: a stable order and a range line checked against the engine total; recovery: a duplicate or gap is highlighted and reported.
-- **A cause chain is flattened in the briefing** - prevention: the briefing renders the same component as the detail; recovery: expand from the briefing to the full detail.
-- **Realism data leaks into Standard** - prevention: the fidelity badge and a separate slice; recovery: switch to Standard and compare.
-- **Trust risk: the page total is a UI guess** - prevention: the total is the engine's; recovery: the range line shows the returned count beside it.
-- **An invalid cursor silently restarts at page 1** - prevention: the field keeps the last good value and range until a read; recovery: the note keeps the last good page and offers "back to first page".
-- **A clamped page size looks accepted** - prevention: the applied value is echoed ("Limit 200 applied as 25"); recovery: the cap is linked from the help text.
-- **A zone action is untraceable** - prevention: the receipt names cells, cost and severity change; recovery: the journal keeps the action and the table resets visibly.
+- **A page drops or duplicates cells** - prevention: a stable order key, a range line checked against the engine total, and a page model keyed by `(cursor, limit)` rather than a raw offset; recovery: the audit highlights a gap or duplicate and reports it, and the player can still act on the zone.
+- **A cause chain is flattened in the briefing** - prevention: the briefing renders the same chain component as the detail; recovery: expand from the briefing to the full detail.
+- **"Fidelity" means two different things** - prevention: never place the observability chip beside zone detail; label the zone badge "Zone detail: Realism/Standard" and explain the difference in its popover; recovery: the popover links to the Run details chip.
+- **Trust risk: the page total is a UI guess** - prevention: label the total's basis and reconcile it with the Zone Board's strip cells; recovery: the range line shows the returned count beside the total and the audit reports the discrepancy.
+- **An invalid cursor silently restarts at page 1** - prevention: the cursor field keeps its last good value and the last page stays visible until a read; recovery: the note says why and offers "Back to first page" explicitly.
+- **A clamped page size looks accepted** - prevention: echo `Limit 200 applied as 25` beside the input and link the cap from the help text; recovery: the applied value is what the next page uses, and the audit shows the page count for that limit.
+- **A zone action is untraceable or looks instant** - prevention: the receipt names the order, zone, acres and cost and says severity re-reads after the pass; recovery: the journal keeps the action and the detail resets to page 1 visibly.
+- **An alert's remedy is hidden** - prevention: print `requires` next to the enabling tool; recovery: the chain sheet lists every named tool.
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity about a corner of the farm the player rarely visits.
-- **During:** the satisfying order of a table that never loses its place.
-- **After:** understanding - the player knows why, not just where.
-- **Peak and ending:** the peak is tracing a cause chain to its root and fixing it; the ending is a clean zone board. Remove the feeling of a map that hides its own cells.
+- **Before:** curiosity about a corner of the farm the player rarely visits, with a board that at least admits what it does not know.
+- **During:** the satisfying order of a table that never loses its place, and the click of understanding as a chain names the cause.
+- **After:** understanding - the player knows why, not just where - and a clean zone board.
+- **Peak and ending:** the peak is tracing a cause chain to its root and starting the fix; the ending is a quiet board with the severity chip gone. Remove the feeling of a map that hides its own cells or shows two different totals for the same zone.
 
 ## Juice and feedback moments
 
-- **Cause chain resolves** (level 2): the steps collapse into one "resolved" line; reduced motion: instant collapse; sound: soft tick, opt-in.
-- **Page turn** (level 1): the range line updates and the first row takes focus; reduced motion: instant; sound: none.
-- **Zone clears** (level 3): the zone card empties and the map settles; reduced motion: static; sound: quiet chime, opt-in.
+- **Cause chain resolves** (level 2): the numbered steps collapse into one "resolved" line with the final step kept; reduced motion: instant collapse; sound: soft tick, opt-in.
+- **Page turn** (level 1): the range line updates and the first row takes focus; reduced motion: rows swap in place; sound: none.
+- **Zone clears** (level 3): the zone card's severity chip empties and the board settles; reduced motion: static swap; sound: quiet chime, opt-in.
 
 ## Open questions
 
-- Is a 25-cell page right for a student, or should the default follow the screen?
-- Should cause chains appear in Standard as a generic hint, or stay entirely Realism-only?
-- How can a player verify "every cell exactly once" without auditing by hand?
+- Is 25 the right page size for a student, given the engine cap is 25 and the prompt assumes 50 - should the cap move, or should the UI publish 25?
+- Should the badge say "Standard / Realism" when every run is `realism_v1`, or describe data presence ("Zone detail published / not published") and leave the mode to Run details?
+- What should "every cell exactly once" mean while `get_zone_detail` pages the field grid rather than the zone's strip cells - is the audit over `cellIdx` enough, or must it wait for real zone cells with coordinates?
+- Should acting on a stress alert lead with the read (`scout_field`) or the treating work order, and which one owns the severity re-read?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every zone alert shows a cause chain and a severity in Realism, and the briefing preserves both.
-- [ ] Page size is clamped to the published maximum and an invalid limit or cursor is refused with a plain reason.
-- [ ] Walking every page of a large zone shows each cell exactly once in a stable order.
-- [ ] Standard observations are unchanged whether or not the Realism module is present.
-- [ ] A zone alert names the tool that can act on it.
-- [ ] The fidelity badge states which mode produced the zone detail.
-- [ ] The page-size input is bounded 1..published cap, defaulted, and echoes the applied value after clamping.
-- [ ] Zone, grid and herd are pickers from the served context; no free-text id is required to page or act.
-- [ ] At 360 px the zone board and paged table have no page-level horizontal overflow, and page controls keep 44 px targets.
-- [ ] Axe reports no serious or critical violations with the cause-chain detail open, and the badge's name matches its visible text.
-- [ ] After a zone action the receipt names cells affected, cost and severity change, and the table resets visibly to page 1.
+- [ ] A student can complete the core task without reading JSON or a tool name. **Unmet** - the alert button reads "Open scout_field" (`src/_astro/src/components/common/game-ui.tsx:120-126`) and the paged read's metadata is only in inbox text (`src/_elysia/app/src/sessions/manager.ts:318-335`).
+- [ ] Every expensive or irreversible action has a preview and a confirmation. **Partial** - the action dialog previews tool effects (`src/_astro/src/components/game/action-dialog.tsx:524-566`), but the zone action itself has no entry point.
+- [ ] The result is visible in the journal/inbox and can be inspected. **Partial** - every tool result becomes an inbox entry with text, details and raw (`src/_elysia/app/src/sessions/manager.ts:205-240`), but the page fields are not rendered as a table and raw is dev-only (`src/_astro/src/components/game/journal-panel.tsx:583-591`).
+- [ ] Every zone alert shows a cause chain and a severity in Realism, and the briefing preserves both. **Partial** - severity survives and the chain is in the message (`src/farmbench/engine/realism/zone-observation.ts:45-69`), but the chain is not rendered as steps and the day recap has no zone section (`src/_astro/src/components/game/day-recap-dialog.tsx:142-247`).
+- [ ] Page size is clamped to the published maximum and an invalid limit or cursor is refused with a plain reason. **Partial** - invalid values are refused with a reason (`src/farmbench/engine/zone-observability.ts:65-82`), but there is no clamp/echo and no player input surface.
+- [ ] Walking every page of a large zone shows each cell exactly once in a stable order. **Unmet** - no UI walk, no audit, and an offset cursor can repeat or skip rows across limit changes (`src/farmbench/engine/zone-observability.ts:41-62`).
+- [ ] Standard observations are unchanged whether or not the Realism module is present. **Met in the engine, unverifiable in the UI** - the realism readers are documented as byte-identical without zones (`src/farmbench/engine/realism/zone-observation.ts:1-5`, `src/farmbench/engine/realism/zone-nav.ts:1-8`) and every opening carries zones (`src/farmbench/engine/scenario.ts:495-499`); no surface shows which mode produced a read.
+- [ ] A zone alert names the tool that can act on it. **Partial** - an enabling tool is shown (`src/_astro/src/components/game/journal-panel.tsx:771-784`), but it is the read `scout_field` and the treating tool in `requires` is dropped.
+- [ ] The fidelity badge states which mode produced the zone detail. **Unmet** - no Standard/Realism badge exists; the only fidelity chip is observability (`src/_astro/src/components/game/farm-summary.tsx:283-296`).
+- [ ] The page-size input is bounded 1..published cap, defaults to 50, and echoes the applied value after clamping. **Unmet** - no page-size input exists, the cap is 25 not 50 (`src/farmbench/engine/zone-observability.ts:16`), and the generated schema has no maximum.
+- [ ] Zone, grid and herd are pickers from the served context; no free-text id is required to page or act. **Partial** - field and herd pickers exist (`src/_astro/src/game/entity-options.ts:171-211`), `zoneId` is free text, and no zone action exists.
+- [ ] At 360 px the zone board and paged table have no page-level horizontal overflow, and page controls keep 44 px targets. **Partial** - the table scrolls inside its container (`src/_astro/src/components/game/field-desk.tsx:754`), but there are no page controls and buttons are 28 px (`src/_astro/src/components/ui/button.tsx:25`); exact 360 px behaviour is unverified static.
+- [ ] Axe reports no serious or critical violations with the cause-chain detail open, and the fidelity badge's name matches its visible text. **Unmet/unverified static** - the chain detail and the fidelity badge do not exist, so the named checks cannot be run; no axe run was performed.
+- [ ] After a zone action the receipt names cells affected, cost and the severity change, and the table resets visibly to page 1. **Unmet** - no zone action, receipt or paged table exists.
 
 ## Core dependencies (out of scope)
 
-- Zone boundaries, cells and cause-chain construction are engine-owned.
-- The page size cap, cursor math and limit clamping are engine contract.
-- Which zones exist only in Realism is engine simulation.
+- Zone boundaries, cells and cause-chain construction are engine-owned; the chain's semantics (condition, consequence, affected area) need engine work.
+- The page size cap, cursor math and limit clamping are engine contract (`OBS_PAGE_MAX`, `paginate`, `pagingError`).
+- Which zones exist only in Realism is engine simulation, not a UI toggle; there is a single `realism_v1` mode today.
 - If Standard changes when the Realism module is present, that is an engine isolation fix, not a UI toggle.
+- `get_zone_detail`'s cell enumeration, response shape and the page-total basis are tool-side contract changes; the UI can only label and reconcile what the tool returns.
+- Zone work-order settlement, pest/disease reduction and severity re-derivation are engine outcomes; the UI can preview and report them but cannot settle them instantly.
+- The alert severity vocabulary and the `critical` cast in the observation projection are engine/tool-side.

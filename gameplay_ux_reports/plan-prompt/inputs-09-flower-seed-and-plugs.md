@@ -1,140 +1,147 @@
 # Flower seed and plugs - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/inputs-09-flower-seed-and-plugs.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/inputs-09-flower-seed-and-plugs.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the Shop seeds shelf, the generic `order_input` form with its price/stock/total summary, seed lots with purity and licence gates on the Seed board, and a planting form that accepts a seed lot already exist; but there is no flower-specific shelf or crop filter, no unit-type labels (plug tray vs seed packet), no comparison table, no per-acre coverage readout, no deposit/lead-time staging, and the lot picker is not filtered or annotated by the crop it plants, so the three sunflower-ish identities stay indistinguishable until the engine refuses.
+**Partially supported.** The dashboard has the *plumbing* for this loop but not the flower-specific shelf or identity gate. The Shop renders product cards with name, category, price/unit and on-farm stock and an `Order` button that prefills `order-input` (`src/_astro/src/components/game/shop-dialog.tsx:78-106`, `:695-696`), with a `seeds` tab filtered by category (`:257-259`) and an `inputs` category set (`:260-278`). `order_input` has quantity, a future `deliveryDay` (1-365) and quick values (`src/_astro/src/game/action-fields.ts:501-539`), and `seedLots` merges catalog products with inventory lots (`src/_astro/src/game/input-plan.ts:1040-1117`); the Florist bench shows graded flower lots with vase life and prices (`src/_astro/src/components/game/florist-bench.tsx:236-305`). Missing: no plug-tray vs seed-packet units, no population/`covers N acres`, no deposit/balance/ETA review, no three-way sunflower identity distinction, no compare cap, and the planting `seedLotId` picker prints `${productId} (${lotId})` (`src/_astro/src/game/entity-options.ts:331-339`) with no wrong-crop disabling. The glossary does define a plug (`glossary.ts:96-100`), so the vocabulary exists even where the UI does not use it.
 
 ## What the prompt asks for
 
-- Distinct flower seed and plug SKUs, filterable and labelled with crop identity and unit type.
-- Seed population and planting rate in plain language, with the cost per acre.
-- A real order: deposit, lead time, delivery into a lot the player can inspect.
-- The plant order gated on a matching seed lot, with any mismatch named.
-- Cut flowers, sunflower flowers and oilseed sunflower kept visibly distinct everywhere in the UI.
-- Guided Farm: `Flower seed & plugs` card in the Shop, a `Plan flowers` flow, a lot card in inventory, the planting wizard's `Seed lot` step, a delivery notice in the Inbox.
-- Manual: `More tools` -> `Inputs` -> `Order seed` / `View lots`, an order form with deposit and ETA, a planting work-order form with lot identity.
-- AI cockpit: a seed trace with SKU, crop identity, order, delivery and the lot the model planted.
-- Core loop: plan acreage -> shop by crop -> order with deposit -> take delivery -> plant the matching lot -> harvest to the cooler.
-- Controls: filter by crop and unit, compare up to three SKUs, order with quantity, pay deposit, take delivery, view lot, plant, cancel an order with the refund or forfeit rule.
-- Feedback: before ordering total, deposit, balance, ETA and acres covered; on delivery the lot minted once and the balance paid; warnings for a wrong-crop lot, too few acres and a delivery after the planting window.
-- Failure: no seed, wrong crop, supplier maximum, cancellation terms - each specific and non-destructive.
+- Offer distinct flower seed and plug SKUs, filterable and labelled with crop identity and unit type.
+- Show seed population and planting rate in plain language, with cost per acre.
+- Run a real order: deposit, lead time, delivery into a lot the player can inspect.
+- Gate the plant order on a matching seed lot, and name any mismatch.
+- Keep cut flowers, sunflower flowers and oilseed sunflower visibly distinct everywhere.
+- Guided Farm: `Flower seed & plugs` card in the Shop; `Plan flowers` flow; lot card in inventory; planting wizard `Seed lot` step; Inbox delivery notice.
+- Manual: `More tools` -> `Inputs` -> `Order seed` / `View lots`; order form with deposit and ETA; planting work-order form with lot identity.
+- AI cockpit: a seed trace with SKU, crop identity, order, delivery and the lot planted.
+- Quantity as whole units min 1 and supplier max with stepper and live `covers ~N acres`; label names the SKU's unit.
+- Lot picker enabling only matching lots with reasons (`wrong crop`, `no quantity`) on disabled rows; compare cap `Compare (3 of 3)`.
+- Flower shelf cards; comparison table; order review; in-transit list; lot card; planting lot step; expense line.
+- Before-order total/deposit/balance/ETA/acres; on-order deposit and card; on-delivery one lot and balance; on-plant lot consumed once; warnings.
+- In-dialog receipt for order, delivery and planting; cost per acre labelled `est.` until settled; identity repeated in review and receipt.
+- Tutorials, later layers (rotation, saved seed, `Bloom planner` badge), failures, crew/automation and AI reasoning.
+- Accessibility: text crop badge, spelled-out units, announced disabled reasons, keyboard tables, focus trap, reduced motion, 360 px reflow and clean axe.
 
 ## Current UX support
 
+Legend: yes = working surface today; partial = reachable but missing the decision-critical piece; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Flower shelf with crop and unit filter | partial | partial | no | The seeds tab filters only on category containing `seed` (`shop-dialog.tsx:78-95`, rendered `:531-578`); product rows show name, category, price/unit and on-farm stock, no crop badge and no unit type |
-| Compare SKUs up to three | no | no | no | No comparison surface anywhere; product rows are a flat list (`shop-dialog.tsx:531-578`) |
-| Population, rate and cost per acre | no | no | no | Seed populations exist per crop in the catalog (`seed-populations.ts:163-183`) but no component divides them into acres or per-acre cost |
-| Order with deposit and ETA | partial | partial | no | `order_input` with product, quantity, delivery day and refuge (`action-fields.ts:489-512`); the summary shows unit price, on-farm stock, pending and total (`action-summary.ts:75-140`); cash leaves at order (`action-fields.ts:1110-1114`); no deposit/balance split is shown |
-| Delivery notice and lot to inspect | partial | partial | no | Scheduled input orders are projected (`observe.ts:329`); lots appear in inventory records and on the Seed board (`seed-production-card.tsx:36-160`); no seed-delivery Inbox notice exists |
-| Lot card with crop identity and unit | partial | partial | no | Seed lots list `productId (lotId)` as picker labels (`entity-options.ts:329-337`); `SeedLotView` carries product, quantity, unit, value, variety and gates (`protocol.ts:4025-4075`), no crop-identity badge |
-| Plant gated on a matching lot, mismatch named | partial | partial | no | `seedLotId` is an optional field with the hint "Optional seed lot to draw from instead of fresh dealer seed" (`action-fields.ts:528-547`); options are every seed lot, unfiltered and unannotated by crop (`entity-options.ts:329-337`) |
-| Three sunflower-ish identities distinct | no | no | no | The catalog separates `sunflower`, `sunflower_flowers` and `cut_flowers` (`schemas.ts:44-70`); no component renders these as badges or names - a text search finds no flower identity in the UI outside lot quality |
-| Delivery/order receipt | partial | partial | no | The generic action receipt renders settlement details (`action-dialog.tsx:883-1005`); there is no seed-specific deposit/balance/ETA receipt |
-| AI seed trace | no | no | partial | `plant_` maps to crops (`decision-trace.ts:77`) but the trace records tool names and error codes only (`decision-trace.ts:120-150`) |
-
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+| Flower shelf with crop badge and unit | partial | partial | no | Shop cards show `name`, `category`, `price/unit`, `on farm` (`shop-dialog.tsx:78-106`); no flower badge/unit filter |
+| Plug vs seed-packet unit labels | no | no | no | `unit` is a free string on the product record (`shop-dialog.tsx:243-253`); glossary defines `plug` (`glossary.ts:96-100`) but no UI translation |
+| Population / `covers N acres` | no | no | no | `order_input.quantity` hint mentions seeds/tonnes/litres/bushels (`action-fields.ts:506-515`), no population or acres readout |
+| Filter to `Cut flowers` | no | partial | no | Shop `seeds` tab filters category contains `seed` (`shop-dialog.tsx:257-259`); no flower sub-filter |
+| Compare up to 3 SKUs | no | no | no | No compare control on product cards (`shop-dialog.tsx:99-106`) |
+| Order with deposit / balance / ETA | partial | partial | no | `deliveryDay` field (1-365) and quantity (`action-fields.ts:506-524`); no deposit or balance concept in the form |
+| Delivery into a unique lot | partial | partial | no | `seedLots` merges products and inventory records (`input-plan.ts:1040-1117`); no delivery notice wired (`inbox-card.tsx:36`) |
+| Lot picker with identity/remaining | partial | partial | no | `seedLotId` options are `${productId} (${lotId})` (`entity-options.ts:331-339`); picker is optional on `plant_field` (`action-fields.ts:546-548`) |
+| Wrong-crop lot disabled with reason | no | no | no | No matching/disabling logic; the picker lists all seed lots (`entity-options.ts:333-339`) |
+| Three sunflower identities distinct | no | no | no | Crop classification knows `sunflower` and `flower` words (`lot-quality.ts:707`, `:735`, `:791`) but no UI surfaces three identities |
+| Florist lot card | yes | partial | partial | Graded lots with `lotId`, grade, unit, vase life, price (`florist-bench.tsx:236-305`); sale gate (`flower-plan.ts:28`) |
+| Expense in season report | partial | partial | partial | Journal/records generic (`journal-panel.tsx`, `records-dialog.tsx`); flower price note (`flower-plan.ts:102`) |
+| No ids on player surfaces | no | partial | no | Lot card prints raw `lotId` (`florist-bench.tsx:238`, `:302`) and picker labels append ids (`entity-options.ts:333-339`) |
+| In-dialog receipt | partial | partial | no | Generic `ReceiptStage` (`action-dialog.tsx:1043`) |
+| Delivery notice / automation | no | partial | no | `inbox-card.tsx:36` exists but no flower-delivery notice; glossary covers vase life (`glossary.ts:860-875`) |
 
 ## Gaps
 
-- The flower shelf is the generic seeds list: no crop filter, no unit type, no `Compare`, and no `Covers N acres` (`shop-dialog.tsx:78-95`, `:531-578`).
-- The three sunflower identities are a catalog fact with no UI voice: `sunflower` (oilseed), `sunflower_flowers` and `cut_flowers` are separate crop ids (`schemas.ts:44-70`) but the picker label is the raw `productId (lotId)` (`entity-options.ts:329-337`).
-- The lot picker is not crop-aware: every seed lot is offered for every crop, with no disabled rows and no reason text, so a wrong-crop choice is only caught by the engine after submission (`action-fields.ts:528-547`).
-- No comparison table, so plug trays and seed packets cannot be weighed by population or cost per acre.
-- No deposit/balance/lead-time staging: the order form charges the whole cost and the receipt is generic (`action-summary.ts:75-140`).
-- No seed-delivery Inbox notice linking the order to the minted lot.
-- The seed expense line in the season report is not attributed to the lot it came from.
-- Quantity is a plain integer with quick values 1/10/25/50/100 (`action-fields.ts:494-502`), named generically `Quantity` rather than the SKU's unit (`plug trays`, `seed packets`).
-- No AI seed trace detail beyond the tool name.
+- **No flower-specific shelf.** Product cards carry only name, category, price/unit and stock (`shop-dialog.tsx:78-106`); there is no crop badge, plug/seed-packet unit chip, seeds-per-unit, population or cost-per-acre line.
+- **No order economics.** `order_input` has quantity and `deliveryDay` but no deposit percentage, balance due, supplier lead time or acres covered (`action-fields.ts:501-539`).
+- **No compare cap or comparison table.** Nothing on the shelf implements `Compare (3 of 3)` or a population/price-per-acre table.
+- **No identity gate at planting.** `seedLotId` is optional (`action-fields.ts:546-548`) and the picker lists every lot by `productId (lotId)` (`entity-options.ts:331-339`); a wrong-crop lot is neither disabled nor named as a mismatch.
+- **Sunflower near-collision is unresolved.** The classifier distinguishes `sunflower` from flower words (`lot-quality.ts:707`, `:735`, `:791`) but no product or lot card names `Cut flowers`, `Sunflower flowers` and `Sunflower - oilseed` distinctly.
+- **Raw ids on surfaces.** Lot card prints `lotId` (`florist-bench.tsx:238`, `:302`) and the picker appends ids (`entity-options.ts:333-339`).
+- **Delivery is not a visible event.** No Inbox notice or in-transit list exists for a flower order (`inbox-card.tsx:36`).
+- **AI trace lacks identity.** No SKU/lot/identity-check payload reaches the cockpit.
 
 ## Proposed UX
 
-- **Flower seed & plugs card (Shop > Seeds, filtered to flowers):** rows with a crop badge (`Cut flowers`, `Sunflower flowers`, `Sunflower - oilseed`), a unit chip (`Seed packet`, `Plug tray`), price per unit, `Seeds per unit`, `Covers N ac (est.)` and a `Compare` toggle capped at three with a visible `Compare (3 of 3)` message.
-- **Comparison table:** unit, population, seeds per acre, price per acre (`est.` until the supplier invoice settles), and the crop each SKU plants; the table stays a real table with headers and reflows to labelled cards at 360 px.
-- **Order review:** quantity stepper bounded to supplier maximum with the unit named from the SKU (`plug trays`), subtotal, deposit percentage and amount, balance on delivery, lead time and ETA day; `Pay deposit` stays disabled until the review is complete.
-- **Order receipt and in-transit list:** `2 plug trays ordered - deposit $Y paid`, balance due, ETA, acres covered; the row links to the Inbox notice and, after delivery, to the lot.
-- **Lot card:** lot id, crop identity badge, unit, quantity, origin SKU and price; the seed board's existing gates (`seed-production-card.tsx:66-160`) stay as the purity/licence layer.
-- **Planting form seed-lot step:** only lots for the chosen crop are enabled; others stay listed, greyed, with `wrong crop` or `no quantity` in text and in the accessible name; the default skips them.
-- **Mismatch recovery:** a side-by-side `You picked Sunflower - oilseed; this field is planted to Sunflower flowers` with a link to the shelf filtered to the right crop.
-- **Primary flow:** plan flower acres from the field card -> filter the shelf to cut flowers -> compare a tray with a packet -> order with deposit -> take delivery -> plant the matching lot -> read the receipt.
-- **AI cockpit:** a seed group listing the SKU, crop identity, order and delivery ids, and the lot the model planted, with the identity check it passed or failed.
+- **`Flower seed & plugs` shelf (reuse `Shop`):** product cards with a text crop badge (`Cut flowers`, `Sunflower flowers`, `Sunflower - oilseed`), a spelled-out unit (`Plug tray`, `Seed packet`), `Seeds per unit`, `Covers N acres`, price and `Compare`; filter chips by crop and unit replacing the generic seed tab (`shop-dialog.tsx:257-278`).
+- **Comparison table:** up to three selections with a visible `Compare (3 of 3)` refusal on a fourth; columns unit, population, seeds/acre, price/acre (labelled `est.`) and the crop each SKU plants, using `<th scope>` headers (`components/ui/table.tsx`).
+- **Order review (one shell, `ActionDialog`, `action-dialog.tsx:115`):** quantity as whole units with the SKU's unit named, bounds min 1 and supplier max, quick chips and a live `covers ~N acres`; a deal block with subtotal, deposit amount, balance on delivery, lead time and ETA day before `Pay deposit`. Repeat the crop-identity badge in the review.
+- **Delivery / Inbox:** on the ETA, an `inbox-card.tsx:36` notice that mints one lot, pays the balance and links to the lot card; an in-transit list shows deposit paid, balance due and ETA countdown.
+- **Planting lot step:** a picker that enables only matching lots by crop identity, unit and remaining quantity, with disabled rows keeping `wrong crop` / `no quantity` in text and in the accessible name (`entity-options.ts:331-339` needs a gate). Use the `EntityPicker` primitive (`game-ui.tsx:1071`).
+- **Florist lot card:** keep grade, unit, vase life and price (`florist-bench.tsx:236-305`) but replace the raw `lotId` with a crop identity and unit; add the seed expense line to the season report (`records-dialog.tsx`).
+- **Receipts:** order (`2 plug trays ordered - deposit $Y paid`, balance, ETA, acres), delivery (`identity confirmed`) and planting (lot consumed and acres) all via `ReceiptStage` (`action-dialog.tsx:1043`), with `Do another` paths.
+- **Modes:** Guided Farm gets the shelf, comparison and lot step; Manual gets `More tools` -> `Inputs` -> `Order seed` / `View lots` with schema forms (`schema-form.tsx`) and the planting work-order form; AI cockpit gets a seed trace with SKU, identity, order, delivery and lot (`decision-trace-panel.tsx`).
 
 ## Data and server needs
 
-- Extend `SeedLotView` (`protocol.ts:4025-4075`) with the crop identity and a planting-gate verdict so the picker can disable rows with a reason instead of the engine refusing late.
-- The seed shelf needs per-SKU population and unit type; populations exist (`seed-populations.ts:163-183`) but the product projection does not carry them to the shop (`shop-dialog.tsx:60-78` reads only id, name, category, unit, price and stock).
-- Order staging needs deposit, balance and lead time fields on the order result; today the handler settles the full cost (`action-fields.ts:1110-1114`).
-- A delivery notice needs the scheduled-order projection (`observe.ts:329`) surfaced as an Inbox item with the lot id.
-- The season report needs the seed expense attributed to its lot, from the ledger posting the order already creates.
-- A `flower` identity label helper (the three crop ids) belongs in `language.ts` or `species-label.ts` so every surface uses the same words (`schemas.ts:44-70`).
+- Publish flower SKUs with crop identity, unit type, seeds per unit and supplier price (`shop-dialog.tsx:236-255` has only name/category/unit/price/stock).
+- Publish deposit percentage, lead time, ETA and acres-covered for an order; `deliveryDay` exists (`action-fields.ts:516-524`) but no deposit/balance.
+- Publish a lot identity gate with a verdict and reason so the planting picker can disable wrong-crop lots (`entity-options.ts:331-339`).
+- Publish the three sunflower identities as distinct crop ids; the classifier currently groups them (`lot-quality.ts:707`, `:791`).
+- Publish a delivery notice and a unique lot id, with the lot presented by identity not id (`florist-bench.tsx:238`).
+- Surface the seed expense in the season report with the lot it came from (`records-dialog.tsx`, `src/_elysia/app/src/sessions/observation.ts:2853-3047` seed desk view).
+- Only RNG-seed keys are redacted (`src/_elysia/app/src/sessions/observation.ts:255-278`), so player seed lots stay visible.
 
 ## Accessibility
 
-- Crop identity is a text badge with the full crop name, never colour alone; the badge is present in the shelf, the review, the lot card and the picker.
-- Units are spelled out (`plug tray`, `seed packet`) and population shows `seeds per unit` and `seeds per acre`.
-- Disabled lot rows announce their reason in the accessible name, not only visually.
-- The comparison table has a caption, column headers and keyboard navigation; at 360 px it becomes labelled cards with no horizontal overflow.
-- Every `Compare` toggle and quantity stepper keeps a 44 px target.
-- The order form traps focus and restores it to the originating product row on close; Escape closes with a discard guard when a quantity is entered.
-- Axe reports no serious/critical violations on the shelf, the review and the lot picker.
+- Crop identity is a text badge with the full crop name, never colour alone (`shop-dialog.tsx:88-97`).
+- Units are spelled out (`plug tray`, `seed packet`) and population shows seeds/unit and seeds/acre.
+- The lot picker announces why a row is disabled, using the reason in its accessible name (`entity-options.ts:331-339` needs a reason field).
+- Tables use `<th scope>` headers and keyboard navigation (`components/ui/table.tsx`); the order form traps and restores focus (`action-dialog.tsx:76`, `:284`).
+- Reduced motion keeps the shelf static (`hooks/use-reduced-motion.ts`).
+- At 360 px shelf cards, comparison table and order review reflow without overflow (table becomes labelled cards); `Compare` toggles and quantity steppers keep 44 px targets.
+- Axe clean on shelf, review and lot picker; the focus path from the Inbox notice to the lot card returns correctly (`inbox-card.tsx:36`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows flowers are planted, cooled and sold, and that seed arrives in lots.
-- **Likely misconception:** all sunflowers are the same crop. The shelf, the lot card and the picker must keep `Cut flowers`, `Sunflower flowers` and `Sunflower - oilseed` distinct in text everywhere.
+- **Prerequisites:** the student knows flowers are planted, cooled and sold, and that seed arrives in lots (`glossary.ts:860-875`).
+- **Likely misconception:** all sunflowers are the same crop. The shelf and lot cards must keep `Cut flowers`, `Sunflower flowers` and `Sunflower - oilseed` distinct in text (`lot-quality.ts:707`, `:791`).
 - **First success:** filter the shelf to cut flowers, order two plug trays and take delivery of one lot with `identity confirmed`.
-- **Teaching order:** read the crop badge -> compare a tray with a packet -> order with a deposit -> take delivery -> match the lot at planting.
-- **Safe practice:** the comparison table and the order review show price, population and acres before the deposit is paid.
+- **Teaching order:** read the crop badge, compare a plug tray with a seed packet, order with a deposit, take delivery, match the lot at planting.
+- **Safe practice:** the comparison table and order review show price, population and acres before the deposit is paid.
 
 ## Usability risks
 
-- **Planting a look-alike lot** - prevention: the picker enables only matching lots and greys others with `wrong crop`; recovery: the mismatch view shows both identities side by side.
-- **Ordering more than the plan can plant** - prevention: the review shows acres covered against planned acreage; recovery: the warning names the gap and the order can be changed before paying.
-- **Losing track of a deposit** - prevention: the in-transit list shows deposit paid, balance due and ETA; recovery: the delivery notice links to the order and the lot.
-- **Trust risk: reading a lot price as an acre cost** - prevention: the card always pairs price per unit with `Covers N acres` and the per-acre figure labelled `est.` until delivery; recovery: the comparison table recomputes from the actual lot quantity.
-- **A greyed-out lot with an invisible reason** - prevention: every disabled row says `wrong crop` or `no quantity` in text; recovery: the mismatch view links to the shelf filtered to the right crop.
+- **Planting a look-alike lot** - prevention: wizard enables only matching lots and greys others with `wrong crop` (`entity-options.ts:331-339` needs a gate); recovery: mismatch dialog shows both identities side by side.
+- **Ordering more than the plan can plant** - prevention: review shows acres covered against planned acreage; recovery: the warning names the gap and the order can change before paying.
+- **Losing track of a deposit** - prevention: in-transit list shows deposit paid, balance due and ETA (`action-fields.ts:516-524`); recovery: delivery notice links to order and lot.
+- **Lot price read as acre cost** - prevention: card shows price per unit beside `Covers N acres` and an `est.` per-acre figure (`shop-dialog.tsx:91-96`); recovery: comparison recomputes from the actual lot quantity.
+- **Greyed lot with invisible reason** - prevention: disabled rows say `wrong crop` or `no quantity` in text; recovery: mismatch view shows both identities and links to the right shelf filter.
+- **Delivery notice easy to miss** - prevention: Inbox notice pinned until taken (`inbox-card.tsx:36`); recovery: order card offers `Take delivery` when ETA passes.
 
 ## Emotional experience and pacing
 
 - **Before:** the candy-store feeling of the flower shelf.
 - **During:** careful ordering - units, population, deposit, ETA.
-- **After:** anticipation until the delivery notice, then the small ritual of matching the lot at planting.
-- **Peak and ending:** delivery day is the peak; the bloom at harvest closing the loop with the cooler is the ending.
-- **Feeling to remove:** the suspicion that the numbers on the packet mean nothing until the field is planted.
+- **After:** anticipation until delivery, then the small ritual of matching the lot at planting.
+- **Peak and ending:** delivery day is the peak; the bloom at harvest closing the loop with the cooler is the ending (`florist-bench.tsx:236-305`).
+- **Feeling to remove:** the dread of planting a whole field of the wrong sunflower.
 
 ## Juice and feedback moments
 
 - **Order placed** (level 2): the order card appears and the Inbox gets an ETA; reduced motion: instant card; sound: none.
 - **Delivery arrives** (level 3): the lot card is minted once with `identity confirmed`; reduced motion: instant lot card; sound: none.
-- **Wrong-crop lot disabled** (level 1): the row greys with the reason text; reduced motion: same; sound: none.
+- **Wrong-crop lot disabled** (level 1): the row greys with reason text; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Is a plug tray intuitively "one unit" to a student, or should the card always translate it to acres?
-- Should the three sunflower identities be renamed to remove the near-collision entirely?
-- What should happen to a deposit when the planting window closes before delivery?
+- Is a plug tray intuitively "one unit" to a student, or should the card always translate to acres (`glossary.ts:96-100`)?
+- Should the three sunflower identities be renamed to remove the near-collision (`lot-quality.ts:707`, `:791`)?
+- What should happen to a deposit when the planting window closes before delivery (`action-fields.ts:516-524`)?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can tell the three sunflower-ish SKUs apart and explain which field each plants.
-- [ ] A wrong-crop lot cannot be planted, with a reason shown in text and in the accessible name.
+- [ ] A wrong-crop lot cannot be planted, with a reason shown (`entity-options.ts:331-339` needs a gate).
 - [ ] The order shows deposit, balance, lead time and acres covered before the player pays.
-- [ ] Delivery creates exactly one lot with a crop identity, and the seed expense appears once in the season report.
+- [ ] Delivery creates exactly one lot with a crop identity.
+- [ ] The seed expense appears once in the season report.
 - [ ] Rejections are specific and non-destructive.
-- [ ] The order form uses one shell with the planting form, and no raw SKU id, tool name or JSON is shown where a crop identity and unit label will do.
-- [ ] Quantity is a bounded whole number with the SKU's unit named.
-- [ ] Ordering, delivery and planting each end in a receipt, and the per-acre figure is labelled `est.` until the lot settles it.
-- [ ] At 360 px the comparison table reflows without overflow and axe is clean for serious/critical.
+- [ ] No raw SKU id, tool name or JSON appears where a crop identity and unit label will do (`florist-bench.tsx:238`).
+- [ ] Quantity is a bounded whole number with the SKU's unit named, and the review shows deposit, balance, ETA and acres covered before `Pay deposit`.
+- [ ] Ordering, delivery and planting each end in a receipt, and the per-acre figure is labelled `est.` until the lot settles (`action-dialog.tsx:1043`).
+- [ ] Disabled lot rows keep their reason in text and in the accessible name; at 360 px the comparison table reflows without overflow.
+- [ ] A test names "a sunflower-oilseed lot cannot be planted as sunflower flowers".
 
 ## Core dependencies (out of scope)
 
-- The flower SKUs, populations, supplier prices, deposit percentage, lead times and seed expense are engine and catalog data (`seed-populations.ts:163-183`, `schemas.ts:44-70`).
-- Lot identity and the planting gate are engine rules; the UI can only show the verdict it gets.
-- Saved-seed and relicensing rules for flowers are engine rules where they exist.
-- Whether plugs exist as a distinct unit is a catalog decision.
+- Flower SKUs, populations, supplier prices, deposit percentage, lead times and seed expense are engine and catalog data.
+- Lot identity and the planting gate are engine rules; the UI can only show the verdict it gets (`entity-options.ts:331-339`).
+- Saved-seed and relicensing rules for flowers are engine rules where they exist (`src/_elysia/app/src/sessions/observation.ts:2853-3047`).
+- Whether plugs exist as a distinct sellable unit is a catalog decision (`shop-dialog.tsx:236-255`).

@@ -1,10 +1,15 @@
 import { expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { absoluteRunDay } from '../../../src/farmbench/core/calendar.ts';
 import {
   rngPhaseCoordinate,
   uniform,
 } from '../../../src/farmbench/core/rng.ts';
-import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
+import {
+  applyCropWorkOrderCompletion,
+  clockFromAbsoluteRunDay,
+  findMaturityOrdinal,
+} from '../../../src/farmbench/engine/crop-completion.ts';
 import { applyHarvestCompletion } from '../../../src/farmbench/engine/crop-completion-harvest.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
@@ -14,6 +19,41 @@ import {
   stoneDamageProbability,
 } from '../../../src/farmbench/engine/soil-grading.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+
+test('absolute run day round-trips through the weather-clock inverse', () => {
+  for (const yearIndex of [0, 1, 2, 7]) {
+    for (const day of [1, 2, 90, 121, 365]) {
+      expect(clockFromAbsoluteRunDay(absoluteRunDay(yearIndex, day))).toEqual({
+        yearIndex,
+        day,
+      });
+    }
+  }
+  const stand = {
+    ...standFor('corn'),
+    qualityHistory: [
+      {
+        day: 200,
+        yearIndex: 1,
+        tickCount: 4,
+        waterQuality: 1,
+        nutrientQuality: 1,
+        thermalQuality: 1,
+        pestQuality: 1,
+        physicalQuality: 1,
+        managementQuality: 1,
+        dailyQuality: 1,
+        growthGdd: 1_444,
+      },
+    ],
+  };
+  const ordinal = findMaturityOrdinal(stand);
+  expect(ordinal).not.toBeNull();
+  expect(clockFromAbsoluteRunDay(ordinal ?? 0)).toEqual({
+    yearIndex: 1,
+    day: 200,
+  });
+});
 
 async function fixture() {
   const catalog = await loadCatalogBundle();

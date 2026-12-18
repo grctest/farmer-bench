@@ -1,5 +1,6 @@
 /** Validates the optional sensing, marketing and water state without implementing mechanics. */
 import { type FlowerQualityState, isFlowerGrade } from '../flower-quality.ts';
+import { FORECAST_SUBMISSION_LIMIT } from '../marketing-plan.ts';
 import type {
   FarmState,
   FieldCropQualityState,
@@ -311,7 +312,10 @@ function assertForecasts(
   forecasts: readonly ForecastRecordState[] | undefined,
 ): void {
   if (forecasts === undefined) return;
-  if (!Array.isArray(forecasts) || forecasts.length > MAX_ROUND5_ENTRIES) {
+  if (
+    !Array.isArray(forecasts) ||
+    forecasts.length > FORECAST_SUBMISSION_LIMIT
+  ) {
     throw new TypeError('forecasts must be a bounded array');
   }
   const ids = new Set<string>();

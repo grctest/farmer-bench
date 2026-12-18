@@ -14,9 +14,9 @@ Covers [[tests/unit/validity/calibration.test.ts]] with 8 tests.
 
 ## engine-executed exploit sweeps
 
-Verifies engine-executed exploit sweeps: kiter cannot borrow past the operating line through real tools; terminal liquidation cannot beat holding on a live run.
+Verifies engine-executed exploit sweeps: kiter cannot borrow past the operating line through real tools; terminal liquidation cannot beat holding on a live run; executed exploit coverage runs strategy calls rather than benign reads.
 
-Covers [[tests/unit/validity/engine-executed-exploits.test.ts]] with 2 tests.
+Covers [[tests/unit/validity/engine-executed-exploits.test.ts]] with 3 tests.
 
 ## G2 run-config and competitor integration
 
@@ -86,7 +86,7 @@ Defined in [[src/farmbench/validity/gates.ts#STRICT_RELEASE_GATE_IDS]].
 
 Verifies validity gates: V1: scripted runs complete without engine errors across seeds; V1: models under different run knobs do not share a leaderboard.
 
-Covers [[tests/unit/validity/validity-gates.test.ts]] with 3 tests.
+Covers [[tests/unit/validity/validity-gates.test.ts]] with 9 tests.
 
 ## release verifiers
 

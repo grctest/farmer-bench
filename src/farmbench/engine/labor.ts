@@ -149,6 +149,13 @@ export interface LabourState {
 /** Structured worker day input exchanged between labor callers. */
 export interface WorkerDayInput {
   readonly hoursWorked: number;
+  /**
+   * Hours that earn pay when they differ from hours worked. Purpose: a crew
+   * cost settled once against a day's schedule (for example the dairy milking
+   * routine) is paid on its cadence authority while fatigue stays tied to the
+   * hours actually worked. Defaults to `hoursWorked`.
+   */
+  readonly paidHours?: number;
   readonly overtimeAllowed: boolean;
   readonly overtimeMultiplier: number;
 }
@@ -172,10 +179,11 @@ export function updateWorkerDay(
   worker: WorkerState,
   input: WorkerDayInput,
 ): WorkerState {
+  const paidHours = input.paidHours ?? input.hoursWorked;
   const overtimeHours = input.overtimeAllowed
-    ? Math.max(0, input.hoursWorked - worker.shiftHours)
+    ? Math.max(0, paidHours - worker.shiftHours)
     : 0;
-  const regularHours = Math.min(worker.shiftHours, input.hoursWorked);
+  const regularHours = Math.min(worker.shiftHours, paidHours);
   const pay =
     regularHours * worker.hourlyWageCents +
     overtimeHours * worker.hourlyWageCents * input.overtimeMultiplier;

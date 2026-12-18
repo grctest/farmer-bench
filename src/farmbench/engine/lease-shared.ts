@@ -14,6 +14,9 @@ export const LEASE_NOTICE_DAY = 185;
 /** Scheduled-item kind for a pending crop-share/flex lease settlement. */
 export const CROP_SHARE_SETTLEMENT_KIND = 'crop_share_settlement';
 
+/** Public alias for the crop-share settlement kind, kept in the leaf module. */
+export const CROP_SHARE_KIND = CROP_SHARE_SETTLEMENT_KIND;
+
 /** Returns the latest day on which notice must be given to end the lease on time. */
 export function leaseNoticeRequiredDay(): number {
   return LEASE_NOTICE_DAY;

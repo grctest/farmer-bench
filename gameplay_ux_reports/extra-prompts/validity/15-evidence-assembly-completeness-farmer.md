@@ -1,143 +1,150 @@
 # Evidence assembly completeness - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/validity/15-evidence-assembly-completeness-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/validity/15-evidence-assembly-completeness-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every cited symbol was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the run report already renders a present/passing section checklist with missing ids and a release-wiring badge, but no Guided Farm evidence-bundle card exists, the release route attaches no report so the checklist is always empty, and the wiring claim is hard-coded rather than measured.
+Partially supported - the run report already renders a section checklist with present/passing columns, missing ids and a release-wiring badge, and the summary builder is deliberately honest about absent sections. But the checklist is driven by `RELEASE_GATE_IDS` (13 gate rows, 10 mandatory), not the nine-bundle-section manifest the prompt describes; the release route attaches no report so every row is missing or `not-evaluated` and `complete` is always false; the wiring claim is hard-coded; and there is no base-merge probe, source label for supplied sections, or assembly receipt. Newly noted this run: `MANDATORY_GATE_IDS` is exactly `V1-V9 + V13` (`gates.ts:325-336`), so the dashboard's "Sections present: 0 of 10 mandatory" directly contradicts the prompt's "nine-item manifest" - a copy/entity mismatch worth resolving rather than papering over.
 
 ## What the prompt asks for
 
-- A manifest of every mandatory evidence section, shown by gate id and plain name.
-- Honest assembly: a partial input leaves absent sections absent, never defaulted to pass.
-- Collection status per section: produced automatically, left opt-in, or skipped with the reason; a skipped check fails closed.
-- A definition of complete: every mandatory section present *and* passing.
-- A missing-section report that names the specific gate ids.
-- A reversible probe that removes one section through a labelled base merge, and a release attempt that must block.
-- Proof that the release workflow actually consults completeness.
-- A source label on every section - collected, supplied or absent - so a hand-supplied file can never mask a missing one.
-- An empty state that teaches how to get a bundle, and a receipt that survives dismissal.
+- See the nine mandatory sections by gate id and plain name.
+- Assemble honestly: a partial input leaves absent sections absent, never defaulted to pass.
+- Distinguish automated collection from opt-in sections and show skips with reasons.
+- Define complete as all nine present **and** all passing.
+- Name the specific missing gate ids in the report.
+- Probe a partial bundle by removing one section through a labelled base merge; release must block.
+- Wire the release workflow to consult completeness at all.
+- Label a hand-supplied section so it cannot mask a missing one.
+- Keep counts as "present / passing / missing", never a rounded percentage.
+- Stack the checklist at 360 px with copyable ids and 44 px probe controls.
 
 ## Current UX support
 
+Legend: yes = rendered end to end; partial = a generic shell or honest unavailable label exists; no = nothing reaches the screen. Evidence view, juice 0.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Mandatory section manifest by gate id and plain name | no | partial | no | `src/_astro/src/components/play/evidence-card.tsx:655-713` pairs id and name in the run-report table; nothing in `/game` |
-| Present and passing kept as separate facts | no | yes | no | `evidence-card.tsx:695-700`; row shape `src/_elysia/app/src/protocol.ts:381-393` |
-| Missing and failing ids named | no | partial | no | `evidence-card.tsx:630-640` prints raw ids only, with no plain names beside them |
-| Per-section source: collected / supplied / absent | no | no | no | `protocol.ts:388-393` allows only `release report` or `not stored` |
-| Skipped check shown as skipped, never pass | no | no | no | the state union at `protocol.ts:392` has no `skipped` member |
-| Complete means all present *and* passing | no | partial | no | `src/_elysia/app/src/validity-summary.ts:510` computes `publishable && missingIds.length === 0`; failing ids are listed but not part of `complete` |
-| Release wiring shown as measured | no | no | no | `validity-summary.ts:511-516` hard-codes `releaseConsults: true`; `routes/runs.ts:703` passes no report |
-| Removal probe through a base merge | no | no | no | `src/_astro/src/game/release-evidence.ts:119-123` says the assembled bundle is not stored; `integrity-plan.ts:340-371` has six probe families, none for evidence |
-| Restore and receipt | no | no | no | no evidence-bundle surface exists anywhere |
-| Collection job view | no | no | partial | `src/_astro/src/components/ai/live-output.tsx:124-126` shows only attempts N/M |
-
-Legend: yes = the surface shows it today; partial = an adjacent element exists but does not do the job; no = nothing does it. Guided Farm = the `/game` screen and Farm Office desks; Manual = the `/play` forms and the `/runs` evidence views; AI cockpit = the `/ai` job view.
+| Section checklist on the run report | no | no | partial | `EvidenceCompletenessSection` (`evidence-card.tsx:611-737`), mounted at `evidence-card.tsx:796-798` |
+| Nine named sections by gate id + plain name | no | no | partial | Checklist uses `RELEASE_GATE_IDS` (13) and `GATE_LABELS` (`validity-summary.ts:77-94`); `MANDATORY_GATE_IDS` has 10 (`gates.ts:325-336`) |
+| Present vs passing as separate columns | no | no | yes | `present` / `passing` columns (`evidence-card.tsx:707-712`); summary prints both counts (`evidence-card.tsx:634-641`) |
+| Absent section never defaulted to pass | no | no | partial | `state` is `missing` for required, `not-evaluated` otherwise (`validity-summary.ts:494-501`) |
+| Missing / failing ids named | no | no | partial | `missingIds`, `failingIds` printed (`evidence-card.tsx:642-653`), but all ids are missing when no report is attached |
+| Complete requires present and passing | no | no | no | `complete = release?.publishable === true && missingIds.length === 0` (`validity-summary.ts:512`); no release report is passed (`routes/runs.ts:727`) |
+| Collected / supplied / absent / skipped source labels | no | no | partial | `source` is `release report` or `not stored` (`validity-summary.ts:493`); there is no `supplied` or `skipped` state |
+| Base-merge warning for a supplied section | no | no | no | No base-merge concept in `evidence-card.tsx` or `release-evidence.ts:120-129` |
+| Partial-bundle removal probe | no | no | no | No probe concept in `src/_astro/src/components/play` |
+| Release wiring named | no | no | partial | Badge `Release consults completeness` + one step string (`evidence-card.tsx:623-631`, `validity-summary.ts:513-518`) |
+| Release result / receipt with missing ids | no | no | no | `ReleasePanel` shows gate rows and chips (`release-panel.tsx:155-174`), not a release-command result |
+| Empty state with next action | no | no | partial | "No evidence bundle is stored with this run. Collect evidence from a seed-1 season." (`evidence-card.tsx:729-734`) |
+| Keyboard / 360 px / axe-clean on probe | partial | n/a | n/a | Caption + `<th scope>` + `overflow-auto` (`evidence-card.tsx:662-727`); no probe dialog to audit |
 
 ## Gaps
 
-- The only completeness surface is the run report (`RunDetail.tsx:619` mounts `EvidenceCard`), and the release route never supplies a release report (`routes/runs.ts:703` calls `buildValidityRelease(summary)`), so every run renders "0 of 10 mandatory sections present" and the "No evidence bundle is stored" empty state (`evidence-card.tsx:715-720`) even when the validity tooling produced one.
-- The wiring badge claims "Release consults completeness" unconditionally (`validity-summary.ts:512` rendered at `evidence-card.tsx:613-619`); the prompt's requirement is a panel that can say "Not consulted" - the UI cannot currently express that.
-- The prompt's nine-item manifest is ten mandatory ids in the authority (`src/farmbench/validity/gates.ts:317-328`: V1-V9 and V13) and thirteen rows in the view (`validity-summary.ts:92`); the report must use the authority's count rather than draw nine.
-- `validityEvidenceComplete` returns true when `requireAllGates: false` and the report has at least nine results (`src/farmbench/validity/evidence.ts:421-426`) - exactly the "eight of nine looks complete" failure the prompt warns about; no caller passes it today, but the branch is exported.
-- No row can read `supplied` or `skipped`: `ValiditySectionRowView.source` is only `release report | not stored`, and its state only `pass | fail | missing | not-evaluated` (`protocol.ts:381-393`).
-- Missing and failing ids are bare monospace strings (`evidence-card.tsx:631-640`), which is the "raw gate id without its plain name" the prompt forbids; they are not copyable.
-- There is no filter by state, no per-row detail and no proof of which verifier produced a pass; a glance cannot separate missing from failing.
-- The checklist sits inside `overflow-auto` (`evidence-card.tsx:650`), so at 360 px it scrolls horizontally instead of becoming a single column.
-- No assembly panel, collection panel, base-merge warning, probe banner, restore or receipt exists; all are named "not published" at `release-evidence.ts:119-128`.
-- The Integrity desk's probe drawer covers dry-run, replay, alias, phase-lock, batch and gate only (`integrity-desk.tsx:1877-1950`); there is no evidence family.
-- `EvidenceDrawer` provenance offers only `produced by run | supplied by hand | not published` (`src/_astro/src/components/common/evidence-drawer.tsx:10-14`) - it cannot distinguish collected from supplied per section.
+- **No release report is attached.** `/api/runs/:runRef/release` calls `buildValidityRelease(summary)` with no release input (`routes/runs.ts:727`), so `buildEvidenceCompleteness(undefined)` (`validity-summary.ts:539`) produces 13 rows with no `present` results, `presentCount = 0` and `complete = false` (`validity-summary.ts:503-520`). The checklist is structurally correct but always empty.
+- **The manifest size disagrees with the prompt.** `MANDATORY_GATE_IDS` is V1-V9 plus V13 (`gates.ts:325-336`); `RELEASE_GATE_IDS` is 13 (`validity-summary.ts:94`), with V10-V12 conditional. The dashboard says "0 of 10 mandatory" (`evidence-card.tsx:637-639`), not nine. A player following the prompt's nine-item manifest will not find it.
+- **No supplied/skipped source state.** `ValiditySectionRowView.source` is only `release report` or `not stored` (`validity-summary.ts:493`); there is no way to show that a section came from a hand-supplied base file or that a deterministic check was skipped.
+- **A base file can mask a missing section invisibly.** `release-evidence.ts:120-123` names the gap ("assembled bundle not stored with the run"), but the UI only prints it as a muted line (`release-panel.tsx:257-267`); there is no source label on a row and no "which won" note.
+- **The wiring claim is a constant.** `validity-summary.ts:513-518` sets `releaseConsults: true` and a step string unconditionally, so "completeness computed but never consulted" cannot be represented.
+- **No probe or restoration.** Nothing removes one section through a labelled base merge, states which release path should fail, keeps the removed id plus both results, or restores the real bundle.
+- **No assembly receipt.** The only "receipt" is the gate evidence drawer (`release-panel.tsx:294-325`); nothing persists an assembly or release-attempt outcome.
+- **Percentages exist elsewhere.** `CatalogProvenanceSection` shows a coverage percentage (`evidence-card.tsx:274-278`), illustrating the pattern the prompt forbids for bundles - a future completeness meter must stay as counts.
 
 ## Proposed UX
 
-- **Integrity desk, Boundaries tab:** an "Evidence bundle" card directly under Guard state and above Enterprise coverage (`integrity-desk.tsx:1378-1384`). Header: title, one state chip (`complete`, `incomplete`, `no bundle attached`) and a wiring chip that appears only when it is measured.
-- **Summary line, counts only:** "7 of 10 mandatory sections present · 6 passing · missing V3, V5, V8 · failing V6". Gate ids in the summary are paired with plain names ("V5 Farm feasibility"). Never a percentage alone, so a failing section cannot round to 100%.
-- **Checklist as stacked rows:** `V5` chip, "Farm feasibility", then `Present no · Passing no · Source absent` and a state badge with an icon and the word. At `sm` and up the same rows align into the template's columns; below that they stack.
-- **Filter chips with counts:** All (13) · Missing (3) · Failing (1) · Supplied (0) · Skipped (0), each an `aria-pressed` toggle. The removal probe picks from the filtered checklist, never a free-text id.
-- **Row detail:** selecting a row opens the existing `EvidenceDrawer` with Section (id, name), Source (collected from the seed-1 season / supplied by `<file>` / absent), Passing (verifier and detail) and a Copy gate id button.
-- **Supplied rows show both lines:** "V4 supplied by base-merge `<name>`" and "V4 not collected". The underlying missing section is never replaced by the supplied one.
-- **Assembly and collection are read-only panels.** With no bundle: one honest row - "No evidence bundle is attached. Collect it from a seed-1 season; the command is shown to copy." No file input inside the game.
-- **Probe, only when the server can assemble a copy:** "Remove one section (test)" opens a bounded dialog listing gate ids with their plain names; confirming creates a clearly labelled test bundle with a banner "Test bundle - V6 removed" and one Restore button.
-- **Release row:** "Release consults completeness at `validity:gates --collect -> publish`" or "Not consulted - file a finding" in amber. There is no Publish button in the game; `action-catalog.ts` has no publish action.
-- **Receipt:** the card keeps the summary, the missing ids and the wiring verdict until Dismiss, with a Copy summary button. A partial bundle is never replaced by a bare percentage.
-- **Primary flow:** (1) notice the card; (2) read the two counts and the ids; (3) filter to missing; (4) open one row and read its source; (5) if a bundle is attached, probe one removal; (6) attempt release and read the block; (7) restore and file a finding when the wiring is not consulted.
+Extend the Report tab with an Evidence bundle card; reuse the **EvidenceCompletenessSection** table, **EvidenceDrawer**, **Badge**, the file-picker pattern from the shop/records surfaces, and the probe/receipt vocabulary. No new desk.
+
+- **Bundle card** header: `Evidence · complete / incomplete`, with "Sections present: X of Y mandatory; Z passing", the exact missing and failing ids, and the wiring badge. Use the server's counts - never recompute and never a bare percentage.
+- **Checklist**: one row per section with `Gate | Plain name | Present | Passing | Source | State`. Source values are `collected`, `supplied`, `absent`, `skipped (reason)`. A supplied row keeps the underlying missing section visible and reads "supplied - not collected". Skipped is a word, never a green tick.
+- **Assembly panel**: a file picker with the path shown read-only and a label stating which sections the partial input carries **before** assembly. After assembly, each row states where it came from and whether it was defaulted - the answer must always be "no".
+- **Collection panel**: generated sections, opt-in sections and skipped checks with reasons.
+- **Base-merge warning**: an amber row - "A supplied section cannot stand in for a collected one" - with the section named and a `Remove base and recollect` action.
+- **Partial-bundle probe** (labelled test): chooses exactly one gate id from the checklist (never a free-text id), applies it through a labelled base merge, states which release path should fail, and keeps expected/observed verdicts side by side. `Restore` returns the real bundle.
+- **Release result list**: shows the completeness entry with the missing ids, or "absent - finding", before Release and in the receipt.
+- **Receipt**: the nine/ten rows, the missing ids and the release verdict, retained until dismissed.
+
+Primary flow: Runs → run detail → Report → Evidence bundle card → open a section → Assemble from partial input → Collect → Check completeness → Probe removal → read the denial → `File finding` or `Restore`.
 
 ## Data and server needs
 
-- `/api/runs/:runRef/release` already exists (`routes/runs.ts:684-704`) but must load an attached release report before `buildValidityRelease` can be honest; today it passes nothing (`:703`).
-- `ValidityCompletenessView` (`protocol.ts:396-416`) needs a per-row `source: 'collected' | 'supplied' | 'absent' | 'skipped'`, a `skipped` state with a reason, `suppliedBy`, `verifier`, and wiring per consumer (leaderboard, season report, release) instead of one boolean.
-- `buildEvidenceCompleteness` (`validity-summary.ts:466-519`) must derive wiring from the report's callers rather than assert it, and `complete` should read the failing set explicitly.
-- A base-merge probe needs a server-side assembly endpoint returning a copy and its diff; until it exists the control is disabled with the reason on screen.
-- Collection job status comes from the jobs route (`src/_elysia/app/src/routes/jobs.ts`); the game reads it and never runs it.
-- Gate plain names already exist as `GATE_NAMES` (`gates.ts:299-313`) and are mirrored at `validity-summary.ts:75-89`; reuse them rather than inventing labels.
+- Attach a release report to the report/release routes so `buildEvidenceCompleteness` receives real section results (`routes/runs.ts:672-728`, `validity-summary.ts:468-521`).
+- Publish a bundle view on `RunReportView`: section rows with `source` (`collected`/`supplied`/`absent`/`skipped`), `skipReason`, present/passing flags and the bundle's era. Do not infer these in the client.
+- Add a read-only assemble/probe route: accept a labelled partial bundle, keep absent sections absent, remove one chosen id in a copy, and return which release paths blocked. Never persist probe evidence.
+- Replace the constant wiring field with a real consumer list from the release tooling, so "not consulted" is representable (`validity-summary.ts:513-518`).
+- Resolve the count mismatch: either project a nine-section manifest from validity authority or update the prompt/report vocabulary to the current ten mandatory gates (`gates.ts:325-336`).
+- Redaction: bundle file paths are read-only labels, not player copy; probes are unranked; ids are paired with plain names.
 
 ## Accessibility
 
-- Keyboard path: filter chips, then rows, then the drawer; Escape closes; focus returns to the originating row.
-- Present, passing, missing, failing, supplied and skipped are icon + word; a badge colour is never the only signal.
-- Counts use tabular figures; gate ids are copyable and always paired with names; long ids wrap visually but copy in full.
-- Reduced motion: counts and states appear settled with no meter fill; the settled value is the only value.
-- First-use tooltips for "evidence bundle", "section", "collected", "supplied" and "complete" through the glossary pattern (`glossary-dialog.tsx`).
-- At 360 px rows become definition lists with no horizontal scroll; probe and restore controls are 44 px.
-- Each row's accessible name reads "V5 Farm feasibility: present no, passing no, source absent, state missing"; axe is clean with the probe dialog open.
+- Keyboard path through the checklist, assembly file picker and probe dialog; focus returns to the originating row on close.
+- States are icon + text: `present`, `passing`, `missing`, `failing`, `supplied`, `skipped`. "Supplied" is a word, not a badge colour.
+- Gate ids are copyable and always paired with plain names; counts use tabular figures.
+- Reduced motion: no fill animation on a completeness meter; settled counts appear directly.
+- Tooltips on first use for "evidence bundle", "section", "collected", "supplied" and "complete".
+- 360 px: the checklist becomes a single column with no horizontal scroll; probe and `Restore` controls are 44 px.
+- Axe clean (no serious/critical) with the probe open; each row's accessible name contains gate id, plain name and state.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a bundle is made of named sections; complete means present and passing; a supplied file is not collected evidence.
-- **Likely misconception:** "eight of ten is basically complete" and "a base file that fills a gap is fine". The card must show the two counts and keep the missing line under a supplied one.
-- **First success:** see one removed section actually block a release, then restore it.
-- **Teaching order:** sections, present, passing, missing ids, supplied versus collected, wiring, probe.
-- **Safe practice:** the probe runs on a copy; Restore is one action; nothing published is edited.
+- **Prerequisites:** a bundle has named sections; complete means present and passing; a supplied file is not collected evidence.
+- **Likely misconception:** "all sections are present, so the bundle is complete." Passing matters too, and a supplied section may mask a missing one.
+- **First success:** see one missing section actually block a release.
+- **Teaching order:** sections → present → passing → missing ids → base merge → release.
+- **Safe practice:** the partial probe works on a copy; `Restore` is one action and nothing published is edited.
 
 ## Usability risks
 
-- **A base file masks a missing section** - prevention: every row carries a source label and the missing row stays; recovery: remove the base and recollect.
-- **Present-but-failing is read as complete** - prevention: separate columns and two counts, never a percent; recovery: open the failing row.
-- **Completeness is computed but never consulted** - prevention: the wiring panel names each consumer and can say "not consulted"; recovery: file a finding from the card.
-- **A skipped deterministic check counts as pass** - prevention: a distinct skipped state with its reason; recovery: file a finding.
-- **The wiring badge lies because it is hard-coded** - prevention: derive it or show "not measured"; recovery: the "not measured" chip is itself a finding.
-- **Rounding shows 100% with one section failing** - prevention: integer counts only; recovery: open the missing rows.
+- **A base file masks a missing section** - prevention: every row carries a source label; recovery: remove the base and recollect. Today no source label exists (`validity-summary.ts:493`).
+- **Present but failing reads as complete** - prevention: separate present and passing columns (`evidence-card.tsx:707-712`); recovery: open the failing gate.
+- **Completeness is computed but never consulted** - prevention: the wiring panel names a real consumer; recovery: file a finding. The current claim is a constant (`validity-summary.ts:513-518`).
+- **A skipped deterministic check counts as pass** - prevention: a distinct `skipped` state with its reason; recovery: file a finding.
+- **A percentage rounds to 100 with a failing section** - prevention: counts read "X of Y present; Z passing"; recovery: open the failing row.
+- **A supplied section is silently preferred** - prevention: the assembly panel says which source won; recovery: remove the base and recollect.
 
 ## Emotional experience and pacing
 
-- **Before:** skepticism - a bundle with eight sections looks done at a glance.
-- **During:** diligence; each accounted-for row feels like a clerk closing a manifest.
-- **After:** confidence when removal blocks; concern when the release ignored it.
-- **Peak and ending:** the peak is a removed section stopping the release; the ending is a complete bundle or a filed finding that keeps the ids.
+- **Before:** skepticism - a bundle with eight of nine looks complete at a glance.
+- **During:** diligence, a clerk's satisfaction as each section is accounted for.
+- **After:** confidence when completeness blocks; concern when the release ignored it.
+- **Peak and ending:** the peak is a removed section stopping the release; the ending is a complete bundle or a filed finding.
+- **Feeling to remove:** the false orderliness of "0 of 10 mandatory" on every run (`evidence-card.tsx:637-639`).
 
 ## Juice and feedback moments
 
-- **A section settles to present and passing** (level 1): the row's state chip crossfades to "passing" and the counts tick once; reduced motion: instant; sound: none.
-- **An incomplete bundle blocks** (level 2): a calm amber summary line with the ids, no shake; reduced motion: static; sound: one low note, opt-in.
-- **A complete bundle is accepted at release** (level 3): a static stamp listing the gate ids, once per run; reduced motion: same; sound: quiet completion, opt-in.
+Evidence view - level 0 ledger; probe control at level 1 at most.
+
+- **A section is present and passing** (level 0): the row settles with its source; reduced motion: instant; sound: none.
+- **An incomplete bundle is blocked** (level 1): a calm amber card with the missing ids; reduced motion: static card; sound: one low note, opt-in, visual twin always present.
+- **A complete bundle is accepted at release** (level 1): a static stamp with the section ids; reduced motion: same; sound: quiet completion, opt-in.
 
 ## Open questions
 
-- Should students see all thirteen rows, or only the ten mandatory ones with the conditional three folded away?
-- Which sections legitimately stay opt-in, and who is allowed to supply them?
-- Should a base file ever supply a section, or only annotate a collected one?
-- Is "all passing" too strict for a bundle that is attached but not yet released?
+- Should students see all sections, or only the combined completeness verdict?
+- Which sections can legitimately stay opt-in, and who supplies them?
+- Should a base file ever supply a section, or only annotate it?
+- Is "all passing" too strict for a draft bundle that is not yet published?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The card lists every mandatory section with present and passing as separate facts.
+- [ ] The bundle lists every section with present and passing states.
 - [ ] An absent section stays absent and is never defaulted to pass.
-- [ ] Completeness requires all mandatory sections present and passing.
-- [ ] Removing one section through a labelled probe blocks the release.
-- [ ] The wiring row says "Not consulted" when the release does not consult it.
-- [ ] A supplied section is labelled and the underlying missing row stays visible.
-- [ ] A skipped check reads "skipped" with its reason, never pass.
-- [ ] Missing and failing ids are paired with plain names and are copyable.
+- [ ] Completeness requires present **and** passing.
+- [ ] Removing one section through the base merge blocks the release.
+- [ ] The release path consults completeness, or its absence is a finding.
+- [ ] A supplied section is labelled and cannot mask a missing one.
+- [ ] A skipped check is shown as skipped, not as pass.
+- [ ] No raw gate id appears without its plain name; no bundle path or JSON is shown.
+- [ ] The summary reports present and passing separately, never a percent alone.
+- [ ] The removal probe targets exactly one id from the checklist, is reversible, and the denial names the missing ids.
 - [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the probe open.
 - [ ] A test assembles from a partial input and asserts absent sections stay absent.
 
 ## Core dependencies (out of scope)
 
-- The validity evidence shape, assembly, automated collection and completeness helpers are validity authority (`src/farmbench/validity/evidence.ts`, `gates.ts`).
-- Gate evaluation treats an absent section as missing; the UI displays that result rather than inferring it.
-- The release workflow consumes completeness; the UI shows whether it does and what it decided.
-- A base-merge probe endpoint is server/validity work; the UI can only display its result.
+- The evidence shape, assembly, automated collection and completeness helpers are validity authority (`evidence.ts:115,396-498`; `gates.ts:470-475`).
+- Gate evaluation treats an absent section as missing (`validity-summary.ts:457-521`); the UI displays that projection rather than inferring it.
+- The release workflow consumes completeness and decides publication (`gates.ts:477-572`); the UI shows whether it does and what it decided.
+- The nine-vs-ten manifest count is validity authority; the UI must not silently reconcile a mismatch (`gates.ts:325-336`).

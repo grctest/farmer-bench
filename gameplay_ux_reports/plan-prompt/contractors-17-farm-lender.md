@@ -1,10 +1,10 @@
 # Farm lender - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-17-farm-lender.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-17-farm-lender.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported: the lender is the deepest finance system in the engine - review-window package terms, seven covenants, liens, standing bands and guarantee pricing - and the Finance desk already shows a lender shelf, credit line, borrowing base, collateral, covenants and obligations, but there is no package checklist, review timeline, standing badge, guarantee quote or action cards, so the six documents and the 80% limit / +1 point spread consequence are invisible before filing.
+Partially supported: the lender is the deepest finance system in the engine - review-window package terms, seven covenants, liens, standing bands and guarantee pricing - and the Finance desk already shows a lender shelf, credit line, borrowing base, collateral and covenants, but there is still no package checklist, review timeline, standing badge, guarantee quote or action cards, so the six documents and the 80% limit / +1 point spread consequence stay invisible before filing. No previously reported gap is fixed this run. The projection still carries only pledged collateral, advance, covenant day and enabling tools (`src/_elysia/app/src/protocol.ts:1862-1873`; `src/_elysia/app/src/sessions/observation.ts:1628-1654`), the standing band is still only visible as a raw number on the post-default receipt (`src/_astro/src/components/game/finance-desk.tsx:660-689`), and the covenant table still leads with the raw record id (`finance-desk.tsx:1980-1990`). The filing tool remains a raw form with year-stamped document keys and a verified accountant artifact requirement (`src/farmbench/tools/registry/finance-credit.ts:602-736`).
 
 ## What the prompt asks for
 
@@ -23,33 +23,34 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Deadlines visible | partial | partial | partial | Obligations panel from `obligationRows` (`finance-desk.tsx:720,1544-1560`; `finance-plan.ts:928-1019`); finance calendar (`finance-desk.tsx:749,1647`); covenant check chip (`finance-desk.tsx:987-990`). |
-| Credit metrics against thresholds | partial | partial | partial | Credit-line panel (`finance-desk.tsx:1043-1083`); borrowing base (`finance-desk.tsx:1104-1135`); `COVENANT_THRESHOLDS` (`lender.ts:90-98`) is not rendered as threshold markers. |
-| Six-document package checklist | no | no | no | `LENDER_PACKAGE_DOCUMENTS` (`lender.ts:63-73`) and `lenderPackageStatus` (`lender.ts:113-120`); no package surface in `finance-desk.tsx`. |
-| Review-window timeline (1-30 / 275 / 306) | no | no | no | Window rule (`lender.ts:120-160`); only generic deadline rows exist. |
-| File the package | no | partial | partial | `file_lender_package` (`finance-credit.ts:601-736`); it is not a curated action in `action-catalog.ts`, so it is only a raw form. |
-| Standing band | no | no | no | `lenderStandingBand` (`lender.ts:1264-1277`) and band haircuts (`lender.ts:363-370`); `LenderDeskView` carries no band (`protocol.ts:1726-1737`). |
-| Covenant dashboard | partial | partial | partial | Covenants table (`finance-desk.tsx:1815-1878`); `covenantRows` (`finance-plan.ts:319-360`); breach math and cure (`lender.ts:485-505,557`). |
-| Collateral pledge and lien | partial | partial | partial | Pledged-lot shelf (`finance-desk.tsx:278-345`); collateral table (`finance-desk.tsx:1739-1813`); `pledge` / `release_lien` actions (`action-catalog.ts:1364-1378`). |
-| Guarantee quote | no | no | no | `guaranteePricingCents` (`lender.ts:1303-1330`), fee 150 bps and discount 200 bps (`lender.ts:1279-1282`); not shown anywhere. |
-| Denial / returned payment / supplier hold | no | no | no | Tools exist in `finance-credit.ts`; no card or copy in `_astro`. |
-| Terms before -> after filing | no | no | no | The engine re-prices the line (`lender.ts:375-402`); the receipt stage shows only generic money lines (`action-dialog.tsx:883-957`). |
-| AI decision line on terms | no | no | partial | Generic trace rows (`decision-trace-panel.tsx:44-60`); no lender-specific delta line. |
+| Deadlines visible | partial | partial | partial | Obligations panel from `obligationRows` (`src/_astro/src/components/game/finance-desk.tsx:852,1679`; `src/_astro/src/game/finance-plan.ts:967-1025`); the payroll/line/covenant days come from `get_lender_status` (`src/farmbench/tools/registry/finance.ts:274-278`); covenant check chip (`finance-desk.tsx:1120-1122`). |
+| Credit metrics against thresholds | partial | partial | partial | Credit-line panel (`finance-desk.tsx:1176-1215`); borrowing base (`finance-desk.tsx:1240-1260`); `COVENANT_THRESHOLDS` (`src/farmbench/engine/lender.ts:97-102`) is not rendered as threshold markers. |
+| Six-document package checklist | no | no | no | `LENDER_PACKAGE_DOCUMENTS` (`lender.ts:70-77`) and `lenderPackageStatus` (`lender.ts:117-127`); no package surface in `finance-desk.tsx`. |
+| Review-window timeline (1-30 / 275 / 306) | no | no | no | Window rule (`lender.ts:130-160`); only generic deadline rows exist. |
+| File the package | no | partial | partial | `file_lender_package` (`finance-credit.ts:602-736`); it is not a curated action in `action-catalog.ts`, so it is only a raw form. |
+| Standing band | no | no | no | `lenderStandingBand` (`lender.ts:1305-1318`) and band haircuts (`lender.ts:367-378`); `LenderDeskView` carries no band (`protocol.ts:1862-1873`). |
+| Covenant dashboard | partial | partial | partial | Covenants table (`finance-desk.tsx:1950-2010`); `covenantRows` (`finance-plan.ts:322-361`); breach math and cure (`lender.ts:485-541,548-569`). |
+| Collateral pledge and lien | partial | partial | partial | Pledged-lot shelf (`finance-desk.tsx:278-345`); borrowing-base lien line (`finance-desk.tsx:1240-1260`); `pledge` / `release_lien` actions (`action-catalog.ts:1364-1386`). |
+| Guarantee quote | no | no | no | `guaranteePricingCents` (`lender.ts:1344-1367`), fee 150 bps and discount 200 bps (`lender.ts:1320-1323`); priced inside `get_lender_status` extras (`finance.ts:1628-1740`) but never shown in `_astro`. |
+| Denial / returned payment / supplier hold | no | no | no | Tools exist in `finance-credit.ts` (`record_credit_denial` 738, `record_returned_payment` 1128, `clear_supplier_hold` 1210); no card or copy in `_astro`. |
+| Terms before -> after filing | no | no | no | The engine re-prices the line (`lender.ts:390-410`); the receipt stage shows only generic money lines (`src/_astro/src/components/game/action-dialog.tsx:1043-1090`). |
+| AI decision line on terms | no | no | partial | Generic trace rows (`src/_astro/src/components/game/decision-trace-panel.tsx:48-57`); no lender-specific delta line. |
 
 ## Gaps
 
-- No package checklist: the six documents (`lender.ts:63-73`) and the computed missing list (`lender.ts:113-120`) are never shown, so a student cannot see what to produce, where, or how many are attached.
-- The filing form is a raw specialist tool: `file_lender_package` demands year-stamped document keys and a verified projection artifact id (`finance-credit.ts:601-736`), yet it has no curated action, no source links and no "why this document" copy.
-- No pre-filing terms comparison: the engine prices complete versus incomplete packages at 80% limit and +1 point spread (`lender.ts:51-54`) plus the band haircut (`lender.ts:363-370`), but nothing shows both options side by side before commitment.
-- The standing band is invisible: `LenderDeskView` projects pledged lots, advance, covenant day and enabling tools only (`protocol.ts:1726-1737`; `observation.ts:1440-1462`), so STRONG / STABLE / WATCH / RESTRICTED never appears as a badge or a change announcement.
-- No guarantee quote: the fee, the 2.00% rate discount and the break-even are never offered as a decision.
-- Covenant comprehension is thin: the table shows id, threshold, actual, derived status and days left (`finance-desk.tsx:1815-1878`), but status is inferred client-side (`finance-plan.ts:269-360`), with no plain-language explanation, no summary of the five key thresholds, no waiver fee, no step-up and no day-306 results sheet.
+- No package checklist: the six documents (`lender.ts:70-77`) and the computed missing list (`lender.ts:117-127`) are never shown, so a student cannot see what to produce, where, or how many are attached.
+- The filing form is a raw specialist tool: `file_lender_package` demands year-stamped document keys and a verified projection artifact id (`finance-credit.ts:602-736`), yet it has no curated action, no source links and no "why this document" copy.
+- No pre-filing terms comparison: the engine prices complete versus incomplete packages at 80% limit and +1 point spread (`lender.ts:58-61`) plus the band haircut (`lender.ts:367-378`), but nothing shows both options side by side before commitment.
+- The standing band is invisible: `LenderDeskView` projects pledged lots, advance, covenant day and enabling tools only (`protocol.ts:1862-1873`; `observation.ts:1628-1654`), so STRONG / STABLE / WATCH / RESTRICTED never appears as a badge or a change announcement - the only place a standing value surfaces is the post-default receipt (`finance-desk.tsx:660-689`).
+- No guarantee quote: the fee, the 2.00% rate discount and the break-even are never offered as a decision, even though `get_lender_status` already prices them (`finance.ts:1628-1740`).
+- Covenant comprehension is thin: the table shows id, threshold, actual, derived status and days left (`finance-desk.tsx:1950-2010`), but status is inferred client-side (`finance-plan.ts:268-361`), with no plain-language explanation, no summary of the five key thresholds, no waiver fee, no step-up and no day-306 results sheet.
 - The review window is not drawn: days 1-30, the line due at 275 and the check at 306 live in scattered deadlines, not in one season strip.
 - Collateral protection is implicit: `payoffReady` and `lienReleased` appear in the shelf (`finance-desk.tsx:311-345`), but a sale outlet shows no "sale blocked - lien active" badge with the release path, so a blocked sale can look like a bug.
 - Denial, returned payment and supplier hold are records only, with no explanation of cause, fee or next valid move.
-- Enforcement is a bare badge: "Enforcement active" (`finance-desk.tsx:255-257`) carries no explanation of what the lender can do or how to exit.
-- The lender shelf shows raw lot ids in mono (`finance-desk.tsx:311-314`) rather than asset names and lien status as the picker label.
+- Enforcement is a bare badge: "Enforcement active" (`finance-desk.tsx:255-260`) carries no explanation of what the lender can do or how to exit.
+- The lender shelf shows raw lot ids in mono (`finance-desk.tsx:314-320`) rather than asset names and lien status as the picker label.
 - `AIScreen`: the trace lists `file_lender_package` and `pledge_collateral` as tool names with no terms-before/after or metric checks.
+- (new) The covenant table's primary label is the raw record id in mono (`finance-desk.tsx:1980-1990`), so the lender's own covenant names are secondary at best - contrary to the prompt's "documents and covenants are named in the lender's words".
 
 ## Proposed UX
 
@@ -67,12 +68,12 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 ## Data and server needs
 
-- Extend `LenderDeskView` (`protocol.ts:1726-1737`; built at `observation.ts:1440-1462`) with `standingBand`, `rating`, `lineLimitCents`, `spreadPts`, package `{complete, missing, filedKeys}`, review-window dates, covenant rows with threshold / actual / status / explanation, the guarantee quote and per-lot sale-block state. Values must come from `lender.ts` and `get_lender_status` (`finance.ts:1492`), never recomputed in the browser.
-- Publish the covenant thresholds and the 80% / +1 spread constants through the existing exports (`lender.ts:51-54,90-98`) so copy and numbers cannot drift.
+- Extend `LenderDeskView` (`protocol.ts:1862-1873`; built at `observation.ts:1628-1654`) with `standingBand`, `rating`, `lineLimitCents`, `spreadPts`, package `{complete, missing, filedKeys}`, review-window dates, covenant rows with threshold / actual / status / explanation, the guarantee quote and per-lot sale-block state. Values must come from `lender.ts` and `get_lender_status` (`finance.ts:1500`), never recomputed in the browser.
+- Publish the covenant thresholds and the 80% / +1 spread constants through the existing exports (`lender.ts:58-61,97-102`) so copy and numbers cannot drift.
 - Add a package-document source map (document -> producing tool and record) so each checklist row can deep-link.
-- Map lender error codes (`language.ts:222-226`) plus package and covenant codes to player copy with the next action.
+- Map lender error codes plus package and covenant codes to player copy with the next action.
 - Carry the waiver fee and step-up into the journal as typed lines so the day-306 sheet and the ledger agree.
-- Project the guarantee quote (`lender.ts:1303-1330`) rather than pricing it in the UI.
+- Project the guarantee quote (`lender.ts:1344-1367`) rather than pricing it in the UI.
 
 ## Accessibility
 
@@ -97,7 +98,7 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 - **Filing incomplete without realising the cost** - prevention: the preview shows full terms versus 80% limit and +1 spread; recovery: the filing receipt lists exactly what was missing.
 - **Selling pledged collateral** - prevention: the ledger shows the sale-blocked badge and lien holder; recovery: the sale is blocked with the lien amount and a release path, never silently netted.
 - **Missing the day-306 covenant check** - prevention: gauges turn amber before failing and reminders fire at 10 and 3 days; recovery: the results sheet lists the waiver fee, the step-up and the cure path.
-- **Trust risk - a derived covenant status presented as engine truth** - prevention: the table says status is derived unless the record states one (`finance-desk.tsx:1821-1824`); recovery: the day-306 sheet shows the engine result beside the derived one.
+- **Trust risk - a derived covenant status presented as engine truth** - prevention: the table says status is derived unless the record states one (`finance-desk.tsx:1955-1958`); recovery: the day-306 sheet shows the engine result beside the derived one.
 - **Trust risk - spread read as a percentage of nothing** - prevention: a dollar example on the header ("+1.0 point on a $40,000 line is about $400 a year"); recovery: the journal shows the settled interest.
 - **A missing metric read as zero** - prevention: a covenant with no value says "not measured yet" with its source, never "0"; recovery: the row links to where the value comes from.
 

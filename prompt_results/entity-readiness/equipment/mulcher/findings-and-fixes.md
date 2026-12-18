@@ -1,59 +1,70 @@
-# Findings and fixes - The mulcher (mulcher)
+# Findings and fixes — The mulcher (`mulcher`)
 
-Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
+Ranked **Critical / High / Medium / Low**. Every finding names the exact source authority to change and a paired positive/negative regression scenario. No source, test, catalog, config or `lat.md/` file was modified by this audit.
+
+| Severity | Definition |
+|---|---|
+| Critical | Core-loop blocker, state corruption, harness crash or money mint |
+| High | Advertised capability dead, materially misleading, economically exploitable or major compliance gap |
+| Medium | Partial mechanic, hidden state or material agent friction |
+| Low | Localized schema/document/helper drift |
+
+## Ranked findings
 
 | ID | Severity | Status | Title |
 |---|---|---|---|
-| MU-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
-| MU-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
-| MU-CAL-CONSUMER | Medium | Historical, not re-verified | Residue-incorporation calibration debit has no settlement consumer |
+| MULCHER-M-01 | Medium | Open (source-verified) | Residue-incorporation calibration debit has no settlement consumer |
+| MULCHER-M-02 | Medium | Open (source-verified arithmetic) | Used purchase books NAV ≈59% below its price at acquisition |
+| MULCHER-M-03 | Medium | Open (source-verified) | Two cover-termination N authorities; possible double N/residue credit |
 
-## MU-USED-NAV - Used purchase mints NAV far below its price
+No Critical or High findings were established from current source. Prior items COMMON-06, COMMON-08, invariants-at-post-invoke, F-EQ-02, MULCHER-CALIBRATION-KIND, TERMINATE-COVER-LOOP, MULCH-BONUS and MU-COLD-CAP are resolved (see README "Resolved since prior audit").
 
-**Severity:** Medium  
-**Status:** Open
+---
 
-**Claim.** A used unit costs 630000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 1200000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 261000c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
+## MULCHER-M-01 — Residue-incorporation calibration debit has no settlement consumer
 
-**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
+**Severity:** Medium. **Status:** Open (source-verified). **Stage:** 5.
 
-**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
+**Claim.** The calibration seam advertises that a mulcher routine clears a "residue-incorporation debit," and `mulcherCalibrationLossPct(overdue)` returns 5% (`MULCHER_MAX_RESIDUE_LOSS_PCT=5`) — but the helper has no caller anywhere in `src/`, and `machinery-system.ts#applyCalibrationConsequences` has no `overdue('mulcher')` branch. An overdue mulcher therefore leaves no measurable residue/N trace, so the advertised setting consequence is dead. This is the prompt's MULCHER-M-01 / prior `MU-CAL-CONSUMER`, re-derived from current source.
 
-**Regression scenarios.**
+**Evidence.** `src/farmbench/engine/calibration.ts#mulcherCalibrationLossPct` (lines 149–153) — grep shows only its own definition/export. `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (lines 1215–1461) wires spray/plant/irrigate/till/mow/bale/tyres but not mulch. `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` description (line 117) advertises the debit.
 
-- Positive: Buying a used unit at 630000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
-- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
-
-## MU-COLD-CAP - No annual cap on cold-exposure condition loss
-
-**Severity:** Medium  
-**Status:** Open
-
-**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
-
-**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
-
-**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
+**Fix.** Add a `mulch`-operation branch in `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` that, when `order.operation === 'mulch' && overdue('mulcher')`, applies `mulcherCalibrationLossPct(true)` to a persisted field outcome — e.g. reduce the residue returned by the mulch effect in `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (mulch branch, lines 2103–2144) and emit a `MULCHER_UNCALIBRATED` notice with `enablingTool: 'calibrate_equipment {kind:"mulcher"}'`. Import the helper from `calibration.ts` (already imported there by machinery-system for other kinds). Do not add a new price constant.
 
 **Regression scenarios.**
+- Positive: an overdue mulcher pass leaves measurably more residue (or a smaller N credit) than a freshly calibrated pass; the persisted field differs and the notice names `calibrate_equipment`.
+- Negative: a freshly calibrated mulcher (`calibrationDays.mulcher = today`) produces exactly the legacy residue/N result; re-committing the same order is a no-op.
 
-- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
-- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
+---
 
-## MU-CAL-CONSUMER - Residue-incorporation calibration debit has no settlement consumer
+## MULCHER-M-02 — Used purchase books NAV ≈59% below its price at acquisition
 
-**Severity:** Medium  
-**Status:** Historical, not re-verified
+**Severity:** Medium. **Status:** Open (source-verified arithmetic). **Stage:** 2/11.
 
-**Claim.** The mulcher calibration consequence records a residue-incorporation debit that no settlement path reads, so an overdue mulcher is priced on paper but not in field outcomes.
+**Claim.** A used mulcher costs 630,000¢ but is minted at condition 58 / 2,000 h with `fullConditionValueCents = purchase_price_cents = 1,200,000¢` and `resaleValueCents = realisticResaleValueCents(...)`. That yields 696,000¢ × (1 − 0.4 hours − 0.1 age) × 0.75 haircut = **261,000¢** ≈ 41% of the price paid. The 369,000¢ gap is real NAV, applied by design but not explained in the `buy_machine` result, so an agent comparing new vs used sees an unexplained NAV cliff. This is prior `MU-USED-NAV`, re-derived.
 
-**Evidence.** Prompt note records MULCHER-M-01 as Medium; calibration runs through `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` and termination through `src/farmbench/engine/intercropping.ts#terminateIntercrop`. Not re-probed.
+**Evidence.** `src/farmbench/tools/registry/machinery.ts#buy_machine` lines 1162–1196; `src/farmbench/engine/machinery.ts#realisticResaleValueCents` (line 580), `#resaleValueAtCondition` (line 506), `USED_MACHINE_SALE_HAIRCUT_PCT=0.25` (line 1897); `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` (lines 122–137); `machineAgeYears(2000)=2` (line 1844).
 
-**Fix.** `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`
+**Fix.** In `src/farmbench/tools/registry/machinery.ts#buy_machine`'s returned `data`, disclose the minted-book gap explicitly — e.g. add `resaleValueCents`, `fullConditionValueCents`, `acquisitionNavHaircutCents = costCents - machine.resaleValueCents` and a `notice`/`explanation` field for used units — so the 261,000¢ book is an observed consequence of buying used rather than a surprise. Optionally set the used `fullConditionValueCents` basis to the used price (630,000¢) instead of the new price if the design intends a smaller cliff; that is a valuation-policy decision and must be mirrored in `appraisalResaleCents` inputs. Do not mint/double-post cash.
 
 **Regression scenarios.**
+- Positive: buying used returns a result that states the 261,000¢ book and the 369,000¢ haircut, and immediate `sell_machine` realizes exactly the published condition/hours basis once.
+- Negative: a new purchase at 1,200,000¢ still books 1,200,000¢ with no haircut field; replaying the same used order does not change cash or NAV twice.
 
-- Positive: An overdue mulcher leaves measurably more residue (or a lower N credit) than a calibrated one, and the difference is visible in the persisted field.
-- Negative: A calibrated mulcher's termination must be unchanged by the fix.
+---
+
+## MULCHER-M-03 — Two cover-termination N authorities; possible double N/residue credit
+
+**Severity:** Medium. **Status:** Open (source-verified). **Stage:** 4/10.
+
+**Claim.** A `terminate_cover` work order on a field that has both a `cover_mix` stand and a live intercrop companion runs `applyCoverTermination` (biomass-scaled N + residue ×0.6) and then `terminateIntercrop` (fixed species N, e.g. clover 55 kg/ha, plus residue ×0.6 again). `plantIntercrop` permits planting a companion into a field that already has a `cover_mix` stand (it only guards an existing un-terminated intercrop), so the double credit is reachable. Separately, the `terminate_intercrop` tool path banks the full fixed species N after only 30 days regardless of standing biomass, contradicting the "cover too immature to yield N" worst-field expectation and disagreeing with the biomass-scaled work-order credit.
+
+**Evidence.** `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` lines 1621–1639; `#applyCoverTermination` lines 1446–1559; `src/farmbench/engine/intercropping.ts#terminateIntercrop` lines 427–475; `#plantIntercrop` lines 157–208; `INTERCROP_MIN_TERMINATION_AGE_DAYS=30` (line 88); `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` lines 1778–1789.
+
+**Fix.** Establish one N-credit authority for cover termination: make `terminateIntercrop` scale `nitrogenKgHa` by standing biomass (reuse `coverCropNitrogenCredit`/`coverMixBiomassKgHa` logic from `crop-operations.ts`) and skip its residue addition when the same field-year already received `applyCoverTermination`'s residue (use the existing `fieldHistory`/`terminatedYearIndex` watermark). In `applyFieldOperationCompletion`, if `applyCoverTermination` already banked a cover credit for the field-year, do not call `terminateIntercrop` for N/residue again — only clear the companion stamp. Keep the 30-day age gate.
+
+**Regression scenarios.**
+- Positive: terminating a sparse 30-day cover banks a small, biomass-proportional N credit; terminating a mature `cover_mix` stand with a companion banks the credit exactly once.
+- Negative: a field with only a companion (no cover stand) still banks its correct species N via the single authority; re-committing the same termination is a no-op and the nutrient-pool invariant holds.
 
 Back to the [pack index](README.md).

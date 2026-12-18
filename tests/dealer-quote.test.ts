@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import { dealerEquipmentRecommendation } from '../src/farmbench/engine/equipment-advice.ts';
+import { accountBalanceCents } from '../src/farmbench/engine/ledger.ts';
 import { AUCTION_RELIST_COST_CENTS } from '../src/farmbench/engine/machinery.ts';
 import { equipmentDealerQuote } from '../src/farmbench/engine/quote.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
@@ -159,10 +160,11 @@ describe('dealer quote wiring in dealer tools', () => {
     expect(dataOf(settled)['ignoredArgs']).toContain('priceCents');
   });
 
-  test('a relist charges the shared fee despite a forged caller fee', () => {
+  test('the failed settlement posts the shared fee and a relist is fee-free despite a forged caller fee', () => {
     const state = baseState();
     const machine = state.machinery.machines[0];
     if (machine === undefined) throw new Error('missing opening machine');
+    const cashBefore = accountBalanceCents(state.ledger, 'cash');
     const listed = invoke('list_machine_auction', state, {
       machineId: machine.machineId,
       reservePriceCents: 999_999_999,
@@ -170,14 +172,28 @@ describe('dealer quote wiring in dealer tools', () => {
     const listing = dataOf(listed)['listing'] as { readonly id: string };
     const failed = invoke('settle_machine_auction', listed.state, {
       listingId: listing.id,
+      relistFeeCents: 1,
     });
     expect(dataOf(failed)['sold']).toBe(false);
+    // The failed sale is the fee authority: the forged caller fee is echoed,
+    // and the published fee is what actually posts.
+    expect(dataOf(failed)['ignoredArgs']).toContain('relistFeeCents');
+    expect(dataOf(failed)['relistFeeCents']).toBe(AUCTION_RELIST_COST_CENTS);
+    expect(dataOf(failed)['relistCostCents']).toBe(AUCTION_RELIST_COST_CENTS);
+    expect(accountBalanceCents(failed.state.ledger, 'cash')).toBe(
+      cashBefore - AUCTION_RELIST_COST_CENTS,
+    );
     const relisted = invoke('relist_machine_auction', failed.state, {
       listingId: listing.id,
       relistFeeCents: 1,
     });
     expect(relisted.code).toBe('OK');
-    expect(dataOf(relisted)['relistFeeCents']).toBe(AUCTION_RELIST_COST_CENTS);
+    // Relisting never charges the fee again, forged or not.
+    expect(dataOf(relisted)['relistFeeCents']).toBe(0);
+    expect(dataOf(relisted)['relistCostCents']).toBe(AUCTION_RELIST_COST_CENTS);
     expect(dataOf(relisted)['ignoredArgs']).toContain('relistFeeCents');
+    expect(accountBalanceCents(relisted.state.ledger, 'cash')).toBe(
+      cashBefore - AUCTION_RELIST_COST_CENTS,
+    );
   });
 });

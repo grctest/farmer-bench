@@ -2,6 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  clockAtTick,
+  PHASES,
+  type Phase,
+} from '../../../src/farmbench/engine/clock.ts';
+import {
   CONTRACTOR_RATE_CEILING_MULTIPLE,
   contractorRate,
 } from '../../../src/farmbench/engine/commercial-helpers.ts';
@@ -42,6 +47,16 @@ import { EXTERNAL_LABOR_GATED_TOOLS } from '../../../src/farmbench/tools/tool-co
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-planting]]
 const catalog = await loadCatalogBundle();
 const SEED = 'contractors-custom-planting';
+
+function clockOn(
+  state: FarmState,
+  day: number,
+  phase: Phase = state.clock.phase,
+) {
+  return clockAtTick(
+    (state.clock.yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase),
+  );
+}
 
 function starter(): FarmState {
   return buildStartingState(catalog);
@@ -101,7 +116,7 @@ function plantBooking(item?: Partial<ScheduledItemState>): ScheduledItemState {
 }
 
 function plantClock(state: FarmState) {
-  return { ...state.clock, day: 50, phase: 'night' as const };
+  return clockOn(state, 50, 'night');
 }
 
 function boundPlantOrder(
@@ -339,7 +354,7 @@ describe('custom-planting contractor readiness', () => {
     expect(mismatched.state.scheduled).toEqual(scheduled);
     const seeded: FarmState = {
       ...base,
-      clock: { ...base.clock, day: 50 },
+      clock: clockOn(base, 50),
       scheduled,
       inventory: [
         ...base.inventory,
@@ -449,7 +464,7 @@ describe('custom-planting contractor readiness', () => {
     expect(contractor.contractorBand).toBeTypeOf('string');
     const alert = domainObservationAlerts({
       ...base,
-      clock: { ...base.clock, day: item.dueDay - 1 },
+      clock: clockOn(base, item.dueDay - 1),
       scheduled: [item],
     }).find((entry) => entry.id === `contractor:plant:${item.id}`);
     expect(alert?.message).toContain('plant_field');

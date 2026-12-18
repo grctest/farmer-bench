@@ -1,31 +1,28 @@
-# Stage 5: Operation, capacity, buffers and refuelling
+# Stage 5 — Operation, capacity, operator and refuelling
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Verdict: Fully functional.** A harvest work order binds a qualified operator and configured combine, queues with an actionable activation path, charges one-hour header switches, and respects integer bushels/idempotency/rollback.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | registered once, provider-visible |
-| Reachable | PASS | availability predicate admits the action |
-| Executed | PASS | handler routes to the engine writer |
-| Effective | PARTIAL | engine variable changes but a dependent read is incomplete |
-| Observable and recoverable | PARTIAL | status and codes exist; some next-step hint missing |
-| Settled and durable | PASS | posting/invariant path present |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed in this audit |
+| Claim | Evidence class | Exact source symbol | Result |
+|---|---|---|---|
+| Harvest order binds qualified operator and configured machine | source-verified | `scheduler/index.ts#createSchedulerSystem`, `#operatorQualifiedForOperation`, `machineCapabilityVerdict` | pass |
+| Queues with actionable activation when busy | source-verified | `registry-work-orders.ts#maybeActivateCropWorkOrder`, `withActivationView` → `activate_work_order`; `activateOperationWorkOrder` (`registry-work-order-activation.ts`) | pass |
+| 6.1 m × 8 kph govern field-capacity plan | source-verified | `registry-work-orders.ts` headerRow 649–689, `planForZoneRequest` 690–707 | pass |
+| `HEADER_SWITCH_HOURS` consumed switching corn ↔ grain header | source-verified | `machinery.ts#HEADER_SWITCH_HOURS`, `checkMachineConfigure` 955–961, activation 1120–1127, configure handler | pass |
+| Integer bushel accounting | source-verified | `harvest.ts#harvestToInventory` `Math.round` + safe-integer checks (843–849); `applyHarvestCompletion` floor | pass |
+| Idempotent completion / rejected order rolls back | source-verified | completion once-keys; `BIN_FULL` requeue with stand intact (`crop-completion-harvest.ts#680–724`); dispatcher atomic call | pass |
+| Fuel reflects load / terrain | source-verified | `machinery.ts#machineFuelBurnL` (1552–1583), `#fuelBurnAgainstReserve` (1493); `machinery-system.ts` burn draw 413–420 | pass |
+| Bin capacity gate on harvest | source-verified | `crop-completion-harvest.ts#695` `storageCapacityAvailable` → `BIN_FULL` with `sell_grain`/`build_structure` | pass |
 
-## Trace
+## Complete trace
 
-`refuel` draws diesel from the 2,000 L yard tank (`YARD_TANK_CAPACITY_L`), keeping a `FUEL_TANK_RESERVE_L` 5 L pickup reserve; `dieselQuoteCentsPerL` applies the catalog diesel base with the 120c/L fallback, active supply shocks and macro coupling, and `fuelDeliveryCostCents` adds 15c/L with 2% at 500 L and 5% at 1,000 L (`src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`; `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`).
+- **Exposed:** `start_work_order`/`harvest_field`, `activate_work_order`, `pause/resume/cancel_work_order`, `get_action_capacity`, `refuel`, `get_elevator_matrix`.
+- **Reachable:** `operatorQualifiedForOperation` certification/fatigue gates; `capacityResourcesForState` derives crew/machine/truck slots from fleet+hands; `DUE_SERVICE`, `MACHINE_NOT_DELIVERED`, `MACHINE_IN_USE` refusals.
+- **Executed:** scheduler dispatch (`createSchedulerSystem` → `runScheduler`) binds and progresses orders; `applyMachineWear`/odometer consume hours; fuel drawn above reserve floor; header switch hours queued as `switchHoursPending`.
+- **Effective:** field plan `areaRateAcH` from header width/speed; completion mints `L-<order.id>` lot with quantity/value; `BIN_FULL` leaves stand and ledger untouched and requeues.
+- **Observable:** `get_work_orders`, `get_action_capacity` (governingConstraint), proposed orders surface as work_order alerts naming enabling tool; `FUEL_RESERVE_LOW` alert.
+- **Settled / durable:** posted fuel/wear ledger entries, once-keyed completion, invariants post-invoke.
+- **Repeatability:** second season reuses same binding/queue path; no runtime probe.
 
-## Entity-specific checks
-
-- Burn is rate x hours with calibration, terrain and fuel-quality uplifts.
-- Litres and cents stay integers/half-even rounded; no caller price reaches settlement.
-- A dry tank stalls the order after consuming everything above the reserve.
-
-## Findings
-
-- No stage-specific finding beyond the pack-wide items in findings-and-fixes.md.
-
-Back to the [pack index](../README.md).
+Findings touching this stage: GH-03 (High — unowned header bindable at activation, see stage 2).

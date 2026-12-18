@@ -27,35 +27,35 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Lender card with base, drawn, available, interest, due day | partial | partial | no | The lender shelf shows advance, receipted grain, covenant day and enforcement (`finance-desk.tsx:239-350`); there is no drawn, available, interest or due-day line, and the "Borrowing base" panel reads generic records instead of the slice (`:1244-1300`; `finance-plan.ts:584-628`). |
-| Collateral drawer of eligible lots with reasons | no | no | no | No eligible-lot list exists; `collateral_id` has no options (`entity-options.ts:171-211`), so the pledge field reads "No collateral records are available yet; type an id." |
-| Pledge one lot, deliberately | partial | partial | no | `pledge_collateral` is in the catalog (`action-catalog.ts:1364-1370`) with `collateral_id`, `loan_id`, `collateral_value_cents` (`action-fields.ts:946-950`); the engine refuses a second pledge and reports `alreadyPledged` (`finance-credit.ts:826-870`). |
-| Lien badge on lots and sale dialogs | no | no | no | Only the lender shelf table prints receipt/payoff/lien cells (`finance-desk.tsx:285-345`); the Storage and Market desks have no lien state. |
-| Pledged lot blocked at every outlet | yes | yes | no | `lienSaleGuard` and `lienSaleStatusForLot` (`lender.ts:846-930`), the spot path (`market-system.ts:1584`), contract delivery (`marketing-contracts.ts:1146-1173`) and perennial blocks (`perennial-blocks.ts:1194`); the refusal text is `language.ts:127-128`, shown only after the attempt. |
-| Release after payoff | partial | partial | no | `release_lien` is in the catalog (`action-catalog.ts:1372-1382`); the shelf offers only `Pay off` when `payoffReady` (`finance-desk.tsx:327-342`) and never a per-lot `Release`. |
-| Payoff preview with principal, interest, NAV | no | no | no | The summary's amount lines cover only borrow, repay, payroll and margin (`action-summary.ts:198-225, 470-488`); no payoff or NAV effect is derived. |
-| Borrow capped at available credit | no | partial | no | The operating-line forms carry a bare `amountCents` (curated for repay at `action-fields.ts:951-953`; borrow derives from the schema); the headroom is not shown beside it and the cap is engine-side (`finance.ts:363-420`). |
-| Stale or duplicated pledge fails closed | partial | partial | no | A stored lot without a live receipt is refused (`finance-credit.ts:812-828`; `lender.ts:161-166`), but receipt freshness is not surfaced before the attempt. |
-| Warehouse receipt filed | partial | partial | no | `record_warehouse_receipt` is a raw tool (`finance-credit.ts:1359-1405`); the Storage desk shows no receipt state for a lot (`storage-desk.tsx:550-760`). |
-| In-dialog receipt for pledge/borrow/payoff/release | partial | partial | no | The generic receipt prints up to four `*Cents` keys (`action-dialog.tsx:883-981`); no next-step offer exists. |
-| AI cockpit financing job view | no | no | partial | The decision trace groups the pledge/borrow calls with their rejections (`decision-trace-panel.tsx:120-278`); no collateral or lien summary. |
+| Lender card with base, drawn, available, interest, due day | partial | partial | no | The lender shelf shows advance, receipted grain, covenant day and enforcement (`src/_astro/src/components/game/finance-desk.tsx:239-350`); there is no drawn, available, interest or due-day line, and the "Borrowing base" panel reads generic records instead of the slice (`src/_astro/src/components/game/finance-desk.tsx:1121`, `:1244-1300`; `src/_astro/src/game/finance-plan.ts:584-628`). |
+| Collateral drawer of eligible lots with reasons | no | no | no | No eligible-lot list exists; `collateral_id` has no options (`src/_astro/src/game/entity-options.ts`), so the pledge field reads no records available and asks for a typed id. |
+| Pledge one lot, deliberately | partial | partial | no | `pledge_collateral` is in the catalog (`src/_astro/src/game/action-catalog.ts:1366-1374`) with `collateral_id`, `loan_id`, `collateral_value_cents` (`src/_astro/src/game/action-fields.ts:973-977`); the engine refuses a second pledge and reports `alreadyPledged` (`src/farmbench/tools/registry/finance-credit.ts:847-885`). |
+| Lien badge on lots and sale dialogs | no | no | no | Only the lender shelf table prints receipt/payoff/lien cells (`src/_astro/src/components/game/finance-desk.tsx:281-345`); the Storage and Market desks have no lien state. |
+| Pledged lot blocked at every outlet | yes | yes | no | `lienSaleGuard` and `lienSaleStatusForLot` (`src/farmbench/engine/lender.ts:842-930`), the spot path (`src/farmbench/engine/market-system.ts:1566`), contract delivery and perennial blocks (`src/farmbench/engine/perennial-blocks.ts:1184`, `:1360`); the refusal text is shown only after the attempt (`src/_astro/src/game/language.ts`). |
+| Release after payoff | partial | partial | no | `release_lien` is in the catalog (`src/_astro/src/game/action-catalog.ts:1374-1382`); the shelf offers only `Pay off` when `payoffReady` (`src/_astro/src/components/game/finance-desk.tsx:327-342`) and never a per-lot `Release`. |
+| Payoff preview with principal, interest, NAV | no | no | no | The generic Review dry-run lists changed sections and settlement keys (`src/_astro/src/components/game/action-dialog.tsx:516-560`), but no payoff or NAV effect is derived; the summary's amount lines cover only borrow, repay, payroll and margin (`src/_astro/src/game/action-summary.ts`). |
+| Borrow capped at available credit | no | partial | no | The operating-line forms carry a bare `amountCents` (`src/_astro/src/game/action-fields.ts:978-980`); the headroom is not shown beside it and the cap is engine-side (`src/farmbench/engine/finance.ts`). |
+| Stale or duplicated pledge fails closed | partial | partial | no | A stored lot without a live receipt is refused (`src/farmbench/tools/registry/finance-credit.ts:812-828`), but receipt freshness is not surfaced before the attempt. |
+| Warehouse receipt filed | partial | partial | no | `record_warehouse_receipt` is a raw tool (`src/farmbench/tools/registry/finance-credit.ts`); the Storage desk shows no receipt state for a lot (`src/_astro/src/components/game/storage-desk.tsx`). |
+| In-dialog receipt for pledge/borrow/payoff/release | partial | partial | no | The shared `ToolReceipt` prints settlement-shaped detail keys and a cash span when the result carries both sides (`src/_astro/src/components/game/action-dialog.tsx:1043-1090`); no next-step offer exists. |
+| AI cockpit financing job view | no | no | partial | The decision trace groups the pledge/borrow calls under their domains (`src/_astro/src/game/decision-trace.ts`); no collateral or lien summary. |
 
 Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic tool form, a flat fact or a raw slice; no = nothing in the dashboard.
 
 ## Gaps
 
-- The lender slice is almost unused: `pledgedLots`, `advanceCents`, `receiptedGrainCents`, `payoffReadyIds` and `releasedLienIds` are projected (`protocol.ts:1721-1737`; `observation.ts:1422-1466`) but only the table and a button read them (`finance-desk.tsx:239-350`).
-- The "Borrowing base" panel derives from record fields (`finance-plan.ts:562-628`), not from `lender.advanceCents`, so it can say "No borrowing base or lien reported" on the same screen that shows an advance in the shelf header.
+- The lender slice is almost unused: `pledgedLots`, `advanceCents`, `receiptedGrainCents`, `payoffReadyIds` and `releasedLienIds` are projected (`src/_elysia/app/src/protocol.ts:1862-1878`; `src/_elysia/app/src/sessions/observation.ts:1628-1660`) but only the table and a button read them (`src/_astro/src/components/game/finance-desk.tsx:239-350`).
+- The "Borrowing base" panel derives from record fields (`src/_astro/src/game/finance-plan.ts:584-628`), not from `lender.advanceCents`, so it can say "No borrowing base or lien reported" on the same screen that shows an advance in the shelf header (`src/_astro/src/components/game/finance-desk.tsx:1121`).
 - Pledging is a blind form: no lot list, no eligible/ineligible distinction, no receipt state, and no preview of the borrowing-base increase or the interest that follows.
-- The lien is invisible until a sale fails: no padlock chip on holdings, no state in the sale wizard, and the refusal arrives as an after-submit code (`language.ts:127-128`) rather than a blocked card with `Pay off` and `View loan`.
-- There is no `Release` action beside a paid-off lot; the shelf's only button is `Pay off` (`finance-desk.tsx:327-342`), even when `payoffReady` is true and the lien is still active.
-- `pay_off_lien` posts the operating principal only and leaves interest and term debt outstanding (`finance-credit.ts:1050-1062`), but the form shows no principal/interest split, no cash-after line and no NAV effect.
-- The borrow field does not show available credit or cap the amount; the engine only enforces the line (`finance.ts:363-380`).
-- Warehouse receipts have no surface at all: a lot cannot be seen as receipt-backed in Holdings, and the receipt tool is buried in the tool index (`finance-credit.ts:1359-1405`).
-- Ineligible collateral reasons (`INELIGIBLE_COLLATERAL`, `UNKNOWN_COLLATERAL`) arrive as post-submit messages (`language.ts:131-134`), not as disabled rows with reasons.
-- The empty state is absent; there is no `No stored grain eligible for a receipt yet` card, only the shelf's one line when a pledge exists.
-- No reminder precedes the operating-line due day: the lender slice has no due day, and nothing in the finance calendar is named for the operating line.
-- NAV changes from a sale or payoff are not attributed: the NAV breakdown is a static panel (`finance-desk.tsx:1436-1470`), with no before/after on the transaction.
+- The lien is invisible until a sale fails: no padlock chip on holdings, no state in the sale wizard, and the refusal arrives as an after-submit code (`src/_astro/src/game/language.ts`) rather than a blocked card with `Pay off` and `View loan`.
+- There is no `Release` action beside a paid-off lot; the shelf's only button is `Pay off` (`src/_astro/src/components/game/finance-desk.tsx:327-342`), even when `payoffReady` is true and the lien is still active.
+- `pay_off_lien` posts the operating principal only and leaves interest and term debt outstanding (`src/farmbench/tools/registry/finance-credit.ts:1039-1046`), but the form shows no principal/interest split, no cash-after line and no NAV effect; the result does return `remainingDebtCents` and `enablingTool: release_lien` (`:1057-1064`), which no surface uses.
+- The borrow field does not show available credit or cap the amount; the engine only enforces the line.
+- Warehouse receipts have no surface at all: a lot cannot be seen as receipt-backed in Holdings, and the receipt tool is buried in the tool index.
+- Ineligible collateral reasons (`INELIGIBLE_COLLATERAL`, `UNKNOWN_COLLATERAL`) arrive as post-submit messages (`src/farmbench/tools/registry/finance-credit.ts:820-840`), not as disabled rows with reasons.
+- The empty state is absent; there is no `No stored grain eligible for a receipt yet` card, only the shelf's one line when a pledge exists (`src/_astro/src/components/game/finance-desk.tsx:281-284`).
+- No reminder precedes the operating-line due day: the lender slice has no due day, and nothing in the finance calendar is named for the operating line (`src/farmbench/engine/observe-alerts.ts`).
+- NAV changes from a sale or payoff are not attributed: the NAV breakdown is a static panel (`src/_astro/src/components/game/finance-desk.tsx:1436-1470`), with no before/after on the transaction.
 
 ## Proposed UX
 
@@ -73,12 +73,12 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 
 ## Data and server needs
 
-- The lender slice already carries the pledged lots, payoff/release ids, borrowing base and receipted grain (`protocol.ts:1712-1737`); add drawn, available, interest and due day to it, and have the Finance desk read the slice everywhere instead of re-deriving from records.
-- Project warehouse receipt state per stored lot into the storage desk (`lender.ts:152-166`; `recordWarehouseReceipt` at `:168-189`).
-- Project per-lot lien status (`pledged`, `payoffReady`, `releaseRequired`, `enablingTool`) from `lienSaleStatusForLot` (`lender.ts:901-930`) into the lot rows and sale views, so the badge and the refusal cannot disagree.
+- The lender slice already carries the pledged lots, payoff/release ids, borrowing base and receipted grain (`src/_elysia/app/src/protocol.ts:1862-1878`); add drawn, available, interest and due day to it, and have the Finance desk read the slice everywhere instead of re-deriving from records.
+- Project warehouse receipt state per stored lot into the storage desk (`src/farmbench/engine/lender.ts:152-189`).
+- Project per-lot lien status (`pledged`, `payoffReady`, `releaseRequired`, `enablingTool`) from `lienSaleStatusForLot` (`src/farmbench/engine/lender.ts:885-930`) into the lot rows and sale views, so the badge and the refusal cannot disagree.
 - Add `record_warehouse_receipt`, `release_lien` and `pay_off_lien` to the curated sale surfaces with a real collateral picker built from pledged and pledgeable ids.
-- Return the payoff split (principal, interest, remaining debt) and the borrowing-base delta from `pay_off_lien` and `pledge_collateral` (`finance-credit.ts:826-870, 1030-1115`).
-- Keep the advance rate, interest, eligibility and NAV treatment in the engine; the UI displays them (`credit.ts:967`; `lender.ts`).
+- Return the payoff split (principal, interest, remaining debt) and the borrowing-base delta from `pay_off_lien` and `pledge_collateral` (`src/farmbench/tools/registry/finance-credit.ts:847-885`, `:1039-1115`).
+- Keep the advance rate, interest, eligibility and NAV treatment in the engine; the UI displays them (`src/farmbench/engine/credit.ts`; `src/farmbench/engine/lender.ts`).
 
 ## Accessibility
 
@@ -86,7 +86,7 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 - The lien state is a padlock icon plus the word `Pledged`, never colour alone; the lot row's accessible name repeats it.
 - Money uses currency, thousands separators and tabular figures; the base delta reads `+$8,400.00`.
 - Tables have headers and a summary row; the drawer rows are buttons with a full accessible name.
-- Confirmation dialogs trap focus, close on Escape and return focus to the triggering row.
+- Confirmation dialogs trap focus, close on Escape and return focus to the triggering row (`src/_astro/src/components/game/action-dialog.tsx:264`).
 - At 360 px the drawer becomes a list with each lot's value on its own line and the dialogs become bottom sheets; amount fields, padlock rows and confirm keep 44 px targets.
 - Reduced motion removes the padlock snap and the base count-up; the final state is shown.
 
@@ -106,6 +106,7 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 - **Paying off without releasing** - prevention: the payoff receipt names the release step and the lot stays badged; recovery: the lot row shows `Release lien` the moment it is payable.
 - **Trust risk: a stale receipt inflating the base** - prevention: the drawer marks a stale receipt and excludes it with the reason; recovery: `Re-inspect storage` refreshes it before the pledge is offered again.
 - **A payoff that leaves the lot locked** - prevention: the preview shows principal and interest and the remaining debt; recovery: the release button appears only when the engine says `payoffReady`.
+- **A disabled pledge row with no reason** - prevention: `no receipt` or `already pledged until day 320` beside the row.
 
 ## Emotional experience and pacing
 

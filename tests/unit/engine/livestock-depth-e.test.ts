@@ -9,10 +9,7 @@ import {
   silageQualityScore,
   stockingDensityAuHa,
 } from '../../../src/farmbench/engine/housing-grazing.ts';
-import {
-  mortalityCheck,
-  updateLivestock,
-} from '../../../src/farmbench/engine/livestock.ts';
+import { updateLivestock } from '../../../src/farmbench/engine/livestock.ts';
 import {
   advanceHerdDisease,
   clearHerdDisease,
@@ -126,20 +123,6 @@ describe('reserve quality, freezing, condition and mortality', () => {
     expect(starved.causes).toContain('water');
   });
 
-  test('mortalityCheck stub is now a real helper', () => {
-    const lost = mortalityCheck({
-      id: 'H-X',
-      speciesId: 'layer',
-      head: 100,
-      feedReserveKg: 0,
-      waterReserveL: 0,
-      healthPct: 35,
-      ageDays: 100,
-      conditionScore: 1.5,
-      reproductionStatus: 'open',
-    });
-    expect(lost).toBeGreaterThan(0);
-  });
   test('frozen water and poor feed cut livestock production in the daily update', () => {
     const group = {
       id: 'H-QUAL',
@@ -516,7 +499,6 @@ expectTypeOf(grazingDaysAvailable).not.toBeAny();
 expectTypeOf(herdQuarantined).not.toBeAny();
 expectTypeOf(inbreedingCoefficient).not.toBeAny();
 expectTypeOf(loadRealismCatalogs).not.toBeAny();
-expectTypeOf(mortalityCheck).not.toBeAny();
 expectTypeOf(overstockingConditionPenalty).not.toBeAny();
 expectTypeOf(overstockingMortalityUplift).not.toBeAny();
 expectTypeOf(processorDeliveryAcceptance).not.toBeAny();

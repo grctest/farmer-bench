@@ -2,6 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  COOP_CALL_PAYABLE_CENTS_PREFIX,
+  COOP_CALL_PAYABLE_PREFIX,
+  COOP_CAPITAL_CALL_KIND,
+} from '../../../src/farmbench/engine/coop-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
@@ -82,6 +87,39 @@ describe('get_upcoming_obligations', () => {
       data.items.reduce((sum, item) => sum + item.amountCents, 0),
     );
     expect(data.horizonDays).toBe(30);
+  });
+
+  test('lists a defaulted co-op call payable from persisted records', () => {
+    const base = buildStartingState(catalog);
+    const callId = 'COOPCALL-LATE-0';
+    const payableCents = 3_500;
+    const state = {
+      ...base,
+      programsState: {
+        applications: [`${COOP_CALL_PAYABLE_PREFIX}${callId}`],
+        funds: { [`${COOP_CALL_PAYABLE_CENTS_PREFIX}${callId}`]: payableCents },
+      },
+    };
+    const result = requireTool('get_upcoming_obligations').invoke(state, {
+      horizonDays: 30,
+    });
+    expect(result.code).toBe('OK');
+    const items = (
+      result.data as {
+        items: readonly {
+          id: string;
+          kind: string;
+          amountCents: number;
+          overdue?: boolean;
+        }[];
+      }
+    ).items;
+    const payable = items.find(
+      (item) => item.id === `coop-call-payable-${callId}`,
+    );
+    expect(payable?.kind).toBe(COOP_CAPITAL_CALL_KIND);
+    expect(payable?.amountCents).toBe(payableCents);
+    expect(payable?.overdue).toBe(true);
   });
 
   test('rejects out-of-range horizons', () => {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { isString } from 'remeda';
 import type { JsonValue } from 'type-fest';
 import type { InboxEntryView } from '@/api/types.ts';
@@ -11,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { toolLabel } from '@/game/tool-labels';
 import { money, shortTime } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Inbox Card]]
@@ -19,6 +20,17 @@ function formatDetail(key: string, value: string | number | boolean): string {
     return money(value);
   }
   return String(value);
+}
+
+function readDismissed(storageKey: string): ReadonlySet<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    const parsed: JsonValue = raw === null ? [] : JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed.filter(isString) : []);
+  } catch {
+    return new Set();
+  }
 }
 
 export function InboxCard({
@@ -31,16 +43,12 @@ export function InboxCard({
   const [expanded, setExpanded] = useState(false);
   const [toolFilter, setToolFilter] = useState('');
   const storageKey = `farmbench:inbox:dismissed:${sessionId}`;
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => {
-    if (typeof window === 'undefined') return new Set();
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      const parsed: JsonValue = raw === null ? [] : JSON.parse(raw);
-      return new Set(Array.isArray(parsed) ? parsed.filter(isString) : []);
-    } catch {
-      return new Set();
-    }
-  });
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() =>
+    readDismissed(storageKey),
+  );
+  useEffect(() => {
+    setDismissed(readDismissed(storageKey));
+  }, [storageKey]);
   const persist = (next: ReadonlySet<string>) => {
     setDismissed(next);
     if (typeof window === 'undefined') return;
@@ -100,7 +108,7 @@ export function InboxCard({
             <option value="">All tools</option>
             {toolNames.map((tool) => (
               <option key={tool} value={tool}>
-                {tool}
+                {toolLabel(tool)}
               </option>
             ))}
           </select>
@@ -114,14 +122,14 @@ export function InboxCard({
             {visible.map((entry) => (
               <li key={entry.id} className="rounded border p-2 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge variant="secondary">{entry.tool}</Badge>
+                  <Badge variant="secondary">{toolLabel(entry.tool)}</Badge>
                   <Badge variant="outline">{entry.code}</Badge>
                   <span className="ml-auto text-muted-foreground">
                     {shortTime(entry.at)}
                   </span>
                   <button
                     type="button"
-                    aria-label={`Dismiss ${entry.tool} message`}
+                    aria-label={`Dismiss ${toolLabel(entry.tool)} message`}
                     onClick={() => dismiss(entry.id)}
                     className="rounded px-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                   >

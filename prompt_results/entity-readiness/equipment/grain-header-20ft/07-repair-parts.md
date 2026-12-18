@@ -1,30 +1,26 @@
-# Stage 7: Repair and parts
+# Stage 7 — Repair and parts
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Verdict: Fully functional.** `repair_machine` is a live path for any fleet machine, including the combine-mounted header; it restores condition, clears grounding after real downtime, debits parts + labour once, and fails a second claim safely.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | registered once, provider-visible |
-| Reachable | PASS | availability predicate admits the action |
-| Executed | PASS | handler routes to the engine writer |
-| Effective | PARTIAL | engine variable changes but a dependent read is incomplete |
-| Observable and recoverable | PARTIAL | status and codes exist; some next-step hint missing |
-| Settled and durable | PASS | posting/invariant path present |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed in this audit |
+| Claim | Evidence class | Exact source symbol | Result |
+|---|---|---|---|
+| `repairDowntimeDays` computed from persisted damage/gain | source-verified | `machinery.ts#repairDowntimeDays` (1011–1039), `#machineRepairQuote` (1129–1172); used in repair handler 309–321 | pass |
+| `repairToolEntries#repair_machine` exposes a live path (not only a structure helper) | source-verified | `tools/registry/machinery-repair.ts#repairToolEntries` order 46 `name:'repair_machine'`; `repairStructureToolEntries` is a separate filter (742–744) | pass — resolves prompt question |
+| Parts and labour debited through ledger exactly once | source-verified | repair handler 322–334 once-key check, 415–448 `postOnceKeyedLedgerEntry`, `repairs` debit = `partsCents + labourCents` | pass |
+| Broken header can reach repair; repair observable | source-verified | repair accepts any `machineId` in `machinery.machines`; `REPAIR_ALREADY_PENDING`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH`, `OPERATOR_EXHAUSTED` codes; `get_machine_status` publishes `readyTick`, `repairTimeDays` | pass |
+| Second claim in same tick fails safely (no minted condition) | source-verified | `REPAIR_ALREADY_PENDING` (128–137), `ALREADY_SETTLED` (328–334, 442–447) | pass |
+| Repair clears `outOfService` after ready tick | source-verified | `machinery-system.ts` Night pass clears downtime; `readyTickAfterDays` (machinery.ts#1195) | pass |
 
-## Trace
+## Complete trace
 
-`repair_machine` quotes through `repairQuoteCents` and exposes `repairNetNavCents`; `repairDowntimeDays` is 2 days for <=20 condition gain and 4 otherwise, plus `repairPartsDelayDays` (0 in stock / 5 peak / 2 otherwise), -1 express, -1 yard, floored at 1 (`src/farmbench/engine/machinery.ts#repairDowntimeDays`). Express is `REPAIR_EXPRESS_MULTIPLIER` 1.5x; yard repair costs half and needs a stocked part plus a 0.5-skill hand for 4 crew-hours (`src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`).
+- **Exposed:** `repair_machine` (order 46), `repair_structure` (46.5), `manage_shop` (`orderParts`/`openRepairJob`/`completeRepairJob`).
+- **Reachable:** any machine in `machinery.machines` including a grounded/downed header; yard vendor requires a stocked `spare-parts` lot and a skilled, rested hand (`PARTS_UNAVAILABLE`, `INSUFFICIENT_SKILL`, `OPERATOR_EXHAUSTED`).
+- **Executed:** handler computes one `machineRepairQuote` record (parts, labour, days, resumeWorkOrderIds), sets `outOfService: true` + `readyTick`, consumes one spare-parts unit for yard repair, posts one balanced ledger entry with once-key, and rewrites `repairResumeWorkOrderIds` so stale lists cannot resume un-paused orders.
+- **Effective:** `repairMachine` + `withRecomputedResale` restore condition/resale from the stable full-condition basis; `assertStateInvariants` on `nextState` (463).
+- **Observable:** quote lines with `chargedQuoteBasis: current_resale` and `publishedQuoteBasis: full_condition`, `valueGainCents`, `netNavCents`, `downtimeDays`.
+- **Settled / durable:** one ledger entry; `lastRepairKey`/`lastRepairTick` seam; resume list persisted.
+- **Economical:** repair cost from NAV-consistent quote; no runtime probe.
 
-## Entity-specific checks
-
-- NAV debits the true cost once and the machine resumes paused orders recorded on the repair job (`repairResumeWorkOrderIds`).
-- Parts lead times are disclosed rather than silently absorbed.
-
-## Findings
-
-- No stage-specific finding beyond the pack-wide items in findings-and-fixes.md.
-
-Back to the [pack index](../README.md).
+Findings touching this stage: none open.

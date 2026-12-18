@@ -5,6 +5,7 @@ import {
   dailyMilkKg,
   dryOffEconomics,
   rebreedingStatus,
+  shouldDryOff,
 } from '../../engine/dairy-operations.ts';
 import { recordHealthTaskOutcome } from '../../engine/herd-health-programme.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
@@ -58,6 +59,7 @@ import {
   ROUTINE_PROCEDURES,
   routineOperatorSkill,
 } from '../../engine/routine-husbandry.ts';
+import { detachCatalogReferences } from '../../engine/state/catalog-reference.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
@@ -128,7 +130,7 @@ function dryOffLivestock(
     };
   }
   const daysInMilk = herd.lactationDay ?? 0;
-  if (daysInMilk >= 305) {
+  if (shouldDryOff(daysInMilk)) {
     return {
       state,
       code: 'VALIDATION_ERROR',
@@ -424,12 +426,14 @@ function breedLivestock(
   let finance = state.finance;
   const seedValue =
     typeof context?.seed === 'string' ? context.seed : 'farmbench';
-  const tMaxC = weatherForRunDay({
+  const runWeather = weatherForRunDay({
     seed: seedValue,
     climate: state.climate,
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
-  }).tMaxC;
+  });
+  const tMaxC = runWeather.tMaxC;
+  const rhPct = runWeather.relativeHumidityPct;
   if (method === 'ai') {
     const semenSku = stringArg(input, 'semenSku') || 'standard';
     const heatDetection = stringArg(input, 'heatDetection') || 'observed';
@@ -438,6 +442,7 @@ function breedLivestock(
       heatDetection,
       nitrogenTankLevelPct: tankLevel,
       tMaxC,
+      rhPct,
     });
     const feeCents =
       SEMEN_FEES_CENTS[conception.semenSku] ?? SEMEN_FEES_CENTS.standard;
@@ -529,6 +534,7 @@ function breedLivestock(
       heatDetection: 'none',
       nitrogenTankLevelPct: 100,
       tMaxC,
+      rhPct,
     });
     const draw = uniform(
       seedValue,
@@ -609,7 +615,9 @@ function breedLivestock(
         }) as object),
   };
   // A catalog sire is banked in the genetics ledger so calving can resolve its
-  // EPDs by `sireId` and shift newborn weight from the published frame.
+  // EPDs by `sireId` and shift newborn weight from the published frame. The
+  // ledger keeps plain EPD values, never catalog identity: detach the catalog
+  // leaves here so the commit guard accepts self-contained numbers.
   const catalogSire = context?.catalog?.genetics?.reference_animals.find(
     (candidate) =>
       candidate.id === sireId &&
@@ -624,7 +632,7 @@ function breedLivestock(
           herdId: herd.id,
           speciesId: herd.speciesId,
           role: 'sire',
-          epds: catalogSire.epds,
+          epds: detachCatalogReferences(catalogSire.epds, context?.catalog),
           status: 'active',
         });
   return {
@@ -1596,4 +1604,5 @@ const HUSBANDRY_ACTION_HANDLERS: Readonly<
   tag_id: routineProcedureHusbandry,
   hoof_trim: routineProcedureHusbandry,
   dental: routineProcedureHusbandry,
+  pen_cleaning: routineProcedureHusbandry,
 };

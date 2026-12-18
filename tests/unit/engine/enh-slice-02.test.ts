@@ -19,6 +19,10 @@ import {
 } from '../../../src/farmbench/engine/scenario.ts';
 import { createSoil } from '../../../src/farmbench/engine/soil.ts';
 import {
+  createGridRef,
+  gridGeometryFor,
+} from '../../../src/farmbench/engine/spatial/grid.ts';
+import {
   applyGridTickToState,
   createGridWorld,
   ensureFieldGrid,
@@ -28,10 +32,6 @@ import {
   resetGridTickStore,
   zoneStripsForField,
 } from '../../../src/farmbench/engine/spatial/grid-tick.ts';
-import {
-  createGridRef,
-  gridGeometryFor,
-} from '../../../src/farmbench/engine/spatial/grid.ts';
 import {
   allocFieldGrid,
   gridMemoryBytes,
@@ -281,7 +281,7 @@ describe('zone strips', () => {
 });
 
 describe('roll-up invalidation follows writes', () => {
-  test('a Night close or clean tick keeps the version; a dirty tick bumps', () => {
+  test('a Night close bumps like any writing tick; a clean tick keeps it', () => {
     const state = realismState('F-RC');
     const world = createGridWorld();
     const cache = world.rollupCache;
@@ -313,15 +313,16 @@ describe('roll-up invalidation follows writes', () => {
 
     applyGridTickToState(state, SEED, morning, { world });
     expect(cache.version).toBe(1);
+    // Night now runs the fourth kernel slice, so it writes like any phase.
     applyGridTickToState(state, SEED, night, { world });
-    expect(cache.version).toBe(1);
+    expect(cache.version).toBe(2);
     applyGridTickToState(state, SEED, morning, { world });
-    expect(cache.version).toBe(1);
+    expect(cache.version).toBe(2);
     const entry = gridEntryFor(SEED, 'F-RC', world);
     if (entry === undefined) throw new Error('grid never allocated');
     entry.dirty.markAll();
     applyGridTickToState(state, SEED, morning, { world });
-    expect(cache.version).toBe(2);
+    expect(cache.version).toBe(3);
   });
 });
 

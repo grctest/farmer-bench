@@ -1,146 +1,139 @@
 # Frost protection, winterisation and burst pipe - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/water-05-frost-and-winterisation.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/water-05-frost-and-winterisation.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Water & Energy desk shows tonight's low, a freeze-risk badge, the day-280 winterisation deadline, an overdue count, per-field rows, a checklist with a progress gauge, the repair-window line and a burst banner with a repair action, and frost protection is a real priced tool with a four-arm nightly cap and a Night result notice; but there is no at-risk field list, no protection dialog or capacity meter, no morning frost report, no pre-deadline countdown, no line-level winterisation and no frost history.
+**Partially supported — leaning toward the hazard's *data*, not its *decision*.** The Water desk has a "Frost watch & winterisation" card with tonight's low, a `freeze risk` badge, a "Winterise by day N" stamp, per-system status and days-left, a winterisation checklist with a progress gauge, a burst repair estimate and a repair-window countdown (`src/_astro/src/components/game/water-desk.tsx:1160-1279`). `winterisation()` and `winterisationChecklist()` project the state honestly (`src/_astro/src/game/water-plan.ts:407-489,648-757`). But there is no frost-decision surface: no at-risk field list with crop/stage/hardiness, no protection dialog with per-field checkboxes and a nightly capacity meter, no morning frost report reconciling protected vs hit, no "Harvest early" action in the flow, and the burst banner shows a cost and countdown but no one-click repair from a named line with the blocked field. The player is warned about the cold; they are not given the choices the prompt asks for.
 
 ## What the prompt asks for
 
-- Make frost a forecast-and-decision loop: tonight's low, crops at risk, expected stand loss and the priced protection.
-- Make winterisation a dated obligation: day 280, per-line status, cost, crew and the consequence of missing it.
-- Make a burst pipe a visible emergency with cost, window and a repair path.
-- Keep hazards recoverable: every warning names what happened, what it blocks and what to do next.
-- Teach that protection has a nightly limit, so fields must be prioritised.
-- Provide a frost watch card, a protection dialog, a morning report, a winterisation panel, a burst banner, history and an empty state.
-- Bound the protection selection by tonight's arms capacity and show `selected of available`.
-- Pick lines by human name, never a line id.
-- Preview cost, fields covered, expected loss reduced and capacity left; receipt after.
-- Warn on frost forecast, tender crop in a risky stage, winterisation due in 14/7/2 days, burst active and repair window closing.
-- Never hide the nightly protection limit or that missed winterisation raises burst risk.
-- Recover from no cash, capacity used, overdue winterisation, active burst and a closed repair window, recording skipped actions.
+- Make frost a forecast-and-decision loop: tonight's low, crops at risk, expected stand loss and priced protection.
+- Make winterisation a dated obligation: deadline day 280, status per line, cost, crew and consequence if missed.
+- Make a burst pipe a visible emergency with a cost, a window and a repair path.
+- Keep every hazard recoverable: each warning names what happened, what it blocks and what to do next.
+- Teach that protection has a hard capacity per night, so the player must prioritise fields.
+- Guided Farm Frost watch card, Water card countdown, burst banner, journal and inbox.
+- Manual `More Tools → Water` tools and field-card `Protect from frost` / `Harvest early`.
+- AI cockpit "Cold season" job view showing the forecast, protected/skipped fields and cents spent.
+- Protection dialog as a bounded checkbox list capped by nightly arms, with a capacity meter; winterisation lines named by human labels, not ids.
+- Deal line on confirm and in-dialog receipts for protection and winterisation.
+- Accessibility: keyboard Frost → dialog → checkboxes → confirm, text risk bands, °C with "below freezing", units, reduced motion, tooltips, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
-Legend: yes = the surface does the player-facing job today; partial = something adjacent exists but the job is not done; no = nothing in the dashboard does it.
+Legend: **yes** = end to end; **partial** = a projection or form exists but the decision-critical piece is missing; **no** = absent.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Frost forecast and risk tonight | partial | partial | no | Tonight's minimum, `freeze risk` badge and forecast minimum (`water-desk.tsx:1159-1174`) from the infrastructure winterisation slice (`observe-views.ts:2951-2972`); no fields-at-risk list |
-| Priced protection with a nightly cap | partial | partial | no | `manage_water_ops` action `frost` arms a night (`registry/water-operations.ts:89-...`, `:106-...`); cost 18,000¢ (`water-rights.ts:1320`), cap 4 (`water-operations.ts:76`), eligibility gates tender crop plus forecast (`water-rights.ts:1346-1362`) |
-| Capacity meter before spending | no | no | no | The cap is only enforced inside the invocation (`water-operations.ts:388-399`) and echoed in the receipt data (`:427-434`); no surface shows `selected of available` |
-| Protection outcome report | partial | partial | no | Night posts a `FROST_PROTECTION_RESULT` notice with the survival factor (`water-operations.ts:467-482`), visible in the notices tab (`journal-panel.tsx:149-160`); no per-field morning report |
-| Harvest-early alternative | partial | partial | no | Generic `harvest_field` with its normal maturity gates; no frost-specific `Harvest early` action with a maturity warning on the frost card |
-| Winterisation deadline and status | partial | partial | no | Deadline day, overdue count, per-field rows and checklist (`water-desk.tsx:1156-1277`, `observe-views.ts:2951-2972`); deadline is day 280 (`water-rights.ts:951`) |
-| Pre-deadline countdown | no | no | no | The alert fires only after the deadline (`observe-alerts.ts:1276-1294`); no 14/7/2-day bands on the card |
-| Line-level winterisation | no | partial | no | `winterise_irrigation` is per field (`field-work.ts:489-500`, `registry-work-orders.ts:2277-2340`); the engine tracks a field stamp, not lines (`water-rights.ts:1169-1191`) |
-| `Winterise all` with cost | no | no | no | No bulk action; the fee is 6,000¢ per field (`water-rights.ts:962`) and appears only in the tool result |
-| Burst visible with window and repair | partial | partial | no | Banner names the record and offers the action (`water-desk.tsx:606-622`); days left only if a field record publishes it (`:1263-1274`, `water-plan.ts:698-754`); 21-day window and 65,000¢ bill are engine constants (`water-rights.ts:965-968`) |
-| History | no | no | no | No frost, winterisation or burst history card |
-| Empty state | partial | partial | no | "No frost or winterisation rows reported" (`water-desk.tsx:1182-1185`), not "Nothing at risk tonight" |
-| Recorded skipped action | no | no | no | Skipping protection or accepting risk is not written anywhere on the desk |
+| Tonight's low + freeze risk band | partial | yes | no | Tonight °C, forecast °C, `freeze risk` badge (`water-desk.tsx:1162-1170`) |
+| At-risk fields with crop, stage, hardiness | no | no | no | No tender-crop list in the card (`water-desk.tsx:1184-1213`) |
+| Protection dialog with per-field checkboxes + cost | no | no | no | No protection wizard; generic water tools only |
+| Nightly capacity meter ("N of M arms") | no | no | no | No capacity projection in `water-plan.ts` |
+| Expected stand-loss reduction labelled "expected" | no | no | no | No risk-reduction figure surfaced |
+| Morning frost report (protected/untouched/hit) | no | no | no | No report projection or journal receipt |
+| Winterisation deadline + days left | partial | yes | no | "Winterise by day N" and due/days-left rows (`water-desk.tsx:1171-1181,1201-1209`) |
+| Per-line winterisation checklist, human-named | partial | partial | no | Checklist rows render `row.id` in mono + titled item (`water-desk.tsx:1246-1262`); lines named by id, not "yard hydrant"/"pivot 1" |
+| `Winterise all` with cost shown before confirm | no | partial | no | Generic `winterise_irrigation` action; no explicit confirm block |
+| Burst banner with blocked field + repair cost + countdown | partial | partial | no | Burst repair estimate + repair-window days (`water-desk.tsx:1215-1219,1265-1276`); burst action button (`:525-527,608-620`) |
+| Repair from the banner in one press | partial | partial | no | Burst action opens generic form (`water-desk.tsx:614-620`), not a named-line repair dialog |
+| Frost/burst results in journal and inbox | no | partial | no | No dedicated receipt at the desk |
+| Empty state "Nothing at risk tonight" | no | no | no | Card shows "No frost or winterisation rows reported" (`water-desk.tsx:1184-1187`) |
 
 ## Gaps
 
-- The frost card is a status block, not a decision: no per-field crop, stage or hardiness, no checkboxes, no expected loss reduction, no capacity meter (`water-desk.tsx:1156-1277`). Hardiness exists in `FROST_CROP_HARDINESS_C` (`water-rights.ts:1193-1212`) but is not projected.
-- Arming happens through a raw specialist form (`manage_water_ops` with `action: frost`, `fieldId`, optional `targetDay` / `forecastMinC`) with no list of eligible fields and no price on the button (`registry/water-operations.ts:89-...`).
-- The morning outcome is a notice line `Frost protection on F-3: survival 0.70` (`water-operations.ts:480`), not a report comparing protected, untouched and hit fields; `frostGuardSurvivalFactor` is persisted but not projected (`water-operations.ts:38-52`, `observe-views.ts` has no field for it).
-- No frost watch in the Weather group; the only entry is the Water & Energy desk, and the freeze badge is a single farm-wide chip (`water-desk.tsx:1163-1165`).
-- Winterisation has no countdown bands; the first warning is the post-deadline alert (`observe-alerts.ts:1286-1294`), and the checklist is a heuristic over field record keys rather than named lines (`water-plan.ts:662-754`).
-- `Winterise all` does not exist; the 6,000¢ fee and the crew cost are hidden until after the call (`registry-work-orders.ts:2340-2370`).
-- The burst banner depends on a record carrying burst text (`water-plan.ts:418-486`); `burstUntilDay` is a field stamp not projected to the desk, and the blocked field is not named.
-- No `Harvest early` entry point on the frost card, and no history of last season's frost events, winterisation date or repairs.
-- The repair-window countdown is displayed only when a record happens to carry it; the engine's `burstUntilDay` is the authority (`water-rights.ts:1065-1073`).
-- The protection cost and expected survival are not shown before confirmation; `frostProtectionOutcome` returns 0.7 or 0.85 survival depending on the forecast (`water-rights.ts:1365-1378`).
+- **The forecast never becomes a decision.** The card shows a temperature and a badge (`water-desk.tsx:1162-1170`) but no field list, no hardiness, no "protect or accept risk" control. The player cannot act on the warning in Guided Farm.
+- **No capacity constraint is modelled in the UI.** The prompt's "you can protect N of M fields tonight" has no counterpart in `water-plan.ts`; there is no `protectedFields` or `armsUsed` projection, so the central teaching point (prioritise) cannot be shown.
+- **Winterisation lines are ids.** The checklist renders `row.id` in mono (`water-desk.tsx:1252`) where the prompt requires "yard hydrant", "pivot 1", "field line 3". The checklist projection (`water-plan.ts:648-757`) reads `item` but the display privileges the id.
+- **Burst is a cost line, not an emergency with a repair path from the affected field.** The card shows a repair estimate and window (`water-desk.tsx:1215-1219,1265-1276`) but not the line served, the blocked field, or a "Repair now" dialog that names them. `winterisation()` stores a `burstId` (`water-plan.ts:424-468`) but the card does not pair it with a human field name.
+- **No morning report.** `winterisationChecklist` tracks done/not-done (`water-plan.ts:700-757`), not protected/hit with stand assessment, so the prompt's reconciliation of "expected loss" against outcome is impossible.
+- **No in-dialog receipt.** Winterisation and protection end in generic action forms, not the shared receipt stage (`game-flows.tsx:216,295`).
+- **Raw tool names appear as next steps.** The water service card can print `next step ${row.enablingTool}` (`water-desk.tsx:1618-1620`); the frost card should never do this.
+- **No "Harvest early" alternative.** The action catalog has harvest verbs but none is offered from the frost card as the documented alternative to protection.
 
 ## Proposed UX
 
-- **Frost watch card** in the Weather group when a cold night is forecast: `Tonight 1 °C · 5 h below freezing · 2 tender fields at risk`, a short list `Field 2 · corn · flowering · tender · risk high`, and a `Protect…` button. Fields are sorted by risk and then value.
-- **Protection dialog**: one checkbox per at-risk field with crop, stage, hardiness word and cost; a capacity meter `2 of 4 arms selected`; a summary `Protect 2 fields · 36,000¢ · expected stand loss cut about 35%`; the confirm button repeats the deal `Protect 2 fields - 36,000¢ - 2 of 4 arms left after`. Fields beyond capacity keep a labelled checkbox with their reason (`no arms left tonight`).
-- **Morning frost report** as a journal entry and a card: per field `protected` / `untouched` / `hit`, the stand assessment, the survival factor, and the cash total; it stays until dismissed and reconciles the expected reduction against what happened.
-- **Winterisation panel**: a deadline strip `Day 280 · 34 days left` amber at 14, orange at 7, red at 2; per-field rows with status and cost; `Winterise all (4 fields · 24,000¢)` as one explicit confirm; a receipt with date and cost and the deadline badge flipping to `done`.
-- **Burst banner**: `Burst on Field 3's line · irrigation blocked · 65,000¢ repair · 17 days left` with `Repair now`, and a closed-window variant `Out until spring` listing the affected fields and `Irrigate elsewhere`.
-- **History** block: last season's frost nights, protected fields, winterisation date and burst repairs, one line each.
-- Primary flow: cold front appears → Frost watch → `Protect…` → select within capacity → confirm with the deal → morning report → winterisation checklist → burst banner if missed.
+- **Frost watch card** (Guided Farm): tonight's low with a "below freezing" label, hours below freezing, and a list of at-risk fields with crop, stage and `tender`/`hardy` chip. Each row carries a protection checkbox with its cost and an expected stand-loss band labelled `expected`. Keep the existing free-risk badge (`water-desk.tsx:1165-1167`) but give it a cause line.
+- **Protection dialog** built on `ChoreWizard` (`game-flows.tsx:216-295`): bounded checkbox list of at-risk fields, cost each, total, expected loss reduction, and a capacity meter showing "you can protect N of M fields tonight" with disabled rows labelled "no arms left tonight" / "no crew on the night shift". Confirm button states the deal: "Protect 2 fields — 36,000¢ — 0 of 2 arms left." End on a receipt stage with fields protected, cost each, capacity left and `Do another`/`Done`.
+- **Morning frost report** in the journal/inbox: per field `protected`, `untouched` or `hit`, stand assessment and cash total, with a "why" expander that compares what was promised with what happened — temporal juice (`juice-theory.md` §7). A hit field is never reported as protected.
+- **Winterisation panel:** deadline day 280 with a countdown that warns at 14/7/2 days, a progress bar of lines done, per-line rows named by human labels, and one explicit `Winterise all` confirm showing the posted cost against the burst-repair quote it avoids. End on a receipt with date, lines and cost.
+- **Burst banner:** line, field served, "irrigation blocked", repair cost and "17 days left", with `Repair now` opening a named-line repair dialog that restores flow and leaves a receipt. Reuse `SaleGateBanner`'s pattern of block + remedy button (`sale-gate-banner.tsx:70-132`) for the block language.
+- **Empty state:** "Nothing at risk tonight. The next cold front is in the forecast." Replace the current generic "No frost or winterisation rows reported" (`water-desk.tsx:1184-1187`).
+- **Per mode:** Guided Farm gets the scripted first frost night (one field, fixed low cost); Manual keeps the water tools and a full winterisation checklist; the AI cockpit shows the forecast it saw, fields protected or skipped, cents spent and a plain reason, with tool labels from `humanizeTool` (`decision-trace-panel.tsx:48-50`), no celebration.
 
 ## Data and server needs
 
-- Project `atRiskFields` with crop, stage, hardiness, risk band and expected survival from the frost forecast and `FROST_CROP_HARDINESS_C` (`water-rights.ts:1193-1212`).
-- Publish pending frost arms and capacity per night from `waterOpsFor(state).frostArms` (`water-operations.ts:150-158`, `:380-400`), plus the 18,000¢ price.
-- Project the resolved guard (`frostGuardOrdinal`, `frostGuardSurvivalFactor`) and the notice outcome so the morning report can reconcile per field (`water-operations.ts:495-510`).
-- Add `burstUntilDay`, `repairWindowDaysLeft` and the blocked field to the infrastructure desk projection (`observe-views.ts:2951-2972`).
-- Emit winterisation countdown deadlines at day 280 − 14 / − 7 / − 2 into named deadlines (`observe-alerts.ts:576-790`).
-- Expose a `winterise_all` batch or let the plan tray queue one call per field with a combined total.
+- Publish `atRiskFields[]` on the weather/water slice with `crop`, `stage`, `hardiness`, `expectedStandLossPct` and `protectionCostCents`, plus `armsCapacity` and `armsUsed` so the dialog can cap and explain selection.
+- Publish a per-line winterisation list with human labels (`yard hydrant`, `pivot 1`, `field line 3`), cost, status and deadline; keep ids only in hover text/titles.
+- Publish `burstLineLabel`, `blockedFieldLabel`, `repairCostCents` and `repairWindowDaysLeft` together; pair `burstId` (`water-plan.ts:468`) with a human field name server-side.
+- Publish a morning report with per-field outcome and stand assessment; never let the client infer "protected" from a cost line.
+- Return receipts from protection, winterisation and repair (fields/lines, cost, day, resulting state) into the inbox/journal. Privacy: none — this is farm operations; keep AI model reasoning out of the player report.
 
 ## Accessibility
 
-- Keyboard path: Weather or Water & Energy card → frost dialog → field checkboxes → capacity text → Confirm; Escape returns focus to the Frost watch card (`action-dialog.tsx:137`, `:215-228`).
-- Risk bands use words and icons as well as colour; temperatures carry `°C` and a `below freezing` label.
-- Costs carry units and tabular figures; checkboxes and `Repair now` keep 44 px targets at 360 px.
-- Reduced motion: no frost animation; the morning report is a list (`juice.ts:14-21`).
-- Tooltips explain `tender crop`, `stand failure` and `winterise`.
-- The capacity meter is text (`2 of 4 arms selected`), not a colour-only bar.
+- Keyboard path: Weather card → frost dialog → each field checkbox → capacity meter text → Confirm; Escape closes the dialog and returns focus to the Frost watch card (`action-dialog.tsx:166,264`).
+- Risk bands use words and icons as well as colour; temperatures are `°C` with a "below freezing" label; all costs carry units and tabular figures (`format.ts`).
+- Reduced motion: no frost animation; the morning report appears as a list (`global.css:216-218,263-264`). Tooltips explain "tender crop", "stand failure" and "winterise" (reuse `glossary.ts`).
+- At 360 px the protection dialog and winterisation panel stack into one column with no horizontal overflow; checkboxes and `Repair now` keep 44 px targets; axe-clean with the frost dialog and burst banner open; a disabled checkbox states its reason in text.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a cold night can kill a tender crop, and irrigation lines hold water that freezes.
-- **Likely misconception:** paying for frost protection saves the whole stand. Protection only cuts risk, only covers fields within tonight's arms capacity, and the morning report must show protected versus hit.
-- **First success:** protect one scripted field on the tutorial frost night and read the morning report showing the stand saved and the cash spent.
-- **Teaching order:** tonight's forecast and risk band → protecting within capacity → harvesting early → winterisation by day 280 → the burst repair window.
-- **Safe practice:** the scripted first frost night uses one field and a fixed low cost.
+- **Prerequisites:** the student understands a cold night can kill a tender crop and that irrigation lines hold water that freezes.
+- **Likely misconception:** paying for protection saves the whole stand. Protection only cuts risk, only covers fields within tonight's arms capacity, and the morning report must show protected versus hit.
+- **First success:** protect one scripted field on the tutorial frost night and read the morning report showing the stand saved and cash spent.
+- **Teaching order:** forecast and risk band → protecting within capacity → harvest early as alternative → winterisation by day 280 → the burst repair window.
+- **Safe practice:** the first frost night uses one field and a fixed low cost, so an early mistake costs little; the capacity meter teaches prioritisation before real stakes.
 
 ## Usability risks
 
-- **Spending on protection without seeing capacity** - prevention: the dialog shows `N of M arms` with cost each; recovery: selection can change before confirm and nothing is charged until confirmed.
-- **Treating the risk band as a guarantee** - prevention: bands are labelled with expected loss, not certainty; recovery: the morning report compares protected and hit fields against what was promised.
-- **Missing the winterisation deadline** - prevention: countdown bands at 14, 7 and 2 days; recovery: winterise late with the raised burst risk shown, not hidden.
-- **Ignoring a burst banner** - prevention: the banner names the field, the block and the days left; recovery: repair from the banner and see flow restored.
-- **A checkbox disabled with no visible reason** - prevention: a field outside capacity keeps its label and states why; recovery: the capacity meter and `Protect a higher-value field instead`.
-- **The expected loss reduction dressed as a promise** - prevention: the figure is labelled `expected` and the report reconciles it field by field, naming any field where it was not met.
+- **Spending on protection without seeing capacity** - prevention: capacity meter with cost each; recovery: change selection before confirm, nothing charged until confirmed.
+- **Treating the risk band as a guarantee** - prevention: bands labelled with expected loss, not certainty; recovery: morning report compares protected and hit against what was promised.
+- **Missing the winterisation deadline** - prevention: countdown warnings at 14/7/2 days; recovery: winterise late with the raised burst risk shown, not hidden.
+- **Ignoring a burst banner** - prevention: banner names the line, blocked field and days left; recovery: repair from the banner and see flow restored.
+- **A field checkbox disabled with no visible reason** - prevention: a field outside capacity or without arms keeps its labelled checkbox and says why ("no arms left tonight", "no crew on the night shift"); recovery: `Protect a higher-value field instead` hint.
+- **Expected loss dressed as a promise** - prevention: label "expected" and reconcile field by field in the report; recovery: name any field where the promise was not met.
+- **Repair button disabled by lack of crew** - prevention: state the reason and hours on the button face, with `Schedule a crew` beside it; recovery: the fix opens the crew panel with focus returned.
 
 ## Emotional experience and pacing
 
-- **Before:** alert tension when a cold front appears.
-- **During:** a constrained, deliberate choice - spending cash to protect the most valuable fields with limited arms.
-- **After:** relief or honest disappointment at the morning report, and closure when winterisation is done.
-- **Peak and ending:** the protection confirm is the peak; the morning report and the winterisation receipt are the endings. Remove any feeling that a burst repair is a random punishment by linking it to the missed deadline.
+- **Before:** alert tension when a cold front appears in the forecast.
+- **During:** a constrained, deliberate choice — spending cash to protect the most valuable fields with limited arms.
+- **After:** relief or honest disappointment on the morning report, and closure when winterisation is done.
+- **Peak and ending:** the protection confirm is the peak; the morning report and winterisation receipt are the endings. Remove any feeling that a burst repair is a random punishment.
 
 ## Juice and feedback moments
 
-- **Protection confirm** (level 2): the arms sweep over the selected fields and the capacity meter drains; reduced motion: instant protected chips; sound: low pump hum, opt-in.
-- **Morning frost report** (level 2): each field ticks protected, untouched or hit with the stand number settling; reduced motion: final list with values; sound: none.
-- **Winterisation receipt** (level 1): the deadline badge flips from due to done and the progress bar completes; reduced motion: same; sound: none.
-- **Burst repair** (level 2): the banner collapses and the blocked field chip clears; reduced motion: instant; sound: none.
+- **Protection confirm** (level 2): arms sweep over selected fields, capacity meter drains; reduced motion: instant field chips with protected state; sound: low pump hum, opt-in.
+- **Morning frost report** (level 2): each field ticks protected/untouched/hit with the stand number settling; reduced motion: final list with values; sound: none.
+- **Winterisation receipt** (level 1): deadline badge flips due → done, progress completes; reduced motion: same; sound: none.
+- **Burst repair** (level 2): banner collapses and blocked field chip clears; reduced motion: instant state change; sound: none. Keep tone sober — no celebration of a hazard clearing.
 
 ## Open questions
 
-- Does the nightly capacity limit read as a fair constraint or an arbitrary cap in the first frost night?
-- Is a burst understood as a consequence of missed winterisation, or does it read as random?
-- Which is more legible for a student: the risk band or the expected loss in bushels?
+- Does the nightly capacity limit read as a fair constraint or an arbitrary cap on the first frost night?
+- Is a burst pipe understood as a consequence of missed winterisation, or does it read as random?
+- Which is more legible to a student: the risk band or expected loss in bushels?
+- Should the tutorial show a hit field at all, or only successes, to teach that protection has limits?
 
 ## Acceptance criteria
 
 - [ ] A student can protect a field from frost during the tutorial without reading JSON or a tool name.
-- [ ] The forecast, the fields at risk and the cost are shown before confirming.
+- [ ] The forecast, fields at risk and cost are shown before confirming.
 - [ ] Protection capacity per night is visible and enforced.
 - [ ] The morning report says which fields were protected and which were hit.
-- [ ] Winterisation has a visible deadline, a checklist and a receipt.
+- [ ] Winterisation has a visible deadline, human-named checklist and a receipt.
 - [ ] A burst pipe blocks irrigation, shows its repair window and can be repaired from the banner.
 - [ ] Every hazard result appears in the journal and can be inspected.
-- [ ] A skipped action is recorded with the accepted risk.
-- [ ] A rejected action changes nothing.
-- [ ] No raw tool name, JSON or line id appears on a player surface; winterisation lines are human-named and ids live only in hover titles.
-- [ ] The protection dialog is bounded by tonight's capacity and ends on a receipt with the cost each and the capacity left.
-- [ ] The expected loss reduction is labelled as expected and the morning report reconciles it field by field; a test names that a hit field is never reported as protected.
+- [ ] A skipped action is recorded with the accepted risk; a rejected action changes nothing.
+- [ ] No raw tool name, JSON, line id or rejection code appears on a player surface.
+- [ ] The protection dialog is bounded by capacity and ends on a receipt with cost each and capacity left.
+- [ ] Expected loss reduction is labelled "expected" and reconciled field by field; a hit field is never reported as protected.
 - [ ] A disabled field checkbox states its reason in text; a test names the capacity-full case.
-- [ ] At 360 px the dialogs have no horizontal overflow, 44 px targets and axe is clean with the frost dialog and burst banner open.
+- [ ] At 360 px the dialogs have no horizontal overflow, 44 px targets and axe-clean.
 
 ## Core dependencies (out of scope)
 
-- Frost probability, crop hardiness and stand-loss risk are engine calibration (`water-rights.ts:1193-1212`).
-- The protection cost and its risk reduction are engine values (`water-rights.ts:1320`, `:1365-1378`); the UI displays them.
-- The winterisation deadline day and burst seeding are engine rules (`water-rights.ts:951`, `:1021-1040`, `agronomy-field-weather.ts:253-302`).
-- Repair cost and repair window length are engine constants (`water-rights.ts:965-968`).
-- Line-level winterisation would need engine state: the current stamp is per field (`water-rights.ts:1169-1191`).
+- Frost probability, crop hardiness and stand-loss risk are engine calibration (`src/farmbench/engine/...`); the UI displays the published risk and expected loss.
+- Protection cost, risk reduction, winterisation deadline day, burst seeding, repair cost and repair window length are engine rules/constants; the UI quotes them.
 - Insurance and NAV effects of frost losses are engine scoring.
+- An at-risk-field projection with capacity and a morning outcome report must be published by the server before the UI can promise the protection dialog and reconciliation described here; this report does not design that engine change.

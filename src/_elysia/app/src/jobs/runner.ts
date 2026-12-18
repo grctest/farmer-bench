@@ -23,6 +23,33 @@ interface QueuedJob {
   readonly command: BuiltJobCommand;
 }
 
+const MAX_OUTPUT_LINE_BYTES = 65_536;
+
+/**
+ * Splits buffered output into complete lines, flushing oversized partial lines
+ * so a child that never emits a newline cannot grow the buffer without bound.
+ */
+export function drainOutputLines(
+  buffer: string,
+  emit: (line: string) => void,
+): string {
+  let rest = buffer;
+  for (;;) {
+    const index = rest.indexOf('\n');
+    if (index >= 0) {
+      emit(rest.slice(0, index).replace(/\r$/, ''));
+      rest = rest.slice(index + 1);
+      continue;
+    }
+    if (rest.length > MAX_OUTPUT_LINE_BYTES) {
+      emit(rest.slice(0, MAX_OUTPUT_LINE_BYTES));
+      rest = rest.slice(MAX_OUTPUT_LINE_BYTES);
+      continue;
+    }
+    return rest;
+  }
+}
+
 function asRecord(value: unknown): UnknownRecord {
   return typeof value === 'object' && value !== null
     ? (value as UnknownRecord)
@@ -255,16 +282,15 @@ export class JobRunner {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let index = buffer.indexOf('\n');
-        while (index >= 0) {
-          const line = buffer.slice(0, index).replace(/\r$/, '');
-          buffer = buffer.slice(index + 1);
-          this.recordLine(jobId, name, line);
-          index = buffer.indexOf('\n');
-        }
+        buffer = drainOutputLines(
+          buffer + decoder.decode(value, { stream: true }),
+          (line) => this.recordLine(jobId, name, line),
+        );
       }
       buffer += decoder.decode();
+      buffer = drainOutputLines(buffer, (line) =>
+        this.recordLine(jobId, name, line),
+      );
       if (buffer.length > 0) this.recordLine(jobId, name, buffer);
     } finally {
       reader.releaseLock();

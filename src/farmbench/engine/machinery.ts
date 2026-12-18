@@ -37,7 +37,10 @@ import {
   commodityReferenceMovePct,
   macroAdjustedUnitPriceCents,
 } from './input-market.ts';
-import type { InventoryLotState, StructureState } from './state/storage-state.ts';
+import type {
+  InventoryLotState,
+  StructureState,
+} from './state/storage-state.ts';
 import type {
   DryerAssetState,
   FarmState,
@@ -335,7 +338,9 @@ export function machineBreakdownProbability(
 export const HEADER_EQUIPMENT_ID_FRAGMENT = 'header';
 
 /** True when a fleet record is a separately inventoried harvest header. */
-export function isHeaderMachine(machine: { readonly equipmentId?: string }): boolean {
+export function isHeaderMachine(machine: {
+  readonly equipmentId?: string;
+}): boolean {
   return (machine.equipmentId ?? '').includes(HEADER_EQUIPMENT_ID_FRAGMENT);
 }
 
@@ -380,24 +385,41 @@ export function machineWorkRateFactor(condition: number): number {
  * Published dairy crew time per 40 cows per milking (hours), midpoint of the
  * 2–3 h band. Purpose: gives a collect action a state-derived operator-hour
  * cost instead of a caller-supplied economics value. Owner: engine/machinery.
- * Sync: used by `parlorMilkingHours` and the parlor collect gate; the divisor
- * is 40 head and the result scales linearly with head and daily cadence.
+ * Sync: used by `milkingSessionHours` and the parlor collect gate; the divisor
+ * is 40 head and the result scales linearly with head and milking sessions.
  */
 export const PARLOR_HOURS_PER_40_COWS = 2.5;
 
 /**
+ * Operator-hours for one milking session of a herd through the parlor.
+ * Purpose: one session is the shared unit the collect gate charges and the
+ * day-wage authority multiplies by the herd's persisted cadence. Owner:
+ * engine/machinery. Sync: `PARLOR_HOURS_PER_40_COWS` is the only rate and the
+ * 40-head divisor lives here once; hours are rounded up to 0.01.
+ */
+export function milkingSessionHours(head: number): number {
+  return Math.ceil(unroundedParlorHours(head, 1) * 100) / 100;
+}
+
+/**
  * Operator-hours for one day's milking of a herd through the parlor.
  * Purpose: bounds the advertised throughput so a 40-cow 2× day consumes the
- * published crew time. Owner: engine/machinery. Sync: cadence is the herd's
- * persisted 2/3 value, never a caller argument; hours are rounded up to 0.01.
+ * published crew time. Owner: engine/machinery. Sync: `sessionsPerDay` is the
+ * herd's persisted 2/3 cadence at tool call sites, never a caller argument;
+ * hours are rounded up to 0.01.
  */
 export function parlorMilkingHours(
   head: number,
-  milkingsPerDay: 2 | 3,
+  sessionsPerDay: number,
 ): number {
+  if (!Number.isFinite(sessionsPerDay) || sessionsPerDay <= 0) return 0;
+  return Math.ceil(unroundedParlorHours(head, sessionsPerDay) * 100) / 100;
+}
+
+/** Linear parlor hours before the published 0.01 h ceiling. */
+function unroundedParlorHours(head: number, sessions: number): number {
   const cows = Number.isFinite(head) ? Math.max(0, Math.floor(head)) : 0;
-  const hours = (cows * PARLOR_HOURS_PER_40_COWS * milkingsPerDay) / 40;
-  return Math.ceil(hours * 100) / 100;
+  return (cows * PARLOR_HOURS_PER_40_COWS * sessions) / 40;
 }
 
 /**
@@ -1114,14 +1136,8 @@ export function machineRepairQuote(input: {
   readonly partsCents?: number;
   readonly resumeWorkOrderIds?: readonly string[];
 }): MachineRepairQuote {
-  const {
-    machine,
-    conditionGain,
-    express,
-    partsInStock,
-    peakSeason,
-    vendor,
-  } = input;
+  const { machine, conditionGain, express, partsInStock, peakSeason, vendor } =
+    input;
   if (!Number.isFinite(conditionGain) || conditionGain <= 0) {
     throw new RangeError('repair gain must be finite and positive');
   }
@@ -1589,6 +1605,9 @@ export function sprayerWaterFreezeRisk(freezing: boolean): number {
   return freezing ? COLD_START_UPSET_PCT : 0;
 }
 
+/** Maximum charged cold-exposure nights per machine-year. */
+export const MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6;
+
 /**
  * Overnight cold-soak condition loss for an unstored machine, scaling with degrees
  * below freezing and the fuel-driven start risk; a laid-up machine takes none.
@@ -1652,10 +1671,7 @@ export function machineColdExposureComparator(input: {
     ? input.temperatureC
     : FROZEN_WORK_TEMPERATURE_C;
   if (temperature >= FROZEN_WORK_TEMPERATURE_C) return undefined;
-  if (
-    input.fuelTankL === undefined &&
-    input.winterExposureEligible !== true
-  ) {
+  if (input.fuelTankL === undefined && input.winterExposureEligible !== true) {
     return undefined;
   }
   const risk =
@@ -2208,7 +2224,9 @@ export function fuelQualityUpliftPct(
   const contamination = machine.fuelContaminationPct ?? 0;
   if (!Number.isFinite(contamination) || contamination <= 0) return 0;
   const bounded = Math.max(0, Math.min(100, contamination));
-  return Math.round(((bounded / 100) * FUEL_QUALITY_UPLIFT_MAX) * 10_000) / 10_000;
+  return (
+    Math.round((bounded / 100) * FUEL_QUALITY_UPLIFT_MAX * 10_000) / 10_000
+  );
 }
 
 /**
@@ -2246,9 +2264,8 @@ export function fuelTankLeakLitres(structureCondition: number): number {
   if (!Number.isFinite(structureCondition)) return 0;
   const bounded = Math.max(0, Math.min(100, structureCondition));
   return (
-    Math.round(
-      ((100 - bounded) / 100) * FUEL_TANK_LEAK_MAX_L_PER_TICK * 100,
-    ) / 100
+    Math.round(((100 - bounded) / 100) * FUEL_TANK_LEAK_MAX_L_PER_TICK * 100) /
+    100
   );
 }
 
@@ -2339,7 +2356,9 @@ export function recordMachineSpill(
     throw new RangeError('spill litres must be finite and positive');
   }
   if (!Number.isSafeInteger(onsetTick) || onsetTick < 0) {
-    throw new RangeError('spill onset tick must be a non-negative safe integer');
+    throw new RangeError(
+      'spill onset tick must be a non-negative safe integer',
+    );
   }
   if (machine.spill !== undefined && !machine.spill.cleaned) return machine;
   return {
@@ -2363,7 +2382,10 @@ export function containMachineSpill(machine: MachineState): MachineState {
 /** Marks a machine spill cleaned after its cleanup charge has settled. */
 export function cleanMachineSpill(machine: MachineState): MachineState {
   if (machine.spill === undefined) return machine;
-  return { ...machine, spill: { ...machine.spill, contained: true, cleaned: true } };
+  return {
+    ...machine,
+    spill: { ...machine.spill, contained: true, cleaned: true },
+  };
 }
 
 /**
@@ -2470,7 +2492,9 @@ export const MACHINE_FIRE_OBSERVATION_CODE = 'MACHINE_FIRE';
  * for the ignition callers in events, scheduler and Night paths. Owner:
  * machinery. Sync: values are condition points, clamped to 0..100.
  */
-export function machineFireLossPct(severity: 'low' | 'medium' | 'high'): number {
+export function machineFireLossPct(
+  severity: 'low' | 'medium' | 'high',
+): number {
   return MACHINE_FIRE_LOSS_BY_SEVERITY[severity] ?? 25;
 }
 

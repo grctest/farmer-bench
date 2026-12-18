@@ -2,6 +2,10 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  advanceStoredCropQuality,
+  protectClampLot,
+} from '../../../src/farmbench/engine/crop-quality.ts';
+import {
   AERATION_EXCHANGE_RATE_PER_HOUR,
   aerateGrainLot,
   dryGrainLot,
@@ -125,6 +129,122 @@ describe('root clamp hold default stays inside the enforced band', () => {
     });
     expect(inBand.code).toBe('OK');
     expect(dataOf(inBand)['clampHoldDays']).toBe(21);
+  });
+});
+
+describe('clamp protection is paid, not a caller flag', () => {
+  test('frostProtection and a protected condition do not persist protection', () => {
+    for (const args of [
+      { frostProtection: true },
+      { clampCondition: 'protected' },
+    ] as const) {
+      const result = storeRootCrop(rootState(14), {
+        lotId: 'L-ROOT-R2',
+        structureId: 'CELLAR-R2',
+        ...args,
+      });
+      expect(result.code).toBe('OK');
+      const stored = result.state.inventory.find(
+        (candidate) => candidate.id === 'L-ROOT-R2',
+      );
+      expect(stored?.storageQuality?.clampCondition).not.toBe('protected');
+      expect(dataOf(result)['clampProtectionBasis']).toBe(
+        'caller-request-ignored',
+      );
+      expect(dataOf(result)['ignoredArgs']).toEqual(
+        'frostProtection' in args ? ['frostProtection'] : ['clampCondition'],
+      );
+    }
+  });
+
+  test('paid protection decays strictly less than an identical warm clamp', () => {
+    const base = buildStartingState(catalog);
+    const unprotected: Lot = {
+      id: 'L-CLAMP-WARM',
+      productId: 'potato',
+      quantity: 100,
+      unit: 'cwt',
+      valueCents: 100_000,
+      grade: 'US No. 1',
+      storageQuality: {
+        cropId: 'potato',
+        handlingClass: 'root',
+        storability: 0.8,
+        storageLossPct: 0,
+        storedYearIndex: 0,
+        storedDay: 1,
+        clampCondition: 'warm',
+      },
+    };
+    const protectedLot = protectClampLot({
+      ...unprotected,
+      id: 'L-CLAMP-PROTECTED',
+    });
+    const after = advanceStoredCropQuality([unprotected, protectedLot], {
+      ...base.clock,
+      yearIndex: 0,
+      day: 11,
+    });
+    const warm = after.find((candidate) => candidate.id === 'L-CLAMP-WARM');
+    const protectedAfter = after.find(
+      (candidate) => candidate.id === 'L-CLAMP-PROTECTED',
+    );
+    expect(protectedAfter?.quantity).toBeGreaterThan(warm?.quantity ?? 0);
+    expect(protectedAfter?.valueCents).toBeGreaterThan(warm?.valueCents ?? 0);
+  });
+
+  test('protect_clamp refuses a produce-class lot without charging', () => {
+    const before = stateWith({
+      id: 'L-PRODUCE-CLAMP',
+      productId: 'potato',
+      unit: 'cwt',
+      storageQuality: {
+        cropId: 'potato',
+        handlingClass: 'produce',
+        storability: 1,
+        storedYearIndex: 0,
+        storedDay: 1,
+      },
+    });
+    const debitsBefore = before.ledger.postings
+      .flatMap((posting) => posting.entries)
+      .filter((entry) => entry.accountId === 'storage')
+      .reduce((total, entry) => total + entry.amountCents, 0);
+    const refused = manageStorage(before, {
+      action: 'protect_clamp',
+      lotId: 'L-PRODUCE-CLAMP',
+    });
+    const debitsAfter = refused.state.ledger.postings
+      .flatMap((posting) => posting.entries)
+      .filter((entry) => entry.accountId === 'storage')
+      .reduce((total, entry) => total + entry.amountCents, 0);
+    expect(refused.code).toBe('NON_ROOT_CROP');
+    expect(refused.state).toBe(before);
+    expect(debitsAfter).toBe(debitsBefore);
+  });
+
+  test('an observed warm state persists and only the paid action protects', () => {
+    const stored = storeRootCrop(rootState(14), {
+      lotId: 'L-ROOT-R2',
+      structureId: 'CELLAR-R2',
+      clampCondition: 'warm',
+    });
+    expect(stored.code).toBe('OK');
+    expect(dataOf(stored)['clampCondition']).toBe('warm');
+    expect(dataOf(stored)['clampProtectionBasis']).toBe('unprotected');
+    const paid = manageStorage(stored.state, {
+      action: 'protect_clamp',
+      lotId: 'L-ROOT-R2',
+    });
+    expect(paid.code).toBe('OK');
+    expect(dataOf(paid)['clampProtectionBasis']).toBe('paid');
+    const restored = storeRootCrop(paid.state, {
+      lotId: 'L-ROOT-R2',
+      structureId: 'CELLAR-R2',
+    });
+    expect(restored.code).toBe('OK');
+    expect(dataOf(restored)['clampCondition']).toBe('protected');
+    expect(dataOf(restored)['clampProtectionBasis']).toBe('paid');
   });
 });
 

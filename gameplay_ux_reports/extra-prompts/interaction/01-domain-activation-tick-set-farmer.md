@@ -1,142 +1,142 @@
-# Growing the farm without changing the shape of the season - gameplay UX analysis
+# Domain activation tick set - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/interaction/01-domain-activation-tick-set-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/interaction/01-domain-activation-tick-set-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - active domains really are derived from farm state and the Integrity desk already renders a per-enterprise coverage table, but the Guided Farm has no Enterprises strip or enterprise card, no "shape of the day stays the same" promise, no activation receipt, and no plan re-baseline.
+Partially supported. The two halves of the prompt exist as separate, real projections: `TurnContext.domains` publishes the active enterprise set derived from state (`src/_elysia/app/src/protocol.ts:4737-4738`), the Farm desk renders an "Active domains" disclosure (`src/_astro/src/components/game/farm-desk.tsx:482, 624-638`), and the day clock publishes the four phases, the horizon and the round budget from the session (`src/_astro/src/components/game/day-clock.tsx:25-51`). Shops really buy livestock, hives, machines and land. What is missing is the connective tissue the player needs: no chip strip with Active/Available/Needs setup words, no Enterprise card that says "what this adds / what stays the same", no activation receipt line "No phase or day was inserted", and no Farm shape panel with a plain-language verdict. A player can verify the season is unchanged only by comparing two separate readouts themselves.
 
 ## What the prompt asks for
 
-- **Grow the enterprise set honestly:** activating livestock, bees, machinery or land adds its cards, chores and tools because the state exists, not because a flag was flipped.
-- **Keep the day stable:** the four phases, their round budgets and the 365-day season read identically before and after any activation.
-- **Keep seasons comparable:** two runs under the same seed and ruleset can be compared even when one has more enterprises active.
-- **Validate before running:** a newly active domain is checked for supporting state; a missing piece is a plain-language warning, not a silent no-op.
-- **Teach the trade-off:** the student sees what a new enterprise asks of them (chores, cash, attention) before paying.
-- **Protect the plan:** a pivot never silently invalidates the whole-farm plan the player recorded.
-- **Where it appears:** the Enterprises strip, Enterprise card, Season card, activation journal line and plan chip; Manual's shop forms and Farm shape readout; the AI cockpit's before/after domain set and unchanged tick-system list.
-- **Screens:** domain chips with state words and capability badges, a "What this adds / What stays the same / What it costs" card, a Season card lock label, a Farm shape panel with plain verdicts, an itemized activation receipt ending "No phase or day was inserted", and an empty state.
-- **Never hide:** a machine adds a dispatch slot only once delivered and serviceable, and new land changes the acreage the plan must cover.
-- **Estimates vs settled:** projected season value is an estimate; activation cash and receipts come from the ledger.
+- **Grow the enterprise set honestly:** activating livestock, bees, machinery or land adds cards and chores because the state exists, not because a flag was flipped.
+- **Keep the day stable:** four phases, round budgets and a 365-day season read identically before and after activation.
+- **Keep seasons comparable:** two runs under the same seed and ruleset stay comparable with different enterprise mixes.
+- **Validate before running:** a newly active domain is checked for supporting state; a missing piece is a plain warning, not a silent no-op.
+- **Teach the trade-off:** the student sees chores, cash and attention before paying.
+- **Protect the plan:** a pivot never silently invalidates the recorded whole-farm plan.
+- **Surfaces:** Enterprises strip, Enterprise card, Season card, Farm shape panel, activation receipt, journal line, plan chip.
+- **Feedback:** preview names cost, domain, new chores and the unchanged season; receipt keeps "No phase or day was inserted".
+- **Accessibility:** chips are icon + word, phase pips have a screen-reader sentence, no jargon like "tick set", 360 px scroll row, 44 px Add.
+- **Progression:** crops only -> livestock/machinery -> bees/storage -> manure/aquaculture, with a Season card always visible.
 
 ## Current UX support
 
+Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw data exists; **no** = absent. "AI cockpit" = what the agent can call or read through tools and `TurnContext`.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Active enterprise set visible | partial | partial | partial | Farm desk shows a collapsed `<details>` of domain badges with "only active domains are published; inactive ones are not reported" (`farm-desk.tsx:608-629`); `domains` is published on `TurnContext` (`protocol.ts:4158-4159`) |
-| Per-domain state, capabilities, verdict | partial | partial | partial | Integrity desk's Enterprise coverage table renders Active yes/no, state present/missing/not active, tools and levers (`integrity-desk.tsx:332-453`, mounted `1379-1384`) from `domainCoverage` (`observation.ts:2967-3045`); no chip or farm-board surface |
-| Enterprises strip with state words + capability badge | no | no | no | No chip strip exists; the farm board draws fields, herds, buildings and apiary only (`farm-board.tsx:481-586`) |
-| Enterprise card: what it adds | no | no | no | Catalog descriptions are one line ("Purchase livestock into the farm", `action-catalog.ts:385`; "Purchase machinery from the dealer", `action-catalog.ts:653`) |
-| "What stays the same" lock line | no | no | no | No copy about unchanged phases, rounds or season length anywhere in `src/_astro/src` |
-| Season card: day, phase, rounds | yes | yes | partial | HUD stamp and phase strip with rounds (`farm-summary.tsx:29-64`, `213-250`); `SeasonJourney` (`season-journey.tsx:12-39`); horizon is one line in Run details (`farm-summary.tsx:330-333`) |
-| Activation preview: cost, domain, chores, unchanged season | partial | partial | no | Generic server dry-run and round cost only (`action-dialog.tsx:294-298`, `361-382`, `467-506`); no domain, chore or season lines |
-| Activation receipt "No phase or day was inserted" | no | no | no | Receipt is the generic turn result (`journal-panel.tsx:192-251`, `action-dialog.tsx:883-980`) |
-| Journal activation line | partial | partial | no | Lines come from generic code words (`language.ts:1-153`, `journal-panel.tsx:107`); no domain sentence |
-| Needs-attention instead of a dead card | no | no | no | `assertDomainCapabilities` throws server-side (`active-domains.ts:109-116`); the player sees a generic error |
-| Farm shape panel | no | partial | partial | The capability report exists (`active-domains.ts:126-152`) and is rendered only under Integrity (`integrity-desk.tsx:1379-1384`) |
-| Plan protected on a pivot | no | no | no | `farmPlanDesk` is defined (`desk-views.ts:146-150`) but no component consumes it; no plan chip exists |
-| Comparable seasons, same ruleset | partial | partial | partial | Compare flags same seed and same/mixed ruleset (`CompareScreen.tsx:61`, `130-148`; `protocol.ts:659-685`); no enterprise mix is shown |
-| Machine slot only when delivered/serviceable | partial | partial | no | Capacity follows delivered, serviceable, ungrounded machines (`scheduler/capacity.ts:355-420`); equipment shows condition and out-of-service (`equipment-desk.tsx:1217-1291`); shop shows delivery lead but not slot delta (`shop-dialog.tsx:344-395`, `action-summary.ts:274-330`) |
-| One-sentence unlock hint for a locked chip | partial | partial | no | Locked chores in the dock carry a reason ("Requires X", `action-dock.tsx:315-331`); no domain chip exists to lock |
-
-Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw field exists; **no** = absent.
+| Enterprises strip with state words | no | no | no | The Farm desk has a collapsed "Active domains" list only (`src/_astro/src/components/game/farm-desk.tsx:624-638`); `context.domains` is a bare string array (`src/_elysia/app/src/protocol.ts:4737-4738`) |
+| Enterprise card: what it adds / what stays the same | no | no | no | Shop cards show species housing/cycle/units and machine prices (`src/_astro/src/components/game/shop-dialog.tsx:337-380, 500-575`); no domain or season line in the summary (`src/_astro/src/game/action-summary.ts:466-484`) |
+| Season card: day, phase pips, rounds, 365 horizon | partial | partial | partial | Day clock state publishes phase, day, horizon and remaining days, and the sleep dialog clamps to the horizon (`src/_astro/src/components/game/day-clock.tsx:25-51, 58-78`); the season ribbon shows position (`src/_astro/src/components/game/season-journey.tsx:13-40`) |
+| Activation preview names cost, domain, new chores | partial | partial | partial | ActionDialog has Details -> Review -> Receipt (`src/_astro/src/components/game/action-dialog.tsx:115, 474-506`); previews carry price and cash after but no domain or chore line (`src/_astro/src/game/action-summary.ts:230-318`) |
+| Receipt says "No phase or day was inserted" | no | no | no | The receipt stage renders a generic ToolReceipt (`src/_astro/src/components/game/action-dialog.tsx:1043-1090`) with no season-unchanged line |
+| Farm shape panel with capabilities per domain | partial | no | partial | `DomainCoverageView` has state, note, tools and levers per domain (`src/_elysia/app/src/protocol.ts:2510-2536`), rendered only in Integrity (`src/_astro/src/components/game/integrity-desk.tsx:326-448`) |
+| Missing capability shown as Needs attention | partial | no | no | Domain alerts fire only when an enabled capability's state is absent (`src/_astro/src/components/game/integrity-desk.tsx:356-365`); there is no per-enterprise attention state on the Farm board |
+| Plan chip after a pivot, old plan kept | partial | partial | partial | The plan panel has a version/revision badge (`src/_astro/src/components/game/finance-desk.tsx:698-828`); no stale-by-activation warning exists (`src/_astro/src/game/farm-plan-panel.ts:18-31`) |
+| Two seasons comparable under the same ruleset | partial | partial | no | Compare aligns NAV and cash and flags seed/ruleset (`src/_astro/src/islands/CompareScreen.tsx:123-204`); no enterprise-mix or phase-structure column |
+| Bounded pickers for herd/hive/machine/land | partial | partial | partial | Species and machinery are served selects (`src/_astro/src/game/entity-options.ts:196-202`); `head` has min 1 but no max (`src/_astro/src/game/action-fields.ts:600-606`) |
+| Plain copy, no "tick set" | partial | partial | no | Tool labels are humanised (`src/_astro/src/game/tool-labels.ts:62-94`); no activation copy says "shape of the day" |
+| Journal line for each activation | no | no | no | The journal groups by day/phase (`src/_astro/src/components/game/journal-panel.tsx:314-320`) and `FarmDelta` has cash/inbox/alerts/deadlines only (`src/_astro/src/game/feedback.ts:5-22`) |
+| Accessible chips and 360 px strip | no | no | no | The disclosure is a plain chip list with no tab-list arrows or state words (`src/_astro/src/components/game/farm-desk.tsx:624-638`) |
+| Worker chores grouped by new enterprise | partial | no | partial | The crew panel lists workers and fatigue (`src/_astro/src/components/game/workforce-panel.tsx:104-146`), not chores tagged by enterprise |
 
 ## Gaps
 
-- **No Enterprises strip and no Enterprise card.** The farm board is entity-only (`farm-board.tsx:481-586`), and the shop tabs are Seeds, Inputs, Animals, Equipment, Processing and People with no Land tab (`shop-dialog.tsx:8-23`) even though `buy_land` exists (`action-catalog.ts:1247`).
-- **The Season card never makes its promise.** The HUD shows day, phase and rounds (`farm-summary.tsx:213-250`) and the 365-day horizon is buried in Run details (`farm-summary.tsx:330-333`), but nothing states that activating an enterprise leaves them unchanged - the prompt's central reassurance.
-- **Capability truth is parked in the Integrity desk.** `domainCoverage` already carries `active`, `state` and a note per domain (`observation.ts:2967-3045`; `protocol.ts:2335-2345`) yet the Farm board never uses it.
-- **No activation preview or receipt.** The action dialog previews the raw call only (`action-dialog.tsx:467-506`); no line names the domain that becomes active, the chores that appear, or "No phase or day was inserted".
-- **No needs-attention surface.** A domain enabled without its supporting state throws (`active-domains.ts:109-116`) rather than producing the prompt's plain-language card and enabling action.
-- **No plan panel.** `FarmPlanDeskView` exists (`desk-views.ts:60`) but nothing renders it, so "Recorded before your pivot" and an Update plan chip cannot appear.
-- **Land purchase is scattered.** Auctions and parcels live in the Land desk (`land-desk.tsx:573-613`) while animals and equipment live in the Shop (`shop-dialog.tsx:158-430`); there is no single enterprise entry point.
-- **No machine-slot consequence in the purchase moment.** Delivery lead is shown (`shop-dialog.tsx:352-358`, `action-summary.ts:318-327`) but not the slot it will add or when.
+- **[Critical] The Activate -> season-unchanged link is not projected.** `context.domains` is an array of active domain names (`protocol.ts:4737-4738`) and the day clock is derived from the session (`day-clock.tsx:25-51`), but no view joins them. The prompt's central reassurance - the day count, phases and rounds are identical before and after - has to be assembled by the player from two places.
+- **[Critical] No activation receipt line.** The receipt stage is generic (`action-dialog.tsx:1043-1090`) and `receiptLinesFromDetails` only reads settled detail primitives (`action-dialog.tsx:984-1012`). "No phase or day was inserted" cannot appear.
+- **[High] There is no Enterprises strip.** The Farm desk's disclosure is a collapsed details element listing domain names with the note "only active domains are published; inactive ones are not" (`farm-desk.tsx:624-638`). There are no Available or Needs setup chips and no unlock hints, so a new player sees one chip and no path to the next.
+- **[High] No Enterprise card or Farm shape panel.** Shop cards describe products (`shop-dialog.tsx:337-380, 500-575`), not what a domain adds or which capability is missing. The capability report exists but is 30 tabs away in Integrity (`integrity-desk.tsx:326-448`), with a note that some values are unpublished.
+- **[High] The plan is not joined to activation.** `farmPlanAlerts` reports only unfiled and amended plans (`src/farmbench/engine/farm-plan.ts`); the panel has no active-domain read (`finance-desk.tsx:698-828`), so an "Update plan" chip after a pivot never appears.
+- **[Medium] The bounded inputs are partial.** `head` has `min: 1` only (`action-fields.ts:600-606`); bee colony id is optional text; land purchase is irreversible but the receipt has no plan acreage line (`action-summary.ts:466-484`).
+- **[Medium] No activation journal line.** `FarmDelta` has no domain field (`feedback.ts:5-22`), so the journal cannot say "Livestock added - the season still runs 365 days in four phases".
+- **[Medium] The chip list fails the mode standard.** No tab-list keyboard path, no state word, no "See all" and no 360 px edge fades (`farm-desk.tsx:624-638`); targets in this area are `size="sm"`.
 
 ## Proposed UX
 
-- **Enterprises strip (Farm board, above the farmstead cards):** one chip per domain - Crops, Livestock, Bees, Machinery, Storage, Manure, Aquaculture - with an icon, a name and a state word (Active, Available, Needs setup) plus a small capability dot. Locked chips carry a one-sentence reason with a link to the unlocking shop item.
-- **Enterprise card (opens from a chip):** three blocks - "What this adds" (desk cards, chores, tools with icons), "What stays the same" (four phases, 365 days, rounds), "What it costs" (cash estimate labeled, upkeep). One primary Add button.
-- **Season card:** keep the existing stamp, phase strip and round pips, and add a permanent lock line: "Enterprise changes never alter the shape of the season." It must not move when a chip activates.
-- **Farm shape panel (Office > Overview or Farm desk disclosure):** one row per domain - state, capabilities enabled, capabilities present, plain verdict ("Bees are active but hive storage isn't set up"), and a Report action for a real mismatch.
-- **Activation receipt:** an itemized ticket - money posted, tools unlocked, cards added, chores created - ending with "No phase or day was inserted." It stays until dismissed and is mirrored in the journal.
-- **Plan card (new small panel):** the recorded plan's enterprise list and date, an "Update plan" chip when the current domain set differs, and the old plan kept as history.
-- **Needs-attention card:** "Livestock is active but has no pen. Build a pen first - nothing else is charged." with the enabling action in place.
-- **Primary flow:** notice a chip -> open its card -> read adds, costs and what stays the same -> confirm -> see the chip turn Active, new desk cards, the receipt and an unchanged Season card -> assign the new chores -> update the plan.
+- **Enterprises strip on the Farm board.** A single row of chips (Crops, Livestock, Bees, Machinery, Storage, Manure, Aquaculture) with icon + name + `Active / Available / Needs setup` and a small capability badge. It is a tab list: arrows move, Enter opens the card, Escape returns. The active chip is kept in view; at 360 px the row scrolls with edge fades and a "See all" grid one tap away.
+- **Enterprise card.** A panel with three blocks: "What this adds" (desk cards, chores, tools), "What stays the same" (four phases, 365 days, round budget), and a cost preview with cash after. One Add button whose accessible name includes the enterprise. A Needs setup card names the missing pen or hive site and offers the enabling action in the same dialog.
+- **Season card pinned beside the strip.** Reuse the day clock data (`day-clock.tsx:25-51`): day N of 365, phase pips with text labels, rounds left, and a lock line "Enterprise changes never alter the shape of the season." It must not animate when an enterprise is added.
+- **Activation preview and receipt.** In ActionDialog's Review stage, add a domain block beside the engine's settlement preview: cost, domain activated, chores added, and the Season card's day/phase/rounds side by side. The receipt repeats "No phase or day was inserted" and the tools/cards added (`action-dialog.tsx:474-506, 1043-1090`).
+- **Farm shape panel.** One row per active domain from `DomainCoverageView` (`protocol.ts:2510-2536`) with state, capabilities enabled/present and a plain verdict such as "Bees are active but hive storage isn't set up". A Report action files a finding through the existing FindingsCard (`integrity-desk.tsx:1153-1212`).
+- **Plan chip.** When the recorded plan's enterprise list and `context.domains` disagree, show "Recorded before your pivot" with the old list and an Update plan action that keeps the old plan as history (`finance-desk.tsx:698-828`).
+- **Journal and empty state.** Add a domain line to the activation receipt and journal; show "No extra enterprises yet. Your farm starts with crops..." when only crops are active.
 
 ## Data and server needs
 
-- `domains` and `domainCoverage` are already on the wire (`protocol.ts:4158-4159`, `2335-2345`); a per-domain activation verb list joining each domain to its enabling tools (`buy_livestock`, `create_housing`, `buy_machine`, `buy_land`, apiary establish) is needed for chips and cards.
-- Publish the season shape as data - phase list, days per year, rounds per phase - so the Season card states a fact from the engine rather than hard-coded copy (`work-window.ts:8`, `SessionView.horizonDays` in `protocol.ts:968-1006`).
-- Add plan status from `get_farm_plan_status` and the recorded plan's enterprise list so the Update chip can be computed.
-- Extend activation results with `cashPostedCents`, `toolsUnlocked`, `cardsAdded`, `choresAdded`, `phaseInserted: false`, `dayInserted: false`.
-- Add `buy_land` (and bees establish) to the Shop's tabs, with parcel and hive-site pickers.
-- Map capability-missing and domain errors to plain copy in `language.ts`; today they fall through to a generic code sentence (`language.ts:1-39`).
+- `context.domains` (`protocol.ts:4737-4738`) is the correct active source; do not infer activation from records. The engine derives domains from state presence (`src/farmbench/engine/active-domains.ts`), which is out of scope.
+- The strip needs an `available` and `needsSetup` set with a one-sentence unlock hint per domain; these are not in `TurnContext` today. The capability report (`protocol.ts:2510-2536`) is the nearest source but covers only active domains and state presence.
+- The preview needs a `domainDelta` and `choresAdded` block on `PreviewResult`/`ToolReceiptCall`; the current summary has no domain field (`action-summary.ts:466-484`; `action-dialog.tsx:984-1012`).
+- The receipt needs an explicit "shape unchanged" line with day, phase count and rounds from the same tick as the activation; `ContextBuiltAtView` supplies day/phase/tick (`protocol.ts:4675-4679`) but not phase count.
+- A per-domain capability verdict ("enabled"/"present"/"needs attention") must be published by the engine; the current report's note field is free text (`protocol.ts:2510-2536`).
+- Redaction: domain names are safe; do not publish internal registry ids or capability codes as player text.
 
 ## Accessibility
 
-- Domain chips are icon + name + state word, never colour only; the state word is part of the accessible name.
-- The Season card's phase pips keep text labels and a screen-reader sentence: "Day 40, morning, 5 rounds left."
-- The receipt is keyboard reachable, selectable as plain text, and uses tabular figures with units ($, days, phases).
-- Reduced motion: the chip appears without bounce and the Season card never animates when an enterprise activates.
-- Plain copy: "tick set" is never shown; the player reads "the shape of the day".
-- Keyboard: the strip is a tab list, arrows move between chips, Enter opens a card, Escape returns, and Add precedes the receipt in tab order.
-- 360 px: the strip scrolls in one row with edge fades, enterprise cards stack, and Add is a 44 px target whose name includes the enterprise.
+- Chips are icon + name + word, never colour only; the state word must be in the accessible name, e.g. "Livestock, Needs setup". Today the list has no state word (`farm-desk.tsx:624-638`).
+- The Season card's pips carry text labels and a sentence "Day 40, morning, 5 rounds left"; the day clock already computes these values (`day-clock.tsx:42-51`) but does not emit a screen-reader sentence.
+- The receipt is plain selectable text with tabular figures and units (days, phases, $); the current receipt is a component tree (`action-dialog.tsx:1043-1090`), so keep its text readable.
+- Reduced motion: the chip appears without bounce and the Season card never animates on activation; the juice module already gates Guided Farm to level 2 and Manual/AI lower (`src/_astro/src/game/juice.ts:6-16, 18-34`).
+- Keyboard: the strip is a tab list with arrows, Enter and Escape; Add precedes the receipt in tab order. 360 px: the strip scrolls in one row without page overflow and Add is a 44 px target whose name includes the enterprise. Axe cleanliness is `unverified static` until run.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a farm can run several enterprises at once and that a day is split into parts.
-- **Likely misconception:** adding a big enterprise will slow the day down or insert a new phase; the Season card must look identical before and after.
-- **First success:** buying one machine and seeing a machinery card and a slot readout while the day counter is unchanged.
-- **Teaching order:** enterprise chip -> what it adds -> what stays the same -> activate -> receipt -> update plan.
-- **Safe practice:** Practice mode with a cheap machine or a single hive; the irreversible land purchase waits behind a second confirmation until the receipt has been seen once.
+- **Prerequisites:** the student knows a farm can run several enterprises at once and that a day is split into parts; the day clock teaches the parts (`day-clock.tsx:25-51`).
+- **Likely misconception:** adding a big enterprise will add a phase or slow the day. The pinned Season card, unchanged in the receipt, is the correction.
+- **First success:** buying one machine, seeing a new machinery card, and watching the day counter stay put.
+- **Teaching order:** chip -> what it adds -> what stays the same -> activate -> receipt -> update plan.
+- **Safe practice:** the session-start practice flag (`src/_astro/src/islands/PlayScreen.tsx:501-507`) can host a cheap machine or single hive; land stays behind a second confirmation until the receipt has been seen once.
 
 ## Usability risks
 
-- **The Season card seems to reshuffle after activation** - prevention: pin day, phase and rounds and repeat "unchanged" in the receipt; recovery: a help note explaining that activations never insert phases.
-- **A new card looks usable but is dead** - prevention: the Needs attention state and the missing seam named before the card offers an action; recovery: the card names the enabling tool.
-- **A bought machine is assumed to add a slot immediately** - prevention: the preview says "slot available when delivered and serviceable"; recovery: the machinery card shows delivery day and condition.
-- **The plan still shows the old enterprise mix** - prevention: an Update plan chip after every pivot, never an auto-overwrite; recovery: the old plan is labelled with its date and enterprise list.
-- **A locked chip is disabled with no reason** - prevention: the one-sentence unlock hint under the chip; recovery: a link to the shop item that unlocks it.
-- **The strip overflows on a phone** - prevention: one scrollable row with edge fades and the active chip kept in view; recovery: a "See all" grid one tap away.
+- **The Season card appears to reshuffle** - prevention: pin day/phase/rounds and repeat "unchanged" in the receipt; recovery: a help link. Today the two readouts are unlinked (`farm-desk.tsx:624-638`; `day-clock.tsx:25-51`).
+- **A new enterprise card looks usable but is dead** - prevention: Needs setup before the card offers an action; recovery: the card names the missing seam. Today the shop offers the purchase regardless (`shop-dialog.tsx:337-380`).
+- **A bought machine is assumed to add a slot immediately** - prevention: preview says "when delivered and serviceable"; recovery: machinery card shows delivery day. The dealer view does publish `leadTimeDays` (`protocol.ts:3386`).
+- **Trust risk: the plan still shows the old enterprise mix** - prevention: an Update plan chip after every pivot, never auto-overwriting; recovery: label the old plan with its date. Today no chip exists (`farm-plan-panel.ts:18-31`).
+- **A locked chip is disabled with no reason** - prevention: a one-sentence unlock hint under the chip; recovery: a link to the shop item. Today inactive domains are simply omitted (`farm-desk.tsx:636-638`).
+- **The strip overflows on a phone** - prevention: one scrollable row with edge fades and the active chip in view; recovery: "See all" one tap away.
+- **Missing capability reads as healthy** - prevention: "Needs setup" with the missing piece named; recovery: Farm shape report. The capability report prints free-text notes only (`protocol.ts:2510-2536`).
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity with a little worry about overextending.
-- **During:** the satisfaction of a purchase that fits a rhythm already understood.
+- **Before:** curiosity with a little worry about overextending; the preview carries the cost and the chore list.
+- **During:** the satisfaction of a purchase that fits a rhythm already understood; decision surfaces stay quiet (level 1).
 - **After:** ownership and reassurance - a bigger farm, the same day.
-- **Peak and ending:** the peak is the first morning after activation, when the new chores appear inside the familiar phase sequence; the ending is a plan consciously re-baselined. Remove the anxiety that the game changed underneath the player.
+- **Peak and ending:** the peak is the first morning after activation when new chores appear inside the familiar phase sequence; the ending is a consciously re-baselined plan. Remove the anxiety that the game secretly changed underneath the player.
+- **Feeling to remove:** suspicion that the clock is rigged by a purchase.
 
 ## Juice and feedback moments
 
-- **Enterprise chip activates** (level 2): the chip fills, new cards settle in under the strip, and the Season card stays perfectly still; reduced motion: instant appearance with a 120 ms highlight; sound: soft latch, opt-in.
-- **First chore from the new enterprise** (level 2): the crew line appears with its enterprise tag and settles on assignment; reduced motion: static tag; sound: none.
-- **Same-rhythm comparison** (level 3, earned): two season summaries side by side with identical day counts and different enterprise mixes, stamped "Same ruleset, same rhythm"; reduced motion: static stamp; sound: quiet stamp, opt-in.
+- **Enterprise chip activates** (level 2): the chip fills, new cards settle under the strip, the Season card stays perfectly still; reduced motion: instant appearance with a 120 ms highlight; sound: soft latch, opt-in.
+- **First chore from the new enterprise** (level 2): a crew line appears with its enterprise tag and settles on assignment; reduced motion: static tag; sound: none. The crew panel currently shows workers and fatigue only (`workforce-panel.tsx:104-146`).
+- **Same-rhythm comparison** (level 3): two season summaries side by side with identical day counts and different enterprise mixes, stamped "Same ruleset, same rhythm"; reduced motion: static stamp; sound: quiet chime, opt-in. Manual/AI cap this at 1-0 (`juice.ts:6-16`).
 
 ## Open questions
 
-- Should the Enterprises strip show every domain from the start as locked, or appear progressively as the student is ready?
-- Does a student understand "comparable seasons" without a benchmark explanation, or does it need a one-line metaphor?
-- Should the receipt prove the tick-system list is identical by name in an expandable detail, or is the "shape of the day" sentence enough?
+- Should the strip show all domains from the start as locked, or appear progressively? Today inactive domains are not published at all (`farm-desk.tsx:636-638`).
+- Does a student understand "comparable seasons" without a benchmark explanation, or does it need a one-line metaphor? Compare currently aligns only NAV and cash (`CompareScreen.tsx:123-204`).
+- Should the receipt prove the tick-system list is identical by name (an expandable detail), or is the "shape of the day" statement enough?
+- Does a plan pivot need a hard gate until re-baselined, or is a persistent chip sufficient (`finance-desk.tsx:698-828`)?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Activating any enterprise changes the strip and desk cards but never the day count, phase set or rounds on the Season card.
-- [ ] The activation preview states cost, new domain, new chores and what stays the same before confirm.
-- [ ] A domain with a missing capability seam shows a plain-language Needs attention state, never a working-looking dead card.
-- [ ] A recorded farm plan is not silently invalidated by a pivot; the UI offers an explicit update and keeps the old plan visible.
-- [ ] Two seasons with different enterprise mixes under the same ruleset show the same season length and phase structure.
-- [ ] The chip's state word is text, not colour, and a locked hint is one sentence.
-- [ ] Add is disabled with a visible reason when a pen or hive site is missing, and enabled once the picker holds a valid value.
-- [ ] The activation receipt names the money posted, tools unlocked, cards added and "No phase or day was inserted".
-- [ ] A 360 px render of the strip and the enterprise card has no horizontal overflow.
-- [ ] A test would fail if activation changed the day count, phase set or rounds on the Season card.
+- [ ] A student can complete the core task without reading JSON or a tool name. **Partial** - tools are humanised (`tool-labels.ts:62-94`), but domains are raw names.
+- [ ] Every expensive or irreversible action has a preview and confirmation. **Partial** - the dialog has both stages (`action-dialog.tsx:474-506`), with no domain block.
+- [ ] The result is visible in the journal/inbox and inspectable. **Unmet** - no domain line in `FarmDelta` (`feedback.ts:5-22`).
+- [ ] Activation changes the strip and cards but never the day count, phases or rounds. **Unmet on the surface** - no joined view exists.
+- [ ] The preview states cost, domain, new chores and what stays the same. **Unmet** - summaries carry price only (`action-summary.ts:230-318`).
+- [ ] A missing capability shows Needs attention, never a working-looking dead card. **Unmet** - shop offers the purchase regardless.
+- [ ] A recorded plan is not silently invalidated; Update plan is explicit and the old plan kept. **Unmet** - no stale-by-activation state (`farm-plan-panel.ts:18-31`).
+- [ ] The chip state word is text and the lock hint is one sentence. **Unmet** - no state words (`farm-desk.tsx:624-638`).
+- [ ] Add is disabled with a visible reason when a pen or hive site is missing. **Unmet**.
+- [ ] The receipt names money, tools unlocked, cards added and "No phase or day was inserted". **Unmet** - generic receipt (`action-dialog.tsx:1043-1090`).
+- [ ] No raw tool name, JSON or id appears on a player surface. **Partial** - tool labels are cleaned, domain and lot ids remain.
+- [ ] At 360 px the strip and card have no horizontal overflow. **Unmet** - no strip exists.
+- [ ] A test would fail if activation changed the day count, phase set or rounds. **Unmet on the client** - no assertion against a joined view.
 
 ## Core dependencies (out of scope)
 
-- The engine owns domain resolution from state presence and the fixed tick-system list (`active-domains.ts:11-35`); the UI only displays them.
-- The per-domain capability report is already engine-published (`active-domains.ts:126-152`) but has no per-domain activation verb map; that join is server work.
-- Season length, phase windows and round budgets are engine constants; the UI must not imply they are configurable.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- Domain resolution from state presence and the fixed tick-system list are engine-owned (`src/farmbench/engine/active-domains.ts`); the UI displays them and never flips a flag.
+- A per-domain capability report must be published by the engine for the Farm shape panel to be honest; today the note is free text (`protocol.ts:2510-2536`).
+- Season length, phase windows and round budgets are engine constants (`day-clock.tsx:25-51` reflects them); the UI must not imply they are configurable.
+- Determinism and same-seed comparability are engine guarantees; Compare only presents them (`CompareScreen.tsx:123-204`).
+- Any value the engine does not publish keeps an honest "not published" state rather than a UI estimate (`integrity-desk.tsx:300-308`).

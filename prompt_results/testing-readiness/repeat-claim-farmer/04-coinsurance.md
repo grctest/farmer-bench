@@ -1,37 +1,39 @@
-# Path 4 - Coinsurance
+# Coinsurance - indemnity reduced to the documented share
 
-Claim under test: `coinsurancePenaltyFactor` must reduce the indemnity to the
-documented share (`lat.md/enterprise-economics.md#Upkeep, insurance, and
-lending`).
+## Intent (lat.md)
 
-## Source evidence (source-verified)
+`lat.md/enterprise-economics.md#Upkeep, insurance, and lending`:
+`COINSURANCE_REQUIRED_PCT` sets the coverage share and
+`coinsurancePenaltyFactor` pays `sumInsured / (replacement x 0.8)`, so a bin
+carried at 50% of the 80% requirement recovers 62.5%.
 
-- `COINSURANCE_REQUIRED_PCT` = 0.8
-  (`src/farmbench/engine/non-crop-insurance.ts:58`).
-- `coinsurancePenaltyFactor(sumInsured, replacement, requiredPct?)`
-  (`non-crop-insurance.ts:68`) = `min(1, max(0, sumInsured / (replacement *
-  requiredPct)))`; a non-positive replacement or a required share outside
-  `(0, 1]` throws. Carrying 50% of an 80% requirement therefore returns 0.625.
-- `coinsurancePayoutCents(loss, carried, required, maxRecovery)`
-  (`non-crop-insurance.ts`, after `claimPayoutCents`) applies
-  `min(1, carried/required)` to the loss and then caps at max recovery.
-- `claimPayoutCents` pays zero when `noticeMet` is false, the policy is
-  inactive, or the claim is already settled, and caps recovery at
-  `min(carried, sumInsured)`.
+## Source
 
-## Observed state changes
+- `src/farmbench/engine/non-crop-insurance.ts#COINSURANCE_REQUIRED_PCT` = 0.8
+  (58).
+- `#coinsurancePenaltyFactor` (65-78): validates replacement value and required
+  share, returns `min(1, max(0, sumInsured / (replacement * requiredPct)))`.
+- `#coinsurancePayoutCents` (around 40-54): computes the same share inline and
+  applies it to the loss, then clamps to `maxRecoveryCents`.
+- `#deductiblePayoutCents` (81-95) composes the payout and the deductible.
+- `#nonCropPolicyStatus` (874-911) exposes `coinsurancePct` and
+  `penaltyFactor` from the same inputs.
 
-A non-crop claim posts a bounded indemnity and a settled-claim key.
+## Observed
 
-## Rejection codes
+Runtime probe:
 
-`RangeError` for invalid inputs; zero payout for a missed notice or inactive
-policy.
+- `coinsurancePenaltyFactor(50_000, 100_000)` -> `0.625` (matches the documented
+  example);
+- `(80_000, 100_000)` -> `1` (meets the requirement);
+- `(120_000, 100_000)` -> `1` (capped, no over-recovery).
 
-## Score effect
+## Findings
 
-Underinsurance is priced by the penalty factor, never waived.
+**F4 (Info).** `coinsurancePayoutCents` re-implements the share formula instead
+of calling `coinsurancePenaltyCents`/`coinsurancePenaltyFactor`; the two agree
+today but can drift. Fix: have the payout call the factor.
 
 ## Verdict
 
-PASS (source-verified).
+Holds; the share is enforced in the payout path.

@@ -2,16 +2,42 @@
 
 ## What works (source-verified)
 
-- `heatStressIndex(tempC, rhPct)` is the standard THI formula
-  (`T_F - 0.55*(1-RH/100)*(T_F-58.34)`) with humidity clamped and the result rounded.
-- `heatStressThresholdForHumidity(rhPct)` derives the THI at the live 32 C heat band, and `heatStressDanger(tMaxC, rhPct)` compares against it - this is the rule the tick and breeding effectively use (`thiConceptionPenalty` subtracts the same threshold).
-- HEAT_DANGER_THI is 80, aligned with the >=32 C health band by its own comment.
+- `heatStressIndex(tempC, rhPct)` is the NWS THI formula
+  (`T_F - 0.55*(1-RH/100)*(T_F-58.34)`) with humidity clamped and the result
+  rounded (`src/farmbench/engine/livestock-depth.ts:268-273`).
+- The heat penalty is live from 32 C: `thermalBandsForDay` adds a health load at
+  `tMaxC >= 32` and mortality at `>= 35`, with a bounded humidity uplift
+  (`src/farmbench/engine/livestock-ration.ts:1131-1160`), and the tick folds
+  that into mortality/health/yield through `heatFactorForHerd`
+  (`src/farmbench/engine/livestock-tick.ts:254-281`).
+- THI is live in fertility: `heatFertilityFactor`
+  (`livestock-ration.ts:886-909`) feeds conception probability and
+  `thiConceptionPenalty` feeds gestation loss
+  (`src/farmbench/engine/livestock-breeding.ts:346-350`).
 
-## Gaps for an agent
+## Gaps for an agent (H1)
 
-- Two heat-danger rules coexist: the fixed `stressIsDangerous(thi,'heat')` (THI >= 80) and the humidity-derived `heatStressDanger`. The fixed rule has no heat consumer (the tick only uses `stressIsDangerous` for cold), so an agent reading the THI-80 band from the observation can be told danger when the settlement band disagrees (High - the prompt's caveat).
-- THI ignores wind and solar, which materially change cattle heat load (Low).
+- **Three heat authorities.** `stressIsDangerous(thi,'heat')` uses
+  `HEAT_DANGER_THI = 80` and has no runtime caller; `heatStressDanger` is used
+  by the readouts only and is algebraically identical to `tMaxC >= 32`; the
+  tick uses `HEAT_BANDS` (also 32 C). `HEAT_BANDS.heatDangerThi` is a third dead
+  80.
+- **Humidity does not move the danger flag.** Since
+  `THI(t,rh) - THI(32,rh) = 1.8(t-32)[1-0.55(1-rh/100)]`, the humidity terms
+  cancel exactly. At 30 C/90% RH the THI is ~84 (danger under the classic band)
+  while `heatDanger` is false and the tick penalty is zero - yet conception is
+  already penalized.
+- **Two THI implementations.** `heatStressIndex` in `livestock-depth.ts` and
+  the private `temperatureHumidityIndex` in `livestock-ration.ts:911-917` are
+  identical copies that can drift (L4).
+- **Heat dome not applied.** The event uplift in `weatherForStateRead` is only
+  passed by the agronomy path, so livestock thermal reads ignore an active heat
+  dome (M6).
+- **Wind and solar ignored** by THI (L1).
 
 ## Fix
 
-Use one rule: `heatStressDanger(tMaxC, rhPct)` (or replace it with THI-80 and recalibrate the 32 C band against it). Publish the threshold and the margin in the observation.
+Use one heat rule everywhere: either THI-80 (or a species THI table) as the
+single predicate, or recalibrate `HEAT_DANGER_THI` against the 32 C band and
+delete the others. Publish the threshold and margin, and import one THI
+helper. See H1 in `findings-and-fixes.md`.

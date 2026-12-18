@@ -125,10 +125,10 @@ export function restoreGrid(snapshot: GridSnapshot): {
 } {
   if (snapshot.version !== 1)
     throw new RangeError('unsupported grid snapshot version');
-  if (
-    snapshot.checksumV2 !== undefined &&
-    snapshot.checksumV2 !== gridSnapshotChecksumV2(snapshot)
-  ) {
+  if (snapshot.checksumV2 === undefined) {
+    throw new RangeError('grid snapshot checksumV2 is required');
+  }
+  if (snapshot.checksumV2 !== gridSnapshotChecksumV2(snapshot)) {
     throw new RangeError('grid snapshot checksumV2 mismatch');
   }
   const field = allocFieldGrid(
@@ -147,6 +147,9 @@ export function restoreGrid(snapshot: GridSnapshot): {
       wiltingPointMm: snapshot.wiltingPointMm,
     },
   );
+  if (snapshot.rows !== field.grid.rows || snapshot.cols !== field.grid.cols) {
+    throw new RangeError('snapshot geometry does not match its dimensions');
+  }
   for (const name of LAYER_NAMES) {
     const data = snapshot.layers[name];
     if (data === undefined || data.length !== field.grid.cells) {
@@ -154,7 +157,13 @@ export function restoreGrid(snapshot: GridSnapshot): {
     }
     field.layers[name].set(data);
   }
+  if (snapshot.tickWeight.length !== field.grid.cells) {
+    throw new RangeError('snapshot tickWeight is mis-sized');
+  }
   field.tickWeight.set(snapshot.tickWeight);
+  if (snapshot.tickWeightThermal.length !== field.grid.cells) {
+    throw new RangeError('snapshot tickWeightThermal is mis-sized');
+  }
   field.tickWeightThermal.set(snapshot.tickWeightThermal);
   for (const channel of QUALITY_CHANNELS) {
     const data = snapshot.runningDayQ[channel];
@@ -164,6 +173,9 @@ export function restoreGrid(snapshot: GridSnapshot): {
       );
     }
     field.runningDayQ[channel].set(data);
+  }
+  if (snapshot.qDay.length !== field.grid.cells) {
+    throw new RangeError('snapshot qDay is mis-sized');
   }
   field.qDay.set(snapshot.qDay);
   const dirty = new DirtyChunks(field.grid.chunks);

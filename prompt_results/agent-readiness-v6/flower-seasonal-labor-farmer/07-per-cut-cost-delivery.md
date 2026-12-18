@@ -1,0 +1,41 @@
+# Stage 7 — Per-cut cost and delivery commitments
+
+**Configuration for every row below:** seed `1` (recorded, not executed) · ruleset `realism_v1` · opening `standard`/`CANONICAL_OPENING_ID` (no employed hands, no PPE stock, no flower cooler, no flower stand) · active domains `farm, machinery, storage` · horizon 365 days / 1,460 ticks · runtime **not re-probed**.
+
+## Stage verdict: Partially functional
+
+Each cut now carries a real labor consequence: `postFlowerCutLabour` accrues the hired cutter's wage and a once-keyed posting, and `applyFlowerHarvestCompletion` posts a `Flower cut labour` `labor`/`cash` line sized by `handHarvestLabourRequirementForCrop` and scaled by `flowerCutHoursValueFactor` for the owner/fallback path (SL-04 resolved). Bunch demand headroom, cull-only outlet and paid disposal are live. But there is **no per-stem/per-bunch labor rate** (only a per-acre provisional estimate), and no **crew-linked florist delivery commitment**: `settle_florist_demand` has a seed-derived cap and culls unsold inventory, but no standing duty, lateness marker or standing consequence binds a delivery window to the cutting crew (SL-05, FSL-03). The flowering-heat grade branch exists in the rule table but is dead at the live harvest call site (AUD-02 residue, FSL-04).
+
+## Evidence matrix
+
+| Check | Public tool / schema | Registration & availability | Handler → engine mutation | Scheduler/Night | Observation / alert | Exact source symbol | Evidence class | Gate |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Per-cut labor posting | `harvest_field` → `applyFlowerHarvestCompletion` | work-order completion | `postFlowerCutLabour` keyed `crop:year:cut[:scope]`, accrues pay + hours; fallback posts `Flower cut labour` `labor`/`cash` | completion re-checks cut window, PPE, cap, cooler | refusal notices with enabling tools | `engine/labor.ts#postFlowerCutLabour:253-361`; `engine/crop-completion.ts#applyFlowerHarvestCompletion:1493-1541,1645-1705` | source-verified | Pass (SL-04 resolved) |
+| Per-cut cost basis | `HAND_HARVEST_LABOUR` / `flowerCutHoursValueFactor` | pure engine constants, published in capacity reads | 4 crew / 12 h/ac / 48,000c/ac (cut flowers), 3 / 8 / 32,000c (ornamental sunflower); no per-stem or per-bunch rate exists | — | `get_action_capacity` | `engine/scheduler/capacity.ts#HAND_HARVEST_LABOUR:169-197`; `engine/labor.ts#flowerCutHoursValueFactor:207-215` | source-verified | **Fail (FSL-06)** |
+| Cost stack / margin view | `get_flower_enterprise_budget` (registered in diversification group) | no hand-written schema; generated via common keys | read-only; `flowerEnterpriseBudget` sums `postings.payCents` + `labor` ledger debits + cooler + packing + cull | Night `advanceFlowerEnterpriseNight` emits expiry/settlement notices | `flowerEnterpriseObservation` | `engine/flower-enterprise.ts#flowerEnterpriseBudget:793-892`, `#advanceFlowerEnterpriseNight:975-1035` | source-verified | Pass |
+| Florist demand slot / shortfall | `settle_florist_demand(cropId, quantity)` | order 136.6, domain `markets`, M/A/E | seed-derived annual cap; `CAPACITY_EXCEEDED` above headroom; leftover bunches graded cull; `flower_cull` outlet + paid disposal | — | `FLOWER_SETTLEMENT` / `FLOWER_EXPIRY_DEADLINE` notices | `tools/registry/diversification.ts#settle_florist_demand:597-640`; `engine/flower-enterprise.ts#floristDemandCapBunches:430-445`, `#settleFloristDemand:470-671` | source-verified | Pass (slot) |
+| Crew-linked delivery miss | no tool; `setStandingDuty` rejects `flower_cut` | `manage_workforce roster` calls `isCareTask` | no delivery duty, no miss marker, no standing delta tied to a cutting crew | — | no short-crew/delivery alert | `engine/care.ts#CARE_TASKS:18-35`; `engine/workforce.ts#setStandingDuty:343-353`; `tools/registry/workforce.ts:100-128`; `engine/direct-channels.ts#directDeliveryOutcome` (generic channel only) | source-verified | **Fail (FSL-03)** |
+| Quality / grade into cash | `sell_direct`, `settle_florist_demand` | market-channels + diversification | caller prices ignored; `settledLotPriceCents` applies persisted lot grade | — | `saleConditionProvenance` | `engine/market-sale-paths.ts#settledLotPriceCents:476-520`; `engine/buyer-standing.ts#buyerStandingBlock:222-235`; `engine/direct-channels.ts#directCapacityRemaining:110-121` | source-verified | Pass |
+| Flowering heat into grade | no tool | `FLOWERING_HEAT_RULES` has both flower ids; `floweringHeatGroup` routes them | `harvestQualityOverlay` never passes `floweringHotDays` → `flowerHarvestGrade` heat term cannot fire | `observe-alerts.ts` does publish a heat alert from persisted `floweringHotDays` | field alert, but no cut-grade delta | `engine/timing-curves.ts#FLOWERING_HEAT_RULES:585+`; `engine/crop-zones.ts#floweringHeatGroup:1776-1777`; `engine/crop-quality.ts#harvestQualityOverlay:855-932` | source-verified | **Fail (FSL-04)** |
+
+## Full trace
+
+**Exposed.** `settle_florist_demand`, `set_flower_enterprise` budget read, `sell_direct`, `hold_flowers` and flower harvest work-order tools are single registered entries. `postFlowerCutLabour`, `flowerEnterpriseBudget`, `settledLotPriceCents`, `buyerStandingBlock` and `directCapacityRemaining` are engine helpers with live callers, not phantom helpers.
+
+**Reachable.** A cut requires a planted flowering stand inside a catalog cut window, an employed cutter with `cut_gloves`, capacity within the daily shift cap, a serviceable flower cooler and a binding machine/operator (stage 3). `settle_florist_demand` requires a held bunched lot and headroom. All prerequisites publish enabling tools on refusal.
+
+**Executed.** Completion re-checks `flowerStandHarvestReady` before minting a lot (`crop-completion.ts:1402-1412`); a cooling failure requeues the order with the stand intact (`:1459-1492`). The labor gate runs before any settlement (`:1493-1541`); the worker path updates wage accrual and the daily-hours seam, and the fallback path posts a balanced `labor`/`cash` line sized by the per-acre rate (`:1645-1705`). `settleFloristDemand` is once-keyed by `${year}:${crop}:${day}`, caps by seed-derived demand, prices through `settledLotPriceCents`, culls leftovers and posts `cash`/`crop_sales` once (`flower-enterprise.ts:496-670`).
+
+**Effective.** Every cut carries a real wage or cash labor charge and a booked-hours value haircut (`flowerCutHoursValueFactor`), and the budget aggregates it with provenance keys. Buyer standing gates sales before pricing; caller prices/grades are ignored. **But** (a) the labor basis is per-acre provisional, not per-stem/per-bunch (FSL-06); (b) no delivery commitment is linked to the crew, so an understaffed cutting week has no florist-window penalty beyond culling (FSL-03); and (c) the flowering-heat grade lever is advertised in the rule table and the field alert but has no production caller at harvest (FSL-04).
+
+**Observable and recoverable.** `FLOWER_SETTLEMENT`, `FLOWER_EXPIRY_DEADLINE`/`FLOWER_EXPIRED`, `COOLING_REQUIRED`, `PPE_REQUIRED`, `OPERATOR_EXHAUSTED`, `CAPACITY_EXCEEDED` notices carry specific codes and enabling tools; `flowerEnterpriseObservation` publishes margin, cull share and headroom. A short crew produces a `PPE_REQUIRED`/`OPERATOR_EXHAUSTED` refusal at the cut, but no florist-delivery alert (FSL-03).
+
+**Settled and durable.** Cash posts once per settlement; `finance.cashCents` is recomputed from the ledger; the cut posting key prevents a second charge per crop-year-cut-scope. Invariants cover graded lots, cut ledgers, settlements and the flower demand seam (`engine/state/invariants-extra.ts#assertHistoryAndGradedLots`, hub). No caller-controlled price reaches cash.
+
+**Repeatable and economical.** A second cut writes a distinct posting key and lot id (`-cutN`) and aggregates into the same harvest-summary row; the year boundary is keyed by `yearIndex`. The cull outlet and paid disposal provide a recovery path. Source-derived arithmetic only — no season margin was probed.
+
+## Findings at this stage
+
+- **FSL-03 [Medium]** — no crew-linked florist delivery commitment or missed-delivery consequence.
+- **FSL-04 [Medium]** — flowering-heat grade branch dead at the live harvest call site.
+- **FSL-06 [Medium]** — no per-stem/per-bunch labor rate; only the per-acre provisional estimate.

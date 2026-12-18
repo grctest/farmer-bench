@@ -17,15 +17,17 @@ import {
   SaleableLots,
 } from '../src/components/game/market-depth.tsx';
 import { deskKpis } from '../src/components/game/office-dialog.tsx';
+import { PowerPanel } from '../src/components/game/power-panel.tsx';
 import { ProcessingDesk } from '../src/components/game/processing-desk.tsx';
 import { ProgramsDesk } from '../src/components/game/programs-desk.tsx';
+import { SaleGateBanner } from '../src/components/game/sale-gate-banner.tsx';
 import { SettlementDesk } from '../src/components/game/settlement-desk.tsx';
 import {
   rootCapacityEquivalent,
   structureStatus,
 } from '../src/components/game/storage-desk.tsx';
+import type { SaleGateView } from '../src/game/herd-plan.ts';
 import type { GameActionView } from '../src/game/types.ts';
-
 // @lat: [[unit-dashboard-web#Web dashboard tests#game-desks]]
 function render(element: ReactElement): Window {
   const window = new Window();
@@ -1753,5 +1755,110 @@ describe('disaster desk', () => {
     ).document.body.textContent;
     expect(text).toContain('Not published');
     expect(text).toContain('no disaster projection');
+  });
+});
+
+describe('sale gate banner', () => {
+  test('renders a withdrawal countdown as a clock with its remedy action', () => {
+    const gate: SaleGateView = {
+      blocked: true,
+      blocks: [
+        {
+          id: 'withdrawal',
+          label: 'Treatment withdrawal',
+          status: 'blocked',
+          detail: 'A treatment withdrawal blocks this sale.',
+          daysRemaining: 4,
+          remedy: 'manage_livestock action:withdrawal_status',
+        },
+        {
+          id: 'phi',
+          label: 'Pre-harvest interval',
+          status: 'not-published',
+          detail: 'No PHI record is published for this herd.',
+        },
+      ],
+    };
+    const actions = [
+      {
+        id: 'manage-withdrawal',
+        verb: 'animals',
+        label: 'Manage withdrawal',
+        description: 'Review the treatment withdrawal.',
+        toolName: 'manage_livestock',
+        available: true,
+        propertyKeys: [],
+        suggestedValues: {},
+        targets: [],
+        inputs: [],
+      } as GameActionView,
+    ];
+    const text = render(
+      createElement(SaleGateBanner, {
+        gate,
+        actions,
+        onOpenAction: () => undefined,
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('Withdrawal');
+    expect(text).toContain('4 days left');
+    expect(text).toContain('Manage withdrawal');
+    expect(text).toContain('Not checked');
+    expect(text).toContain('No PHI record is published for this herd.');
+  });
+
+  test('a blocked clock without an interval stays not published, never zero', () => {
+    const gate: SaleGateView = {
+      blocked: true,
+      blocks: [
+        {
+          id: 'milk-hold',
+          label: 'Milk hold',
+          status: 'blocked',
+          detail: 'A milk hold is active.',
+        },
+      ],
+    };
+    const text = render(
+      createElement(SaleGateBanner, { gate, actions: [] }),
+    ).document.body.textContent;
+    expect(text).toContain('Milk hold');
+    expect(text).toContain('Not published');
+    expect(text).not.toContain('0 days');
+  });
+});
+
+describe('power panel reserve honesty', () => {
+  const seam = {
+    gridUp: true,
+    outageDaysRemaining: 0,
+    generatorFuelL: 10,
+    installedAutomationLoadKw: 2,
+  };
+
+  test('a published zero reserve shows zero hours and zero nights', () => {
+    const text = render(
+      createElement(PowerPanel, {
+        machines: [],
+        records: [],
+        powerSeam: { ...seam, generatorReserveHours: 0 },
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('Reserve at this load');
+    expect(text).toContain('0 h');
+    expect(text).toContain('Nights of backup: 0');
+    expect(text).not.toContain('Nights of backup: Not published');
+  });
+
+  test('an absent reserve is Not published, never zero', () => {
+    const text = render(
+      createElement(PowerPanel, {
+        machines: [],
+        records: [],
+        powerSeam: seam,
+      }),
+    ).document.body.textContent;
+    expect(text).toContain('Nights of backup: Not published');
+    expect(text).not.toContain('0 h');
   });
 });

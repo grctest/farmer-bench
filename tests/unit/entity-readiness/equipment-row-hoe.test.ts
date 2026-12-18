@@ -2,6 +2,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   isRowCrop,
   weedPassTimingOutcome,
@@ -273,7 +274,7 @@ describe('RH-004 scheduled service charges the published quote', () => {
     };
     const night = {
       ...state,
-      clock: { ...state.clock, phase: 'night' as const },
+      clock: clockAtTick((state.clock.ticks - (state.clock.ticks % 4)) + 3),
       machinery: {
         machines: state.machinery.machines.map((machine) =>
           machine.machineId === HOE ? worn : machine,

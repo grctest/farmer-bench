@@ -2,6 +2,7 @@
 
 import { absoluteRunDay } from '../../core/calendar.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
+import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import {
   CULL_PRODUCT_BY_SPECIES,
   woolGradeForHerd,
@@ -42,11 +43,7 @@ import {
   workerAvailable,
   workerWithinDailyShiftCap,
 } from '../../engine/labor.ts';
-import {
-  accountBalanceCents,
-  type LedgerEntry,
-  postLedgerEntry,
-} from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   DEFAULT_CULL_WEIGHT_KG,
   defaultCullPriceCentsPerHead,
@@ -118,7 +115,6 @@ import {
 } from '../../engine/livestock-sale-gate.ts';
 import {
   livestockSaleBookValueEntries,
-  livestockWriteOffEntries,
   removeHeadAndValue,
 } from '../../engine/livestock-value.ts';
 import {
@@ -138,6 +134,7 @@ import {
   GROUNDED_CONDITION,
   type MachineWeatherContext,
   machineDelivered,
+  milkingSessionHours,
   parlorLeaseExpired,
   parlorMilkingHours,
   readyTickAfterDays,
@@ -1256,11 +1253,13 @@ function collectLivestock(
   // robotic milker (canonical gap now blocking instead of unmodeled).
   let parlorMachine: MachineState | undefined;
   let milkingHours = 0;
+  let milkingWageHours = 0;
   let milkingWeather: MachineWeatherContext | undefined;
   let parlorCalibrationOverdue = false;
   let boundMilker: string | null = null;
   let workerSeamsAfterMilking = state.workerSeams;
   let milkedCowIds: readonly string[] | undefined;
+  const milkingOrdinal = dayOrdinal(state.clock.yearIndex, state.clock.day);
   if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
     const requested = input['animalIds'];
     const explicitIds = Array.isArray(requested)
@@ -1314,8 +1313,16 @@ function collectLivestock(
       const requestedCows =
         milkedCowIds === undefined ? 1 : Math.max(1, milkedCowIds.length);
       // One collect is one milking session: charge one session's hours for
-      // the herd, not every milking scheduled for the day.
-      milkingHours = parlorMilkingHours(herd.head, 1);
+      // the herd, not every milking scheduled for the day. The day wage is
+      // settled once per herd-day from the persisted paid marker, so an
+      // owner-first session does not consume the hired milker's pay while a
+      // later session never charges the whole-day hours again.
+      milkingHours = milkingSessionHours(herd.head);
+      const scheduledMilkings = herd.milkingsPerDay ?? 2;
+      milkingWageHours =
+        herd.milkingWagePaidOrdinal === milkingOrdinal
+          ? 0
+          : parlorMilkingHours(herd.head, scheduledMilkings);
       const stalls = parlor.parlorStalls ?? 6;
       if (requestedCows > stalls) {
         return {
@@ -1796,6 +1803,7 @@ function collectLivestock(
     ],
   );
   let milkingWageCents = 0;
+  let milkingDayWageSettled = false;
   let workersAfterMilking: readonly WorkerState[] | undefined;
   if (boundMilker !== null && milkingHours > 0) {
     const milker = state.labour?.workers.find(
@@ -1804,10 +1812,12 @@ function collectLivestock(
     if (milker !== undefined) {
       milkingWageCents = Math.max(
         0,
-        Math.round(milkingHours * milker.hourlyWageCents),
+        Math.round(milkingWageHours * milker.hourlyWageCents),
       );
+      milkingDayWageSettled = milkingWageHours > 0;
       const worked = updateWorkerDay(milker, {
         hoursWorked: milkingHours,
+        paidHours: milkingWageHours,
         overtimeAllowed: false,
         overtimeMultiplier: 1,
       });
@@ -1852,7 +1862,6 @@ function collectLivestock(
         Math.round(((wornParlor.linerHours ?? 0) + milkingHours) * 100) / 100,
     };
   }
-  const milkingOrdinal = dayOrdinal(state.clock.yearIndex, state.clock.day);
   const livestock = [...state.livestock];
   livestock[index] = {
     ...herd,
@@ -1869,6 +1878,9 @@ function collectLivestock(
               ? (herd.milkingsToday ?? 0)
               : 0) + 1,
           lastMilkingOrdinal: milkingOrdinal,
+          ...(milkingDayWageSettled
+            ? { milkingWagePaidOrdinal: milkingOrdinal }
+            : {}),
           ...(wornParlor === undefined
             ? {}
             : { milkingParlorMachineId: wornParlor.machineId }),
@@ -2941,24 +2953,13 @@ function sellLivestock(
       : null;
   const valueRemoved =
     saleRemoval.valueRemovedCents + (mortalityRemoval?.valueRemovedCents ?? 0);
-  const ledgerEntries: LedgerEntry[] = [];
-  if (netRevenueCents > 0) {
-    ledgerEntries.push(
-      {
-        accountId: 'cash',
-        direction: 'debit',
-        amountCents: netRevenueCents,
-      },
-      {
-        accountId: 'livestock_sales',
-        direction: 'credit',
-        amountCents: netRevenueCents,
-      },
-    );
-  }
-  ledgerEntries.push(
-    ...livestockSaleBookValueEntries(saleRemoval.valueRemovedCents),
-    ...livestockWriteOffEntries(mortalityRemoval?.valueRemovedCents ?? 0),
+  const ledgerEntries = livestockSaleBookValueEntries(
+    saleRemoval.valueRemovedCents,
+    {
+      proceedsCents: netRevenueCents,
+      proceedsAccountId: 'cash',
+      writeOffCents: mortalityRemoval?.valueRemovedCents ?? 0,
+    },
   );
   const ledger =
     ledgerEntries.length === 0
@@ -3045,7 +3046,7 @@ function milkScreenLivestock(
   herdId: string,
   herd: LivestockHerd,
   index: number,
-  _context?: ToolInvocationContext,
+  context?: ToolInvocationContext,
 ): ToolInvocationResult {
   if (herd.speciesId !== 'dairy_cow') {
     return {
@@ -3054,21 +3055,72 @@ function milkScreenLivestock(
       data: { herdId, reason: 'milk_screen is dairy-only' },
     };
   }
-  const result = stringArgAny(input, 'result', 'screenResult') || 'negative';
-  if (result !== 'positive' && result !== 'negative') {
+  const callerResult = input['result'] ?? input['screenResult'];
+  if (
+    callerResult !== undefined &&
+    callerResult !== 'positive' &&
+    callerResult !== 'negative'
+  ) {
     return {
       state,
       code: 'VALIDATION_ERROR',
-      data: { herdId, result, allowed: ['positive', 'negative'] },
+      data: { herdId, result: callerResult, allowed: ['positive', 'negative'] },
     };
   }
-  const antibioticScreenPositive = result === 'positive';
+  const persistedPositive = herd.antibioticScreenPositive === true;
+  if (persistedPositive && callerResult === 'negative') {
+    return {
+      state,
+      code: 'ANTIBIOTIC_SCREEN_POSITIVE',
+      data: {
+        herdId,
+        antibioticScreenPositive: true,
+        reason:
+          'a caller negative cannot clear a persisted positive screen; run a new lab screen',
+        ignoredArgs: ['result'],
+      },
+    };
+  }
+  const seed = context?.seed ?? 'farmbench';
+  const draw = uniform(
+    seed,
+    'livestock',
+    state.clock.day,
+    rngPhaseCoordinate(
+      state.clock.yearIndex,
+      state.clock.phase,
+      'milk_screen',
+      herd.id,
+    ),
+    0,
+  );
+  const withdrawal = checkLivestockSaleAllowed(
+    herd.id,
+    herd.treatments ?? [],
+    state.clock.ticks,
+  );
+  const sccRisk = Math.max(0, Math.min(1, ((herd.scc ?? 100) - 200) / 600));
+  const mastitisRisk = Math.max(0, Math.min(1, (herd.mastitis ?? 0) * 0.25));
+  const priorRisk = persistedPositive ? 0.5 : 0;
+  const positiveProbability = withdrawal.allowed
+    ? Math.max(sccRisk, mastitisRisk, priorRisk)
+    : 1;
+  const antibioticScreenPositive = draw < positiveProbability;
   const livestock = [...state.livestock];
   livestock[index] = { ...herd, antibioticScreenPositive };
+  const ignoredArgs = ['result', 'screenResult'].filter(
+    (key) => input[key] !== undefined,
+  );
   return {
     state: { ...state, livestock },
     code: 'OK',
-    data: { herdId, antibioticScreenPositive, result },
+    data: {
+      herdId,
+      antibioticScreenPositive,
+      result: antibioticScreenPositive ? 'positive' : 'negative',
+      source: withdrawal.allowed ? 'seeded_lab_screen' : 'treatment_withdrawal',
+      ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+    },
   };
 }
 
@@ -3573,6 +3625,7 @@ export const MANAGE_LIVESTOCK_ACTIONS = [
   'remove_manure',
   'clean_incident',
   'remediate_pen',
+  'pen_cleaning',
 ] as const;
 
 const LIVESTOCK_ACTION_HANDLERS: Readonly<

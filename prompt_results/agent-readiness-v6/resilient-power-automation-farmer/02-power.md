@@ -1,42 +1,31 @@
-# Stage 2 - Power
+# Stage 2 — Power
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
+**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days (1,460 ticks) · **evidence class: source-verified** (static only; runtime not re-probed).
 
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `buy_automation`, `report_grid_outage`, `refuel_generator` registered |
-| Reachable | Pass - M/A/E, cash, scale gate |
-| Executed | Pass (source) - outage stamped, fuel burned at Night |
-| Effective | **Partial** - backup works without the transfer-switch asset (`M-39-1`) |
-| Observable/recoverable | Pass - low-reserve notice, refuel tool |
-| Settled/durable | Pass (source) - ledger and fuel integer |
-| Repeatable/economical | Not established |
+**Stage verdict: Partially functional.** Buying a generator posts capital and installs 20 kW/200 L with `autoTransfer`, `refuel_generator` posts integer-litre fuel and restores reserve, a bounded outage burns and prices one whole litre per carried night, and low-reserve/exhaustion notices name `refuel_generator`. Two findings block full support: the `report_grid_outage` tool's arguments are not on the validated public surface (RPA-01), and backup power is fail-open without a transfer-switch asset (RPA-02), which is what makes the cheap generator route (RPA-03) productive.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Power is available with grid up, else a usable generator covering load | `src/farmbench/engine/power-system.ts#powerAvailable` | SV |
-| Generator usability checks transfer flag, kW, fuel, infrastructure, asset condition | `#generatorUsable` | SV |
-| An absent transfer asset does not block usability | `#generatorUsable` (lines 148-156: returns true when no `generator_auto_transfer` asset exists) | SV |
-| Outages are bounded night counts | `#reportGridOutage` | SV |
-| Night advances outage and burns fuel | `#advancePowerNight` | SV |
-| Purchase is enterprise-scoped and duplicate-rejecting | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset` | SV |
-| Published registration kW/fuel | `#GENERATOR_REGISTRATION_KW`, `#GENERATOR_REGISTRATION_FUEL_L` | SV |
+| Claim | Public tool / action | Registration & availability | Handler → engine mutation | Observation / alert | Ledger/NAV | Evidence class |
+|---|---|---|---|---|---|---|
+| Buy generator with automatic transfer | `buy_automation assetKind=generator_auto_transfer`, phase `'M/A/E'` | `operations.ts` order 76 (L706–764); generated schema admits `assetKind`; no `available`/`prerequisite` | `buyAutomationAsset` (`automation-assets.ts:147–240`): profile gate `minScale 0`, cash ≥ 2,800,000c, duplicate/record caps, ledger `equipment`/`cash`, then `installGenerator(20kW,200L)` sets `autoTransfer:true` | `get_automation_status` asset row; `get_power_status` fuel/Kw | One 2,800,000c balanced posting; NAV residual = capital × condition (`scoring.ts:349–359`) | source-verified |
+| Report a bounded grid outage | `report_grid_outage`, phase `'*'` | `operations.ts` order 79 (L933–970); **generated schema exposes only `action`**; `cause`/`extend` absent from dispatch validation too | `reportGridOutage` (power-system.ts:246–325): integer days 1..30, `ALREADY_OUT` replay, known-cause normalization, `gridUp:false`, outage days | `powerAvailable(data.state)`, `ignoredArgs` for unmapped cause | None (state-only) | source-verified — **RPA-01** |
+| Refuel from yard diesel | `refuel_generator`, phase `'M/A/E'`, hand-written schema `{litres}` | `infrastructure.ts` order 59.99 (L754–840); domain `machinery`, no `available` gate | `fuelDeliveryCostCents(litres)` (135c/L base), cash gate, ledger `fuel_expense`/`cash`, `generatorFuelL += litres` | `get_power_status.generatorFuelL`, `lowReserveAlert` recalculated | One balanced integer-cent fuel posting | source-verified |
+| Nightly outage carry and fuel burn | Night caller only | `runNightAutomations` (`automation.ts:859`) calls `advancePowerNight` once per Night | `advancePowerNight` (power-system.ts:361–434): burns `ceil(generatorKw×0.05)` whole L, posts `utilities`/`cash`, decrements reserve, clears cause at day 0, `OUTAGE_FUEL_EXHAUSTED` notice with `enablingTool:'refuel_generator'` | `get_power_status`, `get_notices`, observation alerts (observe-alerts.ts:1719, 3248) | One balanced fuel posting per carried night; `finance.cashCents` re-derived from ledger | source-verified |
+| Storm/background outage entry | engine-only callers | `events.ts:1148–1149` storms, `:1255` background 25%-annual 3-day roll (L94/97) | `reportStormGridOutage`/`reportGridOutage` | `GRID_OUTAGE_REPORTED` notice names `buy_automation`+`refuel_generator` | None | source-verified |
 
-## Trace
+## Complete trace
 
-- Tools: buy automation, report outage, refuel.
-- Availability: cash, scale, generator.
-- Handler mutation: assets, power seam, fuel.
-- Night: `advancePowerNight`.
-- Persisted state: power fields validated.
-- Observation: reserve and outage notices.
-- Ledger/NAV: capital and fuel.
-- Rejection/recovery: out-of-scale, insufficient cash, duplicate asset.
+1. **Reachability.** Opening cash 10,000,000c clears the 2,800,000c generator capital gate; `scaleForAsset` returns 0 acres for the generator (`minScale: 0`, `automation-profiles.ts:141–153`), so no enterprise build-up is needed. No phase lock or certification blocks `buy_automation`. `refuel_generator` requires `power !== undefined && generatorKw > 0` (infrastructure.ts:780–787) and sufficient cash (L789–802).
+2. **Installation.** `buyAutomationAsset` writes `equipment` debit / `cash` credit (automation-assets.ts:192–208), stores the asset with `conditionPct:100` and a unique `AUTO-ASSET-<seq>` id (L179–191), then calls `installGenerator(profile.generationKw ?? 0, profile.fuelReserveL ?? 0)` (L232–239). `installGenerator` (power-system.ts:477–521) adds capacity/fuel, sets `autoTransfer: true`, and preserves export-meter fields.
+3. **Outage.** `reportGridOutage` bounds 1..`MAX_OUTAGE_DAYS=30` (L268, L116), refuses a duplicate with `ALREADY_OUT` (L277–286), normalizes the cause against a known set (L287–302) and writes `gridUp:false` with the day count (L306–324). **RPA-01:** the tool schema does not let a validated public caller supply `days`, `cause` or `extend`.
+4. **Usability gate.** `powerAvailable` = grid up, or `generatorUsable && generatorKw × generatorInfrastructureFactor >= installedAutomationLoadKw` (power-system.ts:233–242). `generatorUsable` requires `autoTransfer`, kW, fuel and a healthy infrastructure generator, **but returns true when no `generator_auto_transfer` asset exists** (L148–152) — RPA-02. `installedAutomationLoadKw` sums `AUTOMATION_POWER_KW` of serviced assets (L160–167); a 20 kW generator covers an irrigation controller (2 kW), camera (0.5 kW) and several other assets.
+5. **Night execution.** `runNightAutomations` evaluates rules first, then `advancePowerNight` (automation.ts:859). On a carried outage it burns `generatorNightFuelLitres` (power-system.ts:347–354, `ceil` of `generatorKw×0.05`, floor 1 L = 1 L at 20 kW), posts `fuelDeliveryCostCents(litres) = 135c/L` to `utilities`/`cash` (L375–391), decrements fuel (L396–399), and raises `OUTAGE_FUEL_EXHAUSTED` only if the outage continues with zero fuel (L401–423). A grid-up night with no outage returns after `applyPowerAvailabilityBucket` (L363–368).
+6. **Recovery.** `refuel_generator` restores reserve at the published delivered-fuel price and applies the power-availability bucket (infrastructure.ts:803–838). `lowGeneratorReserveAlert` (power-system.ts:803–826) publishes a 2-night reserve threshold with `enablingTool:'refuel_generator'`.
+7. **Settlement/durability.** `postLedgerEntry` keeps integer cents; `applyPowerAvailabilityBucket` only writes the opt-in `availabilityFactor`; `assertPowerAvailabilityParity` (state/invariants-extra.ts:446–463) rejects a bucket that disagrees with derived truth. `sellAutomationAsset` clears generator capacity/fuel/autoTransfer on sale (automation-assets.ts:582–605).
 
-## Notes
+## Findings at this stage
 
-`M-39-1` (corrected polarity): because an absent transfer asset returns `true`, the agent gets automatic backup without buying the advertised `generator_auto_transfer`.
+- **RPA-01 [High]** — `report_grid_outage` handler args not on the validated public surface (Exposed/Reachable failure).
+- **RPA-02 [Medium]** — `generatorUsable` fail-open without a `generator_auto_transfer` asset (corrected M-39-1 polarity).
+- **RPA-03 [High]** — the $1,000 infrastructure generator path (see also Stage 5) yields the same auto-transfer backup, enabled by RPA-02.

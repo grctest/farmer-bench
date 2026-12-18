@@ -257,6 +257,32 @@ export function crpPaidForYear(
   return (funds?.[crpPaidKey(yearIndex)] ?? 0) === 1;
 }
 
+/**
+ * One authority for a CRP claim competing with another conservation claim on
+ * a field-year. CRP is parcel-scoped (`crp:<parcelId>`) and its rental is
+ * farm-year once-paid, so either marker blocks the competing claim.
+ */
+export function crpConservationConflict(
+  state: FarmState,
+  fieldId: string,
+  yearIndex: number,
+): { readonly application: string; readonly parcelId?: string } | undefined {
+  const parcelId = state.fields.find((field) => field.id === fieldId)?.parcelId;
+  if (parcelId !== undefined) {
+    const crpKey = `crp:${parcelId}`;
+    if ((state.programsState?.applications ?? []).includes(crpKey)) {
+      return { application: crpKey, parcelId };
+    }
+  }
+  if (crpPaidForYear(state.programsState?.funds, yearIndex)) {
+    return {
+      application: crpPaidKey(yearIndex),
+      ...(parcelId === undefined ? {} : { parcelId }),
+    };
+  }
+  return undefined;
+}
+
 export function programSignupOpen(day: number): boolean {
   return fsaSignupOpen(day);
 }

@@ -1,41 +1,34 @@
-# Stage 4 - Production
+# Stage 4 — Production (plant, staged N, protein guidance, spray hygiene)
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
+**Run context:** seed = not re-probed; rulesetId = not re-probed; opening scenario id = not re-probed; horizon = 365 days. Source-only audit; no runtime claim.
 
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `plant_field`, `fertilise_field`, `get_malting_n_guidance`, `spray_field`, `manage_sprayer` registered |
-| Reachable | Pass - seed delivered, machine/operator, contract id |
-| Executed | Pass (source) - planting order binds or queues |
-| Effective | Pass (source) - protein responds to N; label and hygiene gates apply |
-| Observable/recoverable | Pass - activation hint, label reasons, `manage_sprayer register` |
-| Settled/durable | Pass (source) |
-| Repeatable/economical | Not established |
+**Stage verdict: Fully functional.** Planting binds a real `seedLotId` and signed `contractId`, checks the programme SKU, consumes persisted seed once, and stamps variety/seed identity. Staged nitrogen accumulates into `field.proteinInputs`, and `get_malting_n_guidance` is a state-derived read-only band. Spray/hygiene gates have live callers.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Barley protein is N-responsive (9.5 + (N-60)*0.022, clamped 7-16%) | `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen` | SV |
-| Malting acceptance band is 9-12.5% protein | `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality` | SV |
-| Work-order completion settles plant/spray/fertilize | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | SV |
-| Spray booking records the field's current stage | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` | SV |
-| Spray completion writes residue/resistance | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` | SV |
-| Seed SKU gate is enforced at activation | `src/farmbench/tools/registry-work-order-activation.ts` imports `#seedSkuGateMet` (line 76-77) | SV |
+| Claim | Class | Source evidence | Gate |
+|---|---|---|---|
+| `plant_field` registered once, phase `*` | source-verified | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (lat.md/tool-catalog.md:23,96: orders 11–24.9, `zoneId`/`zones[]`); work-order builder `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` | Exposed |
+| Contract + seed lot + machine + operator inputs accepted | source-verified | `registry-work-order-planting.ts:1106-1222` reads `contractId`, `seedLotId`, `variety`, machine/operator; `:1312-1319` uses `programmeIdForContract` + `seedSkuGateMet`; `:1615,1673` seed gate/consume | Exposed / Executed |
+| Real seed consumption once, not caller estimate | source-verified | `requireSeedInventoryForPlantOrder` / `consumeSeedInventoryForPlantOrder` as in Stage 3; scheduler dispatch at `src/farmbench/engine/scheduler/index.ts:1448` | Executed |
+| Variety/SKU gate fails closed | source-verified | `seedSkuGateMet` (`specialty-contracts.ts:617-631`) — unknown programme fails closed; `programmeIdForContract` (`:594-615`) reads signed contracts only | Effective |
+| `fertilise_field` stages N and persists protein inputs | source-verified | `src/farmbench/engine/crop-operations.ts:613-672`: accumulates `proteinInputs.passes`, weights top_dress 1.6 / side_dress 1.2, computes `proteinPct` via `barleyProteinPctFromNitrogen`, stamps on field | Executed / Durable |
+| `get_malting_n_guidance` is read-only, state-derived | source-verified | `src/farmbench/tools/registry/observability.ts:2136-2220` (`order: 7.6`, `phase: '*'`, `readOnly: true`); response surface + `rateBandLbAc` from `barleyProteinPctFromNitrogen`; germination from a real seed lot (`:2184-2203`) | Exposed / Effective |
+| Protein response matches settlement helper | source-verified | `src/farmbench/engine/crop-nutrients.ts:129-147`: `9.5 + (supply + rate*uplift - 60)*0.022`, clamped 7–16%, feeds the 9–12.5% malting band (`crop-quality.ts#maltingBarleyQuality`) | Effective |
+| Spray label + hygiene gates have live callers | source-verified | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `createSprayWorkOrder` (`registry-work-orders.ts`), `applySprayWorkOrder` (`crop-operations.ts`), `manage_sprayer` (`registry/sprayer-hygiene.ts:48-...`), `hygieneFor`, `changeoverReason` (lat.md/compliance-trade.md:95-122) | Executed |
+| Malting spec can be met at harvest from persisted N program | source-verified | `crop-completion-harvest.ts:973-1007` reads `field.proteinInputs`; `harvestReport.proteinPct`/`germinationPct` persisted at `:1492-1499`; `resolvedSeedGerminationPct` (`crop-completion.ts:381-399`) defaults 96 when no test | Effective |
 
-## Trace
+## Complete trace
 
-- Tools: `plant_field` (`*`), `fertilise_field` (M/A/E), `spray_field` (M/A/E), `manage_sprayer` (M/A/E).
-- Availability: delivered seed, qualified operator/machine, contract id for IP planting.
-- Handler/engine mutation: stand opens with variety/maturity; soil N pools move; spray stamps residue and resistance.
-- Scheduler/Night: scheduler dispatch and completion; resistance rebuilt from completed orders at Night (`fieldMoaResistance`).
-- Persisted state/invariants: stand, field chemical state bounded 0..1.
-- Observation: protein guidance, label readout, pest windows.
-- Ledger/NAV: inputs consumed; crop-protection expense once per order.
-- Rejection/recovery: wrong stage/rate blocked with specific reason; queued order revalidates.
+- **Public tool/action + schema.** `plant_field` (field_work, `'*'`) with `contractId`, `seedLotId`, `variety`, `fieldId`/`field_id`, `zoneId`/`zones[]`, machine/operator, `acres`; schema generated from the large fallback key set (`input-schema-fallbacks.json` `tools.plant_field` includes `contractId`, `seedLotId`, `variety`, `fieldId`, `zoneId`). `fertilise_field` (field_work, `M/A/E`) with `productId`, `rateLbPerAcre`/`rate_lb_ac`, `growthStageAtApplication`/timing. `get_malting_n_guidance` (observe, `'*'`, read-only) with `fieldId`, `nitrogenTiming`, `soilNSupplyLbAc`, `seedLotId` (committed via `COMMON_TOOL_ARG_KEYS`). `spray_field`/`manage_sprayer` as catalogued.
+- **Registration/availability.** Field-work entries live in `fieldWorkToolEntries`; no domain prerequisite for a crop farm. `manage_sprayer` registers without `available` gate. `get_malting_n_guidance` is provider-visible and phase-`*`.
+- **Handler → engine mutation.** Planting work order carries `effectData.seedLotId`, `contractId`, variety and timing terms; scheduler binds machine/operator, consumes seed once, then completion (`crop-completion.ts#applyPlantCompletion`, `crop-operations.ts#applyCropWorkOrderCompletion`) creates the stand. `fertilise_field` completion calls `applyFertilizerWorkOrder` → `applyFieldOperationCompletion`, which stamps `field.proteinInputs`. Spray completion calls `applySprayWorkOrder`, settling residue and contamination.
+- **Scheduler/Night caller.** `createSchedulerSystem` runs the phase dispatch, posts fuel/wear via `scheduler/index.ts#postWorkOrderCosts`, and gates completion; `maybeActivateCropWorkOrder` binds chargeable work or leaves a proposal with `activate_work_order` hint.
+- **Persisted state/invariants.** `state.workOrders` (effect data), `field.cropStand`, `field.proteinInputs` (passes, rate, timing, soil supply, proteinPct), `extendedSystems.inputMarketSeedConsumption.workOrderIds`; sprayer hygiene `machines[].lastCleanoutDay/residue`; label checks persist refusal codes.
+- **Observation/alert.** `get_field_status` publishes stand stage, trafficability and crop guide; observation alerts name `get_malting_n_guidance`/`fertilise_field` for protein timing (`observability.ts:762`); seed-shortage alerts name `order_input`; paused operator/machine breakdown alerts name `activate_work_order`.
+- **Ledger/NAV.** Seed expense booked at dispatch once; fertiliser/spray costs posted by work-order completion; growing-crop value (`crop-valuation.ts#growingCropValueCents`) reads stand quality for NAV, not caller labels.
+- **Exact source symbols.** `createPlantingWorkOrder`, `programmeIdForContract`, `seedSkuGateMet`, `consumeSeedInventoryForPlantOrder`, `applyFertilizerWorkOrder`, `applyFieldOperationCompletion`, `barleyProteinPctFromNitrogen`, `getMaltingNGuidance`, `createSprayWorkOrder`, `applySprayWorkOrder`, `manage_sprayer`.
 
-## Notes
+**Guard paths.** Unknown seed lot → `UNKNOWN_ID`; SKU not on approved list → refusal via `seedSkuGateMet`; untrafficable field → scheduler pause; label violations → `BLOCKING_LABEL_REASONS` (`PHI`/`REI`/`PLANT_BACK`/`BUFFER`/`CROP_UNLABELED`, strict adds more) with enabling tool; unclean changeover → `UNCLEANED_CHANGEOVER` unless override. All non-destructive.
 
-Caller-supplied growth stage is rejected when it disagrees with the stand (`lat.md/compliance-trade.md#Application label checks`).
+**Note (not a finding).** `field.proteinInputs.proteinPct` is persisted pre-weighted by timing; the `??` recomputation at `crop-completion-harvest.ts:982` uses the last pass's timing and is effectively dead while `proteinPct` is present. Both paths use the same helper, so no divergent number is published.

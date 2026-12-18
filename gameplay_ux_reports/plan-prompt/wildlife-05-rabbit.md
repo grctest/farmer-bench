@@ -1,10 +1,10 @@
 # Rabbit pressure - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/wildlife-05-rabbit.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/wildlife-05-rabbit.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - rabbits appear on the shared Wildlife card with a meaningful spring in-season badge, the repellent row in the catalogue and a threshold sentence, but there is no rabbit pressure, no spring wheel or days-left, no edge model or browse note, no rabbit fence, no damage estimate, and installed repellent cannot show its unusually fast habituation or be replaced.
+Partially supported - rabbits still appear on the shared Wildlife card with a meaningful spring in-season badge, the repellent row in the catalogue and a threshold sentence, but no gap from the previous report is closed: there is no rabbit pressure, no spring wheel or days-left, no edge model or browse note, no rabbit fence, no damage estimate, and installed repellent cannot show its unusually fast habituation or be replaced. This run adds: the rabbit profile lists `alfalfa`, `soybean` and `wheat` (`wildlife.ts:73-82`), which excludes the game's vegetable-style crops and uses `wheat` where the canonical id is `winter_wheat` (`catalog/schemas.ts:44-62`); the pressure envelope is positive on days 0-169 while the vulnerable window ends at day 90, so 79 days carry pressure with no possible damage (`wildlife.ts:221-226`, `486-498`); the season badge ignores the planted-stand gate (`pest-plan.ts:1130-1134`); repellent is the only rabbit control and its 0.009/day habituation takes 0.38 efficacy to about 0.11 over its 30 days (`wildlife.ts:113-121`, `272-291`); `Install`/`Remove` are 28 px with hover-only reasons (`pest-desk.tsx:947-968`, `997-1004`; `button.tsx:21-26`); and the prompt's UX spec is expected-fail in 10 of its 12 cases (`ux_playwright/specs/plan-prompt/wildlife-05-rabbit.e2e.ts:75-265`).
 
 ## What the prompt asks for
 
@@ -21,48 +21,56 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Rabbit chip with silhouette and band | partial | partial | no | The aggregate `Wildlife` chip shows pressure, stale and age with no species, silhouette or band (`crop-plan.ts:324-340`; `field-desk.tsx:1530-1560`) |
-| Rabbit card | partial | no | no | Shared species card for Rabbits with in/off-season badge, cap badge, season sentence, threshold, repellent row and installed list (`pest-desk.tsx:841-1008`; `wildlife.ts:75-84`) |
-| Spring wheel with band, peak and days left | no | no | no | One sentence `Peak day 60, spread 110 days; vulnerable day 0-90` (`pest-plan.ts:1135`); no wheel, marker or days-left note |
-| Browse note and edge highlight | no | no | no | No edge term in pressure (`wildlife.ts:204-231`) and no browse copy; the field chip is the only wildlife mark (`field-desk.tsx:1530-1560`) |
-| Observation line with sightings, age and `Scout again` | partial | partial | no | Field chips carry pressure/age/confidence/stale (`pest-desk.tsx:1025-1066`); observations store only 0-1 pressure values, so `6 sightings` and sighting locations cannot be produced (`wildlife.ts:815-820`); `Scout again` is a stale-only suggestion (`suggestions.ts:265-274`) |
-| Threshold card in words and ¢ | yes | no | no | Break-even pressure plus the cheapest-control price per acre (`pest-desk.tsx:868-890`; `pest-plan.ts:1097-1102`) |
-| Control list: cost, efficacy, duration, habituation, Remove | partial | partial | no | Repellent shows $9/ac, 38%, 30 d and Install (`pest-desk.tsx:891-966`); installed rows say `not reported` and Remove is disabled (`967-1004`; `wildlife.ts:717-722`) |
-| Rabbit fencing and habitat work | no | no | no | `deer_fence` targets deer only and `repellent` is the only rabbit control (`wildlife.ts:97-123`); no mowing or habitat control exists |
-| Damage card, crop or lot, estimated and capped | partial | no | no | A hidden whole-field yield factor (`wildlife.ts:506-532`) plus the cap badge (`pest-desk.tsx:796-801`); no per-field estimate and no lot-quality path |
-| Four-control cap per field | partial | no | no | Counted across all fields (`pest-plan.ts:1119-1139`) against the engine's per-field cap (`wildlife.ts:689-691`) |
-| Install dialog with field/control pickers and preview | partial | partial | no | Control picker is name + id (`entity-options.ts:248-254`); field is bound to `wildlifeChips[0]` (`pest-desk.tsx:183-198`); generic dry run without economics (`action-dialog.tsx:457-510`) |
-| Late-window warning before fencing | no | no | no | The window is a sentence and the dialog has no late state (`pest-plan.ts:1135`; `action-dialog.tsx:457-510`) |
-| In-dialog receipt | partial | partial | no | Generic receipt with money lines and `Do another` (`action-dialog.tsx:443-455, 902-920`); no fence line or browse delta |
-| Stale observation unusable | partial | partial | no | Stale chip exists; Install is disabled only when every field is stale (`pest-desk.tsx:184-185, 941-953`); the engine uses hidden pressure (`wildlife.ts:699-703`) |
-| Habituation visible | partial | no | no | `habituationPerDay` is in the catalogue (`wildlife.ts:122`) but installed rows cannot report efficacy or the habituated flag (`pest-desk.tsx:967-1004`) |
-| Warnings | partial | no | no | Pressure >= 0.3 and complaint risk (`wildlife.ts:837-888`); no spring-window, cap or habituation alert |
-| Refusals with a next action | partial | partial | no | Three codes have copy (`language.ts:52-58`); no stale or out-of-season code; no `Late for this window` |
-| Journal/inbox | yes | partial | - | Journal lists done/refused with code text (`journal-panel.tsx:412-417`); wildlife notices carry their enabling tool (`wildlife.ts:868-874`) |
-| Empty state | partial | partial | - | Generic wildlife empty states (`pest-desk.tsx:803-806, 1019-1022`); not rabbit- or hedgerow-specific |
-| AI cockpit view | no | no | no | `scout_wildlife` groups under `pest` (`decision-trace.ts:61`); `install_wildlife_control` and `get_wildlife_status` fall into `other` (`decision-trace.ts:91-100`); counts and errors only (`decision-trace-panel.tsx:295-380`) |
-| Text bands, summary and units | partial | yes | no | Native table with caption (`pest-desk.tsx:891-913`); no wheel summary; no band word |
+| Rabbit chip with silhouette and band | partial | partial | no | The aggregate `Wildlife` chip shows pressure, stale and age with no species, silhouette or band (`crop-plan.ts:350-364`; `field-desk.tsx:1531-1562`) |
+| Rabbit card | partial | no | no | Shared species card for Rabbits with in/off-season badge, cap badge, season sentence, threshold, repellent row and installed list (`pest-desk.tsx:845-1017`; `wildlife.ts:73-82`) |
+| Spring wheel with band, peak and days left | no | no | no | One sentence `Peak day 60, spread 110 days; vulnerable day 0-90` (`pest-plan.ts:1138`); no wheel, marker or days-left note |
+| Browse note and edge highlight | no | no | no | No edge term in pressure (`wildlife.ts:202-229`) and no browse copy; the field chip is the only wildlife mark (`field-desk.tsx:1531-1562`) |
+| Observation line with sightings, age and `Scout again` | partial | partial | no | Field chips carry pressure/age/confidence/stale (`pest-desk.tsx:1022-1085`); observations store only a 0-1 pressure map, so `6 sightings` and sighting locations cannot be produced (`field-state.ts:348-354`); `Scout again` is a stale-only suggestion (`suggestions.ts:268-281`) |
+| Threshold card in words and ¢ | yes | no | no | Break-even pressure plus the cheapest-control price per acre (`pest-desk.tsx:872-894`; `pest-plan.ts:1100-1105`) |
+| Control list: cost, efficacy, duration, habituation, Remove | partial | partial | no | Repellent shows $9/ac, 38%, 30 d and Install (`pest-desk.tsx:895-975`); installed rows have no efficacy or days and Remove is disabled (`976-1013`; `field-state.ts:341-346`) |
+| Rabbit fencing and habitat work | no | no | no | `deer_fence` targets deer only and `repellent` is the only rabbit control (`wildlife.ts:95-121`); no mowing or habitat control exists |
+| Damage card, crop or lot, estimated and capped | partial | no | no | A hidden whole-field yield factor (`wildlife.ts:504-530`) plus the cap badge (`pest-desk.tsx:800-804`); no per-field estimate and no lot-quality path |
+| Four-control cap per field | partial | no | no | Counted across all fields per species (`pest-plan.ts:1117-1142`) against the engine's per-field cap (`wildlife.ts:681-683`) |
+| Install dialog with field/control pickers and preview | partial | partial | no | Control picker is name + id (`entity-options.ts:248-254`); field targets are fields by id with crop/acres detail (`action-catalog.ts:1605-1640`); field bound to `wildlifeChips[0]` (`pest-desk.tsx:184`, `190-205`); the deal section has no wildlife economics (`action-summary.ts:445-485`) |
+| Late-window warning before fencing | no | no | no | The window is a sentence (`pest-plan.ts:1138`) and the dialog has no late state (`action-summary.ts:445-485`) |
+| In-dialog receipt | partial | partial | no | Generic receipt with money lines and `Do another` (`action-dialog.tsx:1043-1134`); no fence line or browse delta |
+| Stale observation unusable | partial | partial | no | Stale chip exists; Install is disabled only when every field is stale (`pest-desk.tsx:185-186`, `950-954`); the engine uses hidden pressure (`wildlife.ts:691-702`) |
+| Habituation visible | partial | no | no | `habituationPerDay` is in the catalogue (`wildlife.ts:120`) but installed rows cannot report efficacy or the habituated flag (`pest-desk.tsx:976-1013`) |
+| Warnings | partial | no | no | Pressure >= 0.3 and complaint risk (`wildlife.ts:829-880`); no spring-window, cap or habituation alert |
+| Refusals with a next action | partial | partial | no | Three codes have copy (`language.ts:57-61`); no stale or out-of-season code; no `Late for this window` |
+| Journal/inbox | yes | partial | - | Journal lists done/refused with code text and result details (`journal-panel.tsx:403-428`); wildlife notices carry their enabling tool (`wildlife.ts:857-866`) |
+| Empty state | partial | partial | - | Generic wildlife empty states (`pest-desk.tsx:807-810`, `1028-1031`); not rabbit- or hedgerow-specific |
+| AI cockpit view | no | no | partial | `scout_wildlife` groups under `pest` (`decision-trace.ts:63`); `install_wildlife_control` and `get_wildlife_status` fall into `other` (`94-103`); counts and error codes only (`decision-trace-panel.tsx:293-346`, `348-419`) |
+| Text bands, summary and units | partial | yes | no | Native table with caption (`pest-desk.tsx:895-916`); no wheel summary; no band word |
 
 ## Gaps
 
-- **No rabbit pressure.** The projection publishes one maximum across species (`observe.ts:1223-1234`; `wildlife.ts:594-630`), so the Rabbits card cannot show a rabbit number despite per-species values in the engine (`wildlife.ts:233-271`).
-- **The spring window has no shape.** The badge is honest for the 0-90 window (`wildlife.ts:75-84`; `pest-plan.ts:1127-1131`), but there is no wheel, no days-left, no "prepare before it opens" and no late label.
-- **Edge clustering is not modelled.** `wildlifePressure` depends on crop, day and a seeded draw only (`wildlife.ts:204-231`); there is no hedgerow or edge term, so the browse note and edge highlight cannot be truthful yet.
-- **No rabbit fence.** `deer_fence` targets deer only (`wildlife.ts:97-105`), and `repellent` is the sole rabbit control (`wildlife.ts:115-123`); the prompt's fencing decision is unplayable.
-- **Habituation cannot be seen.** Repellent habituates fastest of all controls (0.009/day, `wildlife.ts:122`) but installed rows cannot report efficacy or the habituated flag (`pest-desk.tsx:967-1004`), and there is no removal or replacement tool (`registry/wildlife.ts:27-286`).
-- **No sighting detail.** Observations store a pressure map only (`wildlife.ts:815-820`); `6 sightings` and "where the sightings were" have no field.
-- **Damage is one hidden yield factor** (`wildlife.ts:506-532`); no edge share, crop name or lot-quality read, and the cap is a badge only (`pest-desk.tsx:796-801`).
-- **The cap is farm-wide and the field is implicit** (`pest-plan.ts:1119-1139`; `pest-desk.tsx:183-198`).
-- **The threshold prices repellent only** (`wildlife.ts:322-339, 464-481`; `pest-plan.ts:1097-1102`), yet it is printed as a general break-even.
-- **Stale is contradicted by the engine** (`wildlife.ts:699-703`).
-- **No rabbit identity** - no silhouette, browse note, edge mark, empty state or spring suggestion (the only wildlife suggestion is stale scouting, `suggestions.ts:265-274`).
-- **The AI trace cannot group a rabbit decision** (`decision-trace.ts:61, 91-100`).
+Fixed since the previous report: none. Every item below was re-checked against the current code.
+
+- **No rabbit pressure** - the projection publishes one maximum across species (`wildlife.ts:551-566`, `586-622`; `observe-alerts.ts:3958-3968`), so the Rabbits card cannot show a rabbit number despite per-species values in the engine (`wildlife.ts:202-229`, `232-269`).
+- **The spring window has no shape** - the badge is honest for the 0-90 window (`wildlife.ts:73-82`; `pest-plan.ts:1130-1134`), but there is no wheel, no days-left, no "prepare before it opens" and no late label.
+- **Edge clustering is not modelled** - `wildlifePressure` depends on crop, day and a seeded draw only (`wildlife.ts:202-229`); there is no hedgerow or edge term, so the browse note and edge highlight cannot be truthful yet.
+- **No rabbit fence** - `deer_fence` targets deer only (`wildlife.ts:95-103`), and `repellent` is the sole rabbit control (`wildlife.ts:113-121`); the prompt's fencing decision is unplayable.
+- **Habituation cannot be seen** - repellent habituates fastest of all controls (`0.009/day`, `wildlife.ts:120`) but installed rows cannot report efficacy or the habituated flag (`pest-desk.tsx:976-1013`), and there is no removal or replacement tool (`registry/wildlife.ts:27-286`).
+- **No sighting detail** - observations store a pressure map only (`field-state.ts:348-354`); `6 sightings` and "where the sightings were" have no field.
+- **Damage is one hidden yield factor** (`wildlife.ts:504-530`); no edge share, crop name or lot-quality read, and the cap is a badge only (`pest-desk.tsx:800-804`).
+- **The cap is farm-wide and the field is implicit** (`pest-plan.ts:1117-1142`; `pest-desk.tsx:184`, `190-205`).
+- **The threshold prices repellent only** (`wildlife.ts:320-337`, `464-480`; `pest-plan.ts:1100-1105`), yet it is printed as a general break-even.
+- **Stale is contradicted by the engine** (`wildlife.ts:691-702`; `registry/wildlife.ts:204-208`).
+- **No rabbit identity** - no silhouette, browse note, edge mark, empty state or spring suggestion (the only wildlife suggestion is stale scouting, `suggestions.ts:268-281`).
+- **The AI trace cannot group a rabbit decision** (`decision-trace.ts:63`, `94-103`).
+- **(new) The pressure band outlives the damage window by 79 days** - with peak 60 and spread 110 the seeded pressure is positive on days 0-169 (`wildlife.ts:221-226`) while damage is gated to day 0-90 (`wildlife.ts:486-498`), so most of the year's rabbit pressure cannot damage anything.
+- **(new) The rabbit crop list misses the crops the prompt tells the story about** - it names `alfalfa`, `soybean`, `wheat` (`wildlife.ts:76`) while the game has `pumpkin`, `potato`, `sugar_beet` and others (`catalog/schemas.ts:44-62`); `wheat` is not a crop id (`winter_wheat`) and a pumpkin field reads zero rabbit pressure (`wildlife.ts:207-219`).
+- **(new) The season badge ignores the planted-stand gate** - `inSeason` reads only the day window (`pest-plan.ts:1130-1134`) while damage also requires a planted stand (`wildlife.ts:486-498`).
+- **(new) Repellent's decay is real but invisible** - 0.38 efficacy minus 30 x 0.009 leaves about 0.11 at expiry (`wildlife.ts:113-121`, `272-291`), and no surface shows the step.
+- **(new) Disabled reasons are hover-only and both buttons miss the 44 px target** - `Install` and `Remove` are `size="sm"` (`pest-desk.tsx:947-950`, `997-1000`), `h-7` = 28 px (`button.tsx:21-26`), with cap/stale reasons in `title` (`955-962`).
+- **(new) The prompt's UX spec documents failure rather than success** - 10 of the 12 prompt-specific Playwright cases are `test.fail(true, ...)` (`ux_playwright/specs/plan-prompt/wildlife-05-rabbit.e2e.ts:75-265`).
 
 ## Proposed UX
 
 - **Wildlife chip** on the field tile and Field desk: a rabbit silhouette, a band word and a stale dot. In the spring window it reads `Rabbits · window open · 34 d left`; before it, `Rabbits · window opens in 12 d`.
 - **Rabbit card** at Pest desk > Wildlife (species tab): header `Rabbits · pressure watching (0.48) · peak day 60 · window day 0-90`.
-  - **Season wheel**: a year ring with the spring band, the peak marker and today, reusing the `WorkWindowStrip` band geometry (`work-window-strip.tsx:14-70`); the text summary reads `Spring window, day 0-90; peak around day 60; 34 days left`.
+  - **Season wheel**: a year ring with the spring band, the peak marker and today, reusing the `WorkWindowStrip` band geometry (`work-window-strip.tsx:15-70`); the text summary reads `Spring window, day 0-90; peak around day 60; 34 days left` and notes that the pressure envelope extends past the window.
   - **Browse note**: `Damage clusters at field edges and hedgerows - the edge is worth more protection than the middle.`
   - **Observation line**: `Scouted day 58 · pressure 0.48 · confidence 71%` with a fresh/aging/stale chip and `Scout again - $15 + 25¢/ac`.
   - **Pressure meter** with the threshold notch and `Repellent pays above the notch; at 0.48 you are above it.`
@@ -76,29 +84,30 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Data and server needs
 
-- Project per-species observation values instead of one maximum (`observe.ts:1223-1234`; `wildlife.ts:233-271`).
-- Add an edge/hedgerow term to the pressure or at least an edge-scoped observation (`wildlife.ts:204-231`).
-- Project `efficacy`, `daysLeft`, `habituated` and a per-field cap count (`wildlife.ts:273-293`).
-- Add a sighting count and location field if the observation copy keeps them (`wildlife.ts:815-820`).
-- Add rabbit-targeting fencing and a habitat/mowing control, or cut those rows from the card (`wildlife.ts:96-133`).
+- Project per-species observation values instead of one maximum (`wildlife.ts:232-269`; `observe-alerts.ts:3958-3968`; `pest-plan.ts:1167-1194`).
+- Add an edge/hedgerow term to the pressure or at least an edge-scoped observation (`wildlife.ts:202-229`).
+- Project `efficacy`, `daysLeft`, `habituated` and a per-field cap count from `controlEfficacy` (`wildlife.ts:272-291`).
+- Add a sighting count and location field if the observation copy keeps them (`field-state.ts:348-354`).
+- Add rabbit-targeting fencing and a habitat/mowing control, or cut those rows from the card (`wildlife.ts:93-131`).
 - Add `remove_wildlife_control` (`registry/wildlife.ts:27-286`).
-- Project a per-field damage estimate with crop and edge share against the cap (`wildlife.ts:506-532`).
-- Bind the install field explicitly (`pest-desk.tsx:183-198`) and stop the stale hidden-pressure fallback (`wildlife.ts:699-703`).
-- Emit spring-window, cap and habituation alerts (`wildlife.ts:837-888`).
-- Add wildlife groups to the decision trace (`decision-trace.ts:61, 91-100`).
-- Add `language.ts` copy for stale, out-of-season, late-window and the wildlife cap (`language.ts:52-58`).
+- Project a per-field damage estimate with crop and edge share against the cap (`wildlife.ts:504-530`).
+- Bind the install field explicitly (`pest-desk.tsx:184`, `190-205`) and stop the stale hidden-pressure fallback (`wildlife.ts:691-702`).
+- Emit spring-window, cap and habituation alerts (`wildlife.ts:829-880`).
+- Add wildlife groups to the decision trace (`decision-trace.ts:63`, `94-103`).
+- Add `language.ts` copy for stale, out-of-season, late-window and the wildlife cap (`language.ts:57-61`).
+- Align the rabbit crop list with canonical crop ids and the crops the prompt names (`wildlife.ts:76`; `catalog/schemas.ts:44-62`).
 
 ## Accessibility
 
-- Species and band are silhouette + word + number, never colour alone.
-- The spring wheel is `role="img"` with a text summary that includes band, peak and days left (`work-window-strip.tsx:42-47` shows the pattern).
-- The browse note is visible text, not a hover-only tip on the field.
-- The control table has a caption, column headers and row headers (`pest-desk.tsx:891-913`).
-- Units on every amount (`¢`, `acres`, `days`, `%`); tabular figures on pressure and money.
-- Keyboard path: field card -> Rabbit card -> scout/install -> review -> confirm, focus returning to the card, Escape with the discard guard (`action-dialog.tsx:215-235`).
-- Reduced motion: static wheel and instant meter changes.
-- At 360 px the wheel, browse note and control list stack in one column; `Scout again` and `Remove` keep 44 px targets.
-- Axe serious/critical clean on the card and the install dialog; the wheel's accessible name is its visible summary.
+- Species and band are silhouette + word + number, never colour alone - today there is no band word and no silhouette (`crop-plan.ts:350-364`).
+- The spring wheel is `role="img"` with a text summary that includes band, peak and days left (`work-window-strip.tsx:45-48` shows the pattern).
+- The browse note is visible text, not a hover-only tip on the field - no browse note exists.
+- The control table has a caption, column headers and row headers (`pest-desk.tsx:895-916`, `926-931`).
+- Units on every amount (`¢`, `acres`, `days`, `%`); tabular figures on pressure and money (`pest-desk.tsx:933-940`).
+- Keyboard path: field card -> Rabbit card -> scout/install -> review -> confirm. The action dialog has Escape with a discard guard (`action-dialog.tsx:262-271`) and focus restore through the trap (`use-focus-trap.ts:7-59`); the shared guided-flow frame has neither (`game-flows.tsx:260-322`).
+- Reduced motion: no wildlife animation exists, so changes are already instant.
+- At 360 px the wheel, browse note and control list should stack in one column; not verified this run - the spec's `noOverflow360` and `axeClean` sit inside an expected-fail case (`ux_playwright/specs/plan-prompt/wildlife-05-rabbit.e2e.ts:220-231`).
+- `Scout again` and `Remove` keep 44 px targets - `Remove` is 28 px today (`pest-desk.tsx:997-1000`; `button.tsx:21-26`).
 
 ## Player mental model and learnability
 
@@ -110,12 +119,13 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Usability risks
 
-- **Fencing after the window opens** - prevention: the spring band, days-left note and `Late for this window` in the dialog; recovery: the control still cuts browse and the summary says it is late.
-- **Browsing in the wrong area** - prevention: the browse note and the edge highlight; recovery: the observation names where the sightings were (once the field exists).
-- **Using a stale count** - prevention: the 30-day chip disables Install; recovery: `Scout again`.
-- **Buying below the threshold** - prevention: the button states `Below break-even`; recovery: an explicit override or removal.
-- **Edge damage shown as a whole-field average** - prevention: the damage card names the edge share and the field marks the sighting area; recovery: the observation lists locations.
-- **A disabled `Install` with the reason on hover only** - prevention: cap, cash gap and stale count each print their reason and next action beside the button; recovery: `Remove one`, `Scout again` or the ¢ gap.
+- **Fencing after the window opens** - prevention: the spring band, days-left note and `Late for this window` in the dialog; recovery: the control still cuts browse and the summary says it is late. Today there is no band, no days-left and no late label (`pest-plan.ts:1138`; `action-summary.ts:445-485`).
+- **Browsing in the wrong area** - prevention: the browse note and the edge highlight; recovery: the observation names where the sightings were (once the field exists). Today there is no edge model and no sighting locations (`wildlife.ts:202-229`; `field-state.ts:348-354`).
+- **Using a stale count** - prevention: the 30-day chip disables Install; recovery: `Scout again`. Today the gate is farm-wide (`pest-desk.tsx:950-954`).
+- **Buying below the threshold** - prevention: the button states `Below break-even`; recovery: an explicit override or removal. Today neither is on the button (`pest-desk.tsx:941-970`; `action-catalog.ts:1086-1096`).
+- **Edge damage shown as a whole-field average** - prevention: the damage card names the edge share and the field marks the sighting area; recovery: the observation lists locations. Today there is neither.
+- **A disabled `Install` with the reason on hover only** - prevention: cap, cash gap and stale count each print their reason and next action beside the button; recovery: `Remove one`, `Scout again` or the ¢ gap. Today the reason is a `title` (`pest-desk.tsx:955-962`).
+- **(new) Trusting the spring badge as the whole season** - prevention: the card states that pressure can outlast the window and that damage needs a planted stand; recovery: the observation day.
 
 ## Emotional experience and pacing
 
@@ -126,15 +136,16 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Juice and feedback moments
 
-- **Fence or repellent installed** (level 2): the line draws along the edge and the browse estimate drops; reduced motion: instant line; sound: none.
-- **Browse found** (level 1): the field edge highlights with the browse note; reduced motion: same; sound: none.
-- **Habituation step** (level 1): the control label changes and the efficacy number falls; reduced motion: same; sound: none.
+- **Fence or repellent installed** (level 2): the line draws along the edge and the browse estimate drops; reduced motion: instant line; sound: none. Not implemented - the installed row is text (`pest-desk.tsx:976-1008`).
+- **Browse found** (level 1): the field edge highlights with the browse note; reduced motion: same; sound: none. Not implemented - no edge model.
+- **Habituation step** (level 1): the control label changes and the efficacy number falls; reduced motion: same; sound: none. Not implemented - only fresh/ignored exist and no efficacy is shown (`pest-desk.tsx:989-995`).
 
 ## Open questions
 
 - Does the edge model teach habitat thinking, or does it just look like a random damage multiplier?
 - Is rabbit fencing visually distinct enough from the deer fence to avoid confusion?
 - Should mowing the hedgerow be offered as a habitat control here?
+- Should the rabbit profile include the vegetable-style crops the prompt names?
 
 ## Acceptance criteria
 
@@ -153,8 +164,8 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Core dependencies (out of scope)
 
-- Seasonal pressure, damage per animal-day, the cap and the threshold are engine calibration (`wildlife.ts:34-85, 150-157, 320-404`).
-- Control values, habituation and duration are engine and catalog data (`wildlife.ts:96-133`).
-- Crop and lot damage settlement are engine rules (`wildlife.ts:506-532`), and the prompt's 40% cap is a calibration target against the engine's 18%.
-- Edge-scoped pressure and sighting locations are engine observation work (`wildlife.ts:204-231, 815-820`).
-- Rabbit fencing and habitat controls are catalogue additions (`wildlife.ts:96-133`).
+- Seasonal pressure, damage per animal-day, the cap and the threshold are engine calibration (`wildlife.ts:32-83`, `148-155`, `318-402`).
+- Control values, habituation and duration are engine and catalog data (`wildlife.ts:93-131`).
+- Crop and lot damage settlement are engine rules (`wildlife.ts:504-530`), and the prompt's 40% cap is a calibration target against the engine's 18%.
+- Edge-scoped pressure and sighting locations are engine observation work (`wildlife.ts:202-229`; `field-state.ts:348-354`).
+- Rabbit fencing and habitat controls are catalogue additions (`wildlife.ts:93-131`).

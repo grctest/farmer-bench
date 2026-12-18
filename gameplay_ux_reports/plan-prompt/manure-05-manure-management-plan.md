@@ -1,10 +1,10 @@
 # Manure management plan - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/manure-05-manure-management-plan.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/manure-05-manure-management-plan.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the Compliance tab is a real MMP card with a filing chip, an AU meter against the 500 threshold, fee and penalty lines, deadlines and a file action, and the hub adds notices, a pollution rider and penalty history; but the AU count is the last filing's snapshot rather than the current herd, the fee quote and construction-review notice are declared unpublished, the vault is a count, and the meter's copy leaks the tool name `get_mmp_status`.
+**Partially supported** - the Compliance tab is a real MMP card with a filing chip, an AU meter against the 500 threshold, fee and penalty lines, deadlines and a file action, and the hub adds notices, a pollution rider and penalty history; but the AU count is the last filing's snapshot rather than the current herd, the fee quote and construction-review notice are declared unpublished, the vault is a count, and the meter's copy leaks the tool name `get_mmp_status`. Since the previous report, filing now ends in the shared action-dialog receipt (`action-dialog.tsx:492-505,1043-1133`), though the vault still does not list the receipt id. This run adds: an unfiled farm shows `MMP not filed` beside a `compliant` badge (`manure-desk.tsx:746-762`); the header's AU badge and the card's AU meter read different sources (`1159` vs `738-741`); and the server's `Animal units` unpublished reason repeats `get_mmp_status` (`observation.ts:1322-1327`), so the raw name appears twice.
 
 ## What the prompt asks for
 
@@ -26,36 +26,39 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Status chip: MMP filed / not filed, compliant | partial | yes | partial | `manure-desk.tsx:746-761`; the chip is `compliant`, `annual update due` or `annual update overdue`, and `MMP filed`/`MMP not filed` |
-| Required-or-exempt with a reason | partial | partial | no | `mmpMeter` bands on `au >= threshold` (`manure-plan.ts:284-291`) but AU comes only from `lastFiling?.animalUnitCapacity` (`manure-desk.tsx:737-740`), so an unfiled farm cannot be classified |
-| AU meter toward 500 | partial | partial | no | `MetricGauge` with `target={100}` (`manure-desk.tsx:762-771`); the threshold itself is a sentence, not a scale label |
-| Current animal-unit count | no | no | no | Only `effectiveAnimalUnits` from the engine at filing time; the desk shows `AU not published` until a filing exists (`manure-desk.tsx:758-763`) |
-| Initial filing fee | partial | partial | - | `paid` / `not paid` (`manure-desk.tsx:777-780`); the amount `$250.00` (`manure-management.ts:19`) is not shown |
-| Annual fee with minimum and cap | partial | partial | - | `$X charged at the last filing` or `not published` (`manure-desk.tsx:781-786`); the quote is explicitly deferred to `get_mmp_status` (`794-797`); engine range `$15-$500` at 15c/AU (`manure-management.ts:21-25,340-350`) |
-| 10% late penalty explained | partial | partial | - | `none charged` / `$X charged` (`manure-desk.tsx:787-792`); the rate and cap are engine-side (`compliance.ts:566-569`) and never stated |
-| Deadline calendar with days remaining | partial | partial | no | A three-line list: annual update state, anniversary month as a raw number, fee paid-through year (`manure-desk.tsx:799-818`); no days remaining, no per-deadline action |
-| Five-year records vault | partial | partial | no | `N application records · retain through year X` (`manure-desk.tsx:837-847`); no document rows, no per-year retention badge |
-| Construction-review notice with filing action | no | no | no | `Not published · Construction review` (`manure-desk.tsx:843-846`); the engine enforces 1,000 AU with a $250 penalty (`manure-management.ts:70-83,156-158`; `compliance.ts:571-575`) and `file_report` accepts `construction_review` (`registry/compliance.ts:513-549`) |
-| File / update plan action | partial | yes | partial | `Prepare / file MMP` opens `file_report` with `report_type: mmp` (`manure-desk.tsx:819-835`); the generic form carries the preview and receipt (`action-dialog.tsx:86,428-457`) |
-| Pay the annual fee | no | no | no | No payment action exists on the card; the fee is collected with the filing and posted as `MMP filing fee` (`registry/compliance.ts:187-223,502-510`) |
-| Receipt id in journal and vault | no | partial | - | The generic action receipt shows the result (`action-dialog.tsx:428-457`), but the vault does not list the receipt id (`manure-desk.tsx:837-847`) |
-| Penalty history | partial | yes | - | WasteBoard history grouped by year (`manure-desk.tsx:1087-1144`) and the MMP overdue alert (`manure-storage.ts:1224-1243`) |
-| AI cockpit: filing outcome and penalty | - | - | no | Manure tools grouped by domain only (`decision-trace.ts:3-20`) |
+| Status chip: MMP filed / not filed, compliant | partial | yes | partial | `manure-desk.tsx:746-762`; the chip is `compliant`, `annual update due` or `annual update overdue`, and `MMP filed`/`MMP not filed` |
+| Required-or-exempt with a reason | partial | partial | no | `mmpMeter` bands on `au >= threshold` (`manure-plan.ts:276-297`) but AU comes only from `lastFiling?.animalUnitCapacity` (`manure-desk.tsx:738-741`), so an unfiled farm cannot be classified |
+| AU meter toward 500 | partial | partial | no | `MetricGauge` with `target={100}` (`manure-desk.tsx:763-772`); the threshold itself is a sentence, not a scale label |
+| Current animal-unit count | no | no | no | Only `effectiveAnimalUnits` from the engine at filing time; the desk shows `AU not published` until a filing exists (`manure-desk.tsx:759-761`) |
+| Initial filing fee | partial | partial | - | `paid` / `not paid` (`manure-desk.tsx:778-781`); the amount `$250.00` (`manure-management.ts:19`) is not shown |
+| Annual fee with minimum and cap | partial | partial | - | `$X charged at the last filing` or `not published` (`manure-desk.tsx:782-787`); the quote is explicitly deferred to `get_mmp_status` (`795-798`); engine range `$15-$500` at 15c/AU (`manure-management.ts:21-25,328-341`) |
+| 10% late penalty explained | partial | partial | - | `none charged` / `$X charged` (`manure-desk.tsx:788-793`); the rate and cap are engine-side (`compliance.ts:567-571`) and never stated |
+| Deadline calendar with days remaining | partial | partial | no | A three-line list: annual update state, anniversary month as a raw number, fee paid-through year (`manure-desk.tsx:800-819`); no days remaining, no per-deadline action |
+| Five-year records vault | partial | partial | no | `N application records · retain through year X` (`manure-desk.tsx:838-847`); no document rows, no per-year retention badge |
+| Construction-review notice with filing action | no | no | no | `Not published · Construction review` (`manure-desk.tsx:844-847`); the engine enforces 1,000 AU with a $250 penalty (`manure-management.ts:148-150`; `compliance.ts:573-577`) and `file_report` accepts `construction_review` (`registry/compliance.ts:514-550`) |
+| File / update plan action | partial | yes | partial | `Prepare / file MMP` opens `file_report` with `report_type: mmp` (`manure-desk.tsx:820-836`; `registry/compliance.ts:503-505`); the shared form carries the preview and receipt (`action-dialog.tsx:492-505,1043-1133`) |
+| Pay the annual fee | no | no | no | No payment action exists on the card; the fee is collected with the filing and posted as `MMP filing fee` (`registry/compliance.ts:65-230`, posting `209`) |
+| Receipt id in journal and vault | no | partial | - | The shared action receipt shows the result (`action-dialog.tsx:1043-1133`), but the vault does not list the receipt id (`manure-desk.tsx:838-847`) |
+| Penalty history | partial | yes | - | WasteBoard history grouped by year (`manure-desk.tsx:1088-1142`) and the MMP overdue alert (`manure-storage.ts:1225-1244`) |
+| AI cockpit: filing outcome and penalty | - | - | no | Manure tools grouped by domain only (`decision-trace.ts:5-102`) |
 
 Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **A raw tool name is player copy.** `Animal units are not published in this desk - get_mmp_status quotes effective AU, fees and classification` (`manure-plan.ts:280-282`) breaks the prompt's own "no raw tool name" rule.
-- **The threshold boundary disagrees with the engine.** The meter says required at `au >= 500` (`manure-plan.ts:285`) while `mmpApplicable` is `> 500` (`manure-management.ts:152-154`); a farm at exactly 500 AU is told the opposite of what the engine enforces.
-- **The meter measures the past.** AU is the last filing's capacity (`manure-desk.tsx:737-740`), not the current herds plus storage capacity (`manureStorageAnimalUnits`, `manure-management.ts:48-59`), so herd growth after a filing is invisible.
-- **Fees are shown only after they are charged.** The initial amount, the annual range and the 10% penalty are never quoted before a filing (`manure-desk.tsx:774-798`), and the fee quote is punted to a tool (`794-797`).
-- **The deadline surface is a list, not a calendar.** No days remaining, no due dates per item, no action per row (`manure-desk.tsx:799-818`); the anniversary month prints as a number.
-- **The vault is a counter.** No plan, application, receipt or inspection documents are listed, and there is no retention badge per document (`manure-desk.tsx:837-847`).
-- **Construction review is a dead end.** The rule and the filing tool exist, but the desk neither warns at 1,000 AU nor offers `Prepare report` (`manure-desk.tsx:843-846`).
-- **No exemption story.** With no filing, the card says `MMP not filed` rather than `not required yet - 420 AU of 500` with a reason (`manure-desk.tsx:746-761`).
-- **No pay action and no receipt reference.** The card cannot show "paid through year X" as a receipt, and there is no separate payment step (`manure-desk.tsx:799-836`).
+- **A raw tool name is player copy.** `Animal units are not published in this desk - get_mmp_status quotes effective AU, fees and classification` (`manure-plan.ts:284-286`) breaks the prompt's own "no raw tool name" rule; the server's unpublished reason says `get_mmp_status` again (`observation.ts:1322-1327`, rendered at `manure-desk.tsx:849-855`).
+- **The threshold boundary disagrees with the engine.** The meter says required at `au >= 500` (`manure-plan.ts:289`) while `mmpApplicable` is `> 500` (`manure-management.ts:144-146`); a farm at exactly 500 AU is told the opposite of what the engine enforces.
+- **The meter measures the past.** AU is the last filing's capacity (`manure-desk.tsx:738-741`), not the current herds plus storage capacity (`manureStorageAnimalUnits`, `manure-management.ts:45-56`, and `effectiveAnimalUnits` at `238-250`), so herd growth after a filing is invisible.
+- **(new) An unfiled farm reads as compliant.** The badge chain never checks `planFiled` (`manure-desk.tsx:746-762`): with no filing and no annual update due, the card shows `MMP not filed` next to `compliant`.
+- **(new) Two AU sources disagree in one screen.** The header badge is built from `mmpStatus(context.records)` (`manure-desk.tsx:1159,1231-1239`) while the card meter uses `hub.mmp.lastFiling` (`738-741`); the header can print an AU figure while the card says `AU not published`.
+- **Fees are shown only after they are charged.** The initial amount, the annual range and the 10% penalty are never quoted before a filing (`manure-desk.tsx:775-798`), and the fee quote is punted to a tool (`795-798`), even though the engine quotes all three (`manure-management.ts:17-25,284-288`; `compliance.ts:567-571`).
+- **The deadline surface is a list, not a calendar.** No days remaining, no due dates per item, no action per row (`manure-desk.tsx:800-819`); the anniversary month prints as a number.
+- **The vault is a counter.** No plan, application, receipt or inspection documents are listed, and there is no retention badge per document (`manure-desk.tsx:838-847`), though the engine tracks five-year retention (`manure-management.ts:28`).
+- **Construction review is a dead end.** The rule and the filing tool exist (`manure-management.ts:148-150`; `registry/compliance.ts:514-550`), but the desk neither warns at 1,000 AU nor offers `Prepare report` (`manure-desk.tsx:844-847`).
+- **No exemption story.** With no filing, the card says `MMP not filed` rather than `not required yet - 420 AU of 500` with a reason (`manure-desk.tsx:746-762`).
+- **No pay action and no receipt reference.** The card cannot show "paid through year X" as a receipt, and there is no separate payment step (`manure-desk.tsx:800-836`).
 - **The avoided-penalty saving is absent.** A clean year has no positive line, so compliance reads only as absence of red.
+- **(fixed) Filing ends in a receipt** with the tool result and `Do another` (`action-dialog.tsx:492-505,1043-1133`); the vault still does not index it.
 
 ## Proposed UX
 
@@ -71,21 +74,22 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Data and server needs
 
-- Project `manureManagementStatus` into `ManureDeskView.mmp`: current `effectiveAnimalUnits`, `thresholdAu`, `classification`, `mmpRequired`, the fee quote with min/max, and construction-review applicability (`manure-management.ts:216-330`; current view `protocol.ts:2558-2587`).
-- The same status is already returned by `get_mmp_status` (`registry/compliance.ts:778-798`); the desk should read the projection, not send the player to the tool.
-- Publish the late-penalty rate and cap (`compliance.ts:566-569`) and the retention years (`manure-management.ts:28`) in the view.
-- Expose the construction-review record and penalty state from `programsState.applications` (`compliance.ts:571-595`).
-- List the vault documents with their year and retention end, not just a count (`protocol.ts:2565`).
+- Project `manureManagementStatus` into `ManureDeskView.mmp`: current `effectiveAnimalUnits`, `thresholdAu`, `classification`, `mmpRequired`, the fee quote with min/max, and construction-review applicability (`manure-management.ts:204-325`; current view `protocol.ts:2974-2995`).
+- The same status is already returned by `get_mmp_status` (`registry/compliance.ts`), and `file_report`'s own description points at it (`488`); the desk should read the projection, not send the player to the tool.
+- Publish the late-penalty rate and cap (`compliance.ts:567-571`) and the retention years (`manure-management.ts:28`) in the view.
+- Expose the construction-review record and penalty state from `programsState.applications` (`compliance.ts:582-597`).
+- List the vault documents with their year and retention end, not just a count (`protocol.ts:2974-2995`).
 - Keep required/exempt determination, fees and Night posting server-side.
 
 ## Accessibility
 
-- The status chip is a word plus icon, never colour alone (`manure-desk.tsx:747-761` already pairs text with a badge).
-- The AU meter's accessible name must include `420 AU of the 500 AU threshold`; `MetricGauge` emits `${value}% of 100 (%) (target 100%)` today (`game-ui.tsx:188-192`), which omits both numbers.
-- Money and dates tabular and written out; the anniversary month named (`March`), not `3`.
-- The vault is a keyboard-navigable table with a caption, and stays inside its own scroll region at 360 px.
-- The card opens the MMP panel with focus on the status chip; the filing sheet closes on Escape with a discard guard that keeps the draft.
-- Reduced motion stops the meter animation; the number still changes.
+- The status chip is a word plus icon, never colour alone (`manure-desk.tsx:746-762` already pairs text with a badge) - but the words must agree.
+- The AU meter's accessible name must include `420 AU of the 500 AU threshold`; `MetricGauge` emits `${value}% of 100 (%) (target 100%)` today (`game-ui.tsx:190-198`), which omits both numbers.
+- Money and dates tabular and written out; the anniversary month named (`March`), not `3` (`manure-desk.tsx:814`).
+- The vault is a keyboard-navigable table with a caption, and stays inside its own scroll region at 360 px; today it is a paragraph (`manure-desk.tsx:838-847`).
+- The card opens the MMP panel with focus on the status chip; the filing sheet closes on Escape with a discard guard that keeps the draft (`action-dialog.tsx:264`).
+- Reduced motion stops the meter animation; the number still changes. The meter is a native `progress` today with no animation (`game-ui.tsx:190-198`).
+- Hub tabs need roving tabindex and arrow keys (`manure-desk.tsx:1287-1305`), as the Settlement desk has (`settlement-desk.tsx:246-264,383-388`).
 
 ## Player mental model and learnability
 
@@ -98,12 +102,12 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 ## Usability risks
 
 - **Assuming exemption is permanent** - prevention: the AU meter shows progress toward 500 with the threshold labelled; recovery: crossing it triggers the milestone suggestion and the prepare action.
-- **Misreading the annual fee as fixed** - prevention: the panel shows the minimum, the cap and the scaling note; recovery: the receipt itemizes what was charged.
+- **Misreading the annual fee as fixed** - prevention: the panel shows the minimum, the cap and the scaling note; recovery: the receipt itemises what was charged.
 - **Missing a deadline** - prevention: the calendar lists filing, update and fee dates with days remaining; recovery: a late filing shows the 10% penalty and `File now`.
 - **Losing a document** - prevention: every filing and payment leaves a receipt in the vault; recovery: a missing record offers `Search the vault` or `Request a copy`.
-- **An estimated annual fee read as settled** - prevention: marked `estimate` with min/max until the receipt; recovery: the receipt itemizes the charge.
+- **An estimated annual fee read as settled** - prevention: marked `estimate` with min/max until the receipt; recovery: the receipt itemises the charge.
 - **A missing document read as zero fee** - prevention: `no record filed` rather than `$0`; recovery: the year row links to the filing action.
-- **A filing sheet that traps the player** - prevention: Escape closes it with a discard guard and focus returns to the card; recovery: `Resume draft`.
+- **A filing sheet that traps the player** - prevention: Escape closes it with a discard guard and focus returns to the card (`action-dialog.tsx:264`); recovery: `Resume draft`.
 
 ## Emotional experience and pacing
 

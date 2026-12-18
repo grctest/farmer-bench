@@ -1,26 +1,84 @@
 # Stream isolation, canonical hashing, call-pattern invariance
 
-Docs: `lat.md/simulation.md#Determinism`; `lat.md/state-model.md#Canonical envelopes`; `lat.md/design-decisions.md#Determinism first`, `#Hash order`.
-Source: `src/farmbench/core/rng.ts#RNG_STREAMS`/`uniform`, `core/canonical.ts#canonicalHash`/`compareCodeUnits`, `engine/state/canonical.ts`, `engine/state/model-canonical.ts`.
+Docs: `lat.md/simulation.md#Determinism`, `lat.md/state-model.md#Canonical envelopes`,
+`lat.md/design-decisions.md#Determinism first`, `#Hash order`.
+Source: `src/farmbench/core/rng.ts#RNG_STREAMS`/`#uniform`,
+`src/farmbench/core/canonical.ts#canonicalHash`/`#compareCodeUnits`,
+`src/farmbench/engine/state/canonical.ts`, `src/farmbench/engine/state/model-canonical.ts`,
+`src/farmbench/runner/dispatcher.ts#createSession`.
 
-## Observed
+## Stream isolation - runtime-probed
 
-### Stream isolation - source-verified + runtime-probed
+`RNG_STREAMS` (`src/farmbench/core/rng.ts:9`) now lists **78** unique stream
+names (weather, markets, agronomy.*, spray.*, grid.*, ...). `uniform(seed, stream,
+day, phase, index)` has no mutable generator state: the domain/seed/stream prefix
+is framed and hashed with the day/phase/index suffix (`prefixBytes`,
+`drawUniform`). Probe on seed `1`:
 
-`RNG_STREAMS` is a fixed name list (weather, events, markets, agronomy.*, livestock, labor, machinery, contractors, scenario, advice, sensors, trials, marketing, water, land, dairy.pickup, crop.quality, negotiation, delegation, options, competitors, climate, management.zones, genetics, ecosystem.markets, supply.shocks, ...). `uniform(seed, stream, day, phase, index)` has no mutable generator state, so a draw in one stream cannot consume another's sequence. Probe: the same coordinate in `weather` and `markets` produced different values, and repeating the `weather` draw returned the identical value.
+- `uniform('1','weather',10,'morning',0)` = `0.27389751860584044`
+- `uniform('1','markets',10,'morning',0)` = `0.9228079964838791`
+- after drawing 10,000 unrelated weather values: weather repeat = identical,
+  markets = identical.
 
-### Canonical hashing - source-verified + runtime-probed
+A draw in one stream cannot consume another's sequence, and a domain change
+cannot perturb a different domain's draws. This is the structural basis for the
+"change weather, keep markets" metamorphic claim.
 
-`canonicalHash(value)` = SHA-256 over `hashCanonicalBody(canonicalStringify(value))`, with the `farmbench-canonical-json-v1` domain tag and NUL separator. `compareCodeUnits` is a plain `<`/`>` comparison (canonical.ts:214-216), not `localeCompare`. Probe: shuffled key order hashed identically, and the hash was byte-identical under `C` and Turkish locales for keys including dotted/dotless i and an umlaut. Non-finite numbers, unsafe integers, `-0`, cycles and non-plain objects are rejected before serialization.
+## Canonical hashing - runtime-probed
 
-`state/canonical.ts` and `state/model-canonical.ts` are opt-in envelope codecs; the production boundary uses `canonicalStringify` directly (documented in `lat.md/state-model.md#Canonical envelopes`).
+`canonicalHash(value)` = SHA-256 over `hashCanonicalBody(canonicalStringify(value))`
+with the `farmbench-canonical-json-v1` domain tag. `compareCodeUnits`
+(`src/farmbench/core/canonical.ts:214-216`) is plain `<`/`>` on UTF-16 code
+units, never `localeCompare`. Probe with a nested object holding `I`, `i`, `ı`,
+`ä`:
 
-### Call-pattern invariance - source-verified
+- shuffled key insertion order hashed identically: `491ac437...16f094`;
+- the same script under `LC_ALL=C` and `LC_ALL=tr_TR.UTF-8` produced identical
+  output, including both 4-phase session state hashes.
 
-- `callId` is session bookkeeping only: it scopes the idempotency key and the conflict fingerprint (`dispatcher.ts:922-940, 1012-1038`) and is never written into `FarmState`.
-- Batch grouping changes only round accounting and result envelopes (`invokeBatch`), not the state transitions each call applies in order.
-- Therefore the final state identity is invariant to `callId` values and to batch grouping, provided the same calls run in the same order. The one pattern that does change state identity is entry path: `createSession` stamps `marketRhythm` when absent (`dispatcher.ts#createSession`), so a session-backed state hashes differently from a raw `createRun` state - disclosed as `entryPath`/`marketRhythmEnabledBy` metadata and documented in `lat.md/design-decisions.md#Immutable state`.
+Locale caveat: this image has no `tr_TR` locale installed, so the Turkish run
+proves Bun's process behavior under that environment variable rather than a
+glibc case-folding switch. The primary evidence is source-level: ordering never
+calls `localeCompare` on a hashed path.
+
+`state/canonical.ts#toCanonical` and `model-canonical.ts#toModelCanonical` remain
+opt-in envelope codecs (property tests are their only callers), as documented in
+`lat.md/state-model.md#Canonical envelopes`; the production boundary hashes
+`canonicalStringify(state)` directly.
+
+## Call-pattern invariance - runtime-probed
+
+Four phase advances through the dispatcher on seed `1`, each preceded by
+`get_observation`, in three patterns:
+
+| Pattern | Final state hash |
+|---|---|
+| plain, no `callId` | `de4976ff...e9e792` |
+| unique `callId` per call | `de4976ff...e9e792` |
+| batched `[get_observation, end_phase]` per phase | `de4976ff...e9e792` |
+
+`callId` scopes the idempotency key and conflict fingerprint
+(`src/farmbench/runner/dispatcher.ts:921-940, 1001-1038`) and is never written
+into `FarmState`; batch grouping changes only round accounting. Same ordered
+calls therefore converge to the same state identity.
+
+## Entry path is an intentional identity difference - runtime-probed
+
+A raw `createRun` + `endPhase` run and a `createSession` + `end_phase` run of the
+same seed/calls differ:
+
+- raw after 4 phases: `a7083315...70df94d`
+- session after 4 phases: `de4976ff...e9e792`
+
+After deleting `extendedSystems.marketRhythm` from both states, both hash to
+`a7083315...70df94d` - the stamp is the only difference. `createSession` calls
+`enableMarketRhythm` when the seam is absent and records
+`marketRhythmEnabledBy: 'createSession'` / `entryPath: 'session'`
+(`src/farmbench/runner/dispatcher.ts:418-423`), documented in
+`lat.md/design-decisions.md#Immutable state`. An auditor must compare like entry
+paths, not raw vs session state.
 
 ## Verdict
 
-**Guarded** for streams, hashing and call patterns; the entry-path stamp is a documented, intentional divergence.
+**Guarded** for streams, hashing and call patterns. The entry-path stamp is
+documented and now proven to be the sole divergence.

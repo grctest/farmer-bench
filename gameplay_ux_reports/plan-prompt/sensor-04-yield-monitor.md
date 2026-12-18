@@ -1,10 +1,10 @@
 # Yield monitor - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/sensor-04-yield-monitor.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/sensor-04-yield-monitor.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the monitor is buyable, field-bound and listed, harvest lots and a variety catalog reach the Crop desk, and a strip-trial table exists, but no surface turns a pass into a yield estimate with a band, the trial table's interval and confidence columns never fill because the engine estimate is dropped at the seam, and the device's only live effect is on pest-scouting noise.
+**Partially supported** - the monitor is buyable, field-bound and listed, harvest lots and a variety catalog reach the Crop desk, and a strip-trial table exists, but no surface turns a pass into a yield estimate with a band, the trial table's interval and confidence columns never fill because the engine estimate is dropped at the seam, and the device's only live effect is on pest/weed/stand scouting noise. Nothing in the dashboard names the device: the chip prints the record kind `yield_monitor` and a raw id while the catalog product "Yield monitor" is never rendered (`info-records.ts:28-55`; `info-sensors.ts:60-70`; `field-desk.tsx:1602-1603`). The harvest history does show a settled yield per acre (`crop-desk.tsx:1939-1984`), but nothing marks it settled beside a monitor estimate because no estimate exists.
 
 ## What the prompt asks for
 
@@ -21,32 +21,33 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Monitor discoverable with price, accuracy, hours, lifetime | no | partial | no | No sensors tab in the Shop (`shop-dialog.tsx:8-23`); `buy_sensor` is a generic tool form (`info-economy.ts:274-424`; `action-catalog.ts:2683-2715`); the catalog row (`info-sensors.ts:60-71`) reaches the client only through `get_sensors` (`info-economy.ts:429-465`) |
-| Field-bound install with a unique id | partial | partial | no | Field devices require `field_id` (`info-economy.ts:305-319`) and get a `SEN-...` id (`:386`); the chip shows the record kind and raw id, not the product name (`field-desk.tsx:1596-1614`) |
-| Duplicate or unbound install refused without cash | partial | partial | no | Engine checks precede `payCash` (`info-economy.ts:305-319`, `:335-358`, `:392`); copy is generic "probe" text (`language.ts:195-196`) |
-| Per-pass yield estimate with band and confidence word | no | no | no | No engine path reads `yield_monitor` for yield; the day recap shows settled `bushels` over `acres` with no band (`day-recap-dialog.tsx:237`; `sensing-state.ts:10-17`) |
-| Variety comparison with an overlap verdict | no | no | no | The variety table lists catalog traits and a seed premium (`crop-desk.tsx:1083-1178`; `input-plan.ts:943-990`); per-variety yields are explicitly not published (`season-recap.ts:531`) |
-| Strip-trial card with interval and confidence | no | partial | no | The table reads record fields (`sensor-plan.ts:494-537`; `info-desk.tsx:2120-2178`), but `toStripTrialState` hard-codes `seasonsObserved: 0` and drops results (`info-records.ts:107-124`) while the engine computes the pooled estimate (`strip-trials.ts:172-237`) |
-| Harvest-location suggestion | no | no | no | The only harvest suggestion is "Harvest a field" (`suggestions.ts:120-130`); no ranking or window comparison |
+| Monitor discoverable with price, accuracy, hours, lifetime | no | partial | no | No sensors tab in the Shop (`shop-dialog.tsx:17-32`); `buy_sensor` is a generic tool form (`info-economy.ts:275-425`); the catalog row (`info-sensors.ts:60-70`) reaches the client only through `get_sensors` (`info-economy.ts:430-464`) |
+| Field-bound install with a unique id | partial | partial | no | Field devices require `field_id` (`info-economy.ts:305-315`) and get a `SEN-...` id (`:385-391`); the chip shows the record kind and raw id, not the product name (`field-desk.tsx:1597-1638`) |
+| Duplicate or unbound install refused without cash | partial | partial | no | Engine checks precede `payCash` (`info-economy.ts:305-315`, `:336-358`, `:393-398`); copy is generic "probe" text (`language.ts:202`) |
+| Per-pass yield estimate with band and confidence word | no | no | no | No engine path reads `yield_monitor` for yield; the day recap shows settled `bushels` over `acres` with no band (`day-recap-dialog.tsx:238`; `sensing-state.ts:8-14`) |
+| Variety comparison with an overlap verdict | no | no | no | The variety table lists catalog traits and a seed premium (`crop-desk.tsx:1086-1180`); per-variety yields are explicitly not published (`season-recap.ts:562-566`) |
+| Strip-trial card with interval and confidence | no | partial | no | The table reads record fields (`sensor-plan.ts:504-537`; `info-desk.tsx:2121-2172`), but `toStripTrialState` hard-codes `seasonsObserved: 0` and drops results (`info-records.ts:107-124`) while the engine computes the pooled estimate (`strip-trials.ts:172-234`) |
+| Harvest-location suggestion | no | no | no | The only harvest suggestion is "Harvest a field" (`suggestions.ts:123-131`); no ranking or window comparison |
 | Estimate changes a decision | no | no | no | Nothing in the dashboard links the monitor to a trial, harvest order or variety choice |
-| Persists, expires, counts once in NAV | partial | partial | no | Expiry chip (`field-desk.tsx:1621-1635`); NAV bucket is engine-side (`scoring.ts:384-403`); the Info desk residual sums record fields (`info-desk.tsx:1176-1194`, `:1499-1504`) |
-| Canonical yield record separate and visible | partial | yes | no | Harvest lots and season yield history (`harvest-attribution.ts:104-163`; `crop-desk.tsx:1376-1450`, `:1958-1979`); nothing pairs it with a device estimate |
-| AI trace cites the estimate and band | no | no | no | Trace entries carry tool names and error codes only (`decision-trace.ts:76-160`; `decision-trace-panel.tsx:265-296`) |
+| Persists, expires, counts once in NAV | partial | partial | no | Expiry chip (`field-desk.tsx:1622-1636`); NAV bucket is engine-side (`scoring.ts:362-381`); the Info desk residual sums record fields (`info-desk.tsx:1177-1195`, `:1500-1505`) |
+| Canonical yield record separate and visible | partial | yes | no | Harvest lots and season yield history (`harvest-attribution.ts:116-163`; `crop-desk.tsx:1395-1450`, `:1939-1984`); nothing pairs it with a device estimate |
+| AI trace cites the estimate and band | no | no | no | Trace entries carry tool names and error codes only (`decision-trace.ts:94-149`; `decision-trace-panel.tsx:348-409`) |
 
 Legend: **yes** = the surface exposes the requirement with real state; **partial** = reachable but generic, incomplete or buried; **no** = absent.
 
 ## Gaps
 
-- The monitor has no yield behaviour: the catalog promises "Per-pass yield and stand observations" (`info-sensors.ts:68-69`), but the engine references to `yield_monitor` are the catalog, the state mapping, the residual map and invariant lists (`info-records.ts:29-40`; `info-sensors.ts:272-284`; `sensing-state.ts:16-30`). Its live effect is pest/weed/stand scouting noise because its catalog kind is `field_sensor` (`info-sensors.ts:223-235`; `info-economy.ts:678-700`).
-- No pass-yield estimate exists to display. Harvest logs are settled bushels and acres (`sensing-state.ts:10-17`) shown in the day recap (`day-recap-dialog.tsx:237`) and as harvest lots (`harvest-attribution.ts:104-163`), with no band and no monitor attribution.
-- The strip-trial table is structurally present but empty of its point: `stripTrialEstimate` computes the pooled mean, 80% interval and a none/low/moderate/high confidence (`strip-trials.ts:172-237`), while the public seam zeroes `seasonsObserved` and omits the result (`info-records.ts:107-124`), so the table prints "not published" (`info-desk.tsx:2155-2178`).
-- The variety table shows a static catalog potential (`crop-desk.tsx:1159`) that can be mistaken for a measured estimate; it has no band, no field context and no overlap verdict, and per-variety yields are not published (`season-recap.ts:531`).
-- No harvest-location ranking exists; the suggestion card only says a field looks ready (`suggestions.ts:120-130`).
-- The monitor has no player-facing identity: chips read the record kind and id (`field-desk.tsx:1600-1614`; `info-desk.tsx:1464-1496`), never "Yield monitor".
+- The monitor has no yield behaviour: the catalog promises "Per-pass yield and stand observations" (`info-sensors.ts:68-69`), but the engine references to `yield_monitor` are the catalog, the state mapping, the residual map and invariant lists (`info-sensors.ts:60-70`, `:272-284`; `info-records.ts:36-38`; `sensing-state.ts:16-35`). Its live effect is pest/weed/stand scouting noise because its catalog kind is `field_sensor` (`info-sensors.ts:230-232`; `field-work.ts:844-859`).
+- No pass-yield estimate exists to display. Harvest logs are settled bushels and acres (`sensing-state.ts:8-14`) shown in the day recap (`day-recap-dialog.tsx:238`) and as harvest lots (`harvest-attribution.ts:116-163`), with no band and no monitor attribution.
+- The strip-trial table is structurally present but empty of its point: `stripTrialEstimate` computes the pooled mean, 80% interval and a none/low/moderate/high confidence (`strip-trials.ts:172-234`), while the public seam zeroes `seasonsObserved` and omits the result (`info-records.ts:107-124`), so the table prints "not published" (`info-desk.tsx:2156-2167`).
+- The variety table shows a static catalog potential (`crop-desk.tsx:1164-1166`) that can be mistaken for a measured estimate; it has no band, no field context and no overlap verdict, and per-variety yields are not published (`season-recap.ts:562-566`).
+- No harvest-location ranking exists; the suggestion card only says a field looks ready (`suggestions.ts:123-131`).
+- The monitor has no player-facing identity: chips read the record kind and id (`field-desk.tsx:1602-1603`; `info-desk.tsx:1474-1477`), never "Yield monitor".
 - No surface labels a number "monitor-backed estimate" or pairs it with the settled harvest value, so the prompt's central honesty distinction is absent.
-- The residual NAV line is a record-field sum in the Info desk (`info-desk.tsx:1176-1194`) rather than the sensors NAV bucket (`scoring.ts:384-403`).
+- The residual NAV line is a record-field sum in the Info desk (`info-desk.tsx:1177-1195`) rather than the sensors NAV bucket (`scoring.ts:362-381`).
 - A trial with no replicates has no "confidence: none" label; the table's blank cells read as missing data rather than "needs more years".
 - Nothing tracks whether a monitor changed a variety, trial or harvest decision.
+- (new) Harvest history publishes a settled yield per acre (`crop-desk.tsx:1951-1979`) without a "settled" label or unit, so it is easy to read as another estimate once a monitor estimate is added.
 
 ## Proposed UX
 
@@ -62,12 +63,12 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 ## Data and server needs
 
 - A pass-level yield estimate and band, published from the engine with a monitor-backed source field; today no projection exists and `yield_monitor` has no yield consumer.
-- Project the strip-trial estimate (`strip-trials.ts:172-237`) through `toStripTrialState` (`info-records.ts:107-124`) instead of zeroing `seasonsObserved`.
-- Per-variety, per-field yield estimates with intervals; `season-recap.ts:531` currently says they are not published.
+- Project the strip-trial estimate (`strip-trials.ts:172-234`) through `toStripTrialState` (`info-records.ts:107-124`) instead of zeroing `seasonsObserved`.
+- Per-variety, per-field yield estimates with intervals; `season-recap.ts:562-566` currently says they are not published.
 - A source or monitor-backed label on harvest records, plus the settled yield beside the estimate.
-- Expose `SENSOR_CATALOG` (`info-sensors.ts:34-91`) to the Shop projection.
-- Join the residual to the NAV bucket (`scoring.ts:384-403`) instead of the Info desk record sum (`info-desk.tsx:1176-1194`).
-- Type `DeskViews.information` (`protocol.ts:2438` is `unknown`).
+- Expose `SENSOR_CATALOG` (`info-sensors.ts:34-95`) to the Shop projection.
+- Join the residual to the NAV bucket (`scoring.ts:362-381`) instead of the Info desk record sum (`info-desk.tsx:1177-1195`).
+- Type `DeskViews.information` (`protocol.ts:2788` is `unknown`).
 
 ## Accessibility
 

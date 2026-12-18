@@ -496,6 +496,20 @@ describe('tool dispatcher', () => {
   test('prices machine purchases and sales from the catalog, not caller values', async () => {
     const run = await createRun({ seed: 'machine-price-exploit' });
     const session = createSession(run);
+    // The opening fleet already owns a utility tractor; drop it so the
+    // catalog-priced purchase below is not a duplicate acquisition.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          machines: session.run.state.machinery.machines.filter(
+            (machine) => machine.equipmentId !== 'utility_tractor_75',
+          ),
+        },
+      },
+    };
     const initialCash = session.run.state.finance.cashCents;
 
     const bought = await invokeTool(session, 'buy_machine', {
@@ -657,9 +671,14 @@ describe('tool dispatcher', () => {
       ...session.run,
       state: {
         ...session.run.state,
+        // The opening fleet already owns a planter; drop it so the financed
+        // purchase below is not a duplicate acquisition.
         machinery: {
           ...session.run.state.machinery,
           operatorQualifiedTiers: ['T2', 'T3'],
+          machines: session.run.state.machinery.machines.filter(
+            (machine) => machine.equipmentId !== 'planter_8row',
+          ),
         },
       },
     };
@@ -771,7 +790,7 @@ describe('tool dispatcher', () => {
 
     const machineCount = session.run.state.machinery.machines.length;
     const leased = await invokeTool(session, 'lease_machine', {
-      equipmentId: 'planter_8row',
+      equipmentId: 'subsoiler',
       machineId: 'M-LEASED',
     });
     expect(leased.code).toBe('OK');

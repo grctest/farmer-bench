@@ -1,16 +1,20 @@
-# Stages: yield monitor
+# Stages: yield monitor — summary index
 
-All rows `source-verified`. No runtime probe. Catalog: `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG.yield_monitor` (`:34-90`, 42,000c, 2 owner-hours, 120 acres, 3,650 days, 0.6). Scouting consumer: `src/farmbench/tools/registry/field-work.ts:848`.
+Supersedes the prior audit's single-file stage table (dated evidence, not current behavior). Current statements are **source-verified**; no runtime probe was performed. Full traces and evidence matrices live in the per-stage documents linked below.
 
-| # | Stage | Evidence | Verdict |
+| # | Stage | Verdict | Document |
 |---|---|---|---|
-| 1 | Catalog identity and acquisition | `buy_sensor` validates the id and prices `costCents`; no caller price (`info-economy.ts:290-369`) | Pass |
-| 2 | Install and binding | `createInstalledSensor` binds one field id; unknown field refused; duplicates refused (`info-sensors.ts:135-187`; `info-economy.ts:305-358`) | Pass |
-| 3 | Honest observation | Published 0.6 multiplier; the hidden yield draw is never published to the agent | Partial (F-01) |
-| 4 | Decision reach | Lowers pest/weed/stand and moisture scouting noise; **strip trials never read the monitor** (F-01) | Partial |
-| 5 | Settlement and recurrence | One purchase expense; residual = yield-monitor cost; persists and counts once in NAV (`scoring.ts:370`); canonical yield truth unchanged | Pass |
+| 1 | Catalog identity and acquisition | Fully functional | [stage-1-catalog-acquisition.md](stage-1-catalog-acquisition.md) |
+| 2 | Install and binding | Fully functional | [stage-2-install-binding.md](stage-2-install-binding.md) |
+| 3 | Honest observation | Partially functional (YM-01) | [stage-3-honest-observation.md](stage-3-honest-observation.md) |
+| 4 | Decision reach | Partially functional (YM-01, YM-02, YM-05) | [stage-4-decision-reach.md](stage-4-decision-reach.md) |
+| 5 | Settlement and recurrence | Fully functional | [stage-5-settlement-recurrence.md](stage-5-settlement-recurrence.md) |
 
-## Notes
+## Current anchor facts (source-verified)
 
-- The catalog description advertises more precise strip-trial results, but `src/farmbench/engine/strip-trials.ts` has no sensor read (verified by content search for sensor helpers); the only decision coupling is scouting noise.
-- Harvest/yield settlement uses field state, not the monitor, so the monitor cannot leak or change canonical yield.
+- Catalog row: `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG.yield_monitor` :60-70 — kind `field_sensor`, 42,000c, 2 owner-hours, 120 acres, 3,650 days, 0.6 multiplier.
+- Purchase: `src/farmbench/tools/registry/info-economy.ts#buy_sensor` :275-425 — catalog-derived price, field-bound install, duplicate and `quantity > 1` refusal, active-only `MAX_SENSORS` cap.
+- Observation: scouting noise (`field-work.ts:844-859`, `info-economy.ts:679-697`) and strip-trial plot noise (`info-economy.ts:979-991`) both consume the installed multiplier; hidden yield truth is not published (`strip-trials.ts:441-528`).
+- Residual: `src/farmbench/engine/scoring.ts#sensorCapitalCents` :361-381 — 42,000c by `sensorId`, zero at catalogue expiry; `get_sensors.residualBySensorId` agrees.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings, exact fixes, regression scenarios, and the "Resolved since prior audit" section; [verification.md](verification.md) for the evidence record.

@@ -1,30 +1,34 @@
-# Fractional head removal
+# Surface 1 - fractional head
 
-Covers `lat.md/livestock-systems.md#Movement, processing, and reportables` and
-`lat.md/error-model.md#Validation boundaries` (committed-artifact) against source
-(source-verified).
+Design: `lat.md/scoring.md#Settlement trust boundaries` - `removeHeadAndValue` "rejects
+unsafe or negative head counts, caps the write-down at book value, forces zero value at
+zero head, re-apportions cohorts and poultry batches via `apportionHead`
+(largest-remainder, deterministic), and throws unless
+`valueRemoved + remaining == startingValue`".
 
-## Boundary
+## Authority
 
-`removeHeadAndValue` (`src/farmbench/engine/livestock-value.ts:140`):
+`src/farmbench/engine/livestock-value.ts#removeHeadAndValue` (line 140):
 
-- throws `RangeError` unless `requestedHead` is a non-negative safe integer;
-- throws `RangeError` when the herd head itself is not a non-negative safe integer;
-- returns the herd unchanged for zero head;
-- clamps `headRemoved = min(requestedHead, herd.head)` and apportions tracked animal ids
-  deterministically (sorted by code units), validating that requested ids are unique,
-  active and match the removed head.
+- 145-150: `requestedHead` must be a safe integer and non-negative; herd head must be a
+  safe integer and non-negative.
+- 159: `headRemoved = Math.min(requestedHead, herd.head)` - a cap, not a refusal.
+- 160-201: per-head retirement validates unique `animalIds`, requires exactly
+  `headRemoved` ids, and requires every id to be an active tracked individual.
+- 203-241: the value write-down and the conservation assertion.
+- 242-259: cohorts and poultry batches are re-apportioned to the remaining head.
 
-A fractional animal cannot be invented or destroyed: the input is rejected before any
-write, and tracked individuals are removed by id only from the active set.
+## Runtime probe (seed 1, opening herd H-001, 60 head, 48,000c)
 
-## Handler boundary
+| request | result |
+| --- | --- |
+| remove 1.5 | `RangeError: head removal must be a non-negative integer` |
+| remove -1 | same `RangeError` |
+| remove 0 | no-op, returns the same herd object |
+| remove 1 | `headRemoved: 1`, remaining 59 head / 47,200c |
+| remove 1,060 | `headRemoved: 60`, remaining 0 head / 0c, no truncation field |
 
-The livestock sale/processing handlers pass integer head counts from validated tool
-arguments and persist the removed ids on the movement where a per-head table exists
-(`registry-livestock-sales.ts:1465`). A typed rejection reaches the agent as a
-`VALIDATION_ERROR`/`ANIMAL_NOT_FOUND` envelope rather than a harness fault.
+## Verdict
 
-## Observed outcome
-
-Fractional delivery is refused; the herd, cash and ledger are untouched.
+No fractional animal can be invented or destroyed: the guard runs before any mutation.
+The over-request truncation is F19-1.

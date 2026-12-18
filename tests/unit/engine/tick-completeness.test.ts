@@ -1,6 +1,7 @@
 /** Tick completeness: exact-set validation and the single standard assembly. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import {
   createStandardSystems,
@@ -109,7 +110,7 @@ describe('tick completeness', () => {
       ...run,
       state: {
         ...duplicated,
-        clock: { ...duplicated.clock, phase: 'night' as const },
+        clock: clockAtTick(duplicated.clock.ticks + 3),
       },
     };
     expect(() => endPhase(nightBad, [], undefined)).toThrow(/duplicate/i);

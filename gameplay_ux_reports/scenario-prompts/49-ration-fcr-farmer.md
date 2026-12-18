@@ -1,150 +1,142 @@
-# Ration and feed efficiency - gameplay UX analysis
+# Ration-and-FCR farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/49-ration-fcr-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/49-ration-fcr-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the herd Feed tab already shows ration completeness with the missing components named, an active switch-penalty countdown, ration lines, feed and water reserve meters with an estimate badge, and mineral safety with withdrawal and sale gate, while Manual offers the feed and mix_tmr forms; but there is no TMR mixer builder, no bunk gauge, no delivery preview with lots consumed and switch penalty, no growth curve, no FCR or margin, no water panel and no hazard state beyond minerals.
+**Partially supported.** The Animals desk is a strong feed-efficiency read: a Ration card shows completeness %, missing components, a switch-penalty clock with days left and health penalty and a "changing ration — production dips for N more day(s)" banner (`src/_astro/src/components/game/animals-desk.tsx:567-666`, `src/_astro/src/game/herd-plan.ts:1477-1557`); reserve meters mark estimates vs reported values (`:527-565`); a mineral-safety panel publishes copper band/dose/toxicity margin and a sale gate (`:805-961`); condition and treatment clocks are dated (`:668-693`, `:963-976`). `rationLines` publishes output multiplier, bunk cm/head and feed value/kg (`src/_astro/src/game/herd-plan.ts:1560-1632`). Missing are a dedicated Feed Desk with Mix/Water/Deliver/Growth tabs, a TMR builder with bounded shares summing 100%, a water system card and a persisted growth curve distinguishing projected from settled weight. Ration evaluation, heat intake, bunk assessment and feed-for-gain are engine truth.
 
 ## What the prompt asks for
 
-- Read the herd: phase, weight, condition, feed and water cover, reserve days, winter ration and the next feeding action.
-- Build the mix: acquire feed lots, mix a TMR from at least two lots, and set phase, quantity, transition days and bunk space with the cost in view.
-- Adjust for weather: size water for the heat, handle frozen troughs and repair a failed water system.
-- Deliver discipline: feed integer kilograms from a real lot, watch allocation across the herd, hunger and thirst tiers, sorting waste and the switch penalty.
-- Follow growth: compare the growth curve with persisted weight and condition after the herd tick.
+- Read the herd: phase, weight, condition, feed/water cover, reserve days, winter ration and next feeding action.
+- Build the mix: acquire feed lots, mix a TMR from ≥2 lots, set phase, quantity, transition days and bunk space with cost in view.
+- Adjust for weather: size water for heat, handle frozen troughs, repair a failed water system.
+- Deliver discipline: feed integer kg from a real lot, watch allocation, hunger/thirst tiers, sorting waste and switch penalty.
+- Follow growth: compare the curve with persisted weight and condition after the herd tick.
 - Catch hazards: moldy feed, mineral deficiency, copper toxicity, treatment and withdrawal.
-- Judge the margin: reconcile feed, loss, treatment, mortality and sale value across a season and a second cycle.
-- Screens: Cattle card and Feed Desk with Herd, Mix, Water, Deliver, Growth, Hazards and History tabs; bunk gauge; feed-lot shelf; suggestion cards; journal and inbox.
-- Feedback: kg, lots consumed, cost, transition effect and expected gain before commitment; bunk and reserve gauges, weight and condition, journal and cash after; warnings for reserve below 3 days, short bunk, heat stress, frozen water, mold risk, mineral deficiency, copper toxicity and withdrawal.
-- Never hide which lot was consumed, the switch penalty, whether a hazard was assessed for this ingredient, or the difference between projected and settled weight.
-- In-dialog receipt for every feed, mix and water repair, with a "Feed another"; the deal block and receipt repeat the same numbers.
-- Accessibility: full keyboard path, no colour-only hazard or adequacy, units everywhere, chart text summaries and table toggles, reduced motion, 8th-grade copy, 360 px stacking, and a bunk gauge accessible name carrying its number and word.
+- Judge the margin: reconcile feed, loss, treatment, mortality and sale value across a season and second cycle.
+- Deal visible before commitment: kg, lots consumed, cost, bunk adequacy, heat-adjusted intake, switch penalty and expected gain.
+- In-dialog receipt repeating the preview, with "Feed another".
+- Accessibility: keyboard Feed Desk→tab→dialog, non-color hazard/adequacy, units, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = surface exists and is named for this feature; **partial** = reachable only through a generic tool form, a flat fact or a raw slice; **no** = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Herd read: phase, weight, condition, reserves, next action | partial | partial | no | Condition gauge (`animals-desk.tsx:565-592`); reserve meters with Estimate/Reported badge (`:424-461`); batch finish rows (`:1240-1285`); Feed herd button (`:479-494`) |
-| Mix a TMR from lots with shares and adequacy | no | partial | no | `mix_tmr` is a schema field mapping (`action-fields.ts:1285`); no builder, share total or adequacy meter in the UI |
-| Water sizing, frozen troughs, repair | partial | partial | no | Water reserve meter only (`animals-desk.tsx:424-461`; `herdReserveMeters` at `herd-plan.ts:497-546`); no trough flow, temperature, frozen fraction or repair on the feed surface |
-| Feed delivery: kg, lot, transition, bunk, switch penalty | partial | partial | no | Ration switch countdown with days left and health penalty (`animals-desk.tsx:544-556`); feed action (`action-catalog.ts:388-395`); no lots-consumed preview or bunk score |
-| Growth curve: projected versus persisted | partial | partial | no | Average weight row (`animals-desk.tsx:1243-1245`); grade forecast and finish curve explicitly not published (`:1279-1282`) |
-| Hazards: mold, mineral deficiency, copper, withdrawal | partial | partial | no | Mineral safety with copper band, dose, toxic threshold, margin, deficiency flags, withdrawal and sale gate (`animals-desk.tsx:704-860`); no mold or "not assessed" state |
-| FCR / margin over a season and a second cycle | no | no | no | No feed-to-gain aggregation anywhere; `season-recap.ts` has no feed efficiency section |
-| Feed Desk with seven tabs | no | no | no | Feeding is one tab per herd (`animals-desk.tsx:1952-1966`), not a desk with Herd, Mix, Water, Deliver, Growth, Hazards and History |
-| Delivery preview and receipt | no | no | no | The feed action is a generic form (`action-catalog.ts:388-395`); no receipt repeats kg, lots, bunk adequacy, switch penalty and cost |
-| Feed suggestions | partial | partial | no | Generic "Feed a herd" card (`suggestions.ts:147-153`); nothing for a short bunk, heat stress or a hazard |
-| Empty state | yes | yes | no | "No ration recorded yet. Feed this herd or mix a TMR to record one." (`animals-desk.tsx:499-501`) |
-
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+| Herd header (phase, weight, condition, reserves, heat, withdrawal) | partial | partial | no | Species header + condition gauge + reserve meters + treatment clocks (`src/_astro/src/components/game/animals-desk.tsx:779-803`, `:668-693`, `:527-565`, `:963-976`). |
+| Ration card / completeness | yes | yes | no | Ration card with completeness, missing components, complete/substitute badges (`src/_astro/src/components/game/animals-desk.tsx:618-666`). |
+| Switch penalty preview | yes | yes | no | `RationSwitchReadout` with days left, end date, health penalty and a "production dips" banner (`src/_astro/src/game/herd-plan.ts:1477-1557`, `src/_astro/src/components/game/animals-desk.tsx:647-659`). |
+| TMR builder with shares summing 100% | no | partial | no | `mix_tmr` would be a generic form; no builder (`src/_astro/src/game/action-catalog.ts` feed verbs). |
+| Water system / frozen trough / repair | no | partial | no | `water` action exists; no water card or flow/trough figures (`src/_astro/src/game/action-catalog.ts:402-410`). |
+| Delivery (kg, lot, bunk cm/head) | partial | yes | no | `rationLines` shows bunk cm/head and feed value/kg; `feed` action is generic (`src/_astro/src/game/herd-plan.ts:1625-1630`, `src/_astro/src/game/action-catalog.ts:392-400`). |
+| Reserve meters estimate vs reported | yes | yes | no | Meter badge says "Estimate" or "Reported" (`src/_astro/src/components/game/animals-desk.tsx:551-553`). |
+| Hazard states (clear/hazard/not assessed) | partial | partial | no | Copper band + deficiency flags + `NotPublished`; no mold "not assessed" state (`src/_astro/src/components/game/animals-desk.tsx:805-961`). |
+| Copper toxicity / withdrawal / sale gate | yes | yes | no | Mineral panel with toxic threshold, margin, withdrawal clock and sale gate (`src/_astro/src/components/game/animals-desk.tsx:820-950`). |
+| Growth curve projected vs persisted | no | no | no | No weight series; `nutritionReadout` gives condition/feed days only (`src/_astro/src/game/herd-plan.ts:1458-1476`). |
+| "Not published" honesty | yes | yes | no | Grade forecast and litter panels mark unavailable lines (`src/_astro/src/components/game/animals-desk.tsx:1380-1383`). |
+| Receipt in the dialog | yes | yes | no | Shared step/preview/receipt stages (`src/_astro/src/components/game/action-dialog.tsx:115`, `:492-506`). |
 
 ## Gaps
 
-- No Feed Desk. Feeding is a tab on one herd (`animals-desk.tsx:1952-1966`) plus a generic action; there is no screen with Herd, Mix, Water, Deliver, Growth, Hazards and History.
-- No TMR builder. `mix_tmr` is only a field mapping (`action-fields.ts:1285`), so component lot pickers, bounded shares that total 100%, the remainder and the default split from the current ration are never laid out.
-- No bunk gauge or sorting readout. The feed tab shows reserves and ration completeness, but no bunk score, intake discount, refusal or waste.
-- The switch penalty is a warning only (`animals-desk.tsx:544-556`); the delivery preview does not show transition days, the expected gain dip or the lots consumed.
-- No growth curve. The batch panel shows average weight and market readiness (`animals-desk.tsx:1240-1285`) and states the grade forecast and finish curve are not published (`:1279-1282`); projected and persisted weight are not visually distinguished.
-- No FCR or margin: nothing shows kg fed versus kg gained, feed cost per unit of gain, or a cycle close-out.
-- Hazards are minerals only. `MineralsPanel` covers copper and deficiency flags (`animals-desk.tsx:704-860`), but mold risk has no state and "not assessed" is not distinguished from "clear".
-- Water is a reserve meter (`animals-desk.tsx:424-461`); there is no trough count, flow, temperature, frozen fraction or repair action.
-- No feed receipt: the action is a generic form (`action-catalog.ts:388-395`) and nothing repeats the delivered kg, lots, bunk adequacy, switch penalty and cost.
-- No feed suggestion for a short bunk, heat stress or a hazard; the card is generic (`suggestions.ts:147-153`).
+- **No Feed Desk or TMR builder.** No component shares summing 100%, adequacy meter or "missing component" refusal at commit; `RationCard` is read-only (`src/_astro/src/components/game/animals-desk.tsx:567-666`).
+- **No water card.** Flow, trough spaces, frozen fraction and repair actions have no surface (`src/_astro/src/game/action-catalog.ts:402-410`).
+- **No growth curve.** Projected vs persisted weight is not published; only a condition score and feed days exist (`src/_astro/src/game/herd-plan.ts:1458-1476`).
+- **Hazard chip lacks three states.** Copper/deficiency are shown but mold "not assessed" vs "clear" is not a distinct blocking chip (`src/_astro/src/components/game/animals-desk.tsx:805-961`).
+- **Raw ids on a player surface.** Ration id, linked rows and herd-work sessions print `font-mono` ids (`src/_astro/src/components/game/animals-desk.tsx:622-624`, `:437-438`).
+- **No heat-adjusted intake or sorting-waste readout** on the delivery preview.
+- **No season/second-cycle margin reconciliation.**
 
 ## Proposed UX
 
-- **Feed Desk (from the Cattle card)** with seven tabs - Herd, Mix, Water, Deliver, Growth, Hazards, History - and a persistent header: phase, average weight, condition, feed reserve days, water reserve, bunk score, heat index, withdrawal chip.
-- **Herd tab:** the phase need card (energy, protein, fibre), condition trend, hunger and thirst tiers, and a plain "what the herd needs today" line.
-- **Mix tab:** a ration builder with available lots, component shares as bounded percentages that must total 100% with the remainder shown, an adequacy meter and a missing-component warning; the TMR lot appears on the shelf with its cost.
-- **Deliver tab:** kilograms as a bounded whole number from 0 to what the lots hold, defaulted from phase need and bunk space; the lot it will draw from; bunk cm/head bounded by measured space; transition days bounded 0-21. The preview puts kg, lots consumed, cost, bunk discount, switch penalty and expected gain side by side.
-- **Growth tab:** the growth curve with the persisted point, phase bands and a projected finish that is explicitly an estimate; the persisted weight replaces the projection after the herd tick.
-- **Hazards tab:** mold risk, mineral deficiency, copper toxicity, treatment records and withdrawal, each with a three-state chip - clear, hazard or not assessed - and the lot's ingredients behind it.
-- **Water tab:** trough count, flow, temperature, frozen fraction and repair actions for a failed system.
-- **History tab:** every feed, switch, water event and treatment as a filterable table.
-- **Receipt:** every feed, mix and water repair ends on a receipt with the lots consumed, kg, bunk adequacy, switch penalty, cost and herd response, plus "Feed another".
-- **Primary flow:** buy -> mix -> feed -> water -> read growth -> manage a transition -> handle a hazard.
-- **Empty state:** "No feed on hand. Buy an ingredient lot and mix a TMR before the herd can be fed."
+Reuse the Animals desk, shared `ActionDialog`, `Receipt`, `MetricGauge`, `Progress`, plan queue and inbox — no new desk.
+
+- **Feed Desk** as tabs (Herd, Mix, Water, Deliver, Growth, Hazards, History) inside Animals, using the shared tabs component; the Herd tab reuses species header, condition gauge and reserve meters (`src/_astro/src/components/game/animals-desk.tsx:527-803`).
+- **Mix**: TMR builder with ≥2 lot pickers (kg on hand, price/kg), bounded shares that total 100% with the remainder shown, an adequacy meter and a "missing component" warning; default split from the current ration, and `RationCard` reflects the saved ration.
+- **Deliver**: bounded whole kg defaulted from phase need and bunk space, lot it will draw from, bunk cm/head, bounded 0–21 transition days, and a preview that puts kg, lots consumed, cost, bunk discount, switch penalty and expected gain side by side; the receipt repeats them exactly (`src/_astro/src/components/game/animals-desk.tsx:647-659`).
+- **Water card**: trough count, flow (L/min), temperature, frozen fraction and repair actions; a shortfall visibly cuts intake before commit.
+- **Growth tab**: persisted weight point over a projected phase band with a text summary and table toggle; label projection as estimate, never a settled number.
+- **Hazards**: three distinct chips — "clear", "hazard", "not assessed" — with mold/mineral/copper/treatment/withdrawal on the lot card; "not assessed" blocks like a hazard.
+- **Receipt** stays in dialog with lots consumed, kg, bunk adequacy, switch penalty, cost and herd response, "Feed another" (`src/_astro/src/components/game/action-dialog.tsx:492-506`).
+- **AI cockpit strip**: `ration call · lots consumed · intake Δ · reserve Δ · rejected code`.
+
+**Mode standard.** Guided Farm juiced the mundane feed loop at level 2 — the bunk filling, the reserve days settling — with a level-3 cycle close-out for a phase change that visibly improves the margin; the mix builder and switch dialog stay at level 1 so percentages and transition days are read without distraction. Manual is a precise level-1 workspace: a nutritionist sizes a ration, books kg and reads bunk cm/head with tabular figures and inline validation, no auger sound between decisions. The AI cockpit is level 0–1: each ration call is shown with lots consumed, intake and reserve deltas and a rejected code, no efficiency-score cheerleading. In all three modes the delivery preview and receipt repeat the same lot/kg/bunk/switch lines, a projection is always labeled estimate against the persisted weight, and a hazard is one of three explicit states — clear, hazard, not assessed — so a blank never reads as safe.
 
 ## Data and server needs
 
-- Project a feed-desk view per herd: phase needs (energy, protein, fibre), intake, bunk score, water state, hazard states, transition clock and growth persisted versus projected.
-- Expose the mix preview (component lots, shares, total %, cost, adequacy, missing components); `mix_tmr` already maps its fields (`action-fields.ts:1285`).
-- Expose the feed preview (kg, lots consumed, cost, bunk discount, switch-penalty days, expected gain); the switch clock is already read (`herd-plan.ts:1474-1556`).
-- Expose hazard assessment as three explicit states with the ingredient list per lot; a blank must never read as safe.
-- Expose water trough count, flow, temperature, frozen fraction and repair state, or an honest "not measured".
-- Add a cycle aggregation of kg fed, kg gained, feed cost, treatment, mortality and sale value for the close-out and a second cycle.
-- If the engine cannot produce a herd-level FCR or margin, the close-out must show an unavailable line instead of a UI estimate.
+- Project a herd/feed view with phase, weight, condition, feed/water reserve days, bunk score and heat index; keep the estimate/reported distinction already used by reserve meters (`src/_astro/src/components/game/animals-desk.tsx:527-565`).
+- Publish ration components, completeness, missing/forbidden components, output multiplier, bunk cm/head, feed value/kg and the switch penalty clock (`src/_astro/src/game/herd-plan.ts:1486-1557`).
+- Publish feed lots with kg on hand, price/kg, a distinct "not assessed" hazard state per ingredient and a mold verdict.
+- Publish water flow/trough readings and a repair action; publish persisted weight separate from projected finish.
+- Publish copper dose/toxicity margin, treatment withdrawal and the resulting sale gate (`src/_astro/src/components/game/animals-desk.tsx:805-961`).
+- Keep ration evaluation, heat intake, water sizing, bunk assessment, feed-for-gain and mortality in the engine; the UI displays outputs.
+- Redaction/privacy: lot/ration ids are farm-internal; lead with ingredient names and units, ids only as disambiguators (`src/_astro/src/components/game/animals-desk.tsx:622-624`).
 
 ## Accessibility
 
-- Keyboard path: map -> Feed Desk -> tab -> dialog -> confirm; focus is trapped and restored.
-- No colour-only hazard or adequacy: each has a number, an icon and a word.
-- Units everywhere: kg, cm/head, L/min, days reserve, MJ, % CP, ppm copper.
-- The growth curve, condition trend and intake chart have text summaries and table toggles.
-- Reduced motion removes the bunk fill animation; the numbers are final. Sound is opt-in.
-- 8th-grade copy; TMR, FCR, bunk, phase, transition, copper toxicity and withdrawal are explained on first use (TMR already at `glossary.ts:223`).
-- At 360 px the ration builder, bunk gauge and delivery preview stack without horizontal overflow, sliders and steppers keep 44 px targets, and axe reports no serious/critical violations with the feed dialog open.
-- The bunk gauge's accessible name carries its number and word ("bunk 92%, good"), not a colour fill alone.
+- Keyboard path: map → Animals desk → tab → dialog → confirm; focus trapped and restored (`src/_astro/src/components/game/action-dialog.tsx:264-271`).
+- Hazard/adequacy carry number + icon + word; bunk gauge's accessible name carries number and word ("bunk 92%, good").
+- Units everywhere: `kg`, `cm/head`, `L/min`, `days reserve`, `MJ`, `% CP`, `ppm copper`; `fmt` adds `kg`/`L`/`°C` (`src/_astro/src/components/game/animals-desk.tsx:252-261`).
+- Growth curve, condition trend and intake chart have text summaries and table toggles.
+- Reduced motion removes bunk fill animation; numbers final.
+- 8th-grade copy; TMR, FCR, bunk, transition, copper toxicity and withdrawal explained on first use.
+- At 360 px builder/gauge/preview stack with no horizontal overflow; sliders/steppers ≥44 px, axe clean with the feed dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** animals need energy, protein, fibre, minerals and water; a mix must be complete; sudden changes upset the rumen; a herd eats what the bunk allows.
-- **Likely misconception:** a cheaper ration is always more efficient, and the herd eats everything delivered. The delivery preview must show the bunk intake discount and the switch penalty, and the growth tab must show the response flattening.
+- **Prerequisites:** animals need energy, protein, fibre, minerals and water; a mix must be complete; sudden changes upset rumen; a herd eats what the bunk allows.
+- **Likely misconception:** a cheaper ration is always more efficient and the herd eats everything delivered. The delivery preview shows bunk intake discount and switch penalty; the Growth tab shows response flattening.
 - **First success:** mixing a complete TMR and seeing the herd hold condition through a week.
-- **Teaching order:** buy -> mix -> feed -> water -> read growth -> manage a transition -> handle a hazard.
-- **Safe practice:** practice mode with a forgiving pen; a ration can be previewed without feeding; a switch is warned before it is confirmed.
+- **Teaching order:** buy → mix → feed → water → read growth → manage a transition → handle a hazard.
+- **Safe practice:** practice mode with a forgiving pen; ration previewed without feeding; switch warned before confirm.
 
 ## Usability risks
 
-- **A switch is made without the penalty** - prevention: the switch dialog shows transition days and the expected gain dip; recovery: the history marks the switch and the recovery.
-- **A delivered ration is assumed eaten** - prevention: the bunk score shows sorting and refusal; recovery: reduce quantity or raise frequency.
-- **Heat is ignored** - prevention: the heat index and adjusted intake sit on the header; recovery: shade, water and a cooler feeding time.
-- **A hazard is assumed safe because nothing is shown** - prevention: the hazard chip distinguishes clear, hazard and not assessed; recovery: the lot card lists the ingredients and the assessment.
-- **Trust risk: the projected finish weight looks settled** - prevention: the growth chip marks the projection as an estimate; recovery: the persisted weight after the tick.
-- **A component is disabled with no visible reason** - prevention: the row stays listed with "no stock - order more" or "not assessed for mold"; recovery: the shelf links to buy or assess.
+- **Switch without penalty** — prevention: dialog shows transition days and expected gain dip; recovery: history marks switch and recovery.
+- **Delivered ration assumed eaten** — prevention: bunk score shows sorting/refusal; recovery: reduce quantity or raise frequency.
+- **Heat ignored** — prevention: heat index and adjusted intake on header; recovery: shade/water/cooler feeding time.
+- **Trust risk — projected finish weight looks settled** — prevention: mark projection as estimate; recovery: persisted weight after tick.
+- **Disabled-option risk** — a component with no stock stays listed with "no stock — order more" or "not assessed for mold"; recovery: shelf links to buy/assess.
 
 ## Emotional experience and pacing
 
-- **Before:** analytical appetite - the herd as a puzzle with a feed bill.
-- **During:** small, frequent adjustments; a hot week or a short bunk creates urgency.
-- **After:** satisfaction when reserves hold and the margin improves; a lesson when a switch costs gain.
-- **Peak and ending:** the first phase change that visibly improves FCR is the peak; the cycle close-out is the ending, showing kg fed, kg gained and the margin. Remove fiddliness - the common feed should be one action, not ten.
+- **Before:** analytical appetite — the herd as a puzzle with a feed bill.
+- **During:** small, frequent adjustments; a hot week or short bunk creates urgency.
+- **After:** satisfaction when reserves hold and margin improves; a lesson when a switch costs gain.
+- **Peak and ending:** first phase change that visibly improves FCR is the peak; cycle close-out is the ending. Remove fiddliness — common feed should be one action.
 
 ## Juice and feedback moments
 
-- **Feeding** (level 2): the bunk gauge fills and the reserve days settle; reduced motion: final numbers; sound: a soft auger, opt-in.
-- **Phase transition complete** (level 2): the phase chip flips and the gain band updates; reduced motion: static chip; sound: none.
-- **Water repaired** (level 1): the trough chip returns to normal; reduced motion: static chip; sound: a short water gurgle, opt-in.
-- **Cycle close-out** (level 3, milestone): the fed-versus-gained summary appears with the margin; reduced motion: static summary; sound: one warm chime, opt-in.
+- **Feeding** (level 2): bunk gauge fills and reserve days settle; reduced motion: final numbers; sound: soft auger, opt-in.
+- **Phase transition complete** (level 2): phase chip flips and gain band updates; reduced motion: static chip; sound: none.
+- **Water repaired** (level 1): trough chip returns to normal; reduced motion: static; sound: water gurgle, opt-in.
+- **Cycle close-out** (level 3): fed-vs-gained summary with margin; reduced motion: static; sound: warm chime, opt-in.
 
 ## Open questions
 
-- How much ration chemistry can a student hold - component percentages or a "balanced / short protein" verdict?
+- How much ration chemistry can a student hold — component percentages or a "balanced / short protein" verdict?
 - Is the bunk a per-pen number or a visual scene?
 - Should the player ever see FCR as a single number, and does it teach or mislead?
 - How do we make a quiet efficiency gain feel as rewarding as a calf being born?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Feeding shows the lots consumed, kilograms, bunk adequacy and a switch penalty when relevant.
-- [ ] An incomplete ration is refused with the missing component named.
-- [ ] Water shortfall or freezing is visible with its effect on intake.
-- [ ] A hazard is shown as clear, hazard or not assessed - never a blank that reads as safe.
-- [ ] Copper toxicity and treatment withdrawal persist and block the relevant outcomes.
-- [ ] The growth curve distinguishes projected from persisted weight.
-- [ ] A second feeding cycle reconciles feed cost and gain.
-- [ ] Lots, phases and mineral mixes are pickers; no raw lot id or tool name appears on the Feed Desk.
-- [ ] kg, shares, transition days and bunk space are bounded and unit-labelled, with defaults taken from the herd state.
-- [ ] The delivery preview shows lots consumed, bunk discount, switch penalty and cost before confirm, and the receipt repeats them.
-- [ ] At 360 px there is no horizontal overflow, axe reports no serious/critical violations, and a test names the switch-penalty preview.
+- [ ] A student completes the core task without reading JSON or a tool name.
+- [ ] Expensive/irreversible actions have preview and confirmation (`src/_astro/src/components/game/action-dialog.tsx:194-219`).
+- [ ] Result is visible in journal/inbox and inspectable.
+- [ ] Feeding shows lots consumed, kg, bunk adequacy and switch penalty when relevant.
+- [ ] Incomplete ration refused with missing component named; water shortfall visible.
+- [ ] Hazard shown as clear/hazard/not assessed, never a blank "safe".
+- [ ] Copper toxicity and withdrawal persist and block outcomes; growth distinguishes projected/persisted.
+- [ ] Lots/phases/minerals are pickers; no raw id or tool name on Feed Desk.
+- [ ] kg/shares/transition/bunk bounded, unit-labelled and defaulted from herd state.
+- [ ] A test names the switch-penalty preview.
+- [ ] At 360 px no overflow, axe clean, focus trap/restore on feed dialog.
 
 ## Core dependencies (out of scope)
 
-- Ration evaluation, heat intake, water sizing, bunk assessment, feed-for-gain and mortality are engine models; the UI displays their outputs.
+- Ration evaluation, heat intake, water sizing, bunk assessment, feed-for-gain and mortality are engine models; the UI displays outputs.
 - Feed ingredient prices, nutrient composition and mineral toxicity limits are catalog/engine truth.
-- Night herd passes and the sale gate are engine rules; the UI surfaces the results and the reasons.
-- If the engine cannot produce a herd-level FCR or margin, the close-out shows an honest unavailable line instead of a UI estimate.
+- Night herd passes and the sale gate are engine rules; the UI surfaces results and reasons.
+- If the engine cannot produce a herd-level FCR or margin, the close-out shows an honest unavailable line.

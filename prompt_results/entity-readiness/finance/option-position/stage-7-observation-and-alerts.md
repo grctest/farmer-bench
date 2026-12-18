@@ -1,13 +1,16 @@
 # Stage 7 — Observation and alerts (option)
 
-Verdict: **Fully functional**. Evidence class: **source-verified**.
+Verdict: **Fully functional**. Evidence class: **source-verified**. No runtime probe was run.
 
 | Gate | Evidence | Result |
 |---|---|---|
-| Status tool | `get_options` publishes open positions with strikes, expiries, marks and margin | Pass |
-| Margin-call alert | `OPTION_MARGIN_CALL` notice from both the market-system and lifecycle posts, with position id and cents | Pass |
-| Settlement notice | `OPTION_AUTO_SETTLED` names the position, reason and underlying close | Pass |
-| Deadline wall | Option expiry dates are state-backed deadlines in `namedDeadlines` | Pass |
-| Next enabling tool | `open_option` for a new position; `borrow_operating_line` on insufficient funds | Pass |
+| `get_options` discloses position/terms | `advanced-systems.ts#optionsTool.invoke` maps every `state.options.positions` row, adding `underlyingPriceCents`, `intrinsicValueCents`, `markValueCents`, `markPriceCents`, `markDay`, `markSource`, `catalogPremiumCentsPerUnit`, `maintenanceMarginPct`, `maintenanceRequiredCents`, `marginCallCents`, `enablingTool: 'settle_option'`, `openPositions` count. | Pass |
+| Next deadline / enabling tool | `observe-alerts.ts#namedDeadlines` lines 673–682 pushes `option_expiry:<id>` at persisted expiry with `enablingTool: 'settle_option'`; `tools/registry/finance.ts` lines 281–285 adds option expiry to `get_upcoming_obligations` (current-year positions); `observe-alerts.ts` line 4476 maps `OPTION_MARGIN_CALL`/`OPTION_AUTO_SETTLED` notices to `get_options`. | Pass (with OPT-B caveat for rolled-year deadlines) |
+| Collateral / margin status | `get_options` exposes `maintenanceMarginPct` = `max(optionMaintenanceMarginPct(), FUTURES_MAINTENANCE_MARGIN_RATE×100)`, `maintenanceRequiredCents`, `marginCallCents` and the stored `marginCents` from the position; `get_option_contracts` publishes `marginPct`. | Pass |
+| Persona observation slice | `observe-views.ts` lines 1425–1464 builds `marketPositions.options` with strike, premium, mark, status, expiry, `pnlCents`, `marginFloorCents` and `enablingTool: 'settle_option'`. | Pass |
+| Catalog terms observable | `get_option_contracts` publishes strikes, `catalogFloorCentsPerUnit`, `quotedPremiumCentsPerUnit`, `premiumPct`, `marginPct`, expiry month/day, `enablingTool: 'open_option'`. Read-side standing omission is OPT-F. | Pass (caveat OPT-F) |
+| Alert routing installed | `enabling-tool-integrity.ts` installs registry tool names fail-closed; option expiry/margin enabling tools resolve to registered names (`settle_option`, `get_options`). | Pass |
 
-Trace: `src/farmbench/engine/financial-lifecycle.ts` notices; `src/farmbench/engine/observe-alerts.ts#namedDeadlines`. No finding.
+**Trace (complete).** Public tools/actions: `get_options` (readOnly, domain `options`, phase `*`, order 111); `get_option_contracts` (readOnly, domain `markets`, order 74.4); `get_upcoming_obligations`; `buildObservation`. Registration/availability: phase `*`, read-only tools excluded from dry-run wrapping; `validateToolArgs` narrows read-tool keys. Handler: `advanced-systems.ts#optionsTool.invoke` and `quotes.ts#getOptionContracts.invoke`; `buildObservation` → `buildObservationTail` → `observe-views.ts#buildSalesObservationSlices`. Engine mutation: none (read-only). Scheduler/Night caller: marks are produced by `market-system.ts#markOptionsToMarket` and consumed by `get_options` via persisted fields; notices produced by Night settlement/margin calls. Persisted state/invariants: read from `state.options`, `state.market`, `state.notices`; no mutation. Observation: `Observation.deadlines`, `Observation.alerts`, `marketPositions.options`, `get_options` result data. Ledger/NAV settlement: no posting on read; mark values are advisory (`markSource` discloses live vs persisted). Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
+
+Findings: none at this stage. OPT-B limits current-year deadline disclosure for rolled positions; OPT-F limits quote parity. Both are tracked in `findings-and-fixes.md`.

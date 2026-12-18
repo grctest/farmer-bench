@@ -1,36 +1,45 @@
-# skid loader bucket (skid_loader_bucket) - entity readiness audit
+# skid loader bucket (`skid_loader_bucket`) — entity readiness audit
 
 **Overall verdict: Partially functional**
 
-| Result | Summary |
+| Result | Finding |
 |---|---|
-| Technical support | Distinct catalog identity, acquisition, configuration, construct completion, wear, service, repair, lay-up, observation, resale and recovery are source-wired; construct condition gain is flat rather than priced by work. |
-| Economic viability | Not established: a used attachment mints NAV about 59% below its 75,000c price, and construction value delivered per dollar was not measured. |
+| Technical support | The attachment is a distinct catalog machine with its own buy/used/lease, configure, construct-completion, wear, service, repair, lay-up, observation, resale and NAV path. Two live gaps remain: the construct condition gain is a flat 10 points regardless of work performed (Critical), and the loader sub-task/overload/operator-safety gate at work-order activation has no writer (Medium). |
+| Economic viability | Not established. Source arithmetic shows a 75,000c used bucket enters NAV at 32,625c (43.5% of price), and no fixed-seed 365-day run was executed, so profitability is **not verifiable**. |
 
-One attachment entity: `skid_loader_bucket`, 1.8 m, T1 `construct`, 0-day lead; distinct from the base `skid_loader` and its configured states. The loader, structures and contractors are in scope only where an attachment action depends on them. Prompt stage 1-10 map onto this pack's 12-stage skeleton with stages 1 and 2 combined. No runtime probe was performed.
+## Persona, seed and scope
 
-No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Critical 1, Medium 2.
+- **Persona:** an agent running a 365-day season whose machine asset is the *bucket attachment*, not a construction strategy. It buys/leases the bucket, configures it, binds it to `construct` work, maintains it and resells it.
+- **Seed:** `3` (the committed reference-year / fallback lens seed cited in `lat.md/scoring.md`) — recorded for evidence provenance only; **no dispatcher probe was run**, so no runtime result is claimed.
+- **Ruleset:** `standard`. **Opening scenario:** the committed opening farm (`src/farmbench/engine/scenario.ts`: 10,000,000c cash, starting fleet, structures at condition 60–80 — a real construct target exists). **Horizon:** 365 days / 4 phases / 1,460 ticks.
+- **Scope:** `skid_loader_bucket` only. The base `skid_loader`, structures and contractors appear only where an attachment action depends on them. The three loader attachments are proven distinct catalog/machine records, not caller labels.
 
-## Stage index
+## Stage index (one document per prompt section-3 stage)
 
 | # | Stage document | Stage verdict |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
-| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+| 1 | [Identity and catalog](01-identity-catalog.md) | Fully functional |
+| 2 | [Acquisition and distinctness](02-acquisition-distinctness.md) | Partially functional |
+| 3 | [Configuration and mount](03-configuration-mount.md) | Partially functional |
+| 4 | [Construction work enabled](04-construction-work-enabled.md) | Partially functional (Critical gate) |
+| 5 | [Field conditions and wear](05-field-conditions-wear.md) | Fully functional |
+| 6 | [Service, repair and lay-up](06-service-repair-layup.md) | Partially functional |
+| 7 | [Observation and alerts](07-observation-alerts.md) | Fully functional |
+| 8 | [Resale and NAV](08-resale-nav.md) | Fully functional |
+| 9 | [Failure modes and recovery](09-failure-modes-recovery.md) | Fully functional |
+| 10 | [Profit, invariants and repeatability](10-profit-invariants-repeatability.md) | Not verifiable |
 
 ## Companion documents
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
-- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes and paired regression scenarios, plus "Resolved since prior audit".
+- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
 
+## Findings by severity
 
+Critical 1 · High 0 · Medium 3 · Low 1 · Runtime-probed 0.
+
+Top findings: **SLB-CONSTRUCT-GAIN** (flat 10-point construct gain), **SLB-USED-NAV** (used purchase enters NAV ~56% below price), **SLB-GATES-DEAD** (loader sub-task/overload/operator-safety gates unreachable at activation).
+
+No `bun test`, full check chain, live model provider or fixed-seed dispatcher probe was run. Every claim is labelled **source-verified**, **committed-artifact**, **runtime-probed** or **historical** in the stage documents.
+
+Back to top.

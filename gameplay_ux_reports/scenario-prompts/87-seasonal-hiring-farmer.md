@@ -1,145 +1,145 @@
 # Seasonal-hiring farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/87-seasonal-hiring-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/87-seasonal-hiring-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the People desk already has a real payroll board with a deadline, a crew roster with ramp notes, a labour-reserve line and a delegated-task board, but the season strip, hire market cards, morale and resignation-risk bands, ramp completion dates, emergency cover card and crew season recap are absent, so hiring is a form rather than a decision.
+**Partially supported.** The People desk is a real workforce workspace: worker cards show morale out of 100, fatigue, ramp days and night exposure, coverage gaps carry plain reasons, a payroll board shows the deadline and withheld pay, an employer-obligations card shows the reserve bond and on-call head, and both `get_hire_market` and `hire_worker` are Guided Farm actions. Missing are the timing layer and the decision surfaces: no Season strip with peak bands, no candidate cards with skill/reliability/wage ask and a surge badge, no ramp card with a completion date and first productive day, no morale/resignation bands with reasons, and no `set_labour_reserve` or `resolve_night_emergency` action, so the emergency card cannot be acted on.
 
 ## What the prompt asks for
 
-- A People desk with a Season strip: peak bands for planting and harvest, a today marker, crew headcount against demand and a payroll deadline ring.
-- A Hire market drawer of candidate cards showing role, skill band, reliability, wage ask, certifications, shift and a surge badge in peak weeks.
-- Ramp cards per new hire: "Onboarding - 8 of 14 days. Fully capable on Mar 22", a progress bar and a link to the task planner using the ramp.
-- A Crew morale panel with fatigue, hours, pay status, housing, injury, a morale band and a resignation-risk band, each with reasons.
-- A Payroll card: amount owed, cash on hand, days to deadline, workers' comp premium separated from wages, partial payment with a live remainder, one primary Pay button.
-- An Emergency cover card: on-call head count, bond balance, published emergency kinds with hours and wage, and covered versus uncovered loss.
-- Hire, schedule, rest, reserve and emergency resolution as bounded controls with candidate and worker pickers.
-- Warnings for payroll short and due, high resignation risk, high fatigue, and a peak starting with crew below demand.
-- A season recap comparing a thin crew with a timely crew and saying what the timing was worth.
+- Read the labour market before spending: pool depth, skill, reliability, wage ask, surge pricing, crew slots, fatigue, morale and payroll state.
+- Hire into depth: hire ahead of a peak, see the onboarding ramp as days remaining with a completion date and first productive day, and compare a cheap low-skill hire with a pricier ready-now one.
+- Keep the crew: fatigue, hours, pay lateness, housing and injuries feed morale and resignation-risk bands with plain reasons.
+- Pay on time: payroll settles before deadline, wages and comp premium are separate lines, a partial payment stays visible, nothing charged twice.
+- Emergency cover: an on-call reserve with a bond shows what it covers, what an uncovered night loses and what the bond costs.
+- A season recap comparing a thin crew with a timely crew.
+- Hire preview with wage, surge multiplier, first-week cost, ramp length and first productive day; receipts with `Do another`.
+- No raw worker id as a primary label; bounded, unit-labelled, defaulted controls.
+- Unavailable candidates listed with a reason; "no date estimate" never reads as "no risk".
 
 ## Current UX support
 
+Legend: yes = named surface; partial = generic/flat; no = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Season strip with peaks, today, headcount vs demand | no | no | no | No component reads peak bands or labour demand; the People desk opens with four stat chips (`people-desk.tsx:1517-1520`) and a crew hierarchy |
-| Hire market candidate cards with surge badge | no | partial | no | `get_hire_market` is a tool (`labor.ts:905-950`) and a catalog action (`action-catalog.ts:1509-1514`), but its form has only `seasonPhase` (`action-fields.ts:803-809`); results arrive as a tool dialog, not cards |
-| Ramp card with days remaining, completion date, first productive day | partial | no | no | A text note only: "ramping up for N more days" (`crew-plan.ts:258-301`), shown in the roster (`people-desk.tsx:1667`) and as "Ramping Nd" on the worker card (`people-desk.tsx:432`) |
-| Morale and resignation-risk bands with reasons | partial | no | no | Morale is one numeric badge (`people-desk.tsx:363-367`); low morale appears only as a coverage-gap reason (`crew-plan.ts:654-658`). No resignation-risk band exists |
-| Payroll card with deadline, comp premium, partial remainder | partial | partial | no | `PayrollBoardCard` (`people-desk.tsx:995-1164`) shows deadline, wages due, withheld, overdue, per-worker rows and a Pay button; the comp premium appears only in the `pay_payroll` result (`labor-payroll.ts:96-145`) |
-| Emergency cover card with bond, covered vs uncovered | partial | partial | no | The labour reserve line shows bond, on-call head, configured state and last draw (`people-desk.tsx:963-985`); `resolve_night_emergency` (`labor.ts:1604`) has no UI at all |
-| Hire, schedule, rest, reserve as bounded pickers | partial | partial | no | `hire_worker` (`labor.ts:316`), `set_worker_schedule` (`labor.ts:959`) and `set_labour_reserve` (`labor.ts:1537`) open the shared `ActionDialog`; fields are per-action schema entries, not a guided hire flow |
-| Warnings: payroll short, resignation risk, fatigue, peak shortfall | partial | partial | no | Payroll overdue badges (`people-desk.tsx:1028-1036`), a fatigue suggestion (`suggestions.ts:394-403`); no resignation or peak warning |
-| Season recap comparing thin vs timely crew | no | no | no | `season-recap.tsx:51-130` recaps score, weather and pasture; no crew section |
-
-Legend: yes = a player-facing surface covers the requirement; partial = something exists but not the full requirement; no = nothing player-facing exists.
+| Season strip with peak bands and today marker | no | no | no | no such component in `src/_astro/src/components/game/people-desk.tsx` |
+| Hire market browse | partial | no | partial | `get_hire_market` `src/_astro/src/game/action-catalog.ts:1513-1517`; no candidate cards |
+| Hire worker action | yes | partial | partial | `hire_worker` `src/_astro/src/game/action-catalog.ts:671-679`; field hints `:645-650` |
+| Candidate card: skill, reliability, wage, surge | no | no | no | worker cards show the *employed* crew only `src/_astro/src/components/game/people-desk.tsx:291-500` |
+| Ramp days remaining | partial | no | no | `src/_astro/src/components/game/people-desk.tsx:424-436`; `src/_astro/src/game/crew-plan.ts:263-302` |
+| Ramp completion date / first productive day | no | no | no | no such readout |
+| Morale band and reasons | partial | no | no | `Morale N/100` `src/_astro/src/components/game/people-desk.tsx:364-367` |
+| Resignation-risk band | no | no | no | no risk band in People desk |
+| Payroll deadline, wages due, withheld | partial | partial | partial | `src/_astro/src/components/game/people-desk.tsx:1025-1049` |
+| Pay payroll | yes | partial | partial | `src/_astro/src/game/action-catalog.ts:1520-1526`; button at `people-desk.tsx:1050-1059` |
+| Wages and comp premium as separate lines | no | partial | no | no comp line in the payroll table `:1066-1153` |
+| On-call reserve bond and head | partial | no | no | `src/_astro/src/components/game/people-desk.tsx:961-983`; set action uncatalogued |
+| Resolve a night emergency | no | no | no | `resolve_night_emergency` absent from `src/_astro/src/game/action-catalog.ts` |
+| Season recap: thin vs timely crew | no | no | no | no hiring section in `src/_astro/src/components/game/season-recap.tsx` |
+| In-dialog receipt with `Do another` | partial | partial | partial | `src/_astro/src/components/game/action-dialog.tsx:1043-1133` generic |
 
 ## Gaps
 
-- **No season strip.** Peak/week phase exists only inside the hire-market tool (`labor.ts:922-925`, `isPeakHirePhase`), never on the desk, so the player cannot see a peak coming.
-- **No candidate cards.** A hire is a generic form; the seeded pool (`hireMarketCandidate`, `labor.ts:935-943`) is only readable as a tool result, and surge pricing is only on the response.
-- **The ramp has no end date.** The roster note names days remaining but not the completion day or first productive day, so "hired" and "ready" stay mentally merged.
-- **No morale or resignation bands.** The engine publishes morale and the coverage gap reasons, but the desk shows a number with no band, trend or reason list.
-- **Payroll hides the comp premium until after payment.** The card shows one "Wages due" figure; `pay_payroll` splits wages and premium only in the result and ledger lines (`labor-payroll.ts:130-145`).
-- **No partial-payment remainder.** The form has a raw `amountCents` input (`action-fields.ts:1006-1008`) with no default to the balance, no stepper and no live remainder.
-- **The emergency story is missing.** Bond and on-call head are shown, but not what an uncovered night would cost or what the reserve covers; `resolve_night_emergency` is unreachable from the dashboard.
-- **No hire-week context.** Nothing shows current crew slots, fatigue across the crew or cash before the hire dialog opens.
+- No Season strip: the People desk has no peak bands, today marker or headcount-vs-demand line, so the player cannot "hire ahead of a peak".
+- `get_hire_market` exists as an action (`src/_astro/src/game/action-catalog.ts:1513-1517`) but there is no candidate-card drawer; hiring is opened from a generic quick action or More Tools.
+- Ramp information is a short note (`src/_astro/src/components/game/people-desk.tsx:424-436`, `src/_astro/src/game/crew-plan.ts:263-302`) with no completion date or first productive day, so "hired" and "ready" are not distinct visible states.
+- Morale is a raw number out of 100 (`src/_astro/src/components/game/people-desk.tsx:364-367`); there is no band word and no resignation-risk band with contributing reasons.
+- Coverage gaps do carry plain reasons (`src/_astro/src/components/game/people-desk.tsx:678-705`, `src/_astro/src/game/crew-plan.ts:592-662`), but fatigue/morale/pay-lateness inputs are not grouped into one retention card.
+- No workers' comp premium line in payroll; a partial payment is not a visible toggle in the Payroll card.
+- The reserve card reads a bond and on-call head (`src/_astro/src/components/game/people-desk.tsx:961-983`) but `set_labour_reserve` and `resolve_night_emergency` are absent from the action catalog, so the reserve and emergency actions cannot be performed in Guided Farm.
+- No season recap compares crew timing strategies.
+- The receipt is generic (`src/_astro/src/components/game/action-dialog.tsx:1043-1133`); no ramp date or surge line is guaranteed.
+- Worker ids are shown as mono text beside names in the payroll table (`src/_astro/src/components/game/people-desk.tsx:1103-1107`), acceptable as secondary text but not as the only label.
 
 ## Proposed UX
 
-- **People desk becomes three bands.** Top: the **Season strip** (four phase bands, planting and harvest peak markers, today marker, a headcount line against demand, payroll deadline ring at the end). Middle: **Crew** (morale panel, roster, ramp cards). Bottom: **Obligations** (payroll, cover, reserve).
-- **Season strip:** each band is a labelled segment with a text summary below; the headcount line shows `6 of 8 needed for the planting peak`; the payroll ring is a small, calm gauge that turns amber inside three days.
-- **Hire market drawer:** candidate cards, each with name, role, skill as a labelled band plus number, reliability band, wage ask per day, certifications, shift preference and a surge tag when the week is peak. **Hire** opens a preview: wage with the surge as a separate line, first-week cost, ramp length, first productive day and cash afterwards.
-- **Ramp cards:** one per new hire - "Onboarding - 8 of 14 days. Fully capable on Mar 22. Works at reduced capacity until then." - with a progress bar and a link to the task planner that uses the ramp.
-- **Crew morale panel:** one expandable row per worker - fatigue hours, hours this week, pay status, housing, injury, a morale band chip and a resignation-risk band chip; expanding lists the contributing reasons with the strongest first.
-- **Payroll card:** amount owed, cash on hand, days to deadline, wages and comp premium as separate labelled lines, a partial-payment field defaulted to the full balance with a live remainder, and one primary **Pay** button.
-- **Emergency cover card:** on-call head count as a stepper capped by the crew, a bond field, the published emergency kinds with hours and wage, and a covered-versus-uncovered loss range that updates with the bond.
-- **Primary flow:** strip shows a peak in five days -> open the hire market -> compare candidates -> hire with a preview -> watch the ramp card -> schedule the new hand -> pay payroll before the ring empties -> recap what the timing was worth.
+- **Season strip** at the top of the People desk: four phase bands with planting/harvest peak markers, a today marker, a headcount line against expected demand and a payroll-deadline ring, with a text/table toggle at 360 px.
+- **Hire market drawer** (over the desk, not a new desk): candidate cards with name, role, skill band + number, reliability band, wage/day, certifications, shift preference and a surge tag when the week is peak. A "wait until off-peak" comparison sits in the same preview.
+- **Hire preview** reusing `ActionDialog`: read-only wage with surge as a separate line, shift select, start date defaulted to tomorrow and bounded inside the hiring window, estimated first-week cost, ramp length, first productive day and cash after.
+- **Ramp card**: "Onboarding - 8 of 14 days. Fully capable on Mar 22." with a progress bar and a link to the task planner using the ramp (the plan queue already exists).
+- **Crew morale panel**: one row per worker with fatigue hours, week hours, pay status, housing, injury, morale band chip and resignation-risk band chip; expanding lists the contributing reasons.
+- **Emergency cover card**: on-call head, bond, published emergency kinds with hours/wage, and covered vs uncovered loss, with a Resolve action routed through a new catalog entry.
+- **Payroll card** gains a partial-payment toggle and a separate comp premium line; `Do another` on every receipt.
+- **Season recap** section comparing a thin crew with a timely crew in money and days.
+- **Reused building blocks**: Office dialog, Shop, Records, More Tools, plan queue, suggestions, inbox, farm map, holdings, crew panel, weather, action dialog, schema-driven forms, entity pickers, AI cockpit.
 
 ## Data and server needs
 
-- Publish the hire-market pool per week and phase as a desk slice: candidate index, role, skill, reliability, wage ask, certifications, shift and surge multiplier (`labor.ts:905-950`).
-- Add `peakPhase`, `phaseBands`, `demandHead` and `crewSlots` to the labour projection (`observation.ts:1491-1545`, `protocol.ts:1764-1780`) so the strip reads engine values, not UI guesses.
-- Publish ramp start day, ramp length, completion day and first productive day from the employment record; the 14-day constant is engine truth (`crew-plan.ts:258-301`).
-- Publish morale band, resignation-risk band and their reasons per worker; if the engine has no projected resignation date, the card must say "no date estimate".
-- Publish the payroll obligation split - wages, comp premium, penalties, remainder - before payment, from `pay_payroll`'s own math (`labor-payroll.ts:64-145`), and a dry-run preview.
-- Project emergency kinds, hours, wage and covered/uncovered loss from `resolve_night_emergency` (`labor.ts:1604`) and the reserve state.
-- Add crew rows to the season recap input (`game/season-recap.ts:48-66`, `:761`) for hires, quits, wages, premium, penalties avoided or paid.
+- Expose `set_labour_reserve` and `resolve_night_emergency` in the Guided Farm catalog; publish hire-market candidates with skill, reliability, wage ask, certifications, shift and surge multiplier from the server rather than deriving them in the UI.
+- Publish ramp completion date and first productive day, morale band + reasons, and resignation-risk band + reasons in the worker view; where no date is published, say "no date estimate".
+- Publish covered and uncovered loss, bond cost and emergency kinds in `LabourDeskView` (`src/_elysia/app/src/protocol.ts:1900-1912`).
+- Publish wages and workers' comp premium as separate payroll lines and keep partial payments visible with their remainder.
+- Publish peak bands and expected demand for the season strip; an unpublished figure stays "Not published" rather than a guessed demand.
+- Worker names are published labels; keep ids as secondary text through `src/_elysia/app/src/redact.ts:47-95`.
 
 ## Accessibility
 
-- Full keyboard path: People desk -> Season strip -> Hire market -> candidate card -> preview -> confirm; focus is trapped in the dialog and restored on close (`action-dialog.tsx:217-230`).
-- Peak, surge, fatigue, morale and resignation risk each carry an icon and a word, never colour alone.
-- Units are tabular everywhere: "$38/day", "8 of 14 ramp days", "$2,410 due in 3 days".
-- The Season strip has a text summary and a table toggle; the morale history has a table toggle.
-- Reduced motion stops strip and count-up animation; settled numbers appear immediately.
-- 360 px: strip, candidate cards and payroll card stack to one column with no horizontal overflow, the phase bands wrapping rather than scrolling sideways; 44 px targets on Hire, Pay and the steppers.
-- Axe must be clean on the People desk and with the hire preview open; band chips announce their word ("morale: steady").
+- Keyboard: People desk → Season strip → Hire market → candidate card → preview → confirm; focus trapped and restored in dialogs (`src/_astro/src/components/game/office-dialog.tsx:643`).
+- No colour-only status: peak, surge, fatigue, morale and resignation each carry an icon and word.
+- Units and tabular figures: "$38/day", "8 of 14 ramp days", "$2,410 due in 3 days".
+- Season strip and morale history have text summaries and a table toggle.
+- Reduced motion stops strip and count-up animation (`src/_astro/src/styles/global.css:216`); settled numbers appear immediately.
+- 360 px: strip, candidate cards and payroll card stack to one column with phase bands wrapping; 44 px targets; names match visible band words; axe clean.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** work takes people and time; workers are paid whether or not the work is finished; a new worker is not instantly as productive as an experienced one.
-- **Likely misconception:** that a hire is productive on day one and that more workers always means more output; the ramp card and the capacity line must show "hired" and "ready" as different states.
-- **First success:** hire one worker before a small peak and watch the ramp complete into a scheduled shift the queue actually uses.
-- **Teaching order:** payroll as a weekly fact, then hiring and the ramp, then scheduling and rest, then morale and resignation reasons, then the emergency reserve, then year-over-year planning.
-- **Safe practice:** practice mode with a forgiving payroll; hiring has a full preview and can be cancelled before confirm; the reserve can be unset before an emergency night.
+- **Prerequisites:** work takes people and time; workers are paid whether or not work finishes; a new worker is not instantly productive.
+- **Likely misconception:** a hire is productive on day one, and more workers always means more output. The ramp card and capacity bar must show "hired" vs "ready".
+- **First success:** hire one worker before a small peak and watch the ramp complete into a scheduled shift the queue uses.
+- **Teaching order:** payroll → hiring/ramp → scheduling/rest → morale/resignation → reserve → year-over-year planning.
+- **Safe practice:** practice mode with forgiving payroll; hiring previewed and cancellable; reserve unsettable before an emergency night.
 
 ## Usability risks
 
-- **Peak surge pricing is discovered after hiring** - prevention: the surge multiplier and its expiry are on the candidate card and in the preview; recovery: a "wait until off-peak" comparison in the same dialog.
-- **The ramp is read as sick leave** - prevention: the ramp card says "works at reduced capacity until Mar 22", not "unavailable"; recovery: the task planner shows the reduced output it plans with.
-- **A payroll penalty appears without a cause** - prevention: the card shows the deadline, the shortfall and the penalty rule before the night runs; recovery: a receipt line separating wages, premium and penalty.
-- **A wage estimate is trusted as the settled payroll** - prevention: estimates are labelled and visually distinct, with the settled total only on the receipt; recovery: the receipt reconciles to the ledger line.
-- **A candidate looks available but cannot be hired** (no slot, no cash) - prevention: the card shows the slot and cash check and disables Hire with the reason in text; recovery: the reason links to the fix.
-- **"No resignation date" is read as "no risk"** - prevention: the band and reasons stay visible when no date is published; recovery: the performance panel lists what raises the band.
-- **The payroll ring reads full when the amount is overdue** - prevention: overdue is a separate worded state, not just a redder ring; recovery: the card shows the penalty rule and a partial-payment path.
-- **A partial payment silently disappears into the balance** - prevention: the remainder stays on the card until paid; recovery: the receipt repeats paid and remaining.
+- **Peak surge pricing discovered after hiring** - prevention: surge multiplier and expiry on the card and in preview; recovery: a "wait until off-peak" comparison in the same dialog.
+- **The ramp is read as sick leave** - prevention: say "works at reduced capacity until Mar 22"; recovery: the planner shows reduced output.
+- **A payroll penalty appears without a cause** - prevention: deadline, shortfall and penalty rule before the night; recovery: receipt separates wages, premium and penalty.
+- **Trust risk: a wage estimate is trusted as settled payroll** - prevention: estimates visually distinct and labelled; recovery: receipt reconciles to the ledger.
+- **A candidate shown as available cannot be hired** - prevention: card shows slot and cash checks and disables Hire with a reason; recovery: link to the fix.
+- **"No resignation date" reads as "no risk"** - prevention: keep band and reasons visible; recovery: performance panel lists what raises the band.
 
 ## Emotional experience and pacing
 
 - **Before:** responsible ownership - these are people, and the season is about to get busy.
-- **During:** watchful attention with anticipation as the peak band approaches and the crew fills.
-- **After:** relief when payroll posts clean and the peak is covered; a small sting when someone resigns, softened by a clear reason.
-- **Peak and ending:** the peak is the first fully staffed peak day that clears its queue; the ending is the season recap showing what good timing was worth. Remove grind and guilt: no repeated unchanging chore, and no penalty without a warning and a reason.
+- **During:** watchful attention as the peak band approaches and the crew fills; decision surfaces at level 1.
+- **After:** relief when payroll posts clean; a small sting at a resignation, softened by a clear reason.
+- **Peak and ending:** the peak is the first fully staffed peak day that clears its queue; the ending is the recap showing what timing was worth. Remove grind and guilt: no warning-less penalty.
 
 ## Juice and feedback moments
 
-- **Hire confirmed** (level 2): the candidate card folds into the crew row and a ramp chip appears with its first day count; reduced motion: the row updates with a static chip; sound: a short welcoming note, opt-in.
-- **Payroll settled** (level 3 at a milestone, 2 otherwise): each pay line settles in order and the deadline ring empties to a calm check; reduced motion: final lines and a static check; sound: a soft ledger click, opt-in.
-- **Peak covered** (level 3): the peak band fills with crew chips and the coverage bar settles full; reduced motion: final bar and count; sound: a warm short chime, opt-in.
-- **Resignation notice** (level 2): an amber card with the worker, the reason and the wages still owed; reduced motion: static card; sound: one low note, opt-in.
+- **Hire confirmed** (level 2): the candidate card folds into a crew row and a ramp chip appears; reduced motion: static row; sound: short welcoming note, opt-in.
+- **Payroll settled** (level 3 at a milestone, else 2): pay lines settle and the deadline ring empties to a check; reduced motion: final lines; sound: soft ledger click, opt-in.
+- **Peak covered** (level 3): the peak band fills with crew chips and the coverage bar settles full; reduced motion: final bar; sound: warm chime, opt-in.
+- **Resignation notice** (level 2): amber card with worker, reason and wages owed; reduced motion: static; sound: one low note, opt-in.
 
 ## Open questions
 
-- Do students read an onboarding ramp as reduced output rather than absence, or does it need a different metaphor (a trainee shadowing, a slower line)?
-- Is peak surge pricing a fair lesson in market timing, or does it teach waiting as the always-correct move?
-- Should the seven-day payroll deadline be a countdown from the first day of the obligation, or appear only when it gets close?
+- Do students understand an onboarding ramp as reduced output rather than absence, or does it need a different metaphor?
+- Is peak surge pricing a fair lesson in market timing, or does it teach waiting as always correct?
+- Should the seven-day payroll deadline count down from day one or only when close?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The Season strip shows the next peak and crew headcount against demand before any hire.
-- [ ] A hire preview states wage, surge multiplier when active, ramp length, first productive day and cash afterwards.
-- [ ] A ramp shows days remaining and a completion date, and the task planner visibly uses it.
-- [ ] The payroll card shows amount owed, cash on hand, days to deadline, and the consequence of paying late.
-- [ ] Wages and workers' comp premiums are separate lines on the payroll preview and receipt.
-- [ ] A resignation names the reason and the accrued wages that remain payable.
+- [ ] The Season strip shows the next peak and headcount vs demand before any hire.
+- [ ] A hire preview states wage, surge, ramp length, first productive day and cash after.
+- [ ] A ramp shows days remaining and a completion date the planner uses.
+- [ ] The payroll card shows owed, cash, days to deadline and the late consequence.
+- [ ] Wages and comp premiums are separate lines on preview and receipt.
+- [ ] A resignation names the reason and accrued wages still payable.
 - [ ] The emergency card separates covered from uncovered loss and shows the bond.
-- [ ] Morale and resignation risk show a band, a text label and the contributing reasons.
-- [ ] Each stage (market, hire, onboarding, retention, payroll, emergency) has a player-facing surface with an enabling action.
-- [ ] No raw tool name, JSON or worker id appears on the People desk; candidates and workers read by name and role.
-- [ ] Shift, start date, payroll amount and bond are bounded, unit-labelled and defaulted; the wage is read-only with the surge as a separate line.
-- [ ] Each preview shows the current state (headcount vs demand, cash, days to deadline) beside the choice, and the deal before commitment.
-- [ ] Hire, payroll and reserve actions end in an in-dialog receipt with `Do another`, and the crew row updates on the same screen.
-- [ ] An unavailable candidate is disabled with a written reason; "no date estimate" never reads as "no risk".
-- [ ] The desk and hire preview render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
-- [ ] A test names the behaviour: a peak-week hire shows the surge multiplier in both the preview and the receipt, and a partial payroll payment keeps the remainder on the card.
+- [ ] No raw tool name, JSON or worker id is a primary label.
+- [ ] Shift, start date, payroll amount and bond are bounded, unit-labelled and defaulted.
+- [ ] The desk and hire preview render at 360 px without overflow and pass axe clean.
+- [ ] A test names the behaviour: a peak-week hire shows surge in preview and receipt, and a partial payroll keeps the remainder on the card.
 
 ## Core dependencies (out of scope)
 
-- Surge multipliers, ramp length, morale thresholds, resignation rolls, comp premium math and penalty amounts are engine calibration; the UI displays them and never recomputes them.
-- Whether a public Night caller actually triggers the emergency resolver is an engine question; the UX shows the published outcome and an honest "no live trigger" note if not.
-- If the engine does not publish a projected resignation date, the card shows the band and "no date estimate" rather than inventing one.
-- Payroll obligations, bond accounting and the seven-day deadline are engine authority; the UI shows their state, not its own arithmetic.
+- Surge multipliers, ramp length, morale thresholds, resignation rolls, comp premium math and penalties are engine calibration; the UI never recomputes them.
+- Whether a Night caller triggers the emergency resolver is an engine question; show "no live trigger" if it cannot.
+- If no projected resignation date is published, show the band and "no date estimate" rather than inventing one.
+- Payroll obligations, bond accounting and the seven-day deadline are engine authority.

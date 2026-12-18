@@ -1,10 +1,10 @@
 # Custom grain hauling - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-03-custom-hauling.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-03-custom-hauling.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the Haul & settle wizard is a real delivery flow with a lot picker, a bounded unit label, a settlement estimate, a destination board with elevator capacity and a booking chain, and the contractor desk does warn "Records the hire - move the grain yourself after booking" when the action description says so; but the warning is a sniffed sentence rather than a persistent recorded-only banner, the My Bookings list has no "Recorded only" chip, the projected `recordedOnly` field is never rendered, and there is no reconciliation of crew cost against delivery revenue.
+Partially supported, with no material movement since the previous audit: the Haul & settle wizard is still a real delivery flow with a lot picker, a bounded unit label, a settlement estimate, a destination board with elevator fill and queue, and the booking chain in `haul-plan.ts`; the contractor desk still warns "Records the hire - move the grain yourself after booking" only when a sniffed regex matches the action description. The warning remains a sentence rather than a durable recorded-only banner, the hauling service blurb still says grain is moved to storage, the My Bookings list still has no "Recorded only" chip, the projected `recordedOnly` field is still never rendered, and there is still no reconciliation of crew cost against delivery revenue. New this run: the bookings list is fed from generic entity records rather than the rich `ContractorBookingView` the server already projects, so crew-days, locked cost, penalty and recorded-only can never appear there even as data.
 
 ## What the prompt asks for
 
@@ -26,33 +26,37 @@ Partially supported - the Haul & settle wizard is a real delivery flow with a lo
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Delivery flow that actually moves grain | yes | yes | no | Haul & settle wizard `haul-settle-wizard.tsx:96-267`; lot step `:149-193`; delivery step `:194-265`; chain `haul-plan.ts:5-35` |
-| Delivery quantity bounded by bin stock | partial | partial | no | input `min 0` and lot unit but no max/clamp to `lot.quantity` (`haul-settle-wizard.tsx:200-213`, `:40-43`) |
-| Elevator capacity and queue visible | yes | yes | no | destination board `destination-board.tsx:45-159`; queue line `haul-settle-wizard.tsx:139-145` |
-| Recorded-only warning on the service card | partial | partial | no | sniffed from the action description `contractor-desk.tsx:311-315`; service blurb still says "Field grain moved to storage." (`:43`) |
-| Recorded-only warning at the confirm button | no | no | no | the wizard confirm is the generic action label (`contractor-booking-wizard.tsx:111`, `:96-147`) |
-| `recordedOnly` flag rendered | no | no | no | projected (`protocol.ts:1544`, `observation.ts:1312`) and never read in `_astro` |
-| My Bookings "Recorded only" chip | no | no | no | bookings list shows `status · cap · day` only (`contractor-desk.tsx:353-395`, `:113-121`) |
+| Delivery flow that actually moves grain | yes | yes | no | Haul & settle wizard `haul-settle-wizard.tsx:97-267`; lot step `:150-194`; delivery step `:195-266`; chain `haul-plan.ts:7-25` |
+| Delivery quantity bounded by bin stock | partial | partial | no | quantity input `min={0}` and lot unit but no max or clamp to `lot.quantity` (`haul-settle-wizard.tsx:41-44`, `:201-214`) |
+| Elevator capacity and queue visible | yes | yes | no | destination board `destination-board.tsx:89-196`; fill rows `:38-51`; queue badge `:124-126`; used in the wizard `haul-settle-wizard.tsx:188-193` |
+| Recorded-only warning on the service card | partial | partial | no | sniffed from the action description `contractor-desk.tsx:419-423`; service blurb still says "Field grain moved to storage." `:48` |
+| Recorded-only warning at the confirm button | no | no | no | the wizard confirm is the generic action label (`contractor-booking-wizard.tsx:96-147`) |
+| `recordedOnly` flag rendered | no | no | no | projected `protocol.ts:1713`, `observation.ts:1500`; never read in `_astro` |
+| My Bookings "Recorded only" chip | no | no | no | bookings list is built from `context.records` `contractor-desk.tsx:331`, rows `:461-503`, `metaFor :119-127` |
 | Journal line "No grain moved" | no | no | no | generic journal/receipt text; no recorded-only copy in `_astro` |
 | Bin stock unchanged stated after booking | no | no | no | no bin comparison in the contractor receipt |
 | Reconciliation card (crew cost vs delivery revenue) | no | no | no | no component joins a haul booking to a delivery |
-| Guided "Grain to move" card leading with delivery | no | no | no | the only grain suggestion is a bin-heating storage action (`suggestions.ts:201-224`) |
+| Guided "Grain to move" card leading with delivery | no | no | no | the only grain suggestion is the bin-heating storage action `suggestions.ts:203-228` |
 | Cancelled hire leaves no phantom delivery | partial | partial | no | no explicit check or message; the generic receipt reports the tool result |
-| Quote, total and penalty previewed | yes | yes | no | quote table `contractor-desk.tsx:397-512`; ticket and 25% note `contractor-booking-wizard.tsx:113-146` |
-| Two forms visibly distinct | partial | partial | no | the wizard is shared across services and keyed only by the selected service (`contractor-booking-wizard.tsx:43-56`); the delivery has its own wizard |
+| Quote, total and penalty previewed | yes | yes | no | quote table `contractor-desk.tsx:505-620`; ticket and 25% note `contractor-booking-wizard.tsx:114-146` |
+| Two forms visibly distinct | partial | partial | no | the hire wizard is shared across all nine services, keyed only by the selected service (`contractor-booking-wizard.tsx:18-28`, `:44-55`); delivery has its own wizard |
 
 Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The recorded-only nature is not a durable UI fact: it is inferred from `/recorded[- ]only/i` on the action description (`contractor-desk.tsx:311`), while the projected `recordedOnly` boolean (`protocol.ts:1544`) is never read.
-- The Hauling service blurb says "Field grain moved to storage." (`contractor-desk.tsx:43`), directly contradicting the recorded-only hire - the exact misunderstanding the prompt calls the most damaging.
-- No recorded-only reminder in the booking dialog or at the confirm button; the wizard's preview never mentions that grain stays in the bin.
-- The bookings list cannot distinguish a recorded-only hire from any other booking: no chip, no "no delivery status" column, no link to the delivery flow.
+- None of the previous report's eight gaps is fixed; each is re-verified below with current evidence.
+- The recorded-only nature is not a durable UI fact: it is inferred from `/recorded[- ]only/i` on the action description (`contractor-desk.tsx:419-423`), while the projected `recordedOnly` boolean (`protocol.ts:1713`) is never read; for the catalog's generic "Reserve custom crew capacity" description the warning never renders at all (`action-catalog.ts:757-758`).
+- The Hauling service blurb says "Field grain moved to storage." (`contractor-desk.tsx:48`), directly contradicting the recorded-only hire - the exact misunderstanding the prompt calls the most damaging.
+- No recorded-only reminder in the booking dialog or at the confirm button; the wizard's preview never mentions that grain stays in the bin (`contractor-booking-wizard.tsx:114-146`).
+- The bookings list cannot distinguish a recorded-only hire from any other booking: no chip, no "no delivery status" column, no link to the delivery flow (`contractor-desk.tsx:461-503`).
 - There is no reconciliation between the hire cost and the actual delivery (freight, receivable, tonnes).
-- The delivery quantity input is not clamped to the lot quantity, so a student can request more bushels than the bin holds (`haul-settle-wizard.tsx:40-43`, `:200-213`).
-- No Guided card separates the two paths; a student with grain to move is only nudged to store it when a bin is heating.
+- The delivery quantity input is not clamped to the lot quantity, so a student can request more bushels than the bin holds (`haul-settle-wizard.tsx:41-44`, `:201-214`).
+- No Guided card separates the two paths; a student with grain to move is only nudged to store it when a bin is heating (`suggestions.ts:203-228`).
 - No explicit phantom-delivery check after cancelling a hire.
+- (new) The bookings panel reads generic `context.records` (`contractor-desk.tsx:331`) instead of the contractor desk's own `bookings` (`desk-views.ts:105-109`), so `crewDays`, `lockedCostCents`, `cancellationPenaltyCents`, `recordedOnly` and `nextEnablingTool` - all projected (`protocol.ts:1689-1714`) - never reach the row even as data.
+- (new) The hauling service row's Book button opens the shared hire form without prefilling the service: `prefillFor` only carries a record id (`contractor-desk.tsx:86-93`, `:425-434`), so the player re-picks Hauling by hand.
+- (new) The delivery step's `canNext` only checks that the next action exists; a zero or over-stock quantity still advances (`haul-settle-wizard.tsx:41-44`, `:64`).
 
 ## Proposed UX
 
@@ -67,7 +71,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 ## Data and server needs
 
-- The recorded-only flag already exists (`recordedOnly`, `protocol.ts:1544`); the UI needs it on the booking row and the service row, not only on an action description.
+- The recorded-only flag already exists (`recordedOnly`, `protocol.ts:1713`); the UI needs it on the booking row and the service row, not only on an action description.
 - A bin-stock before/after snapshot in the booking result so the receipt can state the unchanged quantity.
 - A delivery-to-booking reconciliation projection: crew cost, freight, receivable and net per delivered load.
 - A cancellation result field saying whether a delivery exists.

@@ -55,7 +55,6 @@ import {
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
-  type LedgerEntry,
   postLedgerEntry,
   postOnceKeyedLedgerEntry,
 } from '../../engine/ledger.ts';
@@ -112,6 +111,7 @@ import {
 } from '../../engine/market-sale-paths.ts';
 import { withdrawalCauseView } from '../../engine/observe-views.ts';
 import { recordSaleReputation } from '../../engine/reputation.ts';
+import { detachCatalogReferences } from '../../engine/state/catalog-reference.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -122,6 +122,21 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 import { honeyTradeBlocked } from './registry-apiary-harvest.ts';
+
+/** Allocates the next herd id above live ids and the persisted high-water mark. */
+function allocateHerdId(state: FarmState): {
+  readonly id: string;
+  readonly highWater: number;
+} {
+  const fromIds =
+    nextSequenceNumber('herd', [
+      ...state.livestock.map((herd) => herd.id),
+      ...(state.genetics?.records ?? []).map((record) => record.herdId),
+    ]) - 1;
+  const highWater =
+    Math.max(fromIds, state.extendedSystems?.herdIdHighWater ?? 0) + 1;
+  return { id: createId('herd', highWater), highWater };
+}
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock sales and processing]]
 /** Maps a livestock product to the herd species whose welfare prices it. */
@@ -1469,34 +1484,11 @@ export function sellLivestockProduct(
             );
     }
   }
-  const entries: LedgerEntry[] = [
-    {
-      accountId: pickupItem === null ? 'cash' : 'receivables',
-      direction: 'debit',
-      amountCents: revenueCents,
-    },
-  ];
-  if (bookValueCents > 0) {
-    entries.push({
-      accountId: 'inventory',
-      direction: 'credit',
-      amountCents: bookValueCents,
-    });
-  }
-  if (revenueCents > bookValueCents) {
-    entries.push({
-      accountId: 'livestock_sales',
-      direction: 'credit',
-      amountCents: revenueCents - bookValueCents,
-    });
-  } else if (bookValueCents > revenueCents) {
-    entries.push({
-      accountId: 'livestock_sales',
-      direction: 'debit',
-      amountCents: bookValueCents - revenueCents,
-    });
-  }
-  entries.push(...livestockSaleBookValueEntries(livestockBookValueCents));
+  const entries = livestockSaleBookValueEntries(livestockBookValueCents, {
+    proceedsCents: revenueCents,
+    proceedsAccountId: pickupItem === null ? 'cash' : 'receivables',
+    inventoryBookValueCents: bookValueCents,
+  });
   const ledger = postLedgerEntry(
     state.ledger,
     state.clock,
@@ -2156,6 +2148,7 @@ export function buyLivestock(
   );
   let livestock: FarmState['livestock'];
   let herdId: string;
+  let herdIdHighWater: number | undefined;
   const counterpartyId = 'breeding_stock';
   if (existingIndex >= 0) {
     const existingHerd = state.livestock[existingIndex];
@@ -2202,7 +2195,9 @@ export function buyLivestock(
         : herd,
     );
   } else {
-    herdId = createId('herd', nextSequenceNumber('herd', state.livestock));
+    const allocation = allocateHerdId(state);
+    herdId = allocation.id;
+    herdIdHighWater = allocation.highWater;
     const newHerd = {
       id: herdId,
       speciesId,
@@ -2308,7 +2303,13 @@ export function buyLivestock(
   const purchaseReference =
     speciesReferenceAnimals.find((animal) => animal.role === 'dam') ??
     speciesReferenceAnimals[0];
-  const purchaseEpds = purchaseReference?.epds;
+  // The record keeps EPD values, never catalog identity: a clone at this
+  // writer boundary is marked detached so the commit guard accepts the
+  // self-contained numbers while a real catalog alias still fails.
+  const purchaseEpds =
+    purchaseReference === undefined
+      ? undefined
+      : detachCatalogReferences(purchaseReference.epds, context?.catalog);
   for (let headIndex = 0; headIndex < head; headIndex += 1) {
     genetics = appendGeneticsRecord(genetics, {
       id: `${purchasePrefix}${purchaseSeq}-${headIndex + 1}`,
@@ -2318,7 +2319,7 @@ export function buyLivestock(
       bornYearIndex,
       bornDay,
       status: 'active',
-      ...(purchaseEpds === undefined ? {} : { epds: { ...purchaseEpds } }),
+      ...(purchaseEpds === undefined ? {} : { epds: purchaseEpds }),
     });
   }
   // The forecast row is only meaningful when the purchase actually seeded the
@@ -2358,6 +2359,14 @@ export function buyLivestock(
       ...(parturitionItem === null
         ? {}
         : { scheduled: [...state.scheduled, parturitionItem] }),
+      ...(herdIdHighWater === undefined
+        ? {}
+        : {
+            extendedSystems: {
+              ...state.extendedSystems,
+              herdIdHighWater,
+            },
+          }),
       finance: {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),

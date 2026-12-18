@@ -129,6 +129,18 @@ export interface ZoneNavLine {
   readonly cause: string;
 }
 
+/** Values one growing stand, refusing unvalued or malformed marks at zero.
+ *
+ * Mirrors the whole-field NAV path: a stand without valuation terms (hand-built
+ * or legacy state) and a non-finite/negative mark contribute nothing instead of
+ * throwing inside a read-only report.
+ */
+function refusedGrowingValueCents(stand: CropStand, acres: number): number {
+  if (stand.valuation === undefined) return 0;
+  const value = growingCropValueCents(stand, acres);
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
 /** Per-zone growing-crop values summing to the field growing total.
  *
  * When a field has no zones, emits one legacy-identical line (zoneId = fieldId).
@@ -174,13 +186,13 @@ export function zoneGrowingLines(state: FarmState): {
           acres: zone.acres,
           cropId: zoneStand.cropId,
           progressFraction: Math.round(progress * 1000) / 1000,
-          valueCents: growingCropValueCents(zoneStand, zone.acres),
+          valueCents: refusedGrowingValueCents(zoneStand, zone.acres),
           cause: `zone stand ${zoneStand.cropId} ${zoneStand.stage} gdd ${Math.round(zoneStand.gddAccrued)}/${zoneStand.gddTarget} q=${zoneStand.cumulativeQuality.toFixed(3)}`,
         });
       }
       continue;
     }
-    const fieldTotal = growingCropValueCents(stand, field.acres);
+    const fieldTotal = refusedGrowingValueCents(stand, field.acres);
     if (zones.length === 0) {
       const progress = Math.min(1, stand.gddAccrued / stand.gddTarget);
       lines.push({
@@ -199,7 +211,7 @@ export function zoneGrowingLines(state: FarmState): {
       const zoneStand = zone.cropStand;
       if (zoneStand === undefined || zoneStand.stage === 'failed') return null;
       if (zoneStand.valuation === undefined) return null;
-      return growingCropValueCents(zoneStand, zone.acres);
+      return refusedGrowingValueCents(zoneStand, zone.acres);
     });
     if (perZoneDirect.every((zoneValue) => zoneValue !== null)) {
       for (let zoneIndex = 0; zoneIndex < zones.length; zoneIndex += 1) {

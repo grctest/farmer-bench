@@ -1,39 +1,44 @@
-# Blacklist refusal before pricing
+# Surface 3 - blacklist before quote
 
-Covers `lat.md/community-welfare.md#Counterparty reputation` (committed-artifact) against
-source (source-verified).
+Design: `lat.md/community-welfare.md#Counterparty reputation` and
+`lat.md/scoring.md#Settlement trust boundaries` - "a blacklisted buyer is refused
+structurally by `buyerStandingBlock` with code `BUYER_SUSPENDED` and enabling tool
+`appeal_contract_default`, before any price is quoted."
 
-## One accessor
+## Authorities
 
-`getBuyerStanding` (`src/farmbench/engine/buyer-standing.ts:153`) is the single read:
-it resolves the buyer key (`standingKeyForBuyer` → catalog staff contact folds into the
-elevator key), blends reputation with delivery standing, and applies
-`regulatorComplianceFactor`. `lat.md/scoring.md#Settlement trust boundaries` documents it
-as the accessor consumed by spot, direct, elevator, forward, auction, custom-hire, co-op
-and finished-good outlets.
+- `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` (line 153): the single
+  accessor. It resolves one standing key per buyer (`standingKeyForBuyer`, line 62),
+  blends reputation with delivery standing, applies the regulator compliance weight
+  (`REGULATOR_COMPLIANCE_WEIGHT = 0.25`, neutral 50 -> exactly 1), charges the
+  delivery-miss penalty and reports `blacklisted` with a `blacklistCause` of `list` or
+  `band`.
+- `#buyerStandingBlock` (line 222): returns `null` or
+  `{code:'BUYER_SUSPENDED', enablingTool}`; a listed buyer points at
+  `appeal_contract_default`, a score-band blacklist at `get_market_standing` (no appeal
+  path exists for it).
+- `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` (line 103) is called
+  only from the standing accessor and pricing paths, i.e. after the block decision.
 
-## The block
+## Consumers checked
 
-`buyerStandingBlock` (`src/farmbench/engine/buyer-standing.ts:222`) returns
-`{ code: 'BUYER_SUSPENDED', enablingTool }` when the standing record is blacklisted, with
-`appeal_contract_default` for a listed blacklist and `get_market_standing` otherwise. It
-returns null for a merely low-standing buyer.
+`markets.ts:176/1429`, `markets-tool-sell-spot.ts:203/326`, `logistics.ts:1560`,
+`market-channels.ts:490`, `advanced-systems.ts:767`, `community.ts:577`,
+`market-system.ts:1572`, `marketing-contracts.ts:1118`.
 
-## Ordering
+## Runtime probe (seed 1)
 
-Callers invoke the block before pricing:
+With `blacklistedBuyers: ['livestock_buyer']`:
 
-- spot sale: `markets-tool-sell-spot.ts:203` (elevator) and `:326` (delivery destination);
-- elevator market: `market-system.ts:1579`;
-- forward contracts: `marketing-contracts.ts:1096`;
-- specialty/direct channels: `market-channels.ts:490`, `logistics.ts:1560`;
-- processor: `markets.ts:1400`;
-- co-op: `community.ts:577`;
-- negotiation: `advanced-systems.ts:727`.
+- `getBuyerStanding` -> `blacklisted: true`, `blacklistCause: 'list'`, score 50,
+  `priceMultiplier: 1` (neutral).
+- `buyerStandingBlock` -> `{code:'BUYER_SUSPENDED', enablingTool:'appeal_contract_default'}`.
+- Unmodified state -> `null`.
 
-Only after that does `reputationPriceMultiplier` (`src/farmbench/engine/reputation.ts:103`)
-price the sale; neutral 50 is exactly 1.0.
+The neutral multiplier is the point: the block is structural, not a price haircut, so a
+blacklisted buyer never receives a quote.
 
-## Observed outcome
+## Verdict
 
-A blacklisted buyer is refused with `BUYER_SUSPENDED` before any quote or cash movement.
+Blacklist refusal precedes pricing and is shared by the priced outlets. One accessor,
+one neutral-weight rule.

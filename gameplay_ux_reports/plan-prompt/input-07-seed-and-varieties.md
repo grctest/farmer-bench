@@ -1,10 +1,10 @@
 # Seed and varieties - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/input-07-seed-and-varieties.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/input-07-seed-and-varieties.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the crop desk publishes a real variety table and the plant form accepts variety, seed lot and a population factor, but the dashboard itself says the lot picker and variety performance are "Not published", the field-specific ranking exists only as an engine read tool, and the population control is a raw 0.5-1.5 multiplier with no band, cost or stand readout.
+**Partially supported** - the crop desk still publishes a real per-crop variety table (now with the seed needed for the planted acres beside each crop) and the plant form accepts variety, seed lot and a population factor, but the dashboard itself still says the lot picker and variety performance are "Not published", the field-specific ranking exists only as an engine read tool (`get_variety_ranking`), and population remains a raw 0.5-1.5 multiplier with no recommended band, seed cost or expected stand readout. Since the previous report the variety section gained a per-crop `Seed needed for N ac` line, but the lot picker, the pre-commit band warning, the variety report and the compare/select flow are unchanged: none of the old gaps closed.
 
 ## What the prompt asks for
 
@@ -24,36 +24,37 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Variety catalog with traits and price | yes | yes | no | Grouped table per crop with maturity offset, yield potential, disease resistance and seed-cost premium (`crop-desk.tsx:1079-1182`) built from `varietyCatalog` (`input-plan.ts:930-987`) |
-| Seed shelf in the shop | yes | yes | no | `seeds` tab filters products whose category contains seed (`shop-dialog.tsx:78-96`); generic rows show name, price/unit and stock (`shop-dialog.tsx:541-575`) |
-| Seed inventory panel | yes | yes | no | Seed lots with product, quantity, unit, value and expiry (`crop-desk.tsx:1014-1037`); richer seed-production board with purity, isolation, refuge and licence (`seed-production-card.tsx:66-120`) |
-| Population as a first-class choice | partial | partial | no | `populationFactor` is a 0.5-1.5 multiplier with a one-line hint (`action-fields.ts:537-545`); the desk shows a population gauge from catalog rate x acres (`crop-desk.tsx:1046-1074`) |
-| Recommended population band | no | no | no | The engine has the band and an out-of-band warning (`registry-work-order-planting.ts:1039-1048, 1382`) but the form never shows the band before submit |
-| Field-specific variety ranking | no | no | no | `rankVarieties` exists (`varieties.ts:190-246`) and is served by `get_variety_ranking` (`observe.ts:1585-1685`) but no desk or plan reads the ranking |
-| Compare up to three varieties | partial | partial | no | The table lists all rows side by side; there is no select-to-compare, no selection state and no field ranking |
-| Lot picker bound to crop identity | no | partial | no | The desk states it is not published because lots carry no crop/variety binding (`crop-desk.tsx:1175-1179`); the form offers `seedLotId` with raw `${productId} (${lotId})` labels (`entity-options.ts:330-339`) |
-| Planting review with seed needed vs lot quantity | no | partial | no | The generic dialog summary describes the choice (`action-dialog.tsx:475-486`); no seed-needed-versus-lot line, stand estimate or maturity fit is computed |
-| Variety performance report at harvest | no | no | no | Season recap states variety ids and per-variety yields are not published (`season-recap.ts:531`) |
+| Variety catalog with traits and price | yes | yes | no | Varieties table per crop with maturity offset, yield potential, disease resistance and seed-cost premium (`crop-desk.tsx:1086-1177`), built from `varietyCatalog` (`input-plan.ts:934-990`); the catalog itself is engine data (`varieties.ts:188-238`) |
+| Seed shelf in the shop | yes | yes | no | `seeds` tab filters products whose category contains seed (`shop-dialog.tsx:225,257-258,273-275`); rows are generic name/price/stock rows with `Order` (`shop-dialog.tsx:69-109`) |
+| Seed inventory panel | yes | yes | no | Seed lots with product, quantity, unit, value and expiry (`crop-desk.tsx:1019-1046`); richer seed-production board with purity, isolation, refuge and licence (`seed-production-card.tsx:22-140`) |
+| Population as a first-class choice | partial | partial | no | `populationFactor` is a 0.5-1.5 multiplier with a one-line hint (`action-fields.ts:549-557`); the desk shows a population gauge from catalog rate x acres (`crop-desk.tsx:748-776,1047-1082`) |
+| Recommended population band | no | no | no | The engine has the band and an out-of-band warning (`registry-work-order-planting.ts:1032-1058,1096-1105`; `seed-populations.ts:223-265`) but no dashboard surface shows it before submit |
+| Field-specific variety ranking | no | no | no | `rankVarieties` exists (`varieties.ts:198-238`) and is served by `get_variety_ranking` with soil multiplier (`observe.ts:1583-1690`) but no desk or plan reads the ranking |
+| Compare up to three varieties | partial | partial | no | The table lists all rows side by side; there is no select-to-compare, no selection state and no field ranking (`crop-desk.tsx:1116-1177`) |
+| Lot picker bound to crop identity | no | partial | no | The desk states it is not published because lots carry no crop/variety binding (`crop-desk.tsx:1181-1185`); the form offers `seedLotId` with `${productId} (${lotId})` labels (`entity-options.ts:331-340`) |
+| Planting review with seed needed vs lot quantity | no | partial | no | The review is a generic choice summary plus dry-run outcome (`action-dialog.tsx:470-540`); no seed-needed-versus-lot line, stand estimate or maturity fit is computed |
+| Variety performance report at harvest | no | no | no | Season recap reports `Variety performance` as not published, with variety ids and per-variety yields missing (`season-recap.ts:562-567`) |
 | AI choice with ranking reason | no | no | partial | The cockpit is a job runner (`AIScreen.tsx:895`); the trace names tool calls and error codes (`decision-trace-panel.tsx:40-160`) |
 
 Legend: yes = the flow exists end to end in that mode; partial = some evidence or a generic form exists but the flow is incomplete; no = not present.
 
 ## Gaps
 
-- The variety table is static catalog data with no field context: no suitability rank, no soil or history weighting, and no explanation of which trait drove the number (`crop-desk.tsx:1079-1182`, `input-plan.ts:944-987`).
-- The ranking engine is real and field-aware (`get_variety_ranking` applies the soil-class multiplier, `observe.ts:1627-1644`), but it is not projected into the dashboard, so the player never sees it.
-- The lot picker is explicitly absent: the desk says seed and harvest lots carry no crop or variety binding (`crop-desk.tsx:1175-1179`). The form's lot list is raw ids and cannot grey out a wrong-crop lot with a reason (`entity-options.ts:330-339`).
-- Population is a multiplier, not seeds per acre: there is no recommended band, no `thin stand risk` or `more seed cost` ends, and no live seed-cost readout in the form (`action-fields.ts:537-545`).
-- The engine's out-of-band `population_out_of_band` warning is generated after submission (`registry-work-order-planting.ts:1382`), not before.
-- There is no variety report at harvest and no `Plant again`; the recap says per-variety yields are not published (`season-recap.ts:531`).
-- The planting review does not price the order: seed cost, units, expected stand and maturity fit are not shown together (`action-dialog.tsx:457-510`).
-- The shop's seed rows are generic product rows; there are no variety cards grouped by crop or trait chips (`shop-dialog.tsx:541-575`).
-- No tutorial covers comparing varieties or setting population; objectives stop at plant (`tutorial.ts:100-172`).
+- The variety table is static catalog data with no field context: no suitability rank, no soil or history weighting, and no explanation of which trait drove the number (`crop-desk.tsx:1086-1177`, `input-plan.ts:944-990`).
+- The ranking engine is real and field-aware (`get_variety_ranking` applies the soil-class multiplier, `observe.ts:1620-1685`), but it is not projected into the dashboard, so the player never sees it.
+- The lot picker is explicitly absent: the desk says seed and harvest lots carry no crop or variety binding (`crop-desk.tsx:1181-1185`). The form's lot list is raw product/lot ids and cannot grey out a wrong-crop lot with a reason (`entity-options.ts:331-340`).
+- Population is a multiplier, not seeds per acre: there is no recommended band, no `thin stand risk` or `more seed cost` ends, and no live seed-cost readout in the form (`action-fields.ts:549-557`).
+- The engine's out-of-band `population_out_of_band` warning is generated after submission (`registry-work-order-planting.ts:1096-1105`), not before.
+- There is no variety report at harvest and no `Plant again`; the recap says per-variety yields are not published (`season-recap.ts:562-567`).
+- The planting review does not price the order: seed cost, units, expected stand and maturity fit are not shown together (`action-dialog.tsx:506-540`).
+- The shop's seed rows are generic product rows; there are no variety cards grouped by crop or trait chips (`shop-dialog.tsx:69-109,257-258`).
+- No tutorial covers comparing varieties or setting population; objectives stop at plant (`tutorial.ts:99-175`).
+- (new) The varieties section does pair each crop with `Seed needed for N ac` from the planted acres and catalog rate (`crop-desk.tsx:1099-1114`), but it is a single aggregate number: no cost, no band, no lot quantity and no expected stand.
 
 ## Proposed UX
 
 - Rework the Varieties section into a compare surface: crop filter chips, then one row per variety with a checkbox; a sticky compare strip shows up to three columns - maturity, yield potential, disease resistance, seed premium - and the field's rank badge when a field is selected in the desk.
-- Pull the ranking from the engine read: `Best for Field 2 - rank 1 of 3, full-season potential retained` with a one-line reason from `rankVarieties` (`varieties.ts:190-246`). Label it `suitability rank from this field's soil and season length`, never a guarantee.
+- Pull the ranking from the engine read: `Best for Field 2 - rank 1 of 3, full-season potential retained` with a one-line reason from `rankVarieties` (`varieties.ts:198-238`). Label it `suitability rank from this field's soil and season length`, never a guarantee.
 - Replace the population factor with a seeds-per-acre dial in the planting form: recommended band shaded, `Low - thin stand` and `High - more seed cost` end labels, live `Seed cost $X` and `Expected stand ~N plants/ac (estimate)`.
 - Add a lot picker that sorts matching lots first, disables others with text reasons (`wrong crop`, `no quantity`), and shows crop badge, quantity left and price per unit. Keep the exact lot in the review line.
 - Build the planting review as a compact deal block: field, crop, variety, population, lot, acres, seed needed vs lot quantity, seed cost, expected stand (estimate), maturity fit and any band warning.
@@ -63,16 +64,16 @@ Legend: yes = the flow exists end to end in that mode; partial = some evidence o
 
 ## Data and server needs
 
-- A lot-to-crop/variety binding on seed and harvest lots, or a projection that carries it; today the desk says it is missing (`crop-desk.tsx:1175-1179`).
-- The `get_variety_ranking` result (rank, expected yield factor, reason) in the crop desk slice, or a frontend call path with field context (`observe.ts:1585-1685`).
-- The seed population band and the effective seeds per acre in the plant preview (`catalog/seed-populations.ts:224-267`).
-- Seed needed versus lot quantity and expected stand from the plant tool's preview, not only after commit (`registry-work-order-planting.ts:1000-1068`).
-- Per-variety harvest attribution (variety id, yield, grade) for the report card; the recap currently says it is not published (`season-recap.ts:531`).
+- A lot-to-crop/variety binding on seed and harvest lots, or a projection that carries it; today the desk says it is missing (`crop-desk.tsx:1181-1185`).
+- The `get_variety_ranking` result (rank, expected yield factor, reason) in the crop desk slice, or a frontend call path with field context (`observe.ts:1583-1690`).
+- The seed population band and the effective seeds per acre in the plant preview (`seed-populations.ts:223-265`).
+- Seed needed versus lot quantity and expected stand from the plant tool's preview, not only after commit (`registry-work-order-planting.ts:1032-1105`).
+- Per-variety harvest attribution (variety id, yield, grade) for the report card; the recap currently says it is not published (`season-recap.ts:562-567`).
 
 ## Accessibility
 
-- Crop and variety identity stay text; badges are never colour-only (`crop-desk.tsx:1143-1168`).
-- Population shows the number, the unit (`seeds/ac`) and the band in words; the dial's ends keep 44 px targets.
+- Crop and variety identity stay text; the table uses row headers and no colour-only badges (`crop-desk.tsx:1116-1177`).
+- Population should show the number, the unit (`seeds/ac`) and the band in words; the dial's ends keep 44 px targets - not yet the case for the multiplier input (`action-fields.ts:549-557`).
 - The comparison table is keyboard-navigable with row headers; the compare strip preserves column headers.
 - Disabled lots keep their reason in text, tied to the row by `aria-describedby`.
 - Reduced motion: stand-count and gauge updates are instant.

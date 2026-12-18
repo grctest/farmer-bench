@@ -1,10 +1,10 @@
 # Chisel plow (12 ft) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-17-chisel-plow-12ft.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/equipment-17-chisel-plow-12ft.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the engine already models residue incorporation, compaction relief, depth/pass honesty, no-till refusal and failed-stand clearing, but the dashboard compresses all of it into one generic `till` form: there is no planner, no before/after soil view, no no-till card and no per-field tillage log, so the player cannot see what the pass did or why a field refused it.
+**Partially supported** - the engine already models residue incorporation, compaction relief, depth/pass honesty, no-till refusal and failed-stand clearing, and the field observation now publishes residue, compaction, deep compaction and rooting depth (`observe-views.ts:3414-3434`), but the dashboard still compresses all of it into one generic `till` form: there is no planner, no before/after soil view, no no-till card and no per-field tillage log, so the player cannot see what the pass did or why a field refused it. The published soil numbers reach the client but no desk draws them; only a compaction warning string surfaces through the shared condition card.
 
 ## What the prompt asks for
 
@@ -24,40 +24,42 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Chisel plow as a distinct machine with power and width | partial | partial | no | Catalog row: 150 hp, 3.7 m, $14,000 new, lead 0 (`equipment.json:304-329`); dealer list and buy buttons (`shop-dialog.tsx:245-311,400-423`); power check only inside the machine desk (`machine-dossier.ts:1163-1222`) |
-| Till action with field, depth and passes | partial | partial | no | `till` action with `depthCm` and `passes` (`action-catalog.ts:165-175`); no chisel-plow-specific label, no recommended depth band |
-| Depth/pass honesty in the preview | partial | partial | no | Engine derives seedbed quality, residue retention and compaction retention from depth and passes (`crop-operations.ts:1837-1905`); the dialog preview is the engine dry run with no soil-delta summary (`action-dialog.tsx:427-530`) |
-| No-till refusal with reason and alternative | no | partial | no | Engine refuses with `TILLAGE_SYSTEM_CONFLICT` and the policy reason (`registry-work-orders.ts:531-545`; `tillage-policy.ts:74-110`); the refusal arrives after submit, and the outcome banner can show the policy and next window (`outcome-banner.tsx:487-511`) |
-| Wet/frozen ground refusal | partial | partial | no | Environment board shows trafficability and its reason (`field-desk.tsx:1204-1317`); condition warnings incl. frozen soil and moisture exist in machine/pest desks (`machine-dossier.ts:1253-1350`); the till form does not pre-check them |
-| Failed stand cleared, replant legal | partial | partial | no | Engine clears a failed stand on a till pass (`crop-operations.ts:1965-1998`); stand card shows the replant chip (`field-stand-card.tsx:397-560`); nothing says the till pass is what clears it |
-| Residue and compaction readable per field | no | no | no | No residue or compaction meter in the field desk; the only compaction readout is a warning string inside `fieldConditions` (`machine-dossier.ts:1300-1310`) |
-| Depth gauge calibration with consequence | partial | partial | no | Calibration board with due day, overdue tone, consequence and Calibrate CTA (`machine-dossier.ts:795-873,442-443`; `equipment-desk.tsx:1662-1745`); not linked from the till form |
-| Machine condition, fuel, service, repair, auction | partial | partial | no | Dossier, repair quote, resume plan, service marker and auction impact assembled in the machinery desk (`equipment-desk.tsx:560-760`); machine plan warns on low condition (`machine-plan.ts:76-112`) |
-| Tillage log per field | no | no | no | Work orders are listed generically (`work-orders-desk.tsx:240-360`); no tillage history by field with depth, passes, fuel and outcome |
-| Retry guard (one fuel post, one soil change) | no | partial | no | Engine settles once per order; the UI shows no retry state beyond the plan tray (`plan-tray.tsx:22-127`) |
+| Chisel plow as a distinct machine with power and width | partial | partial | no | Catalog row: 150 hp, 3.7 m, $14,000 new, lead 0 (`equipment.json:303-330`); dealer list and buy buttons (`shop-dialog.tsx:139-174`, `:543-573`); power check only inside the machine dossier (`equipment-desk.tsx:1486-1525`) |
+| Till action with field, depth and passes | partial | partial | no | `till` action with `depthCm` and `passes` as first-class inputs (`action-catalog.ts:168-178`); no chisel-plow-specific label, no recommended depth band |
+| Depth/pass honesty in the preview | partial | partial | no | Engine derives seedbed quality, residue retention and compaction retention from depth and passes (`crop-operations.ts:1576-1593`, `:1843-1905`); the dialog preview is the engine dry run with no soil-delta summary (`action-dialog.tsx:506-588`) |
+| No-till refusal with reason and alternative | no | partial | no | Engine refuses with `TILLAGE_SYSTEM_CONFLICT` and the policy reason (`registry-work-orders.ts:967-977`; `tillage-policy.ts:71-110`); the refusal arrives after submit, and the outcome banner shows the policy afterwards (`outcome-banner.tsx:492-511`) |
+| Wet/frozen ground refusal | partial | partial | no | Environment board shows trafficability and its reason (`field-desk.tsx:1223-1231`, `:1296-1300`); frozen/moisture warnings in the machine condition card (`machine-dossier.ts:1250-1274`, `:1307-1321`); the till form does not pre-check them |
+| Failed stand cleared, replant legal | partial | partial | no | Engine clears a failed stand on a till pass (`crop-operations.ts:1972-1998`); stand card shows the replant chip (`field-stand-card.tsx:426-622`); nothing says the till pass is what clears it |
+| Residue and compaction readable per field | partial | partial | no | The observation publishes `residueKgHa`, `compaction`, `deepCompaction` and `rootingDepthCm` (`observe-views.ts:3414-3434`); no desk draws residue or compaction meters; only the compaction warning string appears via the shared condition card (`machine-dossier.ts:1295-1305`) |
+| Depth gauge calibration with consequence | partial | partial | no | Calibration board with due day, overdue tone, consequence and Calibrate (`equipment-desk.tsx:1656-1748`); `cultivator_depth` consequence (`machine-dossier.ts:442-443`); not linked from the till form |
+| Machine condition, fuel, service, repair, auction | partial | partial | no | Dossier, power check, delivery, service, calibration, repair/resume, parts, booking and auction sections (`equipment-desk.tsx:1420-1970`, `:1990-2031`) |
+| Tillage log per field | no | no | no | Work orders are listed generically by status (`work-orders-desk.tsx:226-320`); no tillage history by field with depth, passes, fuel and outcome |
+| Retry guard (one fuel post, one soil change) | no | partial | no | Engine settles once per order; the plan tray shows staged entries but no retry state (`plan-tray.tsx:36-127`) |
 
 Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- One verb for three machines. The `till` definition is "Prep a field (till)" (`action-catalog.ts:165-175`); a chisel plow, a cultivator and a subsoiler all land on the same form, so the depth band, the residue goal and the compaction target are never tailored to the implement.
-- Depth and passes are generic schema numbers. They get min/max from the tool schema (`action-catalog.ts:2232-2253`) and the engine validates depth 0-20 cm and passes 1-3 (`registry-work-orders.ts:546-581`), but no recommended band, no "reaches the compacted layer" marker and no live residue/compaction delta is shown.
-- The deep-rip arguments are effectively hidden. `deepDepthCm`/`shankSpacingCm` are not in the action's `extraInputs` (`action-catalog.ts:165-175`), so they only appear under "More options" as raw schema fields, even though the engine validates and prices them (`registry-work-orders.ts:792-860`).
-- No reason on a disabled field. Field choices carry acres, crop, stage, trafficability and soil water (`entity-choices.ts:38-108`), but the entity option list is a plain id/label list (`entity-options.ts:141-157,175-180`), so a no-till or wet field is offered and rejected later.
-- The no-till refusal is post-hoc. `TILLAGE_SYSTEM_CONFLICT` is returned on submit (`registry-work-orders.ts:531-545`); the friendly policy and next-window text only appears in the outcome banner after the fact (`outcome-banner.tsx:487-511`).
-- No soil before/after. The field desk shows water, ponding, drainage, microclimate and the spray stop (`field-desk.tsx:1204-1317`); the stand card shows emergence and crust (`field-stand-card.tsx:397-560`); nothing shows residue on top or compaction layers.
-- The machinery desk is a deep single page: dossier, quotes, bookings, calibration, resume and auction sections (`equipment-desk.tsx:560-760,1662-1830`) - rich for a mechanic, but not a place a student would find the one number the pass changes.
-- No tillage log. The player cannot answer "what did I do to this field last season" except by reading transient work orders (`work-orders-desk.tsx:240-360`).
+- One verb for three machines. The `till` definition is "Prep a field (till)" (`action-catalog.ts:168-178`); a chisel plow, a cultivator and a subsoiler all land on the same form, so the depth band, the residue goal and the compaction target are never tailored to the implement.
+- Depth and passes are generic schema numbers. They get min/max from the tool schema and have engine validation (depth 0-20 cm, passes 1-3) (`registry-work-orders.ts:413-458`), but no recommended band, no "reaches the compacted layer" marker and no live residue/compaction delta is shown.
+- The deep-rip arguments are effectively hidden. `deepDepthCm`/`shankSpacingCm` are not in the action's `extraInputs` (`action-catalog.ts:168-178`), so they are only reachable as free-text arguments under More arguments (`action-dialog.tsx:672-679`), even though the engine validates and prices them (`registry-work-orders.ts:471-547`).
+- No reason on a disabled field. Field choices carry acres, crop and stage (`entity-choices.ts`), but the entity option list is a plain id/label list (`entity-options.ts:141-157`, `:171-196`), so a no-till or wet field is offered and rejected later.
+- The no-till refusal is post-hoc. `TILLAGE_SYSTEM_CONFLICT` is returned on submit (`registry-work-orders.ts:967-977`); the friendly policy text only appears in the outcome banner after the fact (`outcome-banner.tsx:492-511`).
+- No soil before/after in the UI. Residue, compaction, deep compaction and rooting depth are now on the wire (`observe-views.ts:3414-3434`), and the field board draws water, ponding, drainage, microclimate, trafficability and spray stop (`field-desk.tsx:1198-1327`), but nothing draws the soil state the pass changes.
+- The machinery desk is a deep single page: dossier, power, conditions, delivery, service, calibration, repair, parts, bookings, repair-quote compare and auction (`equipment-desk.tsx:1420-2031`) - rich for a mechanic, but not a place a student would find the one number the pass changes.
+- No tillage log. The player cannot answer "what did I do to this field last season" except by reading transient work orders (`work-orders-desk.tsx:226-320`).
 - The calibration consequence for `cultivator_depth` is written on the machinery desk (`machine-dossier.ts:442-443`), not next to the depth control where it would change a decision.
+- (new) Till depth is in centimetres (`registry-work-orders.ts:418-438`) while planter depth is in inches (`action-fields.ts:558-563`); two field operations on the same machine family speak different units with no conversion.
+- (new) The field's tillage policy is published per field (`observe-views.ts:3414-3416`) and the environment board has room for it, but no row shows the policy before the player opens the till form.
 
 ## Proposed UX
 
 - **Reset this field card (Guided Farm, field-scoped)**: shown after harvest, a failed stand or heavy residue. Two lines of state ("Heavy residue - 82% · compaction moderate", "Failed stand - replant blocked") and one verb `Reset the field`. It never opens more than the planner.
-- **Tillage Planner sheet**: field header with crop, stage, acres, tillage policy badge, residue, compaction, moisture and trafficability; implement row naming the chisel plow with hp and width; depth control with a recommended band shaded and a marker for the compaction layer; passes stepper 1-3; the wet/frozen/no-till verdict attached to the same block as the numbers, not discovered on submit.
-- **Before/after soil strip**: two small stacked bars - residue on top, compaction layers below - forecast on change and settled after the pass, with a text summary for screen readers ("residue 82% → 54%, compaction moderate → light").
-- **Deal block before Till**: acres, hours, litres, dollars, residue delta, compaction delta, seedbed quality word, and a line for the depth-gauge calibration state. One `Till` button; the preview is above it.
+- **Tillage Planner sheet**: field header with crop, stage, acres, tillage policy badge, residue, compaction, moisture and trafficability; implement row naming the chisel plow with hp and width; depth control with a recommended band shaded and a marker for the compaction layer; passes stepper 1-3; the wet/frozen/no-till verdict attached to the same block as the numbers.
+- **Before/after soil strip**: two small stacked bars - residue on top, compaction layers below - forecast on change and settled after the pass, with a text summary for screen readers ("residue 82% -> 54%, compaction moderate -> light").
+- **Deal block before Till**: acres, hours, litres, dollars, residue delta, compaction delta, seedbed quality word, and a line for the depth-gauge calibration state. One `Till` button; the preview above it.
 - **No-till refusal card**: "This field is managed no-till. Chisel plowing would break the rotation." with two real exits: `Plant directly` and `Change the tillage policy`. It is a card, not an error toast.
-- **Wet or frozen card**: "Soil is too wet - plowing now smears and compacts" with the next-window estimate and a `Wait` note; the field keeps its draft.
+- **Wet or frozen card**: "Soil is too wet - plowing now smears and compacts" with the next-window estimate; the field keeps its draft.
 - **Receipt stage in the sheet**: seal, settled depth, passes, acres, fuel, hours, cost, new residue and compaction readings, and `Another pass` / `Go plant`.
 - **Field soil panel**: compact per-field panel with tillage policy, last pass (day, depth, passes, implement), residue and compaction trend, and the failed-stand state.
 - **Tillage log**: per field, newest first: day, implement, depth, passes, acres, fuel, cost, outcome and any refusal. It is a records-desk style table, not a new page.
@@ -65,11 +67,11 @@ Legend: yes = the mode exposes the task end to end; partial = an action or reado
 
 ## Data and server needs
 
-- Publish per-field residue, compaction, deep compaction, seedbed quality, tillage policy and failed-stand state in `TurnContext.fields` so the planner and soil panel never reconstruct them.
+- Residue, compaction, deep compaction and rooting depth are now published (`observe-views.ts:3414-3434`); add the tillage policy, failed-stand state and seedbed quality to the same projection so the planner and soil panel never reconstruct them.
 - Project the compaction layer depth (or mark "not surveyed") so the depth slider can align to it.
 - Add a typed till preview payload: seedbed quality, residue delta, compaction delta, fuel, hours, cost, wet/frozen verdict, no-till verdict and the calibration state.
 - Return the tillage refusal as structured data (code, policy, reason, alternative, next window) in the dry run, not only on submit.
-- Expose `depthCm`, `passes`, `deepDepthCm` and `shankSpacingCm` as first-class inputs of the `till` action, with engine bounds and defaults.
+- Expose `depthCm`, `passes`, `deepDepthCm` and `shankSpacingCm` as first-class inputs of the `till` action with engine bounds and defaults.
 - Give field picker rows a disabled reason ("no-till", "too wet", "frozen", "no compaction survey").
 - Project a tillage history slice (field, day, implement, depth, passes, acres, fuel, cost, outcome) for the log.
 

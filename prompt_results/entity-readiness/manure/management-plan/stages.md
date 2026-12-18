@@ -1,21 +1,27 @@
-# Stages: manure management plan
+# Stages — manure management plan (`mmp`)
 
-All rows `source-verified`. No runtime probe. Authorities: `src/farmbench/engine/manure-management.ts` (`MMP_ANIMAL_UNIT_THRESHOLD = 500` `:17`; `MMP_INITIAL_FILING_FEE_CENTS = 25_000` `:19`; `MMP_ANNUAL_FEE_CENTS_PER_AU = 15` `:21`; min 1,500 `:23`; cap 50,000 `:25`; `mmpApplicable` `:145-147`; `mmpCadenceStatus` `:152-180`; `manureManagementStatus` `:204-326`; `manureManagementAnnualFeeCents` `:328-340`).
+All current claims below are **source-verified** from the current `src/`; no runtime probe was performed (no fixed-seed dispatcher probe was authorized). Full traces are in the one-document-per-stage files linked from [README.md](README.md).
 
-| # | Stage | Evidence | Verdict |
-|---|---|---|---|
-| 1 | Identity and registration | MMP is a compliance duty, not a `MANURE_STORAGE_KINDS` row; 25,000c initial + 15c/AU annual; `MMP_RECORD_RETENTION_YEARS = 5`; exposed through `get_mmp_status` | Pass |
-| 2 | Daily generation and storage dynamics | Effective AU = max(design + storage AU, live herd AU); Night fill at `finance-system.ts:186` | Pass |
-| 3 | Hauling, composting, land return | Same `haulManure`/compost/`applyFinishedCompost` path as the storage kinds | Pass |
-| 4 | Compliance and deadlines | Threshold 500, min/cap 1,500/50,000, late penalty 10% up to 45,000c; `mmpCadenceStatus` publishes P-Index/soil-test/anniversary due dates; construction review maps to `file_report` | Pass (F-02 boundary note) |
-| 5 | Application gates and setbacks | `manureSetbackCheck` + `manureWinterSpreadAssessment` gate the spread path | Pass |
-| 6 | Live path versus advisory | `classification: mmp_required|safo_exempt`, `initialFilingStatus`, `annualUpdateStatus` derived from state; disclosed as `feeCollection: implemented_provisional_simulation_only`, `filingWorkflow: simulation_recorded_unverified`, `externalSubmission: not_performed` | Pass (honest limits) |
-| 7 | Observation and alerts | `mmpCadenceView`/`annualUpdateCadence` in status and observation alerts; no field-scout row (F-03) | Partial |
-| 8 | Failure modes and recovery | Late fee and penalties are posted, not destructive; arrears are summed into a safe-integer-checked quote | Pass |
-| 9 | Profit, invariants and repeatability | 5-year retention invariant (`assertManureManagementPlanState`); hardcoded storage caps (F-04); no 365-day run | Not verifiable |
+| # | Stage | Verdict | Key current source | Open findings |
+|---|---|---|---|---|
+| 1 | Identity and registration | Partially functional | `manure-management.ts:17-76` constants; `mmapApplicable:144`; `manureManagementStatus:204-325`; `tools/registry/compliance.ts#file_report:483-517`; `tools/registry/manure-storage.ts#manage_manure:120-372` | MMP-L1, MMP-L2, MMP-L3, MMP-L6, MMP-L7, MMP-M1 |
+| 2 | Daily generation and storage dynamics | Fully functional (source) | `manure-storage.ts#dailyManureKg:528`, `#advanceManureStorageNight:559-701`; `finance-system.ts:186`; `manure-application.ts#...`; `state/manure-invariants.ts#assertManureStorageMassConservation:322` | — |
+| 3 | Hauling, composting and land return | Partially functional | `manure-storage.ts#haulManure:747`, `#buildCompostPile:862`, `#turnCompost:936`, `#applyFinishedCompost:985-1153`; `soil-amendments.ts#applySoilAmendment:222` | MMP-M4 |
+| 4 | Compliance and deadlines | Partially functional | `manure-management.ts#mmpCadenceWindow:98`, `#mmpCadenceStatus:152`; `compliance.ts#sweepMmpDeadlines:628-708`; `finance/lending-night.ts:126` | MMP-M2, MMP-M1 |
+| 5 | Application gates and setbacks | Partially functional | `manure-application.ts#manureSetbackCheck:646`, `#manureWinterSpreadAssessment:204`, `#MANURE_SETBACK_M:560`; `tools/registry/manure.ts#applyManure:215-832` | MMP-H1, MMP-L4, MMP-L8 |
+| 6 | Live path versus advisory | Fully functional (honest limits) | `manure-management.ts#manureManagementStatus:271-324`; `mmpCadenceStatus` live caller at `:269` | MMP-M1 (disclosed) |
+| 7 | Observation and alerts | Fully functional | `observe.ts#manureReadinessObservation:3847-3952`; `observe-views.ts:5062`; `manure-storage.ts#manureAlerts:1169`; `observe-alerts.ts#NOTICE_TOOL_BY_CODE:4512-4520` | — |
+| 8 | Failure modes and recovery | Partially functional | `manure-storage.ts:590-617` overflow; `waste-system.ts:515-539,627-677,682-755`; `manure.ts:255-262,577-634` | MMP-H1, MMP-L4, MMP-L5 |
+| 9 | Profit, invariants and repeatability | Not verifiable (runtime) | `state/manure-invariants.ts#assertManureManagementPlanState:128-320`; `scoring-nav-helpers.ts#manureFacilityNavValueCents:46`, `#complianceLiabilityNavValueCents:64`; `scoring.ts:835-837` | MMP-H2 |
 
-## Notes
+## Non-findings explicitly checked (source-verified)
 
-- `effectiveAnimalUnits` is persisted by filings while `animalUnitCapacity` stays the design figure for the winter gate (`:190-196`).
-- A stale housing facility reference is skipped with a warning instead of aborting the read (`:225-240`).
-- `syntheticNThresholdEnforcement` remains disabled, as documented.
+- **Single registration / provider visibility:** `manage_manure`, `apply_manure`, `get_mmp_status`, `get_waste_status`, `get_manure_applications`, `file_report`, `sell_bulk_lot`, `activate_pollution_rider` each appear once in `TOOL_REGISTRY`; `TOOL_BY_NAME` throws on duplicates (`tools/registry.ts:908-917`); `providerVisibleTools` filters only `placeholder`/`agentSafe` (`:962-969`); none of the MMP tools is a placeholder.
+- **Live Night path:** `advanceManureStorageNight` at `finance-system.ts:186`; `sweepMmpDeadlines` at `finance/lending-night.ts:126`; both reachable from `tick.ts#runTick:83-120`.
+- **Guardrail helpers have live callers:** `manureStorageSafe` at `manure.ts:617-633` and `manure-storage.ts:1199-1213`; `manureReconciliation` at `manure-storage.ts:568` and `tools/registry/manure-storage.ts:221`.
+- **Single generation authority with labelled estimators:** Night fill uses herd-pool delta (`manure-storage.ts:568,697`); `dailyManureKg` (`:528`) is published as `generationEstimator: 'calibrated_per_head'` and Night fill as `nightFillEstimator: 'herd_pool_delta'` (`tools/registry/manure-storage.ts:219-222`).
+- **Facility condition decays and is priced once:** `finance/structure-wear-night.ts:12,33-49` (0.5%/30 days) via `finance-system.ts:161`; `scoring.ts:789-796` prices it once inside `structures`; `scoring-nav-helpers.ts:46-58`.
+- **MMP filing invariant relaxed:** `assertManureManagementPlanState` validates full filing records and `Array.isArray` (`state/manure-invariants.ts:128-320`), no longer gating on an "unconfigured" status.
+- **Construction-review notice maps to `file_report`:** `observe-alerts.ts:4514-4515` and `tools/registry/compliance.ts:512-547`.
+- **`MMP_CALIBRATED_FRAMEWORK.syntheticNThresholdEnforcement = 'disabled'`** and `syntheticNmpThresholdEnforcementStatus()` (`manure-management.ts:63-79,445-448`).
+- **Caller-forged values fail closed:** `animalUnitCapacity`, `groundFrozen`, `snowCoverCm`, `emergencyDnrVariance`, `waterClass`, `water_class`, `permanentVegetatedBufferFt`, `incorporatedWithin24hSameDate` are echoed in `ignoredArgs` or read from state (`tools/registry/manure.ts:325-396,453-556`); nutrient values are never caller-supplied (`manure-application.ts#calculateManureNutrients:456`).

@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
@@ -20,6 +21,15 @@ import {
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 
 const catalog = await loadCatalogBundle();
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 
 // @lat: [[unit-engine#Engine unit tests#machinery system operating hours]]
 describe('machinery system operating hours', () => {
@@ -258,7 +268,7 @@ describe('machinery system operating hours', () => {
     const costCents = machineMaintenanceCostCents(scheduledMachine);
     const nightState = {
       ...state,
-      clock: { ...state.clock, phase: 'night' as const },
+      clock: clockOn(state.clock.yearIndex, state.clock.day, 'night'),
       machinery: {
         machines: state.machinery.machines.map((candidate) =>
           candidate.machineId === machine.machineId
@@ -268,7 +278,7 @@ describe('machinery system operating hours', () => {
       },
     };
     const result = createMachinerySystem().run(nightState, {
-      completedClock: { ...state.clock, phase: 'evening' },
+      completedClock: clockOn(state.clock.yearIndex, state.clock.day, 'evening'),
       seed: 'maintenance-test',
     });
     const serviced = result.machinery.machines[0];
@@ -305,7 +315,7 @@ describe('machinery system operating hours', () => {
     };
     const nightState = {
       ...shortCashState,
-      clock: { ...shortCashState.clock, phase: 'night' as const },
+      clock: clockOn(shortCashState.clock.yearIndex, shortCashState.clock.day, 'night'),
       machinery: {
         machines: shortCashState.machinery.machines.map((candidate) =>
           candidate.machineId === machine.machineId
@@ -315,7 +325,7 @@ describe('machinery system operating hours', () => {
       },
     };
     const result = createMachinerySystem().run(nightState, {
-      completedClock: { ...state.clock, phase: 'evening' },
+      completedClock: clockOn(state.clock.yearIndex, state.clock.day, 'evening'),
       seed: 'maintenance-cash-test',
     });
 

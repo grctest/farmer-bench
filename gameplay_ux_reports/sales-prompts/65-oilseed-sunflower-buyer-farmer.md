@@ -1,127 +1,122 @@
 # Oilseed sunflower vs ornamental bunches - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/sales-prompts/65-oilseed-sunflower-buyer-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/sales-prompts/65-oilseed-sunflower-buyer-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - one sunflower crop really does exist twice, as a pounds-denominated oilseed and as ornamental bunches, and the dashboard already prints each lot's unit beside its quantity, warns that quotes in different units cannot be compared, and separates flower storage guidance from grain guidance; but there are no two product cards, the unit is never spelled out, the sale wizard titles an oilseed lot "Sell flowers", the direct-channel field is free text with no unit-matched outlet list, and no mismatch card redirects a pound lot away from the florist.
+**Partially supported.** The current dashboard is good at naming units once a lot is on screen: `SaleableLotView` carries `quantity`, `unit` and `grade` (`src/_elysia/app/src/protocol.ts:1163-1196`), the market row prints `{quantity} {unit}` (`src/_astro/src/components/game/market-depth.tsx:215-217`, `src/_astro/src/components/game/market-depth.tsx:325-327`), the sale wizard titles itself from a `saleFamily` helper that detects bunches versus weight/count units (`src/_astro/src/components/game/grain-sale-wizard.tsx:21-40`, `src/_astro/src/components/game/grain-sale-wizard.tsx:104-106`), and the glossary defines "bunch" as a per-bunch sale unit (`src/_astro/src/game/glossary.ts:864-868`). Storage even flags oilseed lots with the stricter heating gate (`src/_astro/src/components/game/storage-desk.tsx:312-313`; `src/_elysia/app/src/protocol.ts:1574-1577`). What the prompt needs and the dashboard still lacks is the outlet side: there is no product-and-unit aware outlet picker, no preselection of the matching buyer, no unit-mismatch card with a redirect, and no "not comparable — different unit" label beside another channel's quote. Channels come from available `sell_*` tools (`src/_astro/src/components/game/grain-sale-wizard.tsx:67-70`) and counterparties are raw id badges (`src/_astro/src/components/game/grain-sale-wizard.tsx:272-288`), so the two sunflower businesses share one undifferentiated sale form.
 
 ## What the prompt asks for
 
-- Units taught by doing: pounds for oilseed, bunches for ornamentals, and the sale screen always naming the unit.
-- Outlets kept separate: the crusher takes pounds of seed, the florist takes bunches, and neither accepts the other's lot.
-- The price basis visible: a per-pound and a per-bunch quote are never shown as if they were the same number.
-- No accidental double payment: one lot settles through exactly one matching outlet.
-- A clean comparison: the same field grown for seed or for flowers with different economics.
-- Guided Farm: two cards, "Sunflower Seed" and "Sunflower Flowers", and a unit helper chip on every sunflower lot.
-- Manual: Holdings > Sunflower lot with a unit badge, and Markets with the crusher and florist channels.
-- AI cockpit: a sale job view with the lot's unit, the outlet chosen and any unit-mismatch rejection.
-- A lot row with product name, unit chip, quantity, grade and a best-outlet hint.
-- A sale dialog whose header names the unit ("You are selling 1,200 lb"), with the per-unit quote, quantity and net.
-- A unit mismatch card that names both units and offers a redirect button.
-- A price basis note explaining why per-pound and per-bunch prices cannot be compared directly.
-- A compare view that lists only outlets accepting the lot's product and unit, with the others disabled and the reason shown.
-- A quantity field in the lot's own unit, bounded by the lot and defaulted to it.
-- Receipts that keep "1,200 lb at $0.25/lb = $300.00", the outlet and the remaining balance.
-- Accessibility: unit always spelled out, keyboard path, icon-plus-text mismatch, tabular figures with thousands separators, a glossary for oilseed, bunch and test weight, 360 px layout and an axe-clean lot view and dialog.
+- Teach units by doing: pounds for oilseed, bunches for ornamentals, always named on the sale screen.
+- Keep outlets separate: crusher buys pounds of seed, florist buys bunches; neither accepts the other's lot.
+- Make the price basis visible: a per-pound quote and a per-bunch quote are never shown as the same number.
+- Prevent accidental double payment: a lot settles once, through the outlet matching its product and unit.
+- Give a clean comparison of seed versus flower economics for the same field.
+- Guided Farm: two product cards, a Unit Helper chip on every sunflower lot and a mismatch card with redirect.
+- Manual: Holdings → Sunflower lot with a unit badge, and Markets with crusher and florist channels.
+- AI cockpit: a sale job view showing the lot unit, outlet chosen and any unit-mismatch rejection.
+- Availability: only matching outlets enabled, others disabled with "takes bunches, this lot is in pounds".
+- Accessibility: units spelled out, tabular figures, a short glossary for oilseed/bunch/test weight, 360 px no overflow and an axe-clean dialog.
 
 ## Current UX support
 
+Legend: **yes** = the surface exists and is named for this feature; **partial** = reachable only through a generic tool form, a flat fact or a raw slice; **no** = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Two sunflower products with distinct identity | yes | yes | no | `sunflower` and `sunflower_flowers` are separate catalog crop ids (`schemas.ts:50, 59-60`), with `FLOWER_CROP_IDS` limited to the ornamental pair (`:68`); the price board lists both products (`market-desk.tsx:820-905`). |
-| Two product cards with inventory and today's quote | partial | partial | no | Market price board shows a quote per product with unit and stock (`market-desk.tsx:820-905`) and the Inventory table shows quantity, unit and value (`:920-950`); there is no per-product card with a matching buyer and no best-outlet hint. |
-| Lot row with a unit badge | partial | partial | no | The saleable-lot table prints quantity and unit in the Qty cell (`market-depth.tsx:118-120`) and the storage passport has a Unit row (`lot-quality.ts:424-431`); no chip, and product ids print raw in the lot row (`market-depth.tsx:116-117`). |
-| Sale dialog names the unit | partial | partial | no | The wizard subtitle carries the lot unit (`grain-sale-wizard.tsx:118-125`) and the quantity label names it (`:220-230`), but the dialog title comes from `saleFamily`, which tests the crop name for "flower" first, so an oilseed sunflower in pounds reads "Sell flowers" (`grain-sale-wizard.tsx:27-44`). |
-| Per-unit quote basis on every price | partial | partial | no | The price board prints `$/unit` (`market-desk.tsx:838-843`) and the sale ladder carries `$ / lot.unit` (`sale-estimate.ts:117-135`); no line names the basis (`$/lb` versus `$/bunch`) beside each quote. |
-| Outlet matching by product and unit | no | no | no | `sell_direct` takes a free-text `channel` field (`action-fields.ts:761-765`), while entity options only fill `channelId`/`channel_id` (`entity-options.ts:276-299`); the channel catalog with crop scope and units is engine-only (`quotes.ts:279-380`). |
-| Mismatched outlet disabled with the reason | no | no | no | The buyer comparison lists every counterparty regardless of product or unit (`market-depth.tsx:318-386`); no row is disabled for a unit mismatch. |
-| Unit mismatch card with a redirect | no | no | no | No mismatch surface exists; a refusal would arrive as a raw code from the sale tool. |
-| Double payment prevented | partial | partial | no | A sold lot leaves the saleable list because the slice filters `quantity > 0` (`observe-views.ts:1256-1260`) and inventory is consumed (`storage-logistics.ts` consume path); the UI does not say a lot is already sold or show the existing settlement. |
-| Storage-weight caveat | partial | partial | no | Storage loss and holding facts print in the passport (`lot-quality.ts:433-470`), and oilseed lb-bu conversions are engine-side (`crop-quality.ts:2592-2615`); no "weight may have changed in storage" note sits on the lot row. |
-| Storage guidance per class | yes | yes | no | Sunflower grain reads as grain and sunflower flowers as flowers (`lot-quality.ts:705-760`), the desk names `grain` versus `cut flowers` (`storage-desk.tsx:231-239`), and flower guidance gives the 2-5 °C band (`lot-quality.ts:923-960`). |
-| Compare outlets for a lot | partial | partial | no | Buyer comparison by standing exists (`market-depth.tsx:318-386`), but it is not filtered by the lot's product or unit and does not show channel capacity or premium. |
-| Plant for seed or flowers | partial | partial | no | Both crop ids are plantable and the field card shows the stand; there is no "cut plan" intent or a per-product economics comparison at planting. |
-| AI cockpit sale job view | no | no | partial | Decision trace groups `sell_` calls with rejections explained (`decision-trace-panel.tsx:120-278`); no unit, outlet or mismatch summary. |
-
-Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic tool form, a flat fact or a raw slice; no = nothing in the dashboard.
+| Lot row names the unit | yes | yes | no | Saleable lots print `{quantity} {unit}` in both the virtualized row and the table (`src/_astro/src/components/game/market-depth.tsx:215-217`, `src/_astro/src/components/game/market-depth.tsx:325-327`). |
+| Oilseed flag in storage | partial | partial | no | `StorageLotView.oilseed` (`src/_elysia/app/src/protocol.ts:1574-1577`) drives a stricter-heating-gate flag (`src/_astro/src/components/game/storage-desk.tsx:312-313`). |
+| Sale header names the unit | partial | partial | no | Wizard title uses `saleFamily` ("Sell flowers"/"Sell grain") and quantity input labels include the unit (`src/_astro/src/components/game/grain-sale-wizard.tsx:21-40`, `src/_astro/src/components/game/grain-sale-wizard.tsx:217-229`). |
+| Per-unit quote in the ladder | yes | yes | no | `estimateSale` prints base and net as `money/unit` (`src/_astro/src/game/sale-estimate.ts:46-47`, `src/_astro/src/game/sale-estimate.ts:115`, `src/_astro/src/game/sale-estimate.ts:122-136`). |
+| Two product cards (seed / flowers) | no | no | no | No sunflower-specific card exists; the florist bench groups by flower grade only (`src/_astro/src/components/game/florist-bench.tsx:78-83`). |
+| Outlet matching by product + unit | no | no | no | Channels are all available `sell_spot|direct|product` tools (`src/_astro/src/components/game/grain-sale-wizard.tsx:18`, `src/_astro/src/components/game/grain-sale-wizard.tsx:67-70`). |
+| Matching outlet preselected | no | no | no | The default channel is `channels[0]` (`src/_astro/src/components/game/grain-sale-wizard.tsx:70`), independent of lot unit or product. |
+| Mismatch refusal + redirect | partial | partial | no | Generic sale gate blocks PHI/moisture/traceability and names a remedy (`src/_astro/src/game/sale-estimate.ts:189-295`, `src/_astro/src/components/game/sale-gate-banner.tsx:40-141`), but no unit-mismatch check exists. |
+| "Not comparable" basis note | no | no | no | No per-unit basis comparison is projected; counterparties are badges with a price multiplier only (`src/_astro/src/components/game/grain-sale-wizard.tsx:272-288`). |
+| Double-payment prevention | partial | partial | no | The wizard caps quantity at `lot.quantity` and posts the lot id (`src/_astro/src/components/game/grain-sale-wizard.tsx:72-85`, `src/_astro/src/components/game/grain-sale-wizard.tsx:91-101`); settlement authority is the engine. |
+| Grade / quality on the lot | partial | partial | no | `LotGrade` prints `lot.grade ?? 'ungraded'` (`src/_astro/src/components/game/market-depth.tsx:167-180`); storage passport prints grade and flower grade (`src/_astro/src/game/lot-quality.ts:444-450`, `src/_astro/src/game/lot-quality.ts:507-509`). |
+| Glossary for units | partial | partial | no | "bunch" is defined as a per-bunch sale unit (`src/_astro/src/game/glossary.ts:864-868`); no oilseed or test-weight entry surfaced by the search. |
+| AI cockpit unit/outlet view | no | no | partial | Decision trace lists humanized tool calls and rejections (`src/_astro/src/components/game/decision-trace-panel.tsx:30-48`, `src/_astro/src/components/game/decision-trace-panel.tsx:122-159`); no unit or outlet field. |
+| Receipt naming unit + basis + balance | partial | partial | no | Shared receipt stage and settlement lines exist (`src/_astro/src/components/game/action-dialog.tsx:492-506`, `src/_astro/src/game/settlement-preview.ts:201-243`); no unit basis or remaining-balance line. |
 
 ## Gaps
 
-- The unit is a symbol, not a word: lots print `lb` and `bunch` (`protocol.ts:1093-1097`; `flower-contract.ts:20-26`), while the prompt asks for "pounds" and "bunches" spelled out; only the product catalog unit string is available (`observation.ts:4646-4652`).
-- The two sunflower businesses share one sale wizard title: `saleFamily` matches `/flower/` against the crop id before it looks at the unit (`grain-sale-wizard.tsx:27-44`), so `sunflower` in `lb` is titled "Sell flowers" and `sunflower_flowers` in `bunch` gets the same title.
-- There is no outlet list at all: the direct channel is a text field (`action-fields.ts:761-765`) and `get_market_channels` (`quotes.ts:279-380`) is never called by the frontend, so the oil crusher and florist channels with their crop scope, capacity, premium and labour are invisible.
-- A mismatched attempt has no recovery: the engine validates units at settlement (`direct-channels.ts:20-55`), but the UI shows no mismatch card and offers no redirect.
-- Product names exist in `context.products` and are printed on the price board and inventory table (`market-desk.tsx:578-590, 820-905`), yet the lot row and the sale wizard list product ids in mono type (`market-depth.tsx:116-117`; `grain-sale-wizard.tsx:180-190`).
-- The same panel shows a pound quantity and a `lb/bu` test weight (`lot-quality.ts:296-310`), which teaches two different meanings of "lb" in one glance with no sentence distinguishing them.
-- The compare view is standing-only: it scales one net quote by buyer multiplier (`lot-quality.ts:342-364`) and does not account for a channel's premium, labour or capacity (`direct-channels.ts:92-145`).
-- No glossary entries for `oilseed`, `bunch` is defined (`glossary.ts:867-873`) but no entry pairs it with test weight and pounds; `test weight` exists separately (`:117-123`).
-- The AI cockpit cannot flag a cross-channel attempt: it shows a rejected `sell_direct` call without the lot's unit or the channel's expected unit.
+- **No outlet matching.** The sale wizard derives channel buttons solely from `CHANNEL.test(toolName) && available` (`src/_astro/src/components/game/grain-sale-wizard.tsx:67-70`) and defaults to the first one (`src/_astro/src/components/game/grain-sale-wizard.tsx:70`), so a pound lot can be aimed at a florist channel without any product check.
+- **Unit mismatch is not a gate.** `grainSaleGate` covers contract, PHI, traceability, moisture, sample grade and buyer residue test (`src/_astro/src/game/sale-estimate.ts:189-295`); there is no product/unit block and therefore no redirect card.
+- **No basis comparison.** The only per-buyer numbers are standing multipliers and estimated net (`src/_astro/src/game/lot-quality.ts:339-367`), with no note that a per-pound and a per-bunch quote are not comparable.
+- **Buyer identity is raw.** Counterparties render as monospace ids in the wizard (`src/_astro/src/components/game/grain-sale-wizard.tsx:279-285`) and on the board (`src/_astro/src/components/game/buyer-card.tsx:136`), so no "oil crusher" or "florist" label leads the choice.
+- **The flower grade does not reach the sale row.** The storage passport has `Flower grade` (`src/_astro/src/game/lot-quality.ts:507-509`) but `SaleableLotView` has only `grade` (`src/_elysia/app/src/protocol.ts:1163-1196`), so an ornamental bunch lot is stamped ungraded where it is priced.
+- **No two-product economics view.** `saleFamily` only renames the wizard (`src/_astro/src/components/game/grain-sale-wizard.tsx:21-40`); no card contrasts seed-pounds revenue with bunch revenue for the same field.
+- **No stored-weight caveat.** Oilseed lots are flagged for heating (`src/_astro/src/components/game/storage-desk.tsx:312-313`), but the sale preview does not re-read or caveat a changed lot quantity beyond the static `lot.quantity` cap (`src/_astro/src/components/game/grain-sale-wizard.tsx:72-85`).
+- **AI cockpit cannot flag a cross-channel attempt** because the trace has no unit/outlet field (`src/_astro/src/components/game/decision-trace-panel.tsx:122-159`).
 
 ## Proposed UX
 
-- **Two product cards** on the Farmstead board, side by side: `Sunflower Seed - sold by the pound` with inventory and today's quote, and `Sunflower Flowers - sold by the bunch` with the same. Each card carries a one-line `best outlet` hint (`Oil crusher`, `Florist`) and a `Sell` button, and both stay small - two rows each, no new desk.
-- **Unit chip** on every sunflower lot everywhere: `lb` or `bunches` as a chip with the word, plus the product display name; the chip is the first thing in the row, before the crop name.
-- **Sale dialog header**: `You are selling 1,200 lb of sunflower seed` or `You are selling 80 bunches of ornamental sunflowers`, with the product and unit repeated in the money line.
-- **Outlet list in the sale form**: a select of channels that accept the lot, each row `Oil crusher - takes pounds - $0.25/lb - capacity 2,400 lb left`; non-matching outlets are disabled with `takes bunches, this lot is in pounds`.
-- **Unit mismatch card**: when a mismatch is attempted, the two units side by side with icons, `This is an oilseed lot in pounds. The florist buys bunches`, and one `Sell to the oil crusher` button.
-- **Price basis note** beside the quotes: `A per-pound price and a per-bunch price cannot be compared - each names its basis`.
-- **Receipt** stays in the dialog: `1,200 lb at $0.25/lb = $300.00`, the outlet, and the remaining lot balance.
-- **Glossary links** on `oilseed`, `bunch` and `test weight` from the unit chip and the test-weight gauge.
-- **AI cockpit strip**: `lot 1,200 lb - outlet oil crusher - settled $300.00`, with a cross-channel attempt shown as `florist refused: bunches expected`.
+- **Two product cards** on the Farmstead board — `Sunflower Seed — sold by the pound to the oil crusher` and `Sunflower Flowers — sold by the bunch to the florist` — each with inventory and today's quote, reusing the compact card grammar of the Florist bench (`src/_astro/src/components/game/florist-bench.tsx:137-176`) and the lot-unit chip.
+- **Unit Helper chip** leading every sunflower lot row: `1,200 lb` / `80 bunches`, spelled out in the accessible name (`1,200 pounds, oilseed`), not symbol-only. The existing `{quantity} {unit}` cell (`src/_astro/src/components/game/market-depth.tsx:215-217`) gains the chip and a `best outlet` line.
+- **Outlet picker** in the sale dialog: list only outlets whose accepted product and unit match the lot; the matching one preselected. Mismatched outlets stay visible, disabled with `Takes bunches — this lot is in pounds`, following the grouped-disabled worker pattern (`src/_astro/src/game/entity-options.ts:60-101`).
+- **Unit mismatch card** — `This is an oilseed lot measured in pounds. The florist buys bunches — try the oil crusher.` with a `Sell to oil crusher` redirect, rendered as a `SaleGateBanner` status row with a real remedy action (`src/_astro/src/components/game/sale-gate-banner.tsx:59-65`, `src/_astro/src/components/game/sale-gate-banner.tsx:98-128`).
+- **Price basis note** beside every quote: `Per pound, not comparable with the florist's per-bunch quote`, and the other channel's quote appears only as a labelled comparison, never in the same column.
+- **Sale header and receipt** name the unit twice — `You are selling 1,200 lb` and `1,200 lb at $0.25/lb = $300.00` — plus the outlet and the remaining lot balance, using the shared receipt stage (`src/_astro/src/components/game/action-dialog.tsx:492-506`).
+- **Field planner split**: `Grow for seed (pounds)` / `Grow for flowers (bunches)` with the intended product carried onto the field card so a player never forgets which line a field feeds; reuse the season wizard's reversible steps rather than a new desk.
+- **AI cockpit strip**: `lot 1,200 lb · outlet oil crusher · $0.25/lb · net $300.00 · cross-channel attempt: none`, linking to trace rows (`src/_astro/src/components/game/decision-trace-panel.tsx:122-159`).
 
 ## Data and server needs
 
-- Project the channel catalog rows (id, display name, crop scope, sale unit per crop, premium, daily capacity, sold today, labour, certification) into a typed view; `get_market_channels` already computes them (`quotes.ts:279-380`).
-- Add a display name to `SaleableLotView` (or project the product catalog name into the lot row) so a lot reads `Sunflower seed` rather than `sunflower` (`protocol.ts:1093-1125`).
-- Align the `sell_direct` form key `channel` with the entity options `channelId`/`channel_id` (`action-fields.ts:761-765`; `entity-options.ts:276-299`), or add options under the key the form renders.
-- Publish the channel's expected unit beside each outlet row so the mismatch reason is data, not a guess.
-- Expose the already-sold marker and the existing settlement from the sale record so a second attempt can show it.
-- Keep lot unit persistence, lb-bu conversion and sale precision in the engine; the UI only displays them.
+- Publish each outlet's accepted products and units, and a human `name`, in the buyer/channel projection around `CounterpartyStandingView` (`src/_elysia/app/src/protocol.ts:1243-1259`); the UI cannot infer a crusher from a `counterpartyId`.
+- Add a product/unit gate block to `SaleGateView` so mismatch refusal is a real engine outcome, not a UI guess; the existing gate vocabulary is in `src/_astro/src/game/herd-plan.ts` and built per family in `src/_astro/src/game/sale-estimate.ts:189-295`.
+- Publish whether a lot was sold, and by which outlet, so a second attempt can show the existing settlement and no cash can move twice; settlement receipts already persist a ticket id and lot id (`src/_astro/src/components/game/market-depth.tsx:839-849`).
+- Add `flowerGrade` (and the flower unit) to `SaleableLotView` (`src/_elysia/app/src/protocol.ts:1163-1196`) from `StorageLotView` (`src/_elysia/app/src/protocol.ts:1580-1587`) so ornamental lots are not stamped ungraded at sale.
+- Re-read lot quantity at preview time and publish any stored-weight change; the oilseed heating flag is already available (`src/_elysia/app/src/protocol.ts:1574-1577`).
+- Add glossary entries for "oilseed" and "test weight" through the handbook data, not by hard-coding new copy in the sale dialog.
+- Redaction/privacy: accepted products and units are public catalog facts; counterparty terms remain commercial data and show only the farm's own standing.
 
 ## Accessibility
 
-- The unit is always a word ("pounds", "bunches") beside the symbol, never only `lb` or `b`.
-- Keyboard path: Holdings -> sunflower lot -> compare outlets -> sale dialog -> receipt.
-- Unit mismatch uses an icon plus text; the disabled outlet row carries the reason in its accessible name.
-- Numbers use tabular figures and thousands separators (`1,200 lb`, `$300.00`).
-- At 360 px the lot row keeps the unit chip on the first line and the sale dialog stacks quote and net; outlet rows and the quantity stepper keep 44 px targets.
+- Keyboard path: Holdings → lot → compare → outlet picker → sale dialog → receipt, with focus trapped and restored (`src/_astro/src/components/game/action-dialog.tsx:312-339`).
+- Units are spelled out (`pounds`, `bunches`) and never conveyed only by `lb` or a colour chip; the unit chip sits on the lot row's first line at 360 px.
+- A mismatch uses icon plus text, never colour alone; the sale gate's status labels are words (`Blocked`, `Check`, `Not checked`) (`src/_astro/src/components/game/sale-gate-banner.tsx:23-38`).
+- Numbers use tabular figures and thousands separators; each quote's accessible name includes its unit (`$0.25 per pound`), matching visible text.
+- Reduced motion disables the outlet-match highlight; the OS query is honoured (`src/_astro/src/styles/global.css:216`) and the JS path must match.
+- At 360 px the lot row keeps its unit chip on line one, the sale dialog stacks quote and net, outlet rows and the quantity stepper keep 44 px targets, and no table forces horizontal page scroll; axe must be clean of serious/critical findings.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student can read a lot row with a product name and quantity, and knows a buyer takes a specific product.
-- **Likely misconception:** a sunflower is a sunflower. Oilseed is sold in pounds to the crusher and ornamentals in bunches to the florist, so the lot row must lead with the unit chip, not the crop name.
-- **First success:** sell one oilseed lot by the pound to the crusher, then one ornamental bunch lot to the florist, and see both settlements.
-- **Teaching order:** read the two product cards, check the unit chip, compare matching outlets, sell, then plan next season's split.
-- **Safe practice:** the seed path opens first, so the student masters one unit before the ornamental channel unlocks.
+- **Likely misconception:** a sunflower is a sunflower. Oilseed is sold in pounds to the crusher and ornamentals in bunches to the florist, so the lot row must lead with the unit chip, not the crop name — the helper `saleFamily` already hints at this distinction but only in the wizard title (`src/_astro/src/components/game/grain-sale-wizard.tsx:21-40`).
+- **First success:** sell one oilseed lot by the pound to the crusher, then one ornamental bunch lot to the florist, and read both receipts.
+- **Teaching order:** read the two product cards → check the unit chip → compare matching outlets → sell → plan next season's split.
+- **Safe practice:** the seed path opens first; both sales are previewed and cancellable, and a mismatch attempt leaves the lot and cash unchanged.
 
 ## Usability risks
 
-- **Sending a pound lot to the florist** - prevention: the outlet list shows only matching outlets and disables the rest with the reason; recovery: the mismatch card offers `Sell to the oil crusher`.
-- **Comparing a per-pound price with a per-bunch price** - prevention: the basis note sits beside every quote and each sale header names its unit; recovery: the mismatch card shows both units side by side.
-- **Double-paying a lot through two outlets** - prevention: a sold lot leaves both lists and row actions disable; recovery: a refused attempt shows the existing settlement.
-- **Forgetting which product the field grew** - prevention: the lot row's product name and unit chip plus the field card's cut plan; recovery: the field card shows the intended product.
-- **Trust risk: pounds read as bushels after storage** - prevention: the lot row keeps the unit chip and a `weight may have changed in storage` note when it applies; recovery: the sale preview re-reads the lot quantity before commitment.
+- **Sending a pound lot to the florist** — prevention: the picker lists only matching outlets and disables the rest with a reason; recovery: the mismatch card offers `Sell to oil crusher` without losing the entered quantity.
+- **Comparing a per-pound with a per-bunch price** — prevention: a basis note sits beside every quote; recovery: each sale header names its unit and the other quote is labelled `not comparable — different unit`.
+- **Double-paying a lot** — prevention: a sold lot is marked and removed from both channels; recovery: a refused attempt shows the existing receipt (`src/_astro/src/components/game/market-depth.tsx:856-925`).
+- **Forgetting which product a field grew** — prevention: the field card shows the intended cut/seed plan; recovery: the lot row's product name and unit chip.
+- **Trust risk — pounds read as bushels after storage** — prevention: the lot row shows the unit chip and a `weight may have changed in storage` line when it applies; recovery: the preview re-reads the quantity before commitment.
+- **Disabled-option risk** — a non-matching outlet keeps its row with `Takes bunches — this lot is in pounds` rather than disappearing; no default is a disabled outlet.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity about how one crop becomes two businesses.
-- **During:** careful unit-checking with a satisfying "aha" at the two outlets.
-- **After:** confidence in units; mild annoyance if a wrong outlet is tried.
+- **During:** careful unit-checking with a satisfying "aha" at the two outlets; decision surfaces stay at level 1.
+- **After:** confidence in units; mild annoyance, never shame, if a wrong outlet is tried.
 - **Peak and ending:** the first correct outlet match is the peak; the two product cards updating with inventory and quotes are the ending. Remove the confusion of two prices on one crop.
 
 ## Juice and feedback moments
 
-- **Unit chip** (level 1): the pound or bunch chip stays on the lot row and the sale header; reduced motion: same; sound: none.
-- **Outlet match** (level 2): the matching buyer row lights up when a lot is selected; reduced motion: instant highlight; sound: none.
-- **Unit mismatch** (level 1): the mismatch card shows both units side by side; reduced motion: same; sound: none.
-- **Settlement** (level 2): the per-unit quote and net count out, ending on the settled value; reduced motion: final net; sound: none.
+- **Unit chip** (level 1): the lb/bunches chip is always visible on the lot row and sale header; reduced motion: same; sound: none.
+- **Outlet match** (level 2): the matching buyer highlights when a lot is selected; reduced motion: instant highlight; sound: none.
+- **Unit mismatch** (level 1): the card shows the lot unit and buyer unit side by side; reduced motion: same; sound: none.
+- **Settlement** (level 2): the per-unit quote and net count out and stop on the exact settled value; reduced motion: final net; sound: none.
 
 ## Open questions
 
-- Do students learn units better from a mistake or from an always-visible chip?
-- Should the game ever allow a negotiated bundle price across both products?
-- Is a per-pound quote meaningful without a test-weight refresher at the moment of sale?
+- Do students learn units better from a deliberate mismatch or from an always-visible chip — and does the answer differ between the seed and flower paths?
+- Should the game ever allow a negotiated bundle price across both products, and would that need a new settlement contract in the engine?
+- Is a per-pound quote meaningful without a test-weight refresher at the moment of sale, given the glossary currently defines "bunch" but not oilseed?
 
 ## Acceptance criteria
 
@@ -137,10 +132,11 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 - [ ] The matching outlet is preselected from the lot's product and unit, and mismatched outlets are disabled with a visible reason.
 - [ ] The sale ends in an in-dialog receipt naming the unit, the quote basis and the net, with the remaining lot balance.
 - [ ] A 360 px render of the lot view and sale dialog has no horizontal overflow and passes axe with no serious/critical findings.
+- [ ] A test names the unit rule: a pound lot aimed at the florist is refused with a redirect and leaves cash unchanged.
 
 ## Core dependencies (out of scope)
 
-- The oilseed bushel test weight, pound-per-bushel conversion and the per-pound base price are catalog/engine truth.
+- Oilseed bushel test weight, pound-per-bushel conversion and the per-pound base price are catalog/engine truth.
 - Whether an oil-crusher channel and an ornamental sunflower product exist is catalog wiring; the UI shows only real outlets.
-- Grade tables per product are engine/catalog truth.
-- Lot unit persistence and sale-precision rules are engine rules.
+- Grade tables per product, lot unit persistence and sale-precision rules are engine/catalog truth.
+- Storage weight change and the oilseed heating gate are engine rules; the UI surfaces the flag (`src/_astro/src/components/game/storage-desk.tsx:312-313`) and never recomputes the weight.

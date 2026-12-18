@@ -1,21 +1,24 @@
-# Doc reconciliation
+# 03 - Doc reconciliation
 
-Each claim is checked against the artifact (`docs/reference/scripted-year-baseline.json`, attempts all `profitable: false`) and the code.
+Requirement: name which conflicting doc claim is wrong and cite the artifact entry that settles it (`lat.md/validity-evidence.md`, `lat.md/scoring.md`, `lat.md/validity.md`).
 
-| # | Claim | Source | Verdict |
-|---|---|---|---|
-| 1 | "`--lenses N` computes only the first N lenses ... on the shared profitable seed" | `lat.md/scripts-and-tooling.md` line 37 | **WRONG.** No seed is profitable in the artifact; the shared seed is the fallback 3. |
-| 2 | "`selectLensCounterfactualSeed` ... uses seed 3 when none clears the floor; the committed artifact reports all three seeds unprofitable" | `lat.md/validity-evidence.md` line 19 | Correct. |
-| 3 | "120 lens counterfactuals, all recorded on seed 3 ... all three reference attempts are `profitable: false`" | `lat.md/scoring.md` line 99 | Correct. |
-| 4 | "the committed artifact uses seed 3" (v6 persona lanes) | `lat.md/scoring.md` line 89 | Correct on the seed; the code comment beside `V6_PERSONA_COUNTERFACTUAL_SEED` calls it a "Published profitable seed", which the artifact contradicts. |
-| 5 | "Published counterfactual seeds ordered by verified profitability" | comment on `LENS_COUNTERFACTUAL_SEEDS`, `scenario-library.ts` | **WRONG.** All three are unprofitable, so the `2,3,1` order is not a profitability order. |
-| 6 | "a profitable-seed check so no lens is graded on a losing seed" | `CHANGELOG.md` (older release note) | **Historical and no longer true.** The check still exists, but it cannot find a profitable seed, so every lens is graded on a losing seed. |
+## Current claims
 
-## Which doc claim is wrong
+| Doc | Claim | Settled by artifact |
+|---|---|---|
+| `lat.md/validity-evidence.md` line 17 | "The 120 published lenses each have a paired fixed-seed counterfactual ... all recorded on seed 3." | `lensCounterfactuals[*].seed` is `"3"` for all 120. |
+| `lat.md/validity-evidence.md` line 19 | Selector tries seeds 2, 3, 1 and uses 3 when none clears the floor; "the committed artifact reports all three seeds unprofitable". | `attempts[*].profitable` all false; profits -23,045,970 / -27,508,202 / -16,597,981. |
+| `lat.md/scoring.md` line 91 | Persona lanes use a fixed seed; "the committed artifact uses seed 3". | Same seed field. |
+| `lat.md/scoring.md` lines 99-101 | All 120 lenses on seed 3; seed 3 is the fallback; `lensSeedProfitable` requires `profitable && profitCents > 0`; all attempts unprofitable. | Same attempt and lens fields. |
+| `lat.md/scripts-and-tooling.md` line 37 | `--lenses N` runs on the shared lens seed; seed 3 fallback because every reference attempt is unprofitable. | Same. |
+| `lat.md/validity.md` lines 9-11 | V5 enforces the one-crop-year horizon from the clock contract. | `REFERENCE_TICKS` check in `gates.ts#evaluateReference` (932-944); not a seed-profitability claim. |
 
-Claim 1 (`lat.md/scripts-and-tooling.md`) is the current wrong claim; claim 5 is the corresponding source-comment error. Claim 6 is history and should be read as such, not corrected in the changelog.
+No current design-doc claim asserts that a *profitable* seed is graded. The earlier conflict recorded in the prior report (scripts-and-tooling calling seed 3 "the shared profitable seed") is **resolved**: the line now says the seed is the fallback and that every attempt is unprofitable.
 
-## Fixes
+## Remaining prose/code divergence
 
-- `lat.md/scripts-and-tooling.md`: replace "on the shared profitable seed" with "on the shared lens seed (fallback seed 3, since no published seed is profitable)".
-- `src/farmbench/runner/scenario-library.ts`: fix the three comments that assert profitability (`LENS_COUNTERFACTUAL_SEEDS`, `V6_PERSONA_COUNTERFACTUAL_SEED`, `runAllLensCounterfactuals`).
+Source comments in `src/farmbench/runner/scenario-library.ts` still assert profitability (826 "ordered by verified profitability", 938 "on one profitable seed", 950 "Published profitable seed ... never seed 1"). These are code comments, not design docs, but they contradict the artifact and the docs.
+
+## Criterion that cannot be executed
+
+The prompt asks that "each lens's recorded `profitable` flag must match a recomputed season on that seed". `lensCounterfactuals` entries carry no `profitable` flag (only `lens`, `seed`, `metric`, `deltaCents`, `carefulHash`, `controlHash`, `pass`, optional `proxy`), so the check can only be applied to the three attempt rows and to the lens `seed`/`pass` fields.

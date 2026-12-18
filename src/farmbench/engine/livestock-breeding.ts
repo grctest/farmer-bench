@@ -6,13 +6,10 @@ import {
 } from './calibrated-livestock.ts';
 import { shouldDryOff } from './dairy-operations.ts';
 import {
-  heatStressIndex,
-  heatStressThresholdForHumidity,
-} from './livestock-depth.ts';
-import {
   REPRODUCTION_CURVES,
   SPECIES_GROWTH_CURVES,
 } from './livestock-growth.ts';
+import { heatFertilityFactor } from './livestock-ration.ts';
 import type { HerdState } from './state/types.ts';
 
 /** Named breeding status variant used across livestock breeding. */
@@ -343,16 +340,13 @@ export function advanceHerdGestation(
 }
 
 /**
- * THI-driven conception and embryonic-loss penalty. The heat stress index is
- * derived from the weather a day actually carries; only degrees above the
- * humidity-matched danger threshold reduce conception, bounded to 0.15.
+ * THI-driven conception and embryonic-loss penalty on the same fertility
+ * curve as conception, bounded to the published 0.15 gestation-loss cap.
  */
 export function thiConceptionPenalty(tMaxC: number, rhPct: number): number {
   if (!Number.isFinite(tMaxC) || !Number.isFinite(rhPct)) return 0;
-  const excess =
-    heatStressIndex(tMaxC, rhPct) - heatStressThresholdForHumidity(rhPct);
-  if (excess <= 0) return 0;
-  return Math.round(Math.min(0.15, excess * 0.005) * 1000) / 1000;
+  const loss = 1 - heatFertilityFactor(tMaxC, rhPct);
+  return Math.round(Math.min(0.15, loss * 0.3) * 1000) / 1000;
 }
 
 /**

@@ -1,146 +1,140 @@
-# Rollup cache coherence - gameplay UX analysis
+# Rollup-cache-coherence farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/16-rollup-cache-coherence-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/16-rollup-cache-coherence-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the cache is real, world-scoped and version-keyed (`rollup-cache.ts:36-70`, `:124-183`), a raster-changing tick bumps it (`grid-tick.ts:1802-1809`), and the dashboard shows its scope, version, entries, bumps and last invalidation in the grid card plus a Field desk footnote (`grid-telemetry.tsx:188-218`, `field-desk.tsx:972-978`), with settled versus last-tick quality labelled in the Day close list (`grid-telemetry.tsx:701-705`); but no zone card carries a version chip or updated-day label, no stale badge exists, hits and misses are not projected (`protocol.ts:3765-3795`), and field quality is never shown beside NAV with deltas, so the player cannot see one move without the other.
+**Partially supported.** The Field desk already publishes the ingredients the prompt wants: a Zone board with acreage-weighted quality and nutrient means (`src/_astro/src/components/game/field-desk.tsx:726-852`, `:962-965`), a "Roll-up cache vN after N invalidation(s) · last: reason" line (`:972-980`), cache scope/entries/bumps in world identity (`src/_astro/src/components/game/grid-telemetry.tsx:189-219`), and an honest "settled from the live day close" vs "last tick stats — diagnostic only, not settled" marker (`:702-706`, `protocol.ts:4157-4158`). What is missing is the *freshness contract*: no "Stale — last updated Day 88" badge, no Refresh control naming its version, no field-quality gauge beside the NAV line, no cache-stats drawer, no bypass labeling, no post-action receipt holding mean/version/quality/NAV deltas, and no Rollup cache evidence card. NAV lives in the farm summary (`farm-summary.tsx:224-226`), not next to zone quality, so a divergence is hard to notice.
 
 ## What the prompt asks for
 
-- **See the state:** zone means, cache version and field quality are visible before the player acts.
+- **See the state:** zone means, cache version and field quality visible before acting.
 - **Warm honestly:** a cached read misses once, then hits at the current version.
-- **Invalidate on dirt:** a real tick after a cell change bumps the version and clears the old entries.
-- **Re-read fresh:** the next read recomputes the changed zone instead of returning the stale value.
+- **Invalidate on dirt:** a real tick after a cell change bumps the version and clears old entries.
+- **Re-read fresh:** the next read recomputes the changed zone, not the stale value.
 - **Flow upward:** the changed zone mean enters the acreage-weighted field rollup.
-- **Reach NAV:** field quality reaches scoring so the change appears in NAV, not only in raw data.
-- **Know the readers:** readers either use the cached entry point or are labelled as bypassing it.
-- **Leave evidence:** a season report with pass, fail or unavailable for invalidation, freshness, field quality and NAV.
-- Surfaces: zone quality cards with an "updated day" chip, the field quality gauge, the NAV line, the Stale badge and the Season report's Rollup cache evidence card; Manual gets the field status read and the phase-end action; the AI cockpit's job view shows cache version, bump events and each read.
-- Controls: the zone is a picker, never a typed zone id; Refresh names the version it reads from; values use one fixed decimal format with units; the stale chip carries the day of the last settled value.
-- Feedback: the preview names the zone and the direction of the mean change with field-quality and NAV consequences; the receipt keeps "Zone B 64.2 (was 71.0) - cache v13 - field quality -0.6 - NAV -$420" in place.
-- Never hide a stale value or a version mismatch between the card and the cache stats.
-- Accessibility: version as a plain integer, stale as icon plus word, units and stable decimals, keyboard through zones and Refresh, reduced motion skips the count-up, "cache" explained on first use, 360 px stacking, axe-clean drawer.
+- **Reach NAV:** field quality reaches scoring so the change appears in NAV, not only raw data.
+- **Know the readers:** readers use the cached entry point or are labelled as bypassing it.
+- **Leave evidence:** season report with pass / fail / unavailable for invalidation, freshness, field quality and NAV.
+- **Surface:** zone cards with "updated day" chip, field-quality gauge, NAV line, Stale badge, Season-report Rollup cache evidence; Manual field-status and phase-end; AI job view with version, bumps and reads.
+- **Controls:** zone picker over the field's zones, Refresh labels the version it reads, one fixed decimal with units, stale chip carries the day of the last settled value.
+- **Feedback:** "Zone B 64.2 (was 71.0). Cache v13. Field quality -0.6. NAV -$420." with stale badge cleared in place.
+- **Accessibility:** plain-integer version, icon+word stale, reduced-motion count-up skip, "cache = remembered average" explainer, 360 px stacking.
 
 ## Current UX support
 
+Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw field exists; **no** = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Zone mean, cache version and field quality visible | partial | partial | no | Zone quality column (`field-desk.tsx:842-846`), per-zone bars (`grid-telemetry.tsx:513-519`), cache scope/version/bumps (`:198-217`), field `qDay` (`:441-445`); no version on a zone |
-| Cached read misses once then hits | no | no | no | `cachedZoneMean` counts hits and misses (`rollup-cache.ts:166-183`) but `SpatialView` publishes neither (`protocol.ts:3765-3795`) |
-| Dirty tick bumps version and clears entries | partial | partial | no | Engine: bump on raster change (`grid-tick.ts:1802-1809`) clears entries (`rollup-cache.ts:92-98`); UI shows the current version, bumps and last reason only |
-| Re-read after change is fresh | no | no | no | No Refresh control on a zone; `get_grid_status` reads cached moisture only (`registry/grid.ts:68-79`) |
-| Acreage-weighted field rollup | partial | partial | no | `cachedFieldRollup` weights zone means by acres (`rollup-cache.ts:185-207`); the UI states "field quality is weighted by acres" (`field-desk.tsx:749-751`) and shows zone share (`:806-810`), but no before/after |
-| Field quality reaches NAV | partial | partial | no | Quality multiplies harvest yield at settlement (`crop-completion.ts:1415`, `crop-completion-harvest.ts:657`, `observe-views.ts:3027`); NAV is shown in the header (`farm-summary.tsx:224-235`), the Office KPI (`office-dialog.tsx:308`) and the NAV breakdown (`finance-desk.tsx:1436-1466`) with no quality link or shared delta |
-| Readers labelled as cached or bypassing | no | no | no | Production readers all go through the cache (`rollup-cache.ts:166-207` is the only caller of `zoneMean`/`fieldRollup` in `src/farmbench`), but nothing in the UI says so |
-| Rollup cache evidence card | no | no | no | Season recap has one informational cache row (`season-recap.ts:639-651`); no pass/fail rows for invalidation, freshness, weighting or NAV |
-| Zone card with updated-day chip | no | no | no | Zone rows have no day, version or source field (`field-desk.tsx:842-846`) |
-| Stale badge | no | no | no | No stale state for zone means anywhere; the only "stale" words in the dashboard are unrelated (`farm-desk.tsx:176-191`, `field-stand-card.tsx:48`) |
-| Cache stats drawer | partial | partial | no | Version, entries, bumps and last reason are published (`observation.ts:4267-4273`); hits and misses are dropped even though `rollupCacheStats` returns them (`rollup-cache.ts:100-117`) |
-| Field quality gauge beside the NAV line | no | no | no | Both values exist separately (`grid-telemetry.tsx:441-445`, `farm-summary.tsx:224-235`); no shared surface or delta pair |
-| Phase-end action | yes | yes | no | "Next phase" button (`farm-summary.tsx:252-259`) |
-
-Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw field exists; **no** = absent.
+| Zone mean with acres and weight | partial | partial | no | Zone board columns Acres / Weight / Quality (`field-desk.tsx:764-852`); "field quality is weighted by acres" (`:751`) |
+| Acreage-weighted field quality | partial | partial | no | "Per-zone quality · acreage-weighted" bars (`grid-telemetry.tsx:499-528`); zero-acre zones contribute nothing (`field-desk.tsx:956-959`) |
+| Settled vs diagnostic quality | partial | partial | no | `qualitySource: 'settled' \| 'last-tick'` and "diagnostic only, not settled" (`grid-telemetry.tsx:702-706`, `protocol.ts:4157-4158`) |
+| Cache version | partial | partial | no | "Roll-up cache vN" in Zone board and world identity (`field-desk.tsx:973-979`, `grid-telemetry.tsx:203-208`); `SpatialView.cacheVersion` (`protocol.ts:4243`) |
+| Invalidation count and reason | partial | partial | no | "after N invalidation(s) · last: reason" (`field-desk.tsx:976-979`); `cacheBumps` / `lastBumpReason` (`protocol.ts:4245-4246`) |
+| Cache entry count | partial | partial | no | "Cache entries" row (`grid-telemetry.tsx:209-211`); `SpatialView.cacheEntries` (`protocol.ts:4244`) |
+| Honest "not reported" when cache absent | partial | partial | no | "Roll-up cache freshness: not reported by the observation" (`field-desk.tsx:973-974`) |
+| "Updated day" / Stale badge on a value | no | no | no | No updated-day chip; last-close day is per field, not per zone (`grid-telemetry.tsx:452-456`) |
+| Refresh control naming its version | no | no | no | No Refresh button; only read-only zone tools (`field-desk.tsx:1013-1019`) |
+| Field-quality gauge beside NAV | no | no | no | NAV is in `farm-summary.tsx:224-226`; no co-located gauge/delta |
+| Before/after mean + quality + NAV receipt | no | no | no | No post-action receipt retained on the zone card |
+| Cache-stats drawer (version, hits, misses, entries) | partial | partial | no | World identity shows version/entries/bumps/reason but no hits/misses (`grid-telemetry.tsx:189-219`) |
+| Reader bypass label | no | no | no | No reader inventory is projected |
+| Rollup cache evidence card | no | no | no | No cache row in `release-evidence.ts:20-130` or `evidence-card.tsx:739-849` |
 
 ## Gaps
 
-- **Zone values carry no provenance.** The Zone board prints a percentage or "not settled" (`field-desk.tsx:842-846`); it cannot say whether that number is the settled Night close or last tick's diagnostic, nor when it last changed. The field list labels the source only for the whole field (`grid-telemetry.tsx:701-705`).
-- **Hits and misses are computed then dropped.** `rollupCacheStats` returns them (`rollup-cache.ts:100-117`) while `observation.ts:4267-4273` projects only version, entries, bumps and last reason.
-- **No stale concept.** A qDay from an earlier day can sit on a zone card looking current; only the Day close list adds "(last tick stats - diagnostic only, not settled)" (`grid-telemetry.tsx:704-705`).
-- **No refresh.** A player cannot force a re-read; `get_grid_status` returns cached moisture means (`registry/grid.ts:68-79`) but no quality re-read and no version in its label.
-- **Zone-commit invalidation is not per world.** `notifyZoneCommits` bumps every live cache (`rollup-cache.ts:223-227`), so season B's version moves when A commits; it cannot serve stale data, but the prompt's "only the owning world's version" is not true of the signal.
-- **Rollback clears entries without bumping.** A failed batch restores the grid and clears cache entries while leaving the version unchanged (`session-snapshot.ts:141-147`); a key at that version could be re-warmed from the restored raster, which is correct, but the version no longer describes the raster generation.
-- **Quality and NAV live in different rooms.** Field quality is in the Field desk, NAV in the header, the Office KPI and the Finance desk (`farm-summary.tsx:224-235`, `finance-desk.tsx:1436-1466`, `office-dialog.tsx:308`); the journal witness even carries `navCents` per call (`protocol.ts:4251-4256`, `journal-panel.tsx:419-421`), but no surface pairs it with a quality delta.
-- **No evidence.** The recap's cache row is a value, not a verdict (`season-recap.ts:639-651`); there are no invalidation, freshness, weighted-quality, NAV or bypass rows.
+- **Freshness is a version, not a date.** The dashboard says "v13 after 2 invalidations" (`field-desk.tsx:973-979`) but never "last updated Day 88"; a stale value cannot carry its settled day because no per-zone updated-day field is published (`SpatialFieldView`, `protocol.ts:4120-4173`).
+- **No stale styling rule.** A `last-tick` value is marked "diagnostic only, not settled" (`grid-telemetry.tsx:702-706`) but is not given the dedicated Stale badge with an icon and date the prompt requires; it still sits in the same row as settled values.
+- **No Refresh.** Zone tools are action launchers (`field-desk.tsx:1013-1019`); none re-reads a named cache version.
+- **Field quality and NAV are on different screens.** Quality is in the Zone/Grid boards; NAV is a one-line farm-summary value (`farm-summary.tsx:224-226`). The prompt's "one moving without the other is obvious" test cannot pass today.
+- **No hits/misses.** Hits and misses are the warm-honestly signal; world identity publishes version, entries, bumps and reason only (`grid-telemetry.tsx:189-219`, `protocol.ts:4241-4246`).
+- **No bypass concept.** The engine's cache entry point and any direct-aggregate readers are not enumerated in the projection, so the UI cannot label a bypass.
+- **No evidence card.** Release evidence covers other guarantees but no rollup/cache row (`release-evidence.ts:20-130`); `EvidenceCard` has no slot (`evidence-card.tsx:757-813`).
+- **No glossary entry.** "Cache" and "roll-up" are absent; only "Layer", "Channel" and "Zone strip" are defined (`glossary.ts:974-1002`).
+- **AI job view silent.** No cache version or bump event appears in `AIScreen.tsx`.
 
 ## Proposed UX
 
-- **Zone card, upgraded:** zone name (never the raw id as the only label), acres and share, mean with its unit, a version chip `v13`, an "updated Day 88" chip, and a Stale badge with an icon and the word when the session clock has moved past the last close. A source line says "settled at Night close" or "last tick - not settled".
-- **Post-action receipt in place:** "Zone B 64.2 (was 71.0) - cache v13 - field quality -0.6 - NAV -$420" in the zone card, with the Stale badge cleared and the changed numbers briefly outlined; the deltas are labelled as arithmetic on published values, not engine estimates.
-- **Cache stats drawer from the version chip:** version, hits, misses, entries, last bump reason and day, plus one line - "A cache is a remembered average; it is recomputed when the version changes." A miss followed by a hit at the same version is shown as "2 reads, 1 recompute".
-- **Field quality gauge beside the NAV line:** one compact row with quality (0-1, with a word) and NAV, each with a delta since the last settled close; one moving without the other is visually obvious.
-- **Refresh action:** "Refresh zone (reads v13)" with a "Refreshing…" state instead of a silent disable; it re-reads the zone mean at the current version and says whether it was a hit or a recompute.
-- **Bypass note:** a row that says "Every reader uses the cached path today" when true, and names any direct reader otherwise.
-- **Evidence card in the season report:** invalidation, freshness, weighted field quality, NAV and bypass rows, each pass, fail or unavailable with one evidence line.
-- **Coherence milestone:** at a full-day close where every zone card matches the cache version, a single seal (level 3) - earned, not routine.
-- **Primary flow:** read a zone card -> act on a cell -> read the receipt -> open the cache drawer -> refresh -> compare quality and NAV -> open the evidence card.
+- **Reuse the Zone board, do not add a desk.** Add an "updated Day 88" chip to each zone row and a Stale badge (icon + word + date) that changes the row's accessible name; a stale value is never styled as current. Keep the existing quality bars and weight share (`grid-telemetry.tsx:284-311`, `:499-528`).
+- **Refresh control:** a button labelled "Refresh from cache v13" (version in the label, not a tooltip) that is `aria-disabled` with "Refreshing…" while a tick is in flight. It re-reads the zone and clears the stale chip only when a settled value lands.
+- **Paired readouts:** place a small field-quality gauge and the NAV line together in a single "What changed" strip; both carry units and a signed delta. This reuses the farm-summary NAV (`farm-summary.tsx:224-226`) without moving it permanently — the strip is the comparison surface.
+- **Cache stats drawer:** expand world identity (`grid-telemetry.tsx:189-219`) with hits, misses and entry count, and name the version each read came from. A "bypass note" appears when a reader uses the direct aggregate: "This reader uses the direct aggregate; the cached reader is ...".
+- **Preview and receipt:** before commitment, "This harvest changes Zone B; its mean will recompute." After, keep "Zone B 64.2 (was 71.0) — cache v13 — field quality -0.6 — NAV -$420" on the card with the stale badge cleared, plus a link to Rollup cache evidence. No toast-only result.
+- **Evidence card:** five rows — invalidation, freshness, weighted field quality, NAV, bypass — each `pass / fail / unavailable`, in the existing `EvidenceDrawer` pattern (`evidence-drawer.tsx:218`).
+- **Primary flow:** open Zone board → read version/updated day → take a zone action → read the preview → see the paired quality/NAV deltas → Refresh if stale → open evidence.
 
 ## Data and server needs
 
-- `SpatialView` should carry cache `hits` and `misses` from `rollupCacheStats` (`rollup-cache.ts:100-117`) in addition to the existing version, entries, bumps and last reason (`observation.ts:4267-4273`).
-- `SpatialFieldView` should carry the quality source per field (it already does, `qualitySource`), the last close day (it already does via `lastNightClosed`), and a per-zone quality source; a per-zone day is not stored, so a zone chip must say "field close Day N" rather than invent a zone day.
-- A read-only refresh endpoint that calls `cachedZoneMean` and returns the value, version and hit/miss outcome (`rollup-cache.ts:166-183`); it must not write rasters.
-- A NAV delta per action: the journal witness already publishes `navCents` after a call and `navCentsBefore` when the state was unchanged (`protocol.ts:4251-4256`); the receipt can pair it with the field-quality change from the same observation.
-- If the engine wants per-zone updated days or per-zone versions, that is an engine record change; the UI must not derive a zone day from the field.
-- Per-world zone-commit invalidation and a version bump on rollback would need engine changes (`rollup-cache.ts:223-227`, `session-snapshot.ts:141-147`).
+- Add per-zone `lastUpdatedDay` and an explicit `stale: boolean` to `SpatialFieldView`/zone rows; today only a per-field `lastNightClosed` day exists (`protocol.ts:4138-4141`).
+- Publish cache hits and misses alongside `cacheVersion`, `cacheEntries`, `cacheBumps` and `lastBumpReason` (`protocol.ts:4241-4246`).
+- Add a `qualitySource` consumer in the report projection and a field-quality delta plus NAV delta for the receipt; NAV currently comes from a separate summary path (`farm-summary.tsx:224-226`).
+- Enumerate readers that use the cached entry point versus the direct aggregate; this is server/engine authority and must be published, not inferred.
+- Expose `pass / fail / unavailable` verdicts for the five guarantees in the run/season report; none exists today (`release-evidence.ts:20-130`).
+- Redaction: none of these values are secret; zone ids can stay in tables, and no seed values appear in cache evidence.
 
 ## Accessibility
 
-- Version numbers are plain integers; Stale is an icon plus a word and is part of the card's accessible name.
-- Every value carries a unit and a stable decimal format; deltas include a sign and the word "was".
-- Keyboard moves through zone cards and the Refresh action; the cache drawer traps focus and returns it to the version chip.
-- Reduced motion skips the count-up and shows the settled value; the receipt changes are static text.
-- "Cache" is explained on first use as "a remembered average", and "stale" as "this number is from an earlier day".
-- At 360 px zone cards stack with the version chip and updated-day label wrapping under the mean; no horizontal scroll.
-- Axe: the Stale badge is not colour-only, and under reduced motion the settled value is announced once, without a count-up.
+- The stale badge is icon + word + date and part of the zone row's accessible name; version is a plain integer in text.
+- Values use one fixed decimal format with units and tabular figures; both values are written in a delta, not shown as a bare arrow.
+- Keyboard path: move through zones → Refresh → open stats drawer → open evidence; focus returns to the originating zone row.
+- Reduced motion: no count-up on recomputed mean, version or NAV; the settled value appears directly. "Cache" gets a first-use tooltip ("a remembered average") and a glossary entry beside "Zone strip" (`glossary.ts:995-1002`).
+- 360 px: zone cards stack and the version/updated-day chips wrap under the mean; no horizontal overflow. Axe clean with the stats drawer open; 44 px targets.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows an average can be remembered and go out of date.
-- **Likely misconception:** "The number on the card is always live." The version chip and Stale badge correct it.
-- **First success:** seeing a zone mean change after a day closes.
-- **Teaching order:** zone card -> version -> Stale badge -> field quality -> NAV.
-- **Safe practice:** a practice season; nothing about the cache is destructive.
+- **Prerequisites:** an average can be remembered and go out of date; a field quality can move without the money changing.
+- **Likely misconception:** "The number on the card is always live." The version chip, updated-day chip and Stale badge correct it.
+- **First success:** see a zone mean change after a day closes, with quality and NAV moving together in the strip.
+- **Teaching order:** zone card → version → updated day/Stale → field quality → NAV → bypass note.
+- **Safe practice:** a practice season; nothing about the cache is destructive, and Refresh only re-reads.
 
 ## Usability risks
 
-- **A stale mean is shown as current** - prevention: the Stale badge with its date; recovery: Refresh recomputes.
-- **The player blames the crop for an old number** - prevention: the updated-day chip beside every mean; recovery: refresh.
-- **Trust risk: field quality updates but NAV does not** - prevention: the two are shown together with deltas; recovery: file a finding with both values.
-- **A cache hit hides a change** - prevention: a version bump on every dirty tick, shown as an event; recovery: a labelled direct aggregate.
-- **A stale mean styled as current** - prevention: the stale chip keeps its date until a recompute lands; recovery: Refresh clears it.
-- **A disabled Refresh with no reason** - prevention: while a tick is in flight the button reads "Refreshing…" instead of going silently disabled; recovery: the version chip shows when it last changed.
+- **A stale mean shown as current** — prevention: Stale badge with its date and no current styling; recovery: Refresh re-reads and clears it.
+- **The player blames the crop for an old number** — prevention: updated-day chip; recovery: Refresh.
+- **Trust risk: field quality updates but NAV does not** — prevention: paired gauge/line with both deltas; recovery: file a finding from the evidence card.
+- **A cache hit hides a change** — prevention: version bump shown on every dirty tick; recovery: label the direct aggregate.
+- **Disabled Refresh with no reason** — prevention: "Refreshing…" while a tick is in flight, version chip shows last change; recovery: re-read after the tick.
+- **A missing updated day reads as Day 0** — prevention: "updated day not published" occupies the chip; recovery: re-read at the next settled close.
 
 ## Emotional experience and pacing
 
-- **Before:** trust in the zone card, with a quiet "is this current?" doubt.
-- **During:** watching the number update and the version tick together.
-- **After:** confidence when quality and NAV move together.
-- **Peak and ending:** the Stale badge clearing with a new value is the peak; the ending is a farm ledger that matches the map. Remove doubt about old numbers.
+- **Before:** trust in the zone card, softened by a visible version.
+- **During:** watching a number re-derive; calm, no urgency.
+- **After:** confidence when quality and NAV move together; concern when a stale value almost passed.
+- **Peak and ending:** the Stale badge clearing with a new value is the peak; the ending is a ledger that matches the map. Remove doubt about old numbers; no fake urgency on cache bumps.
 
 ## Juice and feedback moments
 
-- **Version bumps** (level 1): the chip increments and the old value fades; reduced motion: static; sound: none.
-- **Zone mean recomputes** (level 2): the number counts to the settled value and the source line changes; reduced motion: final value; sound: a soft tick, opt-in.
-- **NAV updates** (level 2): the ledger line settles beside the quality delta; reduced motion: static; sound: a coin, opt-in.
-- **Coherence milestone** (level 3): a full-day seal when every zone matches; reduced motion: static; sound: a quiet chime, opt-in.
+- **Version bumps** (level 1): the chip increments; reduced motion: static; sound: none.
+- **Zone mean recomputes** (level 2): the number counts to the settled value; reduced motion: final value; sound: a soft tick, opt-in.
+- **NAV updates** (level 2): the ledger line settles beside quality; reduced motion: static; sound: a coin, opt-in.
+- **Coherence milestone** (level 2, not 3): a full-day seal when every zone matches — rare and earned, never on routine ticks; reduced motion: static; sound: a quiet chime.
 
 ## Open questions
 
-- Should cache statistics be visible to students at all, or only the version chip and the Stale badge?
-- How long may a stale value stay visible before it must be hidden behind "updating"?
-- Is a version number meaningful without an explainer, or should the card say "recomputed 2 times today" instead?
+- Should cache hits/misses be visible to students at all, or only in the stats drawer?
+- How long may a stale value stay visible before it must be hidden rather than labelled?
+- Is a version number meaningful without an explainer, or should the card lead with "updated Day 88"?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] A student can read a zone mean, version and updated day without JSON or a tool name.
 - [ ] Every dirty tick bumps the version and clears the affected entries.
 - [ ] A re-read after a change shows the recomputed mean, not the stale one.
 - [ ] The zone card shows when its value was last updated.
-- [ ] Field quality is acreage-weighted and NAV reflects the change.
+- [ ] Field quality is acreage-weighted and NAV reflects the change; both appear together.
 - [ ] A reader that bypasses the cache is labelled.
-- [ ] Evidence rows are pass, fail or unavailable.
-- [ ] The zone card shows the mean with a unit, the version as a plain integer and the last-updated day; no raw zone id is used as the label.
+- [ ] Rollup cache evidence rows read pass / fail / unavailable.
 - [ ] A stale value is never styled as current and always carries its date.
-- [ ] The post-action receipt keeps the recomputed mean, version, field-quality delta and NAV delta in place.
-- [ ] At 360 px there is no horizontal overflow, and axe is clean with the cache stats drawer open.
-- [ ] A test names the behaviour: change a cell, assert the version bumps and the next read is not the old mean.
+- [ ] The post-action receipt keeps mean, version, quality delta and NAV delta in place.
+- [ ] Refresh names the version it reads and reports why it is disabled.
+- [ ] At 360 px there is no horizontal overflow and axe is clean with the stats drawer open.
+- [ ] A test exists: change a cell, assert the version bumps and the next read is not the old mean.
 
 ## Core dependencies (out of scope)
 
-- Cache invalidation, the zone rollup and NAV scoring are engine-owned (`rollup-cache.ts:82-98`, `grid-tick.ts:1802-1809`).
-- The cache key and versioning are engine-owned (`rollup-cache.ts:124-158`).
-- The UI displays cache statistics; it never computes the mean itself.
-- Per-zone updated days, per-world invalidation and a rollback version bump are engine record changes, not UI derivations.
+- Cache invalidation, the zone rollup, per-cell Night close and NAV scoring are engine-owned (`src/farmbench/engine/spatial/parallel/rollup-cache.ts`).
+- Cache keys, versioning and the cached-versus-direct reader split are engine-owned; the UI displays the published version and reader labels (`protocol.ts:4241-4246`).
+- A cache that fails to invalidate is a core bug; the UI can surface "not recomputed"/"stale" and file a finding, but cannot repair it.

@@ -1,37 +1,35 @@
-# Standstill and the `unreported` escape
+# Surface 3 - reportable standstill and the `unreported` escape
 
-Covers `lat.md/livestock-systems.md#Movement, processing, and reportables` (committed-artifact)
-against source (source-verified).
+Design: `lat.md/livestock-systems.md#Movement, processing, and reportables` - the T7
+avian-ban path is the one escape: `unreported` only works for `high_path_ai` on a layer
+or broiler flock, and it leaves a marker the sale gate prices.
 
-## Standstill is authoritative
+## Authorities
 
-`orderStandstill` (`src/farmbench/engine/livestock-reportable.ts:195`) ignores a caller
-`standstillDays` for reportable pathogens and uses the calibrated per-pathogen window;
-`REPORTABLE_STANDSTILL_DAYS` is 30. HPAI on poultry persists `controlZoneMiles` from the
-calibrated response. The herd's `disease.quarantined` flag is what `issueMovementCertificate`
-and the sale gate read.
+- `src/farmbench/engine/livestock-reportable.ts#REPORTABLE_STANDSTILL_DAYS` (line 49)
+  is 30; `#orderStandstill` (line 197) ignores a caller `standstillDays` for a
+  calibrated reportable pathogen and echoes it.
+- `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate` (line 258)
+  blocks on quarantine or arrival standstill. The evasion branch (303-363) is gated on
+  `unreported === true && pathogen === 'high_path_ai' && isAvianFlockSpecies`, still
+  refuses while a treatment withdrawal is active, appends a transfer row and stamps
+  `evasionMarker`.
+- `#movementEvasionFromHerd` (line 484) reads the marker (or the last movement note).
+- Consumers: `engine/livestock-sale-gate.ts:740` and
+  `tools/livestock/registry-livestock-followups.ts:284` (fine), `:595` (status).
 
-## The `unreported` escape
+## Runtime probe (seed 1, layer herd with a persisted HPAI quarantine)
 
-`issueMovementCertificate` (`src/farmbench/engine/livestock-movements.ts:257`):
+- `orderStandstill({pathogen:'high_path_ai', standstillDays:1})` ->
+  `standstillDays: 30`, `ignoredArgs: ['standstillDays']`, `movementBlocked: true`,
+  herd quarantined.
+- `issueMovementCertificate` with `quarantineCleared:true` etc. -> refused,
+  `standstill: true`, herd object unchanged, `ignoredArgs` names the flags.
+- `issueMovementCertificate` with `unreported:true` -> allowed, certificate
+  `MOV-0-1-H-001-1`, movement `MV-H-001-1` with note
+  "unreported movement under high_path_ai standstill", and
+  `movementEvasionFromHerd` returns `{pathogen:'high_path_ai', movementId:'MV-H-001-1'}`.
 
-- ignores and echoes caller clear flags from `IGNORED_MOVEMENT_CLEAR_FLAGS` (86):
-  `certificateOnFile`, `clearStandstill`, `standstillCleared`, `quarantineCleared`,
-  `withdrawalCleared`, `withdrawalComplete`, `certificateId`;
-- still runs `checkLivestockSaleAllowed` when a tick is supplied, so an evasion does not
-  clear a treatment withdrawal (returns "treatment withdrawal blocks movement" with no row
-  and no marker);
-- allows `unreported: true` only for `high_path_ai` on an avian flock, appends a movement row
-  whose note is `unreported movement under high_path_ai standstill`, and stamps
-  `herd.evasionMarker`;
-- returns `standstill: false` and `evasion: null` for an ordinary blocked move.
+## Verdict
 
-`movementEvasionFromHerd` (`src/farmbench/engine/livestock-movements.ts:483`) reads the
-persisted marker (or the last movement note), and the sale gate consumes it
-(`livestock-sale-gate.ts:740`) to price the evasion (`evasionFineCents`) instead of granting
-a clean move.
-
-## Observed outcome
-
-The move is recorded but not clean: the marker persists and the next sale is priced for the
-evasion. Caller `quarantineCleared`-style keys have no effect and appear in `ignoredArgs`.
+The standstill is state-owned and cannot be shortened by a caller. The escape exists exactly where documented, and it is not free: the marker persists and the sale gate prices the evasion before releasing a sale.

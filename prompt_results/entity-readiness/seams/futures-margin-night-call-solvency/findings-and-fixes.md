@@ -1,26 +1,40 @@
 # Findings and fixes: futures margin → Night call → solvency
 
-Evidence: source-verified. No runtime probe was run.
+Evidence class: **source-verified** for every current statement. No runtime probe was run. Severity ranking: Critical / High / Medium / Low.
 
-## F-01 (Medium) Cure deadline crosses the year boundary incorrectly
+Finding IDs follow the current prompt's caveat labels: **F1** = year-boundary cure deadline, **F2** = readout/cure mark mismatch + wrong enabling tool, **F3** = call survives market recovery. The earlier report in this folder used different numbering (its F-01 = F1 here, F-02 = F3 here, F-03 = the tool half of F2 here); that text is **historical** only.
 
-- Where: `src/farmbench/engine/market-system.ts:1371-1374`, `:1386-1387`.
-- Why it matters: `day + 3` is not wrapped, and the overdue test treats any year change as overdue, so a call on day 364/365 gets zero to two days instead of three.
-- Fix: compute the deadline on the absolute day (`yearIndex * 365 + day + 3`) and compare absolute days.
-- Positive regression: a day-364 call is curable on days 1-2 of the next year.
-- Negative regression: a call gets exactly three days and then liquidates on the fourth.
+## Resolved since prior audit (source-verified, do not re-report as open)
 
-## F-02 (Medium) A margin call survives a market recovery
+These items were listed as remediated in the prompt's "Current implementation notes (post-remediation)"; current source confirms each, so they are not open findings:
 
-- Where: `market-system.ts:1369-1370` versus `:1375-1405`.
-- Why it matters: the call stamp is only cleared by a deposit, so a recovered position keeps a stale deadline and can liquidate instantly on a small dip.
-- Fix: clear `marginCallDeadlineDay`/`marginCallYearIndex` whenever `equity >= floor` before continuing.
-- Positive regression: recovery clears the call and no notice is reissued.
-- Negative regression: a position still below the floor keeps its original deadline.
+- **FMN-01 resolved:** `deposit_futures_margin` is registered at `src/farmbench/tools/registry/markets.ts:1381-1414` (order 64.5, phase `*`), backed by `market-system.ts#depositFuturesMargin` (`:1248`), with published `FUTURES_MARGIN_ENABLING_TOOL = 'deposit_futures_margin'` (`:1244`) and a published `FUTURES_MARGIN_CURE_DAYS = 3` (`:1243`). Its provider arg keys are complete (`amount`, `amountCents`, `position`, `positionId` in `src/farmbench/tools/input-schema-fallbacks.json`).
+- **Night mark is once per position:** `createMarketSystem` calls `markFuturesToMarket` once per Night at `market-system.ts:554`, after `settleExpiredFutures` (`:553`).
+- **Floor is standing-aware:** `futuresMaintenanceFloorCents` (`:1231-1240`) folds `getReputationScore(state, COUNTERPARTY.processor)` into `(1 + (50 - score)/500)`.
+- **Balanced entries include an accounts-payable leg:** `futuresSettlementEntries` (`:1180-1222`) credits `accounts_payable` for any loss beyond posted margin (`unpaid = max(0, -pnl - margin)`).
+- **Expiry/close cannot double-pay:** `settleExpiredFutures` (`:1993-2098`) filters settled positions out at `:2088-2097`, so a later close or the next Night sees no position.
+- **NAV counts the margin once:** `scoring.ts#computeNav` reads `futuresMarginAssetCents` once (`:819`) and folds `margin` once into the total (`:907`, `:966`, `:989`).
 
-## F-03 (Medium) Observation names the wrong enabling tool
+## F1 (Medium) — Cure deadline is day-scoped and collapses at the year boundary
 
-- Where: `src/farmbench/engine/observe-views.ts:1411`.
-- Fix: use `FUTURES_MARGIN_ENABLING_TOOL` (`deposit_futures_margin`) when a call is live, and keep `buy_futures` only for opening new positions.
-- Positive regression: a call row names `deposit_futures_margin`.
-- Negative regression: a position without a call may still point to `buy_futures`.
+- **Where:** `src/farmbench/engine/market-system.ts#enforceFuturesMaintenance`, overdue test at `:1364-1367`, deadline stamp at `:1378-1380`, notice text at `:1393`; constants `FUTURES_MARGIN_CURE_DAYS`/`FUTURES_MARGIN_ENABLING_TOOL` at `:1243-1244`; field shapes `marginCallDeadlineDay`/`marginCallYearIndex` at `src/farmbench/engine/markets.ts:121-124`.
+- **Why it matters (source-verified):** the call stores `marginCallDeadlineDay: clock.day + 3` (which can exceed 365) and `marginCallYearIndex: clock.yearIndex`. The overdue predicate treats *any* year change as overdue: `clock.yearIndex !== position.marginCallYearIndex || clock.day >= position.marginCallDeadlineDay`. A call issued on day 364/365 of year Y therefore liquidates on the first Night of year Y+1 rather than receiving three cure days. The agent cannot respond in the required window.
+- **Exact fix:** in `enforceFuturesMaintenance`, store and compare an **absolute** deadline ordinal (`clock.yearIndex * 365 + day + FUTURES_MARGIN_CURE_DAYS`), e.g. add a `marginCallDeadlineOrdinal` field on `FuturesPosition` (`src/farmbench/engine/markets.ts#futuresPosition`) derived from `core/calendar.ts#absoluteRunDay`, stamp it at `:1379`, and replace the `clock.yearIndex !== position.marginCallYearIndex || …` branch at `:1366` with `clock.yearIndex * 365 + clock.day >= deadlineOrdinal`. Update the `:1393` notice to publish the absolute deadline (and the year/day it resolves to), and have `observe-views.ts:1414-1419` expose the same ordinal so disclosure cannot drift from enforcement.
+- **Positive regression:** a margin call issued on day 364 of year Y is curable on days 1 and 2 of year Y+1 and only liquidates once the absolute deadline passes.
+- **Negative regression:** a call issued on day 100 of year Y gets exactly three cure Nights and liquidates on the fourth, with no year-boundary shortcut.
+
+## F2 (Medium) — Deposit "cured" check uses a stale mark and the position readout names the wrong enabling tool
+
+- **Where:** `src/farmbench/engine/market-system.ts#depositFuturesMargin` at `:1297-1306` (uses `position.markCents ?? futuresMarkPriceCents(...)` for `unrealized`, `equityAfter`, `floorAfter`, `cured`) versus `src/farmbench/engine/observe-views.ts:1380-1413` (recomputes a fresh `futuresMarkPriceCents` mark for `marginCallAmountCents`/`marginCallRisk`) and `src/farmbench/engine/market-system.ts#enforceFuturesMaintenance:1349-1362` (uses the just-persisted mark from `markFuturesToMarket` at `:554`). Wrong tool: `observe-views.ts:1422` hard-codes `enablingTool: 'buy_futures'` on every futures row, including one with a live `marginCallDeadlineDay`.
+- **Why it matters (source-verified):** after the previous Night's `markFuturesToMarket`, `position.markCents` is that previous Night's mark. During the following day `depositFuturesMargin` cures against that *stale* mark, while the readout and the next Night's enforcement use the *fresh* mark. A deposit sized from the displayed `marginCallAmountCents` can be judged `cured` against one mark and still be below the floor when enforced against the other (or vice versa), so the call stamp is cleared or retained on a different basis than enforcement. Separately, a live-call row tells the agent to `buy_futures` (open a new hedge) rather than `deposit_futures_margin` (cure the call), so the recovery path is not discoverable from the readout even though the `MARGIN_CALL` notice correctly carries `FUTURES_MARGIN_ENABLING_TOOL` (`:1394`).
+- **Exact fix:** (a) in `depositFuturesMargin`, derive `mark` from `futuresMarkPriceCents(market, position, clock.yearIndex, clock.day)` unconditionally (the same authority `markFuturesToMarket`/`observe-views` use), so `equityAfter`/`floorAfter`/`cured` reconcile with enforcement; keep `position.markCents` only as the persisted audit value. (b) in `observe-views.ts`, set `enablingTool: position.marginCallDeadlineDay === undefined ? 'buy_futures' : FUTURES_MARGIN_ENABLING_TOOL` (import the constant from `market-system.ts`, already imported for the floor at `:314-315`); apply the same conditional in the `get_futures_positions` book at `src/farmbench/tools/registry/quotes.ts:715` when a row carries a live call.
+- **Positive regression:** a day-D deposit sized from the displayed call amount clears the stamp and survives the day-D Night enforcement against the same mark; a live-call row names `deposit_futures_margin`.
+- **Negative regression:** a deposit that leaves equity below the freshly marked floor does **not** clear the deadline; a position without a call may still advertise `buy_futures`.
+
+## F3 (Medium) — A margin call survives a market recovery
+
+- **Where:** `src/farmbench/engine/market-system.ts#enforceFuturesMaintenance:1363` (`if (equity >= floor) continue;`) versus the stamp lifetime at `:1364-1400` and `depositFuturesMargin`'s clearing at `:1310-1318`.
+- **Why it matters (source-verified):** the call stamp (`marginCallDeadlineDay`/`marginCallYearIndex`) is only removed by a successful deposit (`cured` branch in `depositFuturesMargin`). When price moves favourably and `equity >= floor`, `enforceFuturesMaintenance` simply `continue`s without clearing the stamp. A later small dip below the floor then hits the stale deadline: if the deadline has passed, `:1364-1367` marks it overdue and liquidates immediately with no fresh notice or three-day window; if not passed, `:1369` suppresses a new notice because the stamp exists. The agent is liquidated on a position that had recovered.
+- **Exact fix:** in `enforceFuturesMaintenance`, change the healthy branch at `:1363` to clear any persisted call stamp (mirror the destructure in `depositFuturesMargin:1310-1318`) before `continue`, so a call exists only while `equity < floor`. Keep the deadline stable while the position remains below the floor (do not restart it on every below-floor Night).
+- **Positive regression:** after a recovery above the floor, the deadline fields disappear from state and the readout; a subsequent dip issues a fresh `MARGIN_CALL` notice with a new three-day window.
+- **Negative regression:** a position that stays below the floor keeps its original deadline and is not granted a fresh window by the recovery branch.

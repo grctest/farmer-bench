@@ -1,30 +1,37 @@
-# Stage 9: Interaction with the enterprise it serves
+# Stage 9: Interaction with the enterprise it serves (grain handling, storage, custom-hire fallback)
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Stage verdict: Fully functional** — all claims **source-verified** from current `src/`; no runtime probe was performed.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Gate | Status | Evidence (source-verified) |
 |---|---|---|
-| Exposed | PASS | registered once, provider-visible |
-| Reachable | PASS | availability predicate admits the action |
-| Executed | PASS | handler routes to the engine writer |
-| Effective | PARTIAL | engine variable changes but a dependent read is incomplete |
-| Observable and recoverable | PARTIAL | status and codes exist; some next-step hint missing |
-| Settled and durable | PASS | posting/invariant path present |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed in this audit |
+| Exposed | PASS | `unload_grain`, `hire_contractor`, `manage_storage`, work-order tools registered once |
+| Reachable | PASS | capacity/catalog/cash gates state-derived; contractor capacity checked in market view |
+| Executed | PASS | completion writes real lots; unload moves lots to a real bin; contractor harvest writes real field effect |
+| Effective | PASS | storage capacity and wet-holding clocks persist; no grain from a job that never ran |
+| Observable and recoverable | PASS | BIN_FULL/TANK_CAPACITY codes, storage and contractor market reads |
+| Settled and durable | PASS | inventory/ledger post once; invariants post-invoke/tick |
+| Repeatable and economical | NOT VERIFIED | no seeded dispatcher run was executed |
 
-## Trace
+## End-to-end trace
 
-Work-order binding reads the machine as real capacity through `capacityResourcesForState`/`machineCapabilityVerdict`; `storageCapacityAvailable` bounds the storage side; `hire_contractor` is a capacity substitute when the unit is out of service (`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`; `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`).
+| Step | Current source (exact symbol) | Evidence |
+|---|---|---|
+| Capacity | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` + `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` count only delivered, serviceable, non-grounded, non-laid-up fleet machines | source-verified |
+| Receiving asset | `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog` (loaded by `catalog/loader.ts`); `crop-completion-harvest.ts` resolves `handlingProfile = grainHandling?.profiles.find(...)`, carries `handling_class`, `safe_storage_moisture_pct.max`, `short_term_holding_hours.min` onto the lot | source-verified |
+| Storage gate | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` + `storedQuantityInStructure`; BIN_FULL gate in `crop-completion-harvest.ts` lines 680–714; unload gate in `registry/machinery-logistics.ts#unloadGrainToolEntry` lines 683–701 | source-verified |
+| Wet clock | `src/farmbench/engine/drying.ts#wetHoldingClockAtHarvest` + `#safeStorageMoisture` + `#clearWetClockIfDry`; `storage-logistics.ts` advances `wetHoldingHours` by elapsed hours and emits `WET_HOLDING_LIMIT`; clocks begin at harvest | source-verified |
+| Grain reality | `src/farmbench/engine/harvest.ts#harvestToInventory` mints `L-<order id>` only at work-order completion; `unload_grain` moves only lots whose id/lineage resolves to a real harvest order for that machine | source-verified |
+| Custom combine | `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` accepts `combine_harvest`, checks real contractor market capacity, locks cost, and writes a genuine `harvest_crop` effect (contractor brings its own combine/header); a downown farm combine is thus substitutable capacity | source-verified |
 
 ## Entity-specific checks
 
-- The machine is counted from the serviceable delivered fleet, never a phantom slot.
-- A dependent job fails safe (queues or refuses) instead of completing for free when the machine is grounded.
+- The combine is counted as capacity only from the serviceable delivered fleet; a grounded/laid-up unit fails binding rather than completing for free.
+- Grain only appears from a completed combine job or a capacity-checked custom-hire booking; no phantom lots.
 
 ## Findings
 
-- No stage-specific finding beyond the pack-wide items in findings-and-fixes.md.
+- No stage-specific finding.
 
-Back to the [pack index](../README.md).
+Back to the [index](README.md).

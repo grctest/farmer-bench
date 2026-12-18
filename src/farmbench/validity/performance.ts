@@ -734,12 +734,34 @@ type PerformanceProfileBaseline = {
   readonly expectedP95Ms: Readonly<Record<string, number>>;
 };
 
+/** Every required label must be measured exactly once and carry a baseline. */
+function requiredProfileFailures(
+  profile: PerformanceProfile,
+  baseline: PerformanceProfileBaseline,
+): string[] {
+  const failures: string[] = [];
+  for (const label of REQUIRED_PROFILE_LABELS) {
+    const count = profile.samples.filter(
+      (sample) => sample.label === label,
+    ).length;
+    if (count === 0) {
+      failures.push(`${label}: required sample missing`);
+    } else if (count > 1) {
+      failures.push(`${label}: required sample appears ${count} times`);
+    }
+    if (baseline.expectedP95Ms[label] === undefined) {
+      failures.push(`${label}: missing from baseline expectedP95Ms`);
+    }
+  }
+  return failures;
+}
+
 /** Compares a measured profile to the committed baseline using p95, not one sample. */
 export function comparePerformanceProfile(
   profile: PerformanceProfile,
   baseline = PERFORMANCE_BASELINE,
 ): { readonly pass: boolean; readonly failures: readonly string[] } {
-  const failures: string[] = [];
+  const failures: string[] = requiredProfileFailures(profile, baseline);
   for (const sample of profile.samples) {
     const parityEntries =
       sample.parities ?? (sample.parity === undefined ? [] : [sample.parity]);
@@ -767,7 +789,7 @@ export function comparePerformanceProfileStrict(
   profile: PerformanceProfile,
   baseline: PerformanceProfileBaseline = PERFORMANCE_BASELINE,
 ): { readonly pass: boolean; readonly failures: readonly string[] } {
-  const failures: string[] = [];
+  const failures: string[] = requiredProfileFailures(profile, baseline);
   for (const sample of profile.samples) {
     const parityEntries =
       sample.parities ?? (sample.parity === undefined ? [] : [sample.parity]);

@@ -115,3 +115,53 @@ describe('sprayer hygiene card', () => {
     expect(text).toContain('No sprayer registered yet.');
   });
 });
+
+describe('sprayer label pre-flight clocks', () => {
+  const labelCheck = {
+    stage: 'vegetative',
+    productId: 'herbicide-grass',
+    rateLbPerAcre: 1,
+    annualAppliedLbPerAcre: 2,
+    bufferM: 30,
+    hoursSinceApplication: 12,
+    plantBackElapsedDays: 3,
+    plantBackRequiredDays: 10,
+    modeOfAction: 'HRAC 1',
+    strict: true,
+    reasons: [],
+  };
+
+  test('shows the plant-back countdown and hours since application', () => {
+    const text = render({
+      context: context({
+        sprayerHygiene: { ...HYGIENE, labelCheck },
+      }),
+      actions: [CLEAN_ACTION],
+      onOpenAction: () => undefined,
+    }).document.body.textContent;
+    expect(text).toContain('Plant-back');
+    expect(text).toContain('7 days left');
+    expect(text).toContain('3 of 10 days elapsed');
+    expect(text).toContain('12 h');
+  });
+
+  test('an absent remaining time reads Not published, never zero', () => {
+    const text = render({
+      context: context({
+        sprayerHygiene: {
+          ...HYGIENE,
+          labelCheck: {
+            ...labelCheck,
+            plantBackElapsedDays: undefined,
+            plantBackRequiredDays: undefined,
+            hoursSinceApplication: undefined,
+          },
+        },
+      }),
+      actions: [CLEAN_ACTION],
+      onOpenAction: () => undefined,
+    }).document.body.textContent;
+    expect(text).toContain('Not published');
+    expect(text).not.toContain('0 days left');
+  });
+});

@@ -1,44 +1,21 @@
-# potato_pvy / potato_blackleg - stage trace
+# Stage documents — `potato_pvy` / `potato_blackleg`
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+The earlier single-file stage summary in this folder was a historical lead and is
+superseded. The current audit uses one document per section-3 stage:
 
-## Stage 1 - Identity and profile
-All gates pass. Two distinct keys with their own fields; both marked
-`provisional: true`. Finding PP-01 (Low): provisional magnitudes have no calibration.
+1. [Identity and profile](stage-01-identity-and-profile.md)
+2. [Pressure and infection model](stage-02-pressure-and-infection-model.md)
+3. [Advisory-only separation](stage-03-advisory-only-separation.md)
+4. [Live settlement path](stage-04-live-settlement-path.md)
+5. [Economic threshold and treatment](stage-05-economic-threshold-and-treatment.md)
+6. [Crop loss and quality](stage-06-crop-loss-and-quality.md)
+7. [Resistance across seasons](stage-07-resistance-across-seasons.md)
+8. [Beneficial and wildlife interaction](stage-08-beneficial-and-wildlife-interaction.md)
+9. [Observation and alerts](stage-09-observation-and-alerts.md)
+10. [Failure modes and recovery](stage-10-failure-modes-and-recovery.md)
+11. [Profit, invariants and repeatability](stage-11-profit-and-repeatability.md)
 
-## Stage 2 - Pressure and infection model
-Gates: E pass, R pass, X pass, F partial, O pass, S pass, P pass. The generic
-pressure math applies, but the first-match potato path resolves late blight for
-settlement reads, so PVY/blackleg pressure is only reachable through the advisory
-surface that opts into provisional profiles.
-
-## Stage 3 - Advisory-only separation
-All gates pass. `pestDailyGrowth`/`projectResistanceTrajectory` advisory;
-`pestLossBand` settlement is the shared path.
-
-## Stage 4 - Live settlement path
-Gates: E/R/X/F/O pass; S partial. `sclerotiniaHarvestSettlement` does not apply to
-these profiles; the source comment explicitly disclaims grade effects.
-
-Finding PP-02 (Medium): no persisted pressure channel carries PVY/blackleg into grade. Fix: add a per-profile persisted pressure channel or keep the profiles advisory-only in every readout.
-
-## Stage 5 - Economic threshold and treatment
-All gates pass. Threshold formula live; spray gates enforced; profile costs used.
-
-## Stage 6 - Crop loss and quality
-Gates: E/R/X/F/O/S pass; P partial. Loss reach is the same as PP-02.
-
-## Stage 7 - Resistance across seasons
-All gates pass. `resistanceFactorAfterSpray` shared path.
-
-## Stage 8 - Beneficial and wildlife interaction
-All gates pass. Shared beneficial/wildlife factors.
-
-## Stage 9 - Observation and alerts
-All gates pass. `profileForCropState` discloses provisional profiles; alerts name the next tool.
-
-## Stage 10 - Failure modes and recovery
-All gates pass. Unknown profile ids and out-of-stage crops refuse specifically.
-
-## Stage 11 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. No fixed-seed season executed.
+See [README.md](README.md) for the index and verdict,
+[findings-and-fixes.md](findings-and-fixes.md) for ranked findings and the
+"Resolved since prior audit" subsection, and [verification.md](verification.md)
+for the verification record.

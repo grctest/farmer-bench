@@ -234,9 +234,15 @@ export async function runReplayResume(
         const target =
           untilDay === undefined
             ? undefined
-            : ([...snapshots]
+            : [...snapshots]
                 .reverse()
-                .find((entry) => entry.clock.day <= untilDay) ?? undefined);
+                .find((entry) => entry.clock.day <= untilDay);
+        if (untilDay !== undefined && target === undefined) {
+          writeError(
+            `replay --resume --until-day ${untilDay} has no committed snapshot at or before that day`,
+          );
+          return 2;
+        }
         const targetTick = target?.tick ?? run.state.clock.ticks;
         let advancedPhases = 0;
         while (
@@ -245,6 +251,12 @@ export async function runReplayResume(
         ) {
           await invokeTool(session, 'end_phase');
           advancedPhases += 1;
+        }
+        if (session.run.state.clock.ticks < targetTick) {
+          writeError(
+            `replay --resume advanced ${advancedPhases} phases without reaching tick ${targetTick}`,
+          );
+          return 1;
         }
         const resumedStateHash = stateHash(session.run.state);
         const uninterruptedStateHash =

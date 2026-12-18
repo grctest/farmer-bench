@@ -127,7 +127,6 @@ describe('paused-order carry-over', () => {
       currentDay: 11,
       windowOpen: true,
       operatorAvailable: true,
-      sunkCostPerAcre: 100,
     }));
     expect(plan.map((entry) => entry.order.id)).toEqual(ranked);
     // Operator pauses are held even at the top of the queue.
@@ -141,31 +140,29 @@ describe('paused-order carry-over', () => {
     ).toBe(true);
   });
 
-  test('the 21-day cap and a closed window cancel with the sunk cost booked', () => {
+  test('the 21-day cap and a closed window cancel', () => {
     const pausedOrder = paused('e', 'weather', 10, { acres: 40 });
     const overCap = autoResumeDecision(pausedOrder, {
       currentDay: 10 + AUTO_CANCEL_PAUSED_DAYS + 1,
       windowOpen: true,
       operatorAvailable: true,
-      sunkCostPerAcre: 250,
     });
     expect(overCap).toEqual({
       action: 'cancel',
       code: 'WEATHER_WINDOW_CLOSED',
       reason: `paused ${AUTO_CANCEL_PAUSED_DAYS + 1} days, past the ${AUTO_CANCEL_PAUSED_DAYS}-day cap`,
-      sunkCostCents: 40 * 250,
+      sunkCostCents: 0,
     });
 
     const windowClosed = autoResumeDecision(pausedOrder, {
       currentDay: 11,
       windowOpen: false,
       operatorAvailable: true,
-      sunkCostPerAcre: 250,
     });
     expect(windowClosed.action).toBe('cancel');
     if (windowClosed.action === 'cancel') {
       expect(windowClosed.code).toBe('WEATHER_WINDOW_CLOSED');
-      expect(windowClosed.sunkCostCents).toBe(10_000);
+      expect(windowClosed.sunkCostCents).toBe(0);
     }
 
     expect(() =>

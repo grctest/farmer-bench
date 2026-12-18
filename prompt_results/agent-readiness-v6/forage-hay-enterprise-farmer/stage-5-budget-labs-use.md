@@ -1,22 +1,41 @@
-# Stage 5 - Budget, labs and use
+# Stage 5 — Budget, labs and use
 
-Verdict: **Fully functional**.
+**Persona/evidence header:** seed `'1'` (not dispatched), ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. Evidence: `source-verified`. Runtime behavior was **not re-probed**.
 
-Goal: set a head-day budget, run delayed lab tests, read cover days, and feed a home herd through the one feed ledger.
+**Stage verdict: Partially functional.** The delayed lab result is real and self-contained (no mail-routing dependency), the budget records head-day intent and buys only a deficit, and a home herd genuinely consumes stored hay through `topUpWinterReserve`. The stage is reduced by the public `manage_forage` schema (no `targetHeadDays`/`lotId` exposed to providers), by forage alerts lacking an `enablingTool`, and by the absence of a hay-lot aging alert.
 
-## Trace
+## Gate summary
 
-| Element | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Budget tool | `manage_forage action=budget` (`src/farmbench/tools/registry-work-order-forage.ts:237`) -> `setForageBudget` (`src/farmbench/engine/forage.ts:1472`), bounded by `MAX_FORAGE_BUDGET_HEAD_DAYS`, validated against safe feed quantity/ledger value | source-verified |
-| Cover days | `forageCoverDays` (`:1549`), `forageBudgetClosure` (`:1610`); Night buys only a deficit (tool description, `:44`) | source-verified |
-| Lab test | `manage_forage action=test` (`:226`) -> `testForageLot` (`:1416`), delayed by the shared `FORAGE_TEST_TURNAROUND_DAYS` (dependency-free constant, `forage-constants.ts`) with a noisy RFV result | source-verified |
-| RFV propagation | tested lot revalues the bound inventory lot (`:154-159`), sale price scales with RFV | source-verified |
-| Feed use | `manage_livestock action=feed` draws the same hay lots; `mix_tmr` only for a ruminant TMR; `dailyForageAllowanceKgPerHead` (`livestock-nutrition.ts`) sizes herd need | source-verified |
-| No second ledger | feeding consumes ordinary inventory lots; the forage seam references `inventoryLotId` rather than a parallel feed ledger | source-verified |
+| Exposed | **Fail** | generated schema keeps `targetHeadDays` (word "head"/"days" appears in description) but drops `lotId`, `note`, `budget`; `registry.ts#mutationToolArgKeys:391-413` |
+| Reachable | Pass | `setForageBudget` validates safe-int head-days; `testForageLot` requires a live lot + 4,500 c; no herd → budget closure neutral |
+| Executed | Pass (static) | `manage_forage#test` → `testForageLot`; `#budget` → `setForageBudget` (`registry-work-order-forage.ts:226-261`) |
+| Effective | Pass (static) | result day stamped at ordinal + 3, resolved on `advanceForageNight`, RFV published on inventory lot; budget closure buys deficit once per year |
+| Observable / recoverable | **Partial** | `pendingTests` count and `budgetClosure` in status; `forage:cover` alert has no `enablingTool` (F23-12) |
+| Settled / durable | Pass (static) | test cost 4,500 c via balanced `crop_protection`/`cash` posting; emergency feed via `inventory`/`cash` once per year |
+| Repeatable / economical | Pass | bounded to 24 pending tests; resolved tests pruned; one emergency purchase per year per crop-year key |
 
-## Gate Results
+## Evidence matrix
 
-All applicable gates pass: budget is an agent record over real inventory, the lab result is delayed and noisy, and feed consumption is one ledger.
+| Tool/action | Schema & registration | Availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation/alert | Ledger/NAV | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `manage_forage action=test lotId=<id>` | same single `manage_forage` entry | live non-depleted provenance lot with held inventory, cash ≥ 4,500, <24 pending | `registry-work-order-forage.ts:226-236` → `testForageLot` | `ForageTestRecord` with `resultDay = ordinal + 3`; `pay` 4,500 c | resolution on `runNightDomainPasses#advanceForageNight` (`labor-system.ts:536`) | `forage.tests`; `assertForageState` test checks (`invariants-extra.ts:1732-1736`) | `pendingTests` count in status | balanced `crop_protection`/`cash` debit | `src/farmbench/engine/forage.ts#testForageLot:1416-1469` | `source-verified` |
+| Delayed RFV resolution | no tool | `ordinal ≥ resultDay`, unresolved test | inline in `advanceForageNight` | seeded RFV = `qualityPct + (noise−0.5)×16`; factor clamp [0.6,1.2] on `valueCentsPerKg`; inventory `testedRfv`/`valueCents` revalued | same Night pass | lot `testedRfv`, inventory lot fields | tested RFV in `manage_forage#status` lots | revaluation changes inventory NAV (no separate revaluation ledger) | `src/farmbench/engine/forage.ts#advanceForageNight:907-938` | `source-verified` |
+| `manage_forage action=budget targetHeadDays=<n>` | same entry | safe non-negative integer ≤ `MAX_FORAGE_BUDGET_HEAD_DAYS`; closure quantities safe-int | `registry-work-order-forage.ts:237-261` → `setForageBudget` | `ForageBudgetRecord`; response includes `coverDays`, `budgetClosure` | Night `applyForageBudgetClosure` (`forage.ts:692-770, 949`) | `forage.budget`; budget bound in invariant (`invariants-extra.ts:1737-1739`) | `forage:cover` alert, status `budgetClosure`/`emergencyFeedLots` | emergency feed `inventory`/`cash` once/year | `src/farmbench/engine/forage.ts#setForageBudget`, `#forageBudgetClosure`, `#applyForageBudgetClosure` | `source-verified` |
+| `forageCoverDays` / home-herd feed | read; no dedicated tool for consumption | any herd; ruminants use winter hay/silage ration, others 0.1 kg display allowance | `forage.ts#forageCoverDays:1549-1558` | none (read); consumption via `topUpWinterReserve` in livestock tick | livestock Night/winter tick (`livestock-tick.ts:1357-1384`) | herd `feedReserveKg`, inventory hay/silage lots | `coverDays` in status/observation | consumed stored lot's book value expensed | `src/farmbench/engine/livestock-nutrition.ts#topUpWinterReserve:1046`, `#dailyForageAllowanceKgPerHead:67` | `source-verified` |
 
-No findings at this stage.
+## Complete trace
+
+**Lab timing authority (self-contained).** `testForageLot` charges 4,500 c (`FORAGE_TEST_COST_CENTS`) and stamps `resultDay = clock.yearIndex*365 + clock.day + FORAGE_TEST_TURNAROUND_DAYS` with `FORAGE_TEST_TURNAROUND_DAYS = 3` (`forage.ts:1442-1443`; `forage-constants.ts:4`). `advanceForageNight` resolves an unresolved test only when `ordinal ≥ resultDay` (`forage.ts:907-914`), using `uniform(seed, 'forage', clock.day, 'test:'+id, 0)` so the RFV is state- and seed-derived, never caller-supplied. The same constant is published to the agent as `labTurnaroundDays` (`registry-work-order-forage.ts:359`). **This path does not depend on a mail `lab_report` route** — verification of the delayed result is complete from these two symbols alone. Resolved RFV propagates to the ordinary inventory lot (`testedRfv`, revalued `valueCents`, `forage.ts:920-938`), and `sell_forage` reads exactly that field (`markets.ts:802`).
+
+**Budget closure.** `setForageBudget` floors and bounds head-days and rejects non-finite/unsafe values (`forage.ts:1479-1495`). `forageBudgetClosure` budgets only herds whose winter ration has hay/silage (`dailyWinterStoredForageRationKgPerHead`, `livestock-nutrition.ts:46-60`), counts all `hay`/`silage` kg inventory (not just provenance lots), computes `coverHeadDays` and a commodity-specific shortfall, and prices it at `NOMINAL_FEED_VALUE_CENTS_PER_KG`. `applyForageBudgetClosure` buys the deficit **once per crop-year** through a `FORAGE-EMERGENCY-FEED-<year>` notice key, posting a balanced `inventory`/`cash` entry and minting ordinary hay/silage rows (`forage.ts:692-770`). With no eligible herd, closure is neutral and the agent is told "no livestock winter hay or silage demand" (`forage.ts:1627-1639`).
+
+**Home-herd use.** `topUpWinterReserve` in the livestock winter tick draws hay/silage from inventory to fill the herd's feed reserve (`livestock-tick.ts:1373-1384`; `livestock-nutrition.ts:1046`), so the baled lot's book value is expensed as feed rather than living in a parallel ledger. `forageCoverDays` is a separate provenance-based read (only `availableForageKg` from forage lots) at `dailyForageAllowanceKgPerHead` per head; for non-ruminant species that allowance is a display-only 0.1 kg/head (`livestock-nutrition.ts:39-40,67-71`), so cover days can overstate home-grown cover for a herd with no hay ration. The documentation already labels these as two views (`lat.md/crops.md:193`), so this is a disclosure nuance rather than a double-count.
+
+**Alert friction.** `forageAlerts` emits `forage:ready:*`, `forage:rain:*`, `forage:combustion:*` and `forage:cover` with only `id/kind/message/severity` (`forage.ts:1682-1736`). The observation alert fan-in derives `enablingTool` only from an existing field, the sales-alert map (no `forage:` case) or a `/call (\w+)/` regex in the message; the combustion message says "inspect with manage_forage", which the regex does not match. Result: these forage alerts reach the agent with no `enablingTool` (F23-12). There is also no pending-expiry/aging alert for hay lots analogous to `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7` for value-added batches (F23-18).
+
+## Regression scenarios
+
+- **Positive:** order a test on a baled lot; assert `resultDay = orderedOrdinal + 3`, no `testedRfv` before that day, and a seeded RFV plus revalued inventory `valueCents`/`testedRfv` on it; `sell_forage` then reads that RFV.
+- **Negative:** a second test while 24 are pending → `RECORD_CAP_EXCEEDED`; cash below 4,500 → `INSUFFICIENT_FUNDS`; a budget with no eligible herd → zero emergency feed and the "no livestock winter hay or silage demand" basis; every `forage:` alert must (after the fix) carry a registered `enablingTool`.

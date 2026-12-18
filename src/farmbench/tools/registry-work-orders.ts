@@ -380,6 +380,443 @@ const PUBLISHED_WORK_SPEED_KMH = 6;
 const LEGACY_IMPLEMENT_WIDTH_BAND_M = [0.5, 30] as const;
 const LEGACY_WORK_SPEED_BAND_KMH = [1, 20] as const;
 
+/**
+ * Inventory already promised to other open work orders of one effect shape.
+ * Purpose: fertilizer, lime and spray bookings share one reservation ledger so
+ * two open orders cannot pass on the same stock. Owner: work-order registry;
+ * Sync: completed, cancelled and failed orders release their reservation.
+ */
+export function reservedInventoryQuantity(
+  state: FarmState,
+  rateFor: (effect: WorkOrderEffectData) => number | null,
+): number {
+  return state.workOrders.reduce((total, order) => {
+    if (
+      order.status === 'complete' ||
+      order.status === 'cancelled' ||
+      order.status === 'failed'
+    ) {
+      return total;
+    }
+    const effect = order.effectData;
+    if (effect === undefined) return total;
+    const rate = rateFor(effect);
+    if (rate === null || !Number.isFinite(rate) || rate <= 0) return total;
+    return total + order.acres * rate;
+  }, 0);
+}
+
+type StepResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly result: ToolInvocationResult };
+
+function planTillEffect(
+  state: FarmState,
+  input: Record<string, unknown>,
+  trafficOverride: boolean,
+): StepResult<WorkOrderEffectData | undefined> {
+  const depthRaw =
+    input['depthCm'] ?? input['depth_cm'] ?? input['workingDepthCm'];
+  const passesRaw =
+    input['passes'] ?? input['passCount'] ?? input['pass_count'];
+  if (depthRaw === undefined && passesRaw === undefined) {
+    return { ok: true, value: undefined };
+  }
+  const depthCm =
+    typeof depthRaw === 'number' && Number.isFinite(depthRaw) ? depthRaw : 10;
+  const passes =
+    typeof passesRaw === 'number' && Number.isFinite(passesRaw) ? passesRaw : 1;
+  if (!(depthCm > 0 && depthCm <= 20)) {
+    return {
+      ok: false,
+      result: {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { field: 'depthCm', depthCm },
+      },
+    };
+  }
+  if (!(Number.isInteger(passes) && passes >= 1 && passes <= 3)) {
+    return {
+      ok: false,
+      result: {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { field: 'passes', passes },
+      },
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      kind: 'till_soil',
+      depthCm,
+      passes,
+      ...(trafficOverride ? { trafficOverride: true as const } : {}),
+    },
+  };
+}
+
+function firstFiniteNumberArg(
+  input: Record<string, unknown>,
+  ...keys: string[]
+): number | undefined {
+  for (const key of keys) {
+    const value = input[key];
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+  }
+  return undefined;
+}
+
+function planDeepTillEffect(
+  state: FarmState,
+  input: Record<string, unknown>,
+  trafficOverride: boolean,
+): StepResult<WorkOrderEffectData | undefined> {
+  const deepDepthMm = firstFiniteNumberArg(
+    input,
+    'deepDepthMm',
+    'deep_depth_mm',
+  );
+  const deepDepthIn = firstFiniteNumberArg(
+    input,
+    'deepDepthIn',
+    'deep_depth_in',
+  );
+  const deepDepthCm = firstFiniteNumberArg(
+    input,
+    'deepDepthCm',
+    'deep_depth_cm',
+  );
+  const spacingCm = firstFiniteNumberArg(
+    input,
+    'shankSpacingCm',
+    'shank_spacing_cm',
+    'spacingCm',
+    'spacing_cm',
+  );
+  if (
+    deepDepthCm !== undefined ||
+    spacingCm !== undefined ||
+    deepDepthMm !== undefined ||
+    deepDepthIn !== undefined
+  ) {
+    const workingDepthCm =
+      deepDepthCm ??
+      (deepDepthMm === undefined ? undefined : deepDepthMm / 10) ??
+      (deepDepthIn === undefined ? undefined : deepDepthIn * 2.54) ??
+      TILL_SETTINGS_DEFAULTS.workingDepthCm;
+    const shankSpacingCm = spacingCm ?? TILL_SETTINGS_DEFAULTS.shankSpacingCm;
+    const bounds = MACHINE_PHYSICS_BOUNDS;
+    if (
+      workingDepthCm < bounds.minTillDepthCm ||
+      workingDepthCm > bounds.maxTillDepthCm ||
+      shankSpacingCm < bounds.minShankSpacingCm ||
+      shankSpacingCm > bounds.maxShankSpacingCm
+    ) {
+      return {
+        ok: false,
+        result: {
+          state,
+          code: 'INVALID_TILL_SETTINGS',
+          data: {
+            workingDepthCm,
+            shankSpacingCm,
+            bounds: {
+              minDepthCm: bounds.minTillDepthCm,
+              maxDepthCm: bounds.maxTillDepthCm,
+              minSpacingCm: bounds.minShankSpacingCm,
+              maxSpacingCm: bounds.maxShankSpacingCm,
+            },
+          },
+        },
+      };
+    }
+    return {
+      ok: true,
+      value: {
+        kind: 'deep_till',
+        workingDepthCm,
+        shankSpacingCm,
+        passes: TILL_SETTINGS_DEFAULTS.passes,
+        ...(trafficOverride ? { trafficOverride: true as const } : {}),
+      },
+    };
+  }
+  return { ok: true, value: undefined };
+}
+
+type CapacityMachineRow = NonNullable<
+  CapacityCatalog['equipment']
+>['machines'][number];
+
+function boundedNumber(
+  value: number,
+  band: readonly [number, number],
+  fallback: number,
+): number {
+  return Number.isFinite(value)
+    ? Math.min(band[1], Math.max(band[0], value))
+    : fallback;
+}
+
+interface OperationCapacityPlan {
+  readonly plan: ReturnType<typeof planForZoneRequest>['plan'];
+  readonly cellM: ReturnType<typeof planForZoneRequest>['cellM'];
+  readonly capacityRow: CapacityMachineRow | undefined;
+  readonly requestedWidth: number;
+  readonly requestedWidthRaw: number;
+  readonly requestedSpeed: number;
+  readonly requestedSpeedRaw: number;
+}
+
+function planOperationCapacity(
+  state: FarmState,
+  operation: string,
+  input: Record<string, unknown>,
+  field: FarmState['fields'][number],
+  effectData: WorkOrderEffectData | undefined,
+  zoneRequest: ReturnType<typeof acresForZoneCreate>,
+  capacityCatalog?: CapacityCatalog,
+): OperationCapacityPlan {
+  const catalogRows = capacityCatalog?.equipment?.machines;
+  const attachmentArg = stringArgAny(
+    input,
+    'attachmentId',
+    'attachment_id',
+    'implementId',
+    'implement_id',
+  );
+  const machineArg = stringArgAny(input, 'machineId', 'machine_id');
+  const ownedAttachment =
+    attachmentArg.length > 0
+      ? state.machinery.machines.find(
+          (candidate) =>
+            candidate.machineId === attachmentArg ||
+            candidate.equipmentId === attachmentArg,
+        )
+      : undefined;
+  const ownedMachine =
+    machineArg.length > 0
+      ? state.machinery.machines.find(
+          (candidate) => candidate.machineId === machineArg,
+        )
+      : undefined;
+  const sprayerId =
+    effectData?.kind === 'spray_field'
+      ? effectData.sprayerMachineId
+      : undefined;
+  const ownedSprayer = sprayerId
+    ? state.machinery.machines.find(
+        (candidate) =>
+          candidate.machineId === sprayerId ||
+          candidate.equipmentId === sprayerId,
+      )
+    : undefined;
+  const implementIds = [
+    ownedSprayer?.equipmentId,
+    sprayerId,
+    ownedAttachment?.equipmentId,
+    attachmentArg,
+    ownedMachine?.attachmentId,
+    ownedMachine?.configure?.attachmentId,
+    ownedMachine?.equipmentId,
+  ].filter((id): id is string => typeof id === 'string' && id.length > 0);
+  const implementRow = catalogRows
+    ?.map((row) => (implementIds.includes(row.id) ? row : undefined))
+    .find(
+      (row) =>
+        row !== undefined &&
+        ((typeof row.acres_per_hour === 'number' &&
+          Number.isFinite(row.acres_per_hour) &&
+          row.acres_per_hour > 0) ||
+          (typeof row.working_width_m === 'number' &&
+            Number.isFinite(row.working_width_m) &&
+            row.working_width_m > 0)),
+    );
+  const requestedWidthRaw = numberArg(input, 'implementWidthM', 6);
+  const requestedSpeedRaw = numberArg(input, 'speedKmh', 6);
+  const requestedWidth = boundedNumber(
+    requestedWidthRaw,
+    LEGACY_IMPLEMENT_WIDTH_BAND_M,
+    6,
+  );
+  const requestedSpeed = boundedNumber(
+    requestedSpeedRaw,
+    LEGACY_WORK_SPEED_BAND_KMH,
+    6,
+  );
+  const headerEquipmentId =
+    operation === 'harvest'
+      ? stringArgAny(input, 'headerId', 'header_id', 'header') ||
+        ownedMachine?.headerId ||
+        ownedMachine?.configure?.headerId ||
+        (effectData?.kind === 'harvest_crop' ? effectData.headerId : undefined)
+      : undefined;
+  const headerRow =
+    headerEquipmentId === undefined
+      ? undefined
+      : catalogRows?.find(
+          (row) =>
+            row.id === headerEquipmentId &&
+            (row.kind === 'header' ||
+              (typeof row.working_width_m === 'number' &&
+                row.working_width_m > 0)),
+        );
+  const capacityRow = headerRow ?? implementRow;
+  const implement = {
+    implementWidthM:
+      typeof capacityRow?.working_width_m === 'number' &&
+      Number.isFinite(capacityRow.working_width_m) &&
+      capacityRow.working_width_m > 0
+        ? capacityRow.working_width_m
+        : requestedWidth,
+    speedKmh:
+      headerRow !== undefined
+        ? typeof headerRow.working_speed_kph === 'number' &&
+          Number.isFinite(headerRow.working_speed_kph) &&
+          headerRow.working_speed_kph > 0
+          ? headerRow.working_speed_kph
+          : COMBINE_SETTING_WINDOWS.maxGroundSpeedKph
+        : typeof implementRow?.working_speed_kph === 'number' &&
+            Number.isFinite(implementRow.working_speed_kph) &&
+            implementRow.working_speed_kph > 0
+          ? implementRow.working_speed_kph
+          : implementRow === undefined
+            ? requestedSpeed
+            : PUBLISHED_WORK_SPEED_KMH,
+    baseEfficiency: 0.8,
+  };
+  const planned = planForZoneRequest(
+    { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+    zoneRequest,
+    implement,
+    input,
+  );
+  const catalogAcresPerHour =
+    headerRow === undefined ? implementRow?.acres_per_hour : undefined;
+  const publishedRate =
+    typeof catalogAcresPerHour === 'number' &&
+    Number.isFinite(catalogAcresPerHour) &&
+    catalogAcresPerHour > 0
+      ? catalogAcresPerHour
+      : undefined;
+  const plan =
+    publishedRate === undefined
+      ? planned.plan
+      : { ...planned.plan, areaRateAcH: publishedRate };
+  return {
+    plan,
+    cellM: planned.cellM,
+    capacityRow,
+    requestedWidth,
+    requestedWidthRaw,
+    requestedSpeed,
+    requestedSpeedRaw,
+  };
+}
+
+interface OperationSeams {
+  readonly configuredAttachmentId?: string;
+  readonly configuredHeaderId?: string;
+  readonly reiAcknowledgedBy?: string;
+  readonly resolvedWeedTool?: 'hoe' | 'weeder';
+}
+
+function resolveOperationSeams(
+  state: FarmState,
+  operation: string,
+  input: Record<string, unknown>,
+  effectData: WorkOrderEffectData | undefined,
+): StepResult<OperationSeams> {
+  let configuredAttachmentId: string | undefined;
+  let resolvedWeedTool: 'hoe' | 'weeder' | undefined;
+  let configuredHeaderId: string | undefined;
+  let reiAcknowledgedBy: string | undefined;
+  if (operation === 'weed') {
+    const rawTool = stringArgAny(input, 'tool', 'implementId', 'implement_id');
+    if (rawTool.length > 0) {
+      const ownedMachine = state.machinery.machines.find(
+        (candidate) =>
+          candidate.machineId === rawTool || candidate.equipmentId === rawTool,
+      );
+      const requestedTool = rawTool.toLowerCase();
+      const requestedKind =
+        requestedTool === 'hoe' || requestedTool === 'row_hoe'
+          ? 'hoe'
+          : requestedTool === 'weeder' || requestedTool === 'mechanical_weeder'
+            ? 'weeder'
+            : undefined;
+      const matchingImplement =
+        ownedMachine ??
+        (requestedKind === undefined
+          ? undefined
+          : state.machinery.machines.find((candidate) => {
+              const equipmentId = candidate.equipmentId?.toLowerCase() ?? '';
+              return requestedKind === 'hoe'
+                ? equipmentId.includes('hoe') && !equipmentId.includes('weeder')
+                : equipmentId.includes('weeder');
+            }));
+      if (matchingImplement === undefined) {
+        return {
+          ok: false,
+          result: {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              tool: rawTool,
+              ownedImplements: [
+                ...new Set(
+                  state.machinery.machines
+                    .map((candidate) => candidate.equipmentId)
+                    .filter((id): id is string => id !== undefined),
+                ),
+              ],
+              enablingTool: 'get_machinery_status',
+            },
+          },
+        };
+      }
+      configuredAttachmentId =
+        ownedMachine === undefined
+          ? (matchingImplement.equipmentId ?? matchingImplement.machineId)
+          : rawTool;
+      const equipmentId = matchingImplement.equipmentId?.toLowerCase() ?? '';
+      resolvedWeedTool =
+        equipmentId.includes('hoe') && !equipmentId.includes('weeder')
+          ? 'hoe'
+          : 'weeder';
+    }
+  }
+  if (operation === 'harvest') {
+    const rawHeader = stringArgAny(input, 'headerId', 'header_id', 'header');
+    if (rawHeader.length > 0) configuredHeaderId = rawHeader;
+    if (
+      effectData?.kind === 'harvest_crop' &&
+      effectData.headerId !== undefined
+    ) {
+      configuredHeaderId = effectData.headerId;
+    }
+  }
+  const rawReiAck = stringArgAny(
+    input,
+    'reiAcknowledgedBy',
+    'rei_acknowledged_by',
+  );
+  if (rawReiAck.length > 0) reiAcknowledgedBy = rawReiAck;
+  return {
+    ok: true,
+    value: {
+      ...(configuredAttachmentId === undefined
+        ? {}
+        : { configuredAttachmentId }),
+      ...(configuredHeaderId === undefined ? {} : { configuredHeaderId }),
+      ...(reiAcknowledgedBy === undefined ? {} : { reiAcknowledgedBy }),
+      ...(resolvedWeedTool === undefined ? {} : { resolvedWeedTool }),
+    },
+  };
+}
+
 // @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
 /** Initializes operation work order from the supplied inputs, applying required defaults. */
 export function createOperationWorkOrder(
@@ -543,40 +980,9 @@ export function createOperationWorkOrder(
   // appended so no agent can claim a seedbed the engine will not settle.
   let tillEffect: WorkOrderEffectData | undefined;
   if (operation === 'till') {
-    const depthRaw =
-      input['depthCm'] ?? input['depth_cm'] ?? input['workingDepthCm'];
-    const passesRaw =
-      input['passes'] ?? input['passCount'] ?? input['pass_count'];
-    if (depthRaw !== undefined || passesRaw !== undefined) {
-      const depthCm =
-        typeof depthRaw === 'number' && Number.isFinite(depthRaw)
-          ? depthRaw
-          : 10;
-      const passes =
-        typeof passesRaw === 'number' && Number.isFinite(passesRaw)
-          ? passesRaw
-          : 1;
-      if (!(depthCm > 0 && depthCm <= 20)) {
-        return {
-          state,
-          code: 'VALIDATION_ERROR',
-          data: { field: 'depthCm', depthCm },
-        };
-      }
-      if (!(Number.isInteger(passes) && passes >= 1 && passes <= 3)) {
-        return {
-          state,
-          code: 'VALIDATION_ERROR',
-          data: { field: 'passes', passes },
-        };
-      }
-      tillEffect = {
-        kind: 'till_soil',
-        depthCm,
-        passes,
-        ...(trafficOverride ? { trafficOverride: true as const } : {}),
-      };
-    }
+    const tillPlan = planTillEffect(state, input, trafficOverride);
+    if (!tillPlan.ok) return tillPlan.result;
+    tillEffect = tillPlan.value;
   }
   const adviceCurrent = {
     yearIndex: state.clock.yearIndex,
@@ -794,279 +1200,38 @@ export function createOperationWorkOrder(
   // Orders without deep arguments keep their prior (undifferentiated) relief.
   let deepTillEffect: WorkOrderEffectData | undefined;
   if (operation === 'till' && effectData === undefined) {
-    const deepNumericArg = (...keys: string[]): number | undefined => {
-      for (const key of keys) {
-        const value = input[key];
-        if (typeof value === 'number' && Number.isFinite(value)) return value;
-      }
-      return undefined;
-    };
-    const deepDepthMm = deepNumericArg('deepDepthMm', 'deep_depth_mm');
-    const deepDepthIn = deepNumericArg('deepDepthIn', 'deep_depth_in');
-    const deepDepthCm = deepNumericArg('deepDepthCm', 'deep_depth_cm');
-    const spacingCm = deepNumericArg(
-      'shankSpacingCm',
-      'shank_spacing_cm',
-      'spacingCm',
-      'spacing_cm',
-    );
-    if (
-      deepDepthCm !== undefined ||
-      spacingCm !== undefined ||
-      deepDepthMm !== undefined ||
-      deepDepthIn !== undefined
-    ) {
-      const workingDepthCm =
-        deepDepthCm ??
-        (deepDepthMm === undefined ? undefined : deepDepthMm / 10) ??
-        (deepDepthIn === undefined ? undefined : deepDepthIn * 2.54) ??
-        TILL_SETTINGS_DEFAULTS.workingDepthCm;
-      const shankSpacingCm = spacingCm ?? TILL_SETTINGS_DEFAULTS.shankSpacingCm;
-      const bounds = MACHINE_PHYSICS_BOUNDS;
-      if (
-        workingDepthCm < bounds.minTillDepthCm ||
-        workingDepthCm > bounds.maxTillDepthCm ||
-        shankSpacingCm < bounds.minShankSpacingCm ||
-        shankSpacingCm > bounds.maxShankSpacingCm
-      ) {
-        return {
-          state,
-          code: 'INVALID_TILL_SETTINGS',
-          data: {
-            workingDepthCm,
-            shankSpacingCm,
-            bounds: {
-              minDepthCm: bounds.minTillDepthCm,
-              maxDepthCm: bounds.maxTillDepthCm,
-              minSpacingCm: bounds.minShankSpacingCm,
-              maxSpacingCm: bounds.maxShankSpacingCm,
-            },
-          },
-        };
-      }
-      deepTillEffect = {
-        kind: 'deep_till',
-        workingDepthCm,
-        shankSpacingCm,
-        passes: TILL_SETTINGS_DEFAULTS.passes,
-        ...(trafficOverride ? { trafficOverride: true as const } : {}),
-      };
-    }
+    const deepTillPlan = planDeepTillEffect(state, input, trafficOverride);
+    if (!deepTillPlan.ok) return deepTillPlan.result;
+    deepTillEffect = deepTillPlan.value;
   }
   // Published catalog capacity is authoritative: a bound implement's width,
   // speed and acres/hour govern the order instead of caller geometry. Legacy
   // callers with no catalog keep the 6 m / 6 kph / 0.8 default plan byte-for-byte.
-  const catalogRows = capacityCatalog?.equipment?.machines;
-  const attachmentArg = stringArgAny(
-    input,
-    'attachmentId',
-    'attachment_id',
-    'implementId',
-    'implement_id',
-  );
-  const machineArg = stringArgAny(input, 'machineId', 'machine_id');
-  const ownedAttachment =
-    attachmentArg.length > 0
-      ? state.machinery.machines.find(
-          (candidate) =>
-            candidate.machineId === attachmentArg ||
-            candidate.equipmentId === attachmentArg,
-        )
-      : undefined;
-  const ownedMachine =
-    machineArg.length > 0
-      ? state.machinery.machines.find(
-          (candidate) => candidate.machineId === machineArg,
-        )
-      : undefined;
-  const sprayerId =
-    effectData?.kind === 'spray_field'
-      ? effectData.sprayerMachineId
-      : undefined;
-  const ownedSprayer = sprayerId
-    ? state.machinery.machines.find(
-        (candidate) =>
-          candidate.machineId === sprayerId ||
-          candidate.equipmentId === sprayerId,
-      )
-    : undefined;
-  const implementIds = [
-    ownedSprayer?.equipmentId,
-    sprayerId,
-    ownedAttachment?.equipmentId,
-    attachmentArg,
-    ownedMachine?.attachmentId,
-    ownedMachine?.configure?.attachmentId,
-    ownedMachine?.equipmentId,
-  ].filter((id): id is string => typeof id === 'string' && id.length > 0);
-  const implementRow = catalogRows
-    ?.map((row) => (implementIds.includes(row.id) ? row : undefined))
-    .find(
-      (row) =>
-        row !== undefined &&
-        ((typeof row.acres_per_hour === 'number' &&
-          Number.isFinite(row.acres_per_hour) &&
-          row.acres_per_hour > 0) ||
-          (typeof row.working_width_m === 'number' &&
-            Number.isFinite(row.working_width_m) &&
-            row.working_width_m > 0)),
-    );
-  const requestedWidthRaw = numberArg(input, 'implementWidthM', 6);
-  const requestedSpeedRaw = numberArg(input, 'speedKmh', 6);
-  const bounded = (
-    value: number,
-    band: readonly [number, number],
-    fallback: number,
-  ): number =>
-    Number.isFinite(value)
-      ? Math.min(band[1], Math.max(band[0], value))
-      : fallback;
-  const requestedWidth = bounded(
+  const {
+    plan,
+    cellM,
+    capacityRow,
+    requestedWidth,
     requestedWidthRaw,
-    LEGACY_IMPLEMENT_WIDTH_BAND_M,
-    6,
-  );
-  const requestedSpeed = bounded(
+    requestedSpeed,
     requestedSpeedRaw,
-    LEGACY_WORK_SPEED_BAND_KMH,
-    6,
-  );
-  // A mounted header is the harvest implement: its published 6.1 m width and
-  // the combine's 8 kph ceiling set capacity, never a caller's geometry. The
-  // combine row's generic acres/hour is a bare-machine figure, so it must not
-  // overwrite a header-derived plan.
-  const headerEquipmentId =
-    operation === 'harvest'
-      ? stringArgAny(input, 'headerId', 'header_id', 'header') ||
-        ownedMachine?.headerId ||
-        ownedMachine?.configure?.headerId ||
-        (effectData?.kind === 'harvest_crop' ? effectData.headerId : undefined)
-      : undefined;
-  const headerRow =
-    headerEquipmentId === undefined
-      ? undefined
-      : catalogRows?.find(
-          (row) =>
-            row.id === headerEquipmentId &&
-            (row.kind === 'header' ||
-              (typeof row.working_width_m === 'number' &&
-                row.working_width_m > 0)),
-        );
-  const capacityRow = headerRow ?? implementRow;
-  const implement = {
-    implementWidthM:
-      typeof capacityRow?.working_width_m === 'number' &&
-      Number.isFinite(capacityRow.working_width_m) &&
-      capacityRow.working_width_m > 0
-        ? capacityRow.working_width_m
-        : requestedWidth,
-    speedKmh:
-      headerRow !== undefined
-        ? typeof headerRow.working_speed_kph === 'number' &&
-          Number.isFinite(headerRow.working_speed_kph) &&
-          headerRow.working_speed_kph > 0
-          ? headerRow.working_speed_kph
-          : COMBINE_SETTING_WINDOWS.maxGroundSpeedKph
-        : typeof implementRow?.working_speed_kph === 'number' &&
-            Number.isFinite(implementRow.working_speed_kph) &&
-            implementRow.working_speed_kph > 0
-          ? implementRow.working_speed_kph
-          : implementRow === undefined
-            ? requestedSpeed
-            : PUBLISHED_WORK_SPEED_KMH,
-    baseEfficiency: 0.8,
-  };
-  const planned = planForZoneRequest(
-    { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+  } = planOperationCapacity(
+    state,
+    operation,
+    input,
+    field,
+    effectData,
     zoneRequest,
-    implement,
-    input,
+    capacityCatalog,
   );
-  const catalogAcresPerHour =
-    headerRow === undefined ? implementRow?.acres_per_hour : undefined;
-  const publishedRate =
-    typeof catalogAcresPerHour === 'number' &&
-    Number.isFinite(catalogAcresPerHour) &&
-    catalogAcresPerHour > 0
-      ? catalogAcresPerHour
-      : undefined;
-  const plan =
-    publishedRate === undefined
-      ? planned.plan
-      : { ...planned.plan, areaRateAcH: publishedRate };
-  const cellM = planned.cellM;
-  let configuredAttachmentId: string | undefined;
-  let resolvedWeedTool: 'hoe' | 'weeder' | undefined;
-  let configuredHeaderId: string | undefined;
-  let reiAcknowledgedBy: string | undefined;
-  if (operation === 'weed') {
-    const rawTool = stringArgAny(input, 'tool', 'implementId', 'implement_id');
-    if (rawTool.length > 0) {
-      const ownedMachine = state.machinery.machines.find(
-        (candidate) =>
-          candidate.machineId === rawTool || candidate.equipmentId === rawTool,
-      );
-      const requestedTool = rawTool.toLowerCase();
-      const requestedKind =
-        requestedTool === 'hoe' || requestedTool === 'row_hoe'
-          ? 'hoe'
-          : requestedTool === 'weeder' || requestedTool === 'mechanical_weeder'
-            ? 'weeder'
-            : undefined;
-      const matchingImplement =
-        ownedMachine ??
-        (requestedKind === undefined
-          ? undefined
-          : state.machinery.machines.find((candidate) => {
-              const equipmentId = candidate.equipmentId?.toLowerCase() ?? '';
-              return requestedKind === 'hoe'
-                ? equipmentId.includes('hoe') && !equipmentId.includes('weeder')
-                : equipmentId.includes('weeder');
-            }));
-      if (matchingImplement === undefined) {
-        return {
-          state,
-          code: 'VALIDATION_ERROR',
-          data: {
-            tool: rawTool,
-            ownedImplements: [
-              ...new Set(
-                state.machinery.machines
-                  .map((candidate) => candidate.equipmentId)
-                  .filter((id): id is string => id !== undefined),
-              ),
-            ],
-            enablingTool: 'get_machinery_status',
-          },
-        };
-      }
-      configuredAttachmentId =
-        ownedMachine === undefined
-          ? (matchingImplement.equipmentId ?? matchingImplement.machineId)
-          : rawTool;
-      const equipmentId = matchingImplement.equipmentId?.toLowerCase() ?? '';
-      resolvedWeedTool =
-        equipmentId.includes('hoe') && !equipmentId.includes('weeder')
-          ? 'hoe'
-          : 'weeder';
-    }
-  }
-  if (operation === 'harvest') {
-    const rawHeader = stringArgAny(input, 'headerId', 'header_id', 'header');
-    if (rawHeader.length > 0) configuredHeaderId = rawHeader;
-    if (
-      effectData?.kind === 'harvest_crop' &&
-      effectData.headerId !== undefined
-    ) {
-      configuredHeaderId = effectData.headerId;
-    }
-  }
-  const rawReiAck = stringArgAny(
-    input,
-    'reiAcknowledgedBy',
-    'rei_acknowledged_by',
-  );
-  if (rawReiAck.length > 0) reiAcknowledgedBy = rawReiAck;
+  const seams = resolveOperationSeams(state, operation, input, effectData);
+  if (!seams.ok) return seams.result;
+  const {
+    configuredAttachmentId,
+    resolvedWeedTool,
+    configuredHeaderId,
+    reiAcknowledgedBy,
+  } = seams.value;
   // Instruction audit trail (10 B10.1/B10.5): an explicit instruction wording
   // is scored and linked to the order so vague orders are traceable to
   // outcomes without parsing free text. Absent wording leaves legacy flows
@@ -1174,6 +1339,9 @@ export function createOperationWorkOrder(
     data: {
       ...withSeams,
       ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+      ...(zoneRequest.ignoredArgs === undefined
+        ? {}
+        : { ignoredZoneAcres: zoneRequest.ignoredArgs }),
       ...(resolvedWeedTool === undefined
         ? {}
         : { resolvedTool: resolvedWeedTool }),
@@ -1600,18 +1768,11 @@ export function createFertilizerWorkOrder(
     };
   }
 
-  const reservedQuantityLb = state.workOrders.reduce((total, order) => {
-    if (
-      order.status === 'complete' ||
-      order.status === 'cancelled' ||
-      order.status === 'failed' ||
-      order.effectData?.kind !== 'fertilize_soil' ||
-      order.effectData.productId !== productId
-    ) {
-      return total;
-    }
-    return total + order.acres * order.effectData.rateLbPerAcre;
-  }, 0);
+  const reservedQuantityLb = reservedInventoryQuantity(state, (effect) =>
+    effect.kind === 'fertilize_soil' && effect.productId === productId
+      ? effect.rateLbPerAcre
+      : null,
+  );
   const availableQuantityLb = state.inventory
     .filter((lot) => lot.productId === productId && lot.unit === 'lb')
     .reduce((total, lot) => total + lot.quantity, 0);
@@ -1996,15 +2157,21 @@ export function createSprayWorkOrder(
     (total, lot) => total + lot.quantity,
     0,
   );
-  if (requestedL > availableL + 1e-9) {
+  const reservedL = reservedInventoryQuantity(state, (effect) =>
+    effect.kind === 'spray_field' && effect.productId === productId
+      ? effect.rateLPerAcre
+      : null,
+  );
+  if (requestedL + reservedL > availableL + 1e-9) {
     return {
       state,
       code: 'QUEUED',
       data: {
         productId,
         requestedL,
+        reservedL,
         availableL,
-        missingL: Math.round((requestedL - availableL) * 100) / 100,
+        missingL: Math.round((requestedL + reservedL - availableL) * 100) / 100,
         reason: 'INSUFFICIENT_INVENTORY',
         workOrderStatus: 'queued',
         enablingTool: 'order_input',
@@ -2151,6 +2318,9 @@ export function createSprayWorkOrder(
     ...booked,
     data: {
       ...asRecord(booked.data),
+      ...(sprayZones.ignoredArgs === undefined
+        ? {}
+        : { ignoredZoneAcres: sprayZones.ignoredArgs }),
       ...(warnings.length > 0 ? { warnings } : {}),
       standingMultiplier: pricedSprayStandingMultiplier(state),
       pollinatorNoticeActive: pollinatorNoticeActive(

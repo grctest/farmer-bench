@@ -1,42 +1,31 @@
-# Path 4 - Band derivation
+# Error-band derivation
 
-Claim under test: `adviceObservation` must derive the band from published
-parameters, not the hidden draw (`lat.md/providers.md#Fidelity and
-perturbation`).
+Design: `lat.md/information-programs.md#Advice and rumours` - the band comes from
+published parameters and the reported value, never the realized noise draw, so
+`value ± errorBand` cannot algebraically recover hidden truth.
 
-## Source evidence (source-verified)
+## Source evidence
 
-`src/farmbench/engine/info-network.ts#adviceObservation`:
+- `src/farmbench/engine/info-network.ts#adviceObservation` (`info-network.ts:429-468`):
+  - `value = truth * (1 + bias) + noise * (1 - accuracy) * |truth|`, rounded to 2 dp
+    (`info-network.ts:442-446`);
+  - `fidelity = clamp(fidelityMultiplier, 0.15, 1)` (`info-network.ts:449-452`);
+  - `bound = (|bias| + (1 - accuracy)) * max(1, |rounded|) * 1.5 * fidelity`
+    (`info-network.ts:453-457`);
+  - `errorBand = ceil(bound * 4) / 4` (`info-network.ts:458`).
+- The `noise` argument appears only in `value`; it is not referenced by `bound`.
+  `AdviceObservation` (`info-network.ts:409-422`) publishes `sourceId`, `kind`, `value`,
+  `errorBand`, `accuracy`, `bias`, `conflictOfInterest` - no truth and no noise.
 
-- `value = truth * (1 + bias) + noise * (1 - accuracy) * |truth or 1|`, rounded to
-  2 decimals.
-- `fidelity = clamp(fidelityMultiplier, 0.15, 1)`.
-- `bound = (|bias| + (1 - accuracy)) * max(1, |rounded|) * 1.5 * fidelity`.
-- `errorBand = ceil(bound * 4) / 4` (0.25-unit buckets).
+## Observed behaviour
 
-The band reads only `accuracy`, `bias`, `fidelity` and the **rounded reported
-value**. It never reads `noise` or `truth` after `value` is computed, so the
-realized draw cannot be inverted from the band. The `1.5` slack plus the
-`max(1, |value|)` scale keep the band above the worst-case noise contribution
-(`(1 - accuracy) * |truth|`).
+- Runtime: market analyst price read published `value 454.54`, `errorBand 170.5`,
+  `accuracy 0.6`, `bias 0.1`. Recomputing the bound from the published parameters
+  (`(0.1+0.4) * 454.54 * 1.5 * 0.5 = 170.45`, rounded up to 170.5) matches exactly.
+- Two different noise draws with the same truth and fidelity give the same band; only
+  `value` moves (source-verified by the formula, and the band is invariant to `noise`).
 
-The public form `adviceSource`/`adviceObservation` omits any `truth` field
-(`lat.md/information-programs.md#Advice and rumours`), and `infoNetworkSnapshot`
-publishes only bounded reads.
+## Result
 
-## Observed state changes
-
-None - pure function; the persisted advice read is the only state.
-
-## Rejection codes
-
-`RangeError` for non-finite truth/noise (engine contract, not a tool code).
-
-## Score effect
-
-None directly; narrower bands improve later decisions.
-
-## Verdict
-
-PASS (source-verified). The band is a published-parameter construction, not a
-disguised residual.
+PASS. The band is published-parameter-only. One minor scale discontinuity at
+`|value| = 1` is recorded as SS-2 in `findings-and-fixes.md`.

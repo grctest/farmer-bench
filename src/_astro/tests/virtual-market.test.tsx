@@ -7,7 +7,7 @@ import type {
 } from '../src/game/desk-views.ts';
 import type { GameActionView } from '../src/game/types.ts';
 
-// @lat: [[unit-dashboard-web#Web dashboard tests#virtual-lists]]
+// @lat: [[unit-dashboard-web#Web dashboard tests#virtual-market]]
 // happy-dom has no layout, so every virtualized list passes an explicit
 // defaultHeight and the animation-frame loop is stubbed like virtual-lists.
 const { Window } = await import('happy-dom');

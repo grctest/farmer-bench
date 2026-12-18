@@ -5,6 +5,7 @@
  * second information system. Every field is optional so older snapshots remain
  * valid, and every list is capped by the helpers that write it.
  */
+import { canonicalHash } from '../core/canonical.ts';
 
 /** A crop-calendar date used by information records. */
 export interface InfoDate {
@@ -216,6 +217,13 @@ export interface InfoEconomyExtension {
   readonly adviceReads?: readonly AdviceRead[];
 }
 
+const ADVICE_SEED_TOKEN_DOMAIN = 'farmbench-advice-seed-token-v1';
+
+/** One-way, run-stable token for a seed; the seed itself is never published. */
+function adviceSeedToken(seed: string): string {
+  return canonicalHash({ domain: ADVICE_SEED_TOKEN_DOMAIN, seed });
+}
+
 /** Builds the stable id of an advice read without trusting caller input. */
 export function adviceReadId(input: {
   readonly seed: string;
@@ -223,7 +231,7 @@ export function adviceReadId(input: {
   readonly sourceId: string;
   readonly topic: string;
 }): string {
-  return `advice:${input.seed}:${input.current.yearIndex}-${input.current.day}:${input.sourceId}:${input.topic}`;
+  return `advice:${adviceSeedToken(input.seed)}:${input.current.yearIndex}-${input.current.day}:${input.sourceId}:${input.topic}`;
 }
 
 /** Retains a read, replacing the same-day read and evicting the oldest first. */

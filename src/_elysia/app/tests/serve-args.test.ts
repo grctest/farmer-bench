@@ -18,6 +18,7 @@ describe('serve argument parsing', () => {
   });
 
   test('parses flags with values', () => {
+    const token = 'x'.repeat(32);
     const options = parseServeArgs([
       '--port',
       '5000',
@@ -26,7 +27,7 @@ describe('serve argument parsing', () => {
       '--data-dir',
       '/tmp/data',
       '--token',
-      'secret',
+      token,
       '--api-only',
       '--token-ttl',
       '24',
@@ -37,11 +38,15 @@ describe('serve argument parsing', () => {
     expect(options.port).toBe(5000);
     expect(options.host).toBe('localhost');
     expect(options.dataDir).toBe('/tmp/data');
-    expect(options.token).toBe('secret');
+    expect(options.token).toBe(token);
     expect(options.apiOnly).toBe(true);
     expect(options.tokenTtlSeconds).toBe(86_400);
     expect(options.sessionIdleTimeoutSeconds).toBe(172_800);
     expect(options.secureCookies).toBe(true);
+  });
+
+  test('rejects a token shorter than the minimum', () => {
+    expect(() => parseServeArgs(['--token', 'too-short'])).toThrow();
   });
 
   test('rejects an unknown flag', () => {

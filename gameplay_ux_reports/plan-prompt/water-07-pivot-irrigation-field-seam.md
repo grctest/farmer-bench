@@ -1,150 +1,138 @@
 # Pivot, water right and field seam - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/water-07-pivot-irrigation-field-seam.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/water-07-pivot-irrigation-field-seam.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Irrigation pass wizard already stacks Machine, Water right, Field and Water service readouts with the engine's first refusal and a settled season receipt, but the three checks are prose lines rather than pass/blocked cards with values, the budget strip is not framed read-only, zone factors are tool-only, and a refused pass leaves no persistent recovery card.
+**Partially supported — the seam exists but its language is not player-facing.** `IrrigationPassWizard` renders a preview with exactly the three check rows the prompt names — `Machine`, `Water right`, `Field` — plus a fourth `Water service` row and a read-only `Water budget` strip (`src/_astro/src/components/game/irrigation-pass-wizard.tsx:326-428`), and the settled-receipt block repeats volume, kWh and cents (`:429-467`). Pivot uniformity, right renewal, expiry and curtailment are projected in `water-plan.ts` (`waterServiceView` at `:928-1030`, `rightRenewal` at `:548-620`, `rightExpiryNotice` at `:632-646`, `zoneFactors` at `:758-835`). But the check cards signal with `tone` colour (`success`/`muted`/`warning`) rather than a text `pass`/`blocked`, a block is rendered as a raw `nextRejectionCode` (`irrigation-pass-wizard.tsx:375-383`), the enabling actions (`Service`, `Renew`) are not on the check cards, and the failed-pass card is an inline `role="alert"` rather than a persistent, recoverable card with one button per blocker (`:485-495`). The "three lights turning green together" fantasy is one text-label change away, but not there yet.
 
 ## What the prompt asks for
 
-- One pass dialog that reads as the meeting of three things: the machine, the water right and the field.
-- Silent waste prevented: a broken pivot, an expired right or a saturated field blocks the pass and names the reason.
-- The field water budget as read-only truth (limit, used, last event), never editable in the dialog.
-- Zone factors applied once and shown per zone in the preview and the receipt.
-- A failed pass that stays visible with one recovery action per blocker (service, renew, wait, repair burst, replant).
-- A pass dialog with three check cards, an amount slider, a zone table, a preview block, a budget strip and a receipt stage.
-- A pivot chip on the field card, an inbox failed-pass card and a pivot-specific empty state.
-- Passes as work orders with a pivot operator; a controller whose decisions are logged and still receipted.
-- Accessibility: keyboard path, pass/blocked announced as text, real zone tables, units, reduced motion, plain language for uniformity, wilting point and zone factor.
-- An AI cockpit view of the three checks, the settlement and any refusal.
+- Show one irrigation pass as the meeting of three things: machine, water right and field.
+- Prevent silent waste: a broken pivot, expired right or saturated field blocks the pass with a reason.
+- Make the field's water budget a read-only truth: limit, used and last event, never editable here.
+- Apply zone factors once and show the per-zone result in the receipt.
+- Recover from a failed pass: the failure stays visible and the next valid action is offered.
+- Guided Farm `Irrigate` action, `Pivot` chip, failed-pass card in inbox; Manual Water tools and field budget strip; AI cockpit pass view with three checks, settlement and refusal.
+- Check cards showing pivot id/condition/uniformity, right id/source/remaining ML/expiry, field soil-water band; amount slider and zone table; preview with mm, litres, kWh, cents, field water after and binding limit.
+- Service pivot, inspect pivot, renew right, set zone factors, replant after lost stand.
+- Deal line on confirm; receipt with settled numbers, per-zone applied and a `settled` label.
+- Accessibility: check cards announce `pass`/`blocked` as text, traffic-light states carry word + icon, tabular zone tables, reduced motion, plain language, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = end to end; **partial** = a projection or form exists but the decision-critical piece is missing; **no** = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Three checks visible in one dialog | partial | partial | no | `Machine`, `Water right`, `Field` are three `PreviewPanel` lines in one list (`irrigation-pass-wizard.tsx:320-338`); status is a tone plus prose, never the word `pass` or `blocked` |
-| Machine check with pivot identity, condition, uniformity, service and inspect | partial | partial | no | Machine line is derived from action availability (`225-241`); a uniformity gauge sits in the amount step (`817-825`); service is `manage_water_ops action:pivot` (`water-operations.ts:632-696`, registry `water-operations.ts:217`) but is not offered from the check |
-| Water-right check with id, source, remaining ML, expiry and renew | partial | partial | no | `rightText` shows only ML left (`197-201`, `242-252`); the right id is the `sourceId` inside the Water service line (`335`), expiry is published (`water-plan.ts:1013`) and the Water desk shows it with `Renew` (`water-desk.tsx:913-997`) but the wizard does not |
-| Field check with soil band, saturated/wilting note and drainage | partial | partial | no | `fieldOk` is only `trafficable !== false` (`230-231`, `247-252`); `SOIL_SATURATED` and `BELOW_WILTING_POINT` appear only if the engine's 1 mm probe returns them (`water-rights.ts:689-721`; probe `observe-alerts.ts:3829-3840`) |
-| Amount slider bounded by deliverable mm with the binding limit named | partial | partial | no | Range is hard-coded 0-100 with a number input (`601-627`); the stage window is shown (`724-753`); no binding limit under the track |
-| Zone factors bounded per zone with a capped total | no | partial | no | Zone table lists acres, share and litres at mm (`629-691`) with no factor column; factors are set only by `set_variable_irrigation` (`crop-animal-expansion.ts:252-292`), bounded 0.5-1.5 for six zones (`variable-irrigation.ts:136-172`) |
-| Preview block: mm, litres, kWh, cents, field water after, binding limit | partial | partial | no | Volume, energy and cost estimates with a "needs ..." fallback (`388-417`); no field-water-after and no binding limit, only the engine gate code (`369-377`) |
-| Read-only budget strip | partial | partial | no | `Limit / Used / Last pass day` plus a gauge (`288-318`); no lock icon and no sentence saying renewal happens in the Water desk (that sentence exists at `water-desk.tsx:991-997`) |
-| Per-pass settled receipt with per-zone applied and journal link | partial | partial | no | The "Settled receipt" is season-to-date from `waterBudget.irrigation` (`423-461`; projection `observe-alerts.ts:3746-3784`), with zone soil water (`449-460`); no per-pass receipt, no per-zone applied, no journal link |
-| Failed pass keeps the blocker and offers one action per fix | partial | partial | no | Wizard alert with one enabling button (`479-511`); after closing, the generic banner offers a single `Open <tool>` (`outcome-banner.tsx:551-560`); no persistent card |
-| Replant after a lost stand | partial | partial | no | `Replant recommended` and `Replant this field` live on the stand card (`field-stand-card.tsx:463-466`, `595-606`), not on the failed pass |
-| Pivot chip on the field card | no | no | no | Field risk chips cover weed, carryover, wildlife, soil water, water stage and water gate (`crop-plan.ts:289-427`) but not pivot uniformity; chips are non-interactive spans with a title (`crop-desk.tsx:190-230`) |
-| Pivot-specific empty state | partial | partial | no | "No fields yet." (`irrigation-pass-wizard.tsx:550-552`); no "no pivot yet" state |
-| AI view of checks, settlement and refusal | no | no | partial | `irrigate_field` maps to the water domain (`decision-trace.ts:10`, `65-67`); the trace shows counts, errors and a summary only (`173-248`, `287-295`) |
-
-Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
+| Three check cards in one dialog | partial | yes | no | `Machine`, `Water right`, `Field` preview rows with tone only (`irrigation-pass-wizard.tsx:330-344`) |
+| Each card states pass/blocked as text | no | no | no | No `pass`/`blocked` words; `tone` is the carrier (`irrigation-pass-wizard.tsx:331-344`) |
+| Broken pivot blocks with named pivot | partial | partial | no | Uniformity gauge + clog risk (`water-desk.tsx:1623-1635`); refusal via raw code (`irrigation-pass-wizard.tsx:375-383`) |
+| Water right remaining ML, expiry, renewal action | partial | yes | no | `rightRenewal`/`rightExpiryNotice` projections (`water-plan.ts:548-646`); budget strip text (`irrigation-pass-wizard.tsx:294-320`) |
+| Field soil-water band, saturated/wilting note | partial | yes | no | Soil water gauge with wilting/field-capacity markers (`field-desk.tsx:1233-1250`); field check row (`irrigation-pass-wizard.tsx:341-344`) |
+| Read-only water budget strip | partial | yes | no | "Water budget" text block with last pass day (`irrigation-pass-wizard.tsx:299-320`); no lock icon |
+| Amount slider bounded by deliverable mm | partial | partial | no | Depth number input default 12 (`irrigation-pass-wizard.tsx:608-630`); no binding-limit name under track |
+| Zone factors applied once, per-zone in receipt | partial | yes | no | Zone table and per-zone soil-water list (`irrigation-pass-wizard.tsx:636-710,455-465`); `zoneFactors` at `water-plan.ts:758-835` |
+| Preview with mm, litres, kWh, cents, after | yes | yes | no | Estimate lines labelled `estimate` (`irrigation-pass-wizard.tsx:394-423`) |
+| Deal line on confirm button | no | no | no | Confirm label is "Open irrigation form" (`irrigation-pass-wizard.tsx:547`); deal line not on button |
+| Receipt with `settled` label and per-zone applied | partial | partial | no | Settled-receipt block from `irrigationSettlement` (`irrigation-pass-wizard.tsx:429-467`); no per-pass settled label |
+| Failed pass stays visible with one fix button per blocker | no | partial | no | Inline `role="alert"` with code (`irrigation-pass-wizard.tsx:485-495`); no `Service`/`Renew`/`Wait` buttons |
+| AI pass view highlighting the missed check | no | no | no | Decision trace groups tools (`decision-trace-panel.tsx:230-232`) but no pass view |
 
 ## Gaps
 
-- The three checks are text lines inside a shared preview, not cards that settle one after another. A green tone is the only "pass", and an unavailable check reads `unknown`, never `blocked` (`irrigation-pass-wizard.tsx:233-252`), so the traffic-light state is carried by colour and prose.
-- The machine check is a proxy: it asks whether any irrigation action is available, not whether this field's pivot is healthy. The pivot's condition, clog state and uniformity factor are already published in `waterService` (`water-plan.ts:939-946`, `1008-1011`) and only a raw-record regex feeds the gauge (`irrigation-pass-wizard.tsx:135`, `817-825`).
-- The water-right check hides the right's expiry even though `expiresYearIndex` is published (`water-plan.ts:1013`) and the Water desk renders it with an expiry badge (`water-desk.tsx:111-134`, `931-934`). No `Renew` is offered from the pass.
-- The field check is a trafficability boolean. Saturation and wilting point are engine gates (`water-rights.ts:689-721`) but the probe's `data` (waterMm, fieldCapacityMm, wiltingPointMm) is not projected, so a blocked card cannot quote the numbers.
-- The amount slider is bounded by a literal 100, not the pass's deliverable depth; `remainingRightMm` and `capacityMm` are returned on a successful feasibility check (`water-rights.ts:770-778`) but never published, and the well-capacity refusal already carries a `suggestedMm` (`753-767`) that the wizard discards.
-- Zone factors cannot be set or seen in the dialog. The engine settles per-zone `appliedMm`, `effectiveMm`, `factor`, acres and soil water (`variable-irrigation.ts:101-120`), but neither the settlement nor the configured factors are projected into the pass (table at `irrigation-pass-wizard.tsx:629-691`).
-- The budget strip is an unstyled readout in the preview footer; it has no lock affordance and no "renewed in the Water desk" line, and `capacityStatus` sums every ML-numbered record key it can find (`water-plan.ts:180-233`) rather than the field's own right.
-- The "Settled receipt" shows the crop-year aggregate, so a student can read last month's totals as the result of this pass. There is no per-pass receipt, no per-zone applied and no link to the journal entry.
-- A failed pass leaves no persistent card. The wizard's alert disappears with the wizard, and the outcome banner collapses the failure to one generic tool button (`outcome-banner.tsx:551-560`) that does not pre-bind the field.
-- The lost-stand path is disconnected: the replant recommendation lives on the stand card, not on the failed pass (`field-stand-card.tsx:595-606`).
-- The field card has no pivot chip and its risk chips are inert spans, so a pivot problem is only discoverable inside the Water desk.
-- The AI cockpit shows neither which check blocked a pass nor the mm, litres, kWh and cents it settled; `recentErroredDecisions` lists only the tool and error code (`decision-trace.ts:261-284`).
+- **Check cards carry colour, not words.** `PreviewPanel` lines use `tone: 'success' | 'muted' | 'warning'` (`irrigation-pass-wizard.tsx:330-344`); the prompt requires `pass`/`blocked` announced as text with an icon. A colour-blind or screen-reader player cannot tell which check failed.
+- **The enabling actions are absent.** The `Machine` and `Water right` rows have no `Service`, `Inspect` or `Renew` buttons; the remedy link mechanism already exists in `SaleGateBanner` (`sale-gate-banner.tsx:59-65,116-127`) but is not reused here.
+- **The block is a raw code.** `Engine gate` and the service card print `nextRejectionCode - nextRejectionReason` (`irrigation-pass-wizard.tsx:380`, `water-desk.tsx:1616`); the prompt wants a sentence naming the pivot/right/field.
+- **Budget strip lacks the read-only affordance.** It is plain text (`irrigation-pass-wizard.tsx:299-320`) with no lock icon or "renewed at the water-right desk" hint, so a player may try to edit it.
+- **Amount is a stepper, not a bounded slider.** Depth input defaults to 12 with `min`/`max` not tied to deliverable mm (`irrigation-pass-wizard.tsx:608-630`); the binding limit is not named under the track.
+- **No deal line and no receipt stage.** Confirm is "Open irrigation form" (`:547`) and the settled block is a footer, not the shared `ChoreWizard` receipt stage (`game-flows.tsx:216,295,316`).
+- **Failed pass is not persistently recoverable.** The alert (`:485-495`) names a code, not a blocker, and offers no `Service pivot`/`Renew right`/`Wait`/`Repair burst`/`Replant field` buttons.
+- **Raw ids on the surface.** Machine/zone/position ids render in `font-mono` (`irrigation-pass-wizard.tsx:459`, `water-desk.tsx:1566-1568`); `entity-options.ts:141-156` appends ids to picker labels.
 
 ## Proposed UX
 
-- **Pass dialog header:** field, crop and stage, and one summary line - "3 checks - 2 pass, 1 blocked: water right expired". The dialog stays one shell: field step, amount step, review step, then a receipt stage (`ActionWizard` already has the stage concept at `game-flows.tsx:222-340`).
-- **Three check cards, stacked and collapsed to one line each:**
-  - `Machine` - pivot name, condition %, uniformity with a word (`good` / `uneven` / `clog risk`), `Inspect` and `Service` (with the service price).
-  - `Water right` - right name, source icon, remaining ML, expiry ("expires this year"), `Renew`.
-  - `Field` - soil water `34 / 120 mm`, a saturated or below-wilting note with the number, drainage state.
-  - Each card ends in a text status (`pass` / `blocked`) plus a one-sentence reason; expanding a blocked card shows the engine's own sentence from `WATER_REJECTION_SENTENCES` (`observe-alerts.ts:3314-3331`).
-- **Amount and zones:** the slider's max is the smallest of remaining right mm and well capacity mm, with the binding limit named under the track ("limited by the water right: 9.4 mm left"). The zone table gains `Factor` (bounded number input, 0.5-1.5, unitless) and `Effective mm`, with a capped total row that says which zones were reduced.
-- **Preview block:** mm, litres, kWh, cents, field water after, and the binding limit with its after value; the same definition list the receipt repeats.
-- **Budget strip:** pinned above the footer, `Limit 25 ML | Used 12.4 ML | Last pass day 148`, a lock icon and "Renewed in the Water desk". It never becomes an input.
-- **Receipt stage:** repeats the preview with a `settled` label, per-zone applied mm, the right after, the field water after, and `View in journal`; `Irrigate again` or `Done`.
-- **Failed-pass card:** the exact blocker, the state left behind and one button per fix (`Service pivot`, `Renew right`, `Wait`, `Repair burst`, `Replant field`), staying in the inbox until resolved.
-- **Field card:** a `Pivot 84%` chip beside the soil-water chip; clicking opens the pass dialog with that field chosen.
+- **Pass dialog** built on `IrrigationPassWizard` + `ChoreWizard`: header with human field name and crop stage; three stacked check cards, each with a word + icon + colour — `Machine: pass — pivot 1, uniformity 92%` / `Water right: blocked — expired day 220` / `Field: pass — moist, 38% capacity`. Each card carries its enabling button (`Service`, `Inspect`, `Renew`, `Check drainage`) enabled only when it can help; reuse `SaleGateBanner`'s remedy-button pattern.
+- **Amount and zones:** slider bounded by the pass's deliverable mm with the unit beside it and the binding limit named under the track ("Well capacity 14 mm today"); zone table with `Zone`, `acres`, `factor`, `mm`, `litres` and the capped total stated, not silently truncated (`water-plan.ts:758-835`).
+- **Read-only budget strip:** "Limit 25 ML | Used 12.4 ML | Last pass day 148" with a lock icon and a tooltip pointing to the right-renewal desk — the current text block (`irrigation-pass-wizard.tsx:299-320`) becomes visibly non-editable.
+- **Deal line on Confirm:** "14 mm — 52,400 L — 88 kWh — 1,102¢ — right 11.2 ML left after."
+- **Receipt stage:** settled numbers with a `settled` label and per-zone applied, `Irrigate again`/`Done`, announced politely; the journal link holds the same values. Replace the static footer (`:429-467`) with the shared receipt stage (`game-flows.tsx:295`).
+- **Failed-pass card:** persistent, with the exact blocker in a sentence, the state left behind (no water, no energy, no right consumed) and one button per fix: `Service pivot`, `Renew right`, `Wait`, `Repair burst`, `Replant field`. The documented lost-stand case is stated plainly.
 - **Empty state:** "This field has no pivot yet. Build one in the Shop to irrigate by machine."
-- **Primary flow:** field card `Irrigate` -> checks -> amount and zones -> preview -> confirm -> receipt, or -> failed-pass card -> fix -> retry.
+- **Per mode:** Guided Farm gets the three-light first pass with a healthy pivot, fresh right and moist field; Manual keeps the water tools, zone factors and budget strip; the AI cockpit highlights the check the model missed when a pass is refused, with `humanizeTool` labels (`decision-trace-panel.tsx:48-50`) and no celebration.
 
 ## Data and server needs
 
-- Extend `FieldWaterServiceObservation` (`observe.ts:1005-1038`) with the right's remaining ML, its display name, pivot condition and last-service day; the engine already resolves the right and well (`observe-alerts.ts:3800-3815`).
-- Publish the feasibility success values (`remainingRightMm`, `capacityMm`, `effectiveMm`) from `checkIrrigationFeasibility` (`water-rights.ts:770-778`) so the slider can be bounded and the binding limit named.
-- Publish the last pass as a receipt row: day, mm, volume, energy, cost, wasted mm and per-zone applied. The event already carries day, volume, energy and cost (`observe-alerts.ts:3746-3784`); per-zone settlement exists in `variable-irrigation.ts:101-120` but is not projected.
-- Publish configured zone factors and the cap so the zone table can render factor and effective mm without the tool round-trip (`crop-animal-expansion.ts:252-292`).
-- Project the probe's rejection `data` (waterMm, fieldCapacityMm, wiltingPointMm, remainingMm) into the service block instead of only the code and sentence (`observe-alerts.ts:3829-3880`).
-- Add a typed `water` desk block in `DeskViews` (`protocol.ts:2385`) for per-field checks and the budget, so the strip does not scan unrelated records.
-- Keep `irrigate_field`'s own refusals as the settlement authority; the UI previews, it never settles.
+- Publish per-check states as plain words plus values: `machineState: 'pass'|'blocked'|'not-measured'`, `rightState`, `fieldState`, each with a human label, a reason sentence and an `enablingTool` that the UI maps to an action — not a raw `nextRejectionCode`.
+- Publish `deliverableMmLimit` and `bindingLimit` on the pass so the slider can clamp and name the binding constraint; publish `cappedZoneTotal` and which zones were reduced.
+- Publish a per-pass settled receipt with per-zone applied, energy and right remaining; keep the budget strip read-only server state (`water-plan.ts:548-646` renewal/expiry projections are a good base).
+- Publish a failed-pass state card with `blocker`, `stateLeftBehind` and fix actions; no raw code on the player surface.
+- No privacy concern — farm water data; AI cockpit tool calls keep autonomy labels.
 
 ## Accessibility
 
-- Keyboard path: field list -> three check cards in order -> each card's action -> slider (arrows) -> zone table -> review -> confirm; `ActionWizard` is a plain section, so there is no Escape handler or focus return to the field card (`game-flows.tsx:252-330`).
-- Each check card announces `pass` or `blocked` as text, not only a tone; the summary line is `aria-live="polite"`.
-- The zone table keeps real headers and tabular figures (`irrigation-pass-wizard.tsx:638-683`); the factor inputs carry an accessible name with the zone.
-- Every number carries a unit (mm, L, kWh, ¢, ML); estimates stay labelled `estimate` and the receipt `settled`.
-- Plain-language glosses for "uniformity", "wilting point" and "zone factor" - `glossary.ts` has none of the three today (only `Pump` at `518` and `Leaching` at `737`).
-- Reduced motion: no sprinkler motion; the receipt appears at once.
-- At 360 px the checks and zone table stack in one column, the slider and confirm keep 44 px targets, and the dialog has no horizontal overflow.
+- Keyboard path: Tab through the three check cards in order, then slider (arrows), zone table and Confirm; each `Service`/`Renew` is a reachable button; Escape closes back to the field card with focus restored (`action-dialog.tsx:166,264`).
+- Traffic-light states always include a word and an icon; zone tables are real tables with headers; numbers use units and tabular figures (`lib/format.ts`).
+- Reduced motion: no sprinkler animation, receipt appears at once (`global.css:216-218,263-264`); plain language for "uniformity", "wilting point", "zone factor" (reuse `glossary.ts`).
+- At 360 px the three check cards and zone table stack into one column with no horizontal overflow; slider thumb and Confirm keep 44 px targets; axe-clean with the dialog open; check-card accessible names match visible text ("Water right, blocked, expired day 220").
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a field can be watered by machine and that water is limited by a right.
-- **Likely misconception:** a green field check means the pass will succeed. All three checks must pass, and the dialog must show which one is red.
-- **First success:** a guided pass with a healthy pivot, a fresh right and a moist field, ending on a receipt with litres, kWh and cents.
-- **Teaching order:** the three check cards, the amount slider, zone factors, the read-only budget, then one failed pass and its recovery.
-- **Safe practice:** the first pass is 12 mm on a moist field with a fresh right, so it cannot overdraw the right or waste much energy (`irrigation-pass-wizard.tsx:121`).
+- **Likely misconception:** a green field check means the pass will succeed. All three checks — machine, right, field — must pass, and the dialog must show which one is red in words.
+- **First success:** complete a guided pass with a healthy pivot, fresh right and moist field, then read the receipt with litres, kWh and cents.
+- **Teaching order:** three check cards → amount slider → zone factors → read-only budget strip → a failed pass and its recovery.
+- **Safe practice:** the first pass is small and the field is moist, so the student cannot overdraw the right or waste energy.
 
 ## Usability risks
 
-- **Trying to edit the budget strip** - prevention: read-only text with a lock icon and no input affordance; recovery: the line says renewal happens in the Water desk.
-- **Confirming with a silently capped zone total** - prevention: the capped total names the reduced zones; recovery: adjust factors before confirming.
-- **Retrying a failed pass without fixing the blocker** - prevention: the failed-pass card names the blocker and confirm stays disabled while the gate code is active (`waterBlocked`, `irrigation-pass-wizard.tsx:134`, `530-532`); recovery: one button per blocker.
-- **Reading the season receipt as this pass's result** - prevention: the receipt stage repeats the pass numbers with a settled label; recovery: the journal link holds the same values.
-- **Reading a missing value as fine** - prevention: an unpublished uniformity, right or soil reading shows `not measured` and an amber card, never green; recovery: `Inspect` or `Renew` refreshes it.
+- **Trying to edit the budget strip** - prevention: read-only text with a lock icon and no input affordance; recovery: tooltip explains where the right is renewed.
+- **Confirming with a zone total capped silently** - prevention: preview shows the capped total and which zones were reduced; recovery: adjust factors before confirming.
+- **Retrying a failed pass without fixing the blocker** - prevention: card names the blocker and Confirm stays disabled with a visible reason; recovery: one button per blocker.
+- **Receipt read as an estimate** - prevention: receipt repeats preview numbers with a `settled` label; recovery: journal link holds the same values.
+- **A red check card with an invisible reason** - prevention: each blocked card says why in a sentence and keeps its action enabled only when it can help; recovery: failed-pass card repeats blocker and one fix button each.
+- **A missing reading read as fine** - prevention: an unavailable value shows "not measured" and turns the card amber (`tone: 'warning'` is already used for Field at `irrigation-pass-wizard.tsx:343`); recovery: `Inspect pivot` or renewing the right refreshes it.
+- **Confirm disabled with no face reason** - prevention: the button states "Blocked — water right expired" instead of only a `title`; recovery: `Renew right` sits beside it.
 
 ## Emotional experience and pacing
 
-- **Before:** quiet competence when the three checks are green.
-- **During:** focus on amount and zones, with a small sting when one card turns red.
-- **After:** satisfaction at a settled receipt with no waste; clarity when a pass is refused.
-- **Peak and ending:** confirming with all three lights green is the peak; the receipt is the ending. Remove the feeling of losing water to a broken pivot.
+- **Before:** quiet competence when the three checks are green. **During:** focus on amount and zones, with a small sting when one check turns red.
+- **After:** satisfaction at a settled receipt with no waste, and clarity when a pass is refused.
+- **Peak and ending:** confirming a pass with all three lights green is the peak; the receipt is the ending. Remove the feeling of losing water to a broken pivot.
 
 ## Juice and feedback moments
 
-- **Three checks settle** (level 1): each card updates with its value in order; reduced motion: all at once; sound: none.
-- **Pass receipt** (level 2): litres, kWh and cents count to their settled values while the field water bar rises; reduced motion: final values with a highlight; sound: sprinkler patter, opt-in.
-- **Failed pass** (level 1): the red card expands with the reason and the next action; reduced motion: same; sound: none.
+- **Three checks turn green** (level 1): each card settles with its value, one after another; reduced motion: all at once; sound: none — one loud event at a time, no attention theft during the amount decision.
+- **Pass receipt** (level 2): litres, kWh and cents count to settled values while the water bar rises; reduced motion: final values with a highlight; sound: sprinkler patter, opt-in.
+- **Failed pass** (level 1): red card expands with the reason and next action; reduced motion: same; sound: none.
+- **Service pivot** (level 1): uniformity gauge climbs back above 85%; reduced motion: instant; sound: none.
 
 ## Open questions
 
 - Is the three-card stack read top-to-bottom as a checklist, or do students treat the red card as the only thing that matters?
-- Should zone factors appear on the first pass, or be withheld until the first multi-zone field?
+- Should zone factors be visible on the first pass or withheld until the first multi-zone field?
 - Is a lost stand after dispatch understandable as rare and documented, or does it feel unfair even with the replant offer?
+- Which signal best carries "not measured" without making a healthy field look failed?
 
 ## Acceptance criteria
 
 - [ ] A student can complete a pass from the field card without reading JSON or a tool name.
-- [ ] The three checks are visible in one dialog, each with a text `pass` / `blocked` status and a reason.
-- [ ] A broken pivot cannot apply water and the block names the pivot, with `Service` and `Inspect` offered.
-- [ ] A saturated or below-wilting field is refused with its numbers and a next action.
-- [ ] The budget strip is clearly read-only and says where the right is renewed.
-- [ ] The amount slider is bounded by the deliverable depth and names the binding limit; a test names the capped case.
-- [ ] Per-zone factors are shown in the preview and the receipt and applied once.
-- [ ] A failed pass leaves a persistent card with one recovery action per blocker.
-- [ ] The pass appears in the journal/inbox and can be inspected.
-- [ ] A refused pass changes nothing.
-- [ ] No raw pivot or right id is the only label on a player surface; ids live in hover titles.
-- [ ] At 360 px the dialog has no horizontal overflow, 44 px targets and axe is clean.
+- [ ] The three checks (machine, right, field) are visible in one dialog and state `pass`/`blocked` as text.
+- [ ] A broken pivot cannot apply water and the block names the pivot in a sentence.
+- [ ] A saturated or below-wilting field is refused with a next action.
+- [ ] The budget strip is clearly read-only with a lock icon.
+- [ ] Per-zone factors are shown in preview and receipt and applied once; a capped total is stated.
+- [ ] A failed pass leaves a persistent card with one recovery button per blocker.
+- [ ] The pass appears in the journal/inbox and can be inspected; a refused pass changes nothing.
+- [ ] No raw tool name, JSON, pivot/right id or rejection code appears on a player surface.
+- [ ] Amount and zone factors are bounded, unit-labelled and defaulted, with the binding limit named.
+- [ ] The pass ends on a receipt stage with settled numbers and per-zone applied; the deal line is on Confirm.
+- [ ] At 360 px the dialog has no horizontal overflow, 44 px targets and axe-clean.
+- [ ] A test names the broken-pivot case and that a missing reading never reads as `pass`.
 
 ## Core dependencies (out of scope)
 
-- Feasibility gate order and rejection codes are engine rules (`water-rights.ts:643-779`).
-- Pivot uniformity, zone factor caps and settlement math are engine calibration (`water-rights.ts:902-925`; `variable-irrigation.ts:101-120`).
-- Soil-water response and crop yield effects are engine models.
-- The budget view's data is engine state; the UI only presents it read-only.
+- Feasibility gate order and rejection codes are engine rules; the UI must be given a plain reason sentence to show.
+- Pivot uniformity, zone-factor caps and settlement math are engine calibration (`src/farmbench/engine/...`); the UI reads the resulting values.
+- Soil-water response and crop yield effects are engine models; the budget view is engine state presented read-only.
+- A per-check text state and a named blocker on failed passes must be published by the server before the UI can drop raw codes from the player surface; this report does not design that engine change.

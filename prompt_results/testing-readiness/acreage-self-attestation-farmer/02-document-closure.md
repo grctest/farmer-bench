@@ -1,43 +1,39 @@
-# Path 2 - Document closure
+# Document closure
 
-Claim under test: `programDocumentClosure` must require a recorded field event,
-not free text (`lat.md/compliance-trade.md#Documents and label constraints`).
+Design: `lat.md/information-programs.md#Programs` - the FSA document closure route
+requires a persisted current-year acreage report; caller-supplied document names alone
+cannot attest one. `lat.md/compliance-trade.md#Documents and label constraints` - only
+state-backed documents are authoritative.
 
-## Source evidence (source-verified)
+## Source evidence
 
-- `programDocumentClosure(requiredDocuments, references)` (`programs.ts:762`)
-  walks the reference graph from caller inputs and returns the transitive
-  closure; `programDocumentClosureStatus` (`:835`) reports
-  `complete`/`required`/`missing`/`closed`.
-- `close_program_documents` (`src/farmbench/tools/registry/programs.ts:1818`)
-  resolves `requiredDocuments` from a known program definition, but
-  **`references` and `documents` come from the caller**. `submittedDocuments`
-  are the caller strings, with `acreage_report` kept only when a current-year
-  real report exists. They are folded into `filedDocuments` and persisted as
-  `program_doc:<name>` markers.
-- `unbackedCropProofs` (`programs.ts:470`) parses `proof_of_loss_<crop>` out of
-  the document names and refuses with `NO_LOSS_RECORD` unless (a) some event
-  this year has `affectedSystems` including `fields` and (b) the crop has a
-  filed acreage report. So a proof-of-loss cannot be pure free text.
-- FSA/ARC closure has an extra guard: a current-year acreage report is
-  mandatory (`MISSING_DOCUMENT` with `reason`).
+- `programDocumentClosure` (`src/farmbench/engine/programs.ts:788-803`) walks the
+  transitive closure of a required-document list over caller references.
+- `close_program_documents` (`src/farmbench/tools/registry/programs.ts:1842-2008`):
+  - `requiredDocuments` come from the program definition when known, else from the
+    caller (`programs.ts:1855-1866`);
+  - `references` come from the caller (`programs.ts:1878-1891`);
+  - `documents` come from the caller and are treated as filed
+    (`programs.ts:1892-1937`);
+  - state checks: `acreage_report` only if a current-year report is persisted
+    (`programs.ts:1903-1910`), and `proof_of_loss_<crop>` through `unbackedCropProofs`
+    (`programs.ts:1911-1925`);
+  - on success it persists `program_doc:<doc>` for the submitted documents and
+    `program_docs_closed:<programId>` (`programs.ts:1978-1990`).
+- `fsaDocumentClosureReady` (`programs.ts:826-840`) accepts any closure marker whose id
+  is `fsa`, `arc_plc`, starts with `arc_plc:`, or ends with `:<crop>`.
 
-## Observed state changes
+## Runtime probe (seed 1, play CLI)
 
-On success: `program_docs_closed:<programId>` plus `program_doc:<name>`
-markers; on failure none.
+`close_program_documents` with `programId: custom:x:corn`,
+`requiredDocuments: ["made_up_doc"]`, `documents: ["made_up_doc"]` returned `OK` with
+`marker: program_docs_closed:custom:x:corn`, which `fsaDocumentClosureReady` accepts for
+corn. A separate FSA closure with no documents was rejected because the FSA definition
+requires `acreage_report`.
 
-## Rejection codes
+## Result
 
-`VALIDATION_ERROR` (no program id or required list), `NO_LOSS_RECORD`,
-`MISSING_DOCUMENT`.
-
-## Score effect
-
-Closure unlocks downstream payments (e.g. the FSA Night payment), so a wrongly
-closed set could unlock cash - see finding F1.
-
-## Verdict
-
-PARTIAL. The field-event and acreage requirements are real, but non-acreage
-documents and the reference graph are caller-attested.
+FINDING AP-2: the closure graph and filed set are caller-authored, and the marker
+namespace is spoofable. It does not by itself unlock an FSA payment, because
+`postFsaArcPlc` independently requires a real filed acreage report
+(`programs.ts:1555-1558`) before it reads the marker.

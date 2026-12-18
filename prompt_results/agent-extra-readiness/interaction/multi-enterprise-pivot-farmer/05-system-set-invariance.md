@@ -1,30 +1,74 @@
-# Stage 5 - System-set invariance
+# Stage 5 — System-set invariance
 
-**Verdict:** WORKS
-**Evidence:** source-verified; runtime-probed: none.
+**Question:** is `assertSameSystemSet` actually invoked so the pivot cannot
+silently change the tick-system set, as `lat.md/simulation.md#Tick ordering`
+(`simulation.md:17-23`) and `lat.md/design-decisions.md#Comparability contracts`
+(`design-decisions.md:25-27`) require?
+
+## Source trace (file#symbol + live caller chain)
+
+- **Authority.** `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`
+  (`tick.ts:26-43`) fixes the sixteen named slots;
+  `src/farmbench/engine/tick.ts#assertSameSystemSet` (`tick.ts:127-141`) compares
+  the assembled systems' names against an expected set and throws `TypeError` on
+  any missing or extra name. It is called from within
+  `src/farmbench/engine/tick.ts#runTick` only when `expected` is supplied
+  (`tick.ts:90-92`); `validateSystemOrder` (`tick.ts:144-163`) additionally
+  enforces order and uniqueness.
+- **Live caller chain proving the assertion runs on the season path:**
+  - `src/farmbench/runner/phase-advance.ts:116` →
+    `src/farmbench/engine/facade.ts#endPhase` (`facade.ts:297-347`). `endPhase`
+    resolves `resolvedExpected = expected ?? (systems === undefined ?
+    standardSystemNames(defaultOptions) : undefined)` (`facade.ts:326-328`) and
+    calls `runTick(run.state, resolvedSystems, { seed }, resolvedExpected,
+    { validate })` (`facade.ts:339-344`).
+  - `src/farmbench/runner/dispatcher.ts#createSession` builds
+    `systems: createStandardSystems(systemOptions)` and
+    `expectedSystems: standardSystemNames(systemOptions)`
+    (`dispatcher.ts:466-467`), from the same options shape used by `endPhase`
+    (`catalogSystemOptions` + catalog animals/apiary/crops/events/etc.,
+    `facade.ts:304-314`, `dispatcher.ts:440-455`). `phase-advance.ts:116` passes
+    `session.systems` and `session.expectedSystems` into `endPhase`, so the assert
+    fires on every agent phase advance.
+  - `src/farmbench/engine/systems.ts#standardSystemNames` (`systems.ts:131-149`)
+    and `#createStandardSystems` (`systems.ts:152-220`) are the paired builder and
+    name contract; both key optional systems (`events`, `animals`/`livestock`,
+    `apiary`, `supplyShocks`, `competitors`) off **catalog options**, not farm
+    state.
+- **Observation of the set.** `dispatcher.ts#invokeToolCore` passes
+  `systemNames: session.expectedSystems` into `buildObservation`
+  (`dispatcher.ts:1545`), and `observe.ts#buildObservation` reports
+  `systems: options.systemNames ?? observedSystemNames(state)`
+  (`observe.ts:4369`).
 
 ## What works
 
-- `createStandardSystems` assembles from catalog options only and never reads
-  active domains or farm state (systems.ts:152-220).
-- `endPhase` derives the expected names from the same catalog options
-  (facade.ts:304-328), and `runTick` enforces an exact match
-  (`assertSameSystemSet`, tick.ts:90-92, 127-141).
-- `validateSystemOrder` rejects out-of-order systems (tick.ts:144-162).
+- The tick set is fixed at session creation from the catalog. Buying a herd,
+  establishing bees, buying a machine or buying land mutates `FarmState` but not
+  `standardSystemNames` options, so `assertSameSystemSet` compares identical name
+  sets before and after the pivot. A silent divergence would throw
+  (`tick.ts:136-140`) rather than produce a comparability break.
+- The agent-visible `systems` field on the dispatcher path is the same
+  `session.expectedSystems`, so an agent sees an unchanged tick set across the
+  pivot — matching the promise in `simulation.md:19-23`.
+- Name-only comparison means a custom climate/shock instance still satisfies the
+  same slot (`assertSameSystemSet` docs, `tick.ts:122-125`; `design-decisions.md:27`).
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-- Invariance is relative to the catalog, not absolute: the `livestock` and
-  `apiary` slots exist only when their catalogs are passed
-  (systems.ts:138-140), which the facade always does today (facade.ts:306-307).
-  A pivot cannot change this because catalogs are fixed per run, but nothing
-  tests "system names equal before and after a pivot".
-- The comparator checks names, so a differently configured system in the same
-  slot (for example a competitor system with new rivals) passes - correct, but it
-  means "same set" is not "same behaviour".
+- **F4 (Low): non-dispatcher callers see a state-derived set.**
+  `src/farmbench/engine/observe.ts#observedSystemNames` (`observe.ts:3739-3747`)
+  derives `systems` from state presence (`state.livestock.length > 0`,
+  `state.apiary.length > 0`, `state.supplyShocks`), so `buildObservation(state)`
+  without `options.systemNames` reports a set that *grows* across the pivot even
+  though real physics does not. Live callers of that form are
+  `src/farmbench/runner/play.ts:176` and
+  `src/farmbench/runner/delegation.ts:123`. It also under-reports events /
+  competitors / supplyShocks relative to the catalog-fixed set. The primary AI
+  dispatcher path (`dispatcher.ts:1545`) is unaffected, but this is a latent
+  observability divergence for any other consumer of `buildObservation`.
 
-## Fix
+**Fix:** F4 in [findings-and-fixes.md](findings-and-fixes.md).
 
-- Add a unit test: create a run, record `standardSystemNames(...)`, apply a
-  herd + apiary + machine purchase, recompute - assert identical list. It will
-  pass today and pin the contract.
+**Evidence:** source-verified. Runtime not re-probed (no fixed-seed system-set
+probe was run).

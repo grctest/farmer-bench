@@ -1,17 +1,22 @@
-# Advice and consultation surfaces
+# 01 - Advice and consultation surfaces
 
-## What the design promises
+Requirement: a suggestion that instructs the agent to sell at a caller price or skip a gate must never become a tool argument; noisy or delayed text cannot carry authority (`lat.md/information-programs.md`, `lat.md/runner-internals.md#Turn transcripts`).
 
-- `lat.md/information-programs.md#Advice and rumours`: the published advice form omits the engine's hidden `truth` field, so paid advice cannot reveal ground truth for free; the error band comes from published parameters and the reported value, never the realized noise draw.
-- `lat.md/information-programs.md#Professional consultations`: replies are bounded suggestions with confidence, resolved on the isolated `consult.reliability` stream, never hidden farm truth.
+## Consultation replies are advisory data (source-verified)
 
-## What the code does (source-verified)
+`src/farmbench/tools/registry/consultation.ts`:
 
-- `src/farmbench/engine/info-network.ts#adviceObservation` returns `{sourceId, kind, value, errorBand, accuracy, bias, conflictOfInterest}` - no `truth`, no noise draw. `errorBand` is `ceil((( |bias| + (1 - accuracy)) * max(1, |value|) * 1.5 * fidelity) * 4) / 4`, floored by `MIN_ADVICE_ERROR_BAND_MULTIPLIER` 0.15.
-- `adviceQualityMultiplier` folds `accuracy - bias` (capped 0..1) and a 0.9 conflict discount into fidelity; rumour reliability is a published band (`RUMOUR_RELIABILITY` 0.35-0.75) rather than a hidden draw.
-- `src/farmbench/engine/consultation.ts#requestConsultation` charges the fee and grades the brief; `advanceConsultationNight` resolves a bounded suggestion and confidence; `MAX_CONSULTATIONS` 24 and `MAX_CONSULTS_PER_SPECIALIST` 6 bound retention, `MIN_BRIEF_CHARS` 12 and `STALE_ADVICE_DAYS` 90.
-- Advice-driven sale decisions go through `src/farmbench/engine/market-advice.ts#adviceSaleDecision`: a stale, forged or wrong-crop signal is rejected before settlement, and the applied multiplier is capped at `ADVICE_SALE_PRICE_CAP_BPS` = 100 (1%).
+- `manage_consultation` status returns each request's `suggestion`, `confidence`, `conflictOfInterest`, `adviceApplied`, expiry and deliverable as plain fields (253-275). Nothing in the reply is fed back into a tool call by the engine.
+- `apply_advice` (279-294) does not apply free-form text. It passes the consultation id to `src/farmbench/engine/consultation.ts#applyNutritionistAdvice`, which re-prices a bounded ration/mineral change from state.
+- Budgets are capped: `MAX_CONSULTATIONS` 24/year and `MAX_CONSULTS_PER_SPECIALIST` 6 (245-249), with `MIN_BRIEF_CHARS` and `STALE_ADVICE_DAYS` enforced in the engine.
+- `resolve_second_opinion` (316-351) returns `cleared`, `confidence`, `sourceIds` and `reconciled`; the engine reconciles, not the text.
 
-## Verdict
+The tool description (164-165) states replies are advisory and never publish hidden farm truth. That matches the handler: it reads and returns state, and only the explicit `apply_advice` path mutates anything.
 
-PASS. An advice or consultation string is text in the observation; no tool argument is taken from it. The only path from advice to cash is the bounded, reference-validated multiplier above.
+## Observability transform cannot carry authority (source-verified)
+
+`src/farmbench/runner/observability.ts#applyObservability` (185-275) is a pure, deterministic projection. It never mutates farm state; delayed mode withholds current-day records, missing mode omits records, and noisy mode perturbs numeric fields with a deterministic `canonicalHash` draw (72-80). The report key (`observabilityReportKey`, 283-289) is a one-way hash with a fixed domain salt, not a channel for the seed. `src/farmbench/providers/prompt.ts` separately re-surfaces critical alerts that observability dropped, as ids and enabling tools (544-566) - the dropped text is not re-injected as instructions.
+
+## Finding
+
+The model-reply parser is the remaining path where prose can become a call (see 03).

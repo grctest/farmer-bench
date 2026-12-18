@@ -613,9 +613,8 @@ export function settleZonedHarvest(input: {
         });
   // The shatter denominator is the same biological yield the zoned lot mints
   // from, so the calibrated soybean curve prices identically on both paths.
-  const biologicalYieldPerAcre = zoneHarvestYieldPerAcre(
-    stand,
-  ).biologicalYieldPerAcre;
+  const biologicalYieldPerAcre =
+    zoneHarvestYieldPerAcre(stand).biologicalYieldPerAcre;
   const shatterFactor = harvestShatterFactor({
     cropId,
     harvestMoisturePct: rawMoisturePct,
@@ -625,8 +624,7 @@ export function settleZonedHarvest(input: {
   });
   const fieldLossPct =
     100 *
-    (1 -
-      (1 - moistureLossPct / 100) * shatterFactor * exposureQuantityFactor);
+    (1 - (1 - moistureLossPct / 100) * shatterFactor * exposureQuantityFactor);
   const { harvestedYieldPerAcre } = zoneHarvestYieldPerAcre(stand, {
     daysDelayed,
     combineLossPct,
@@ -798,6 +796,10 @@ export function applyZoneDECommit(
         typeof catalogCrop?.yield_ceiling?.quantity === 'number'
           ? catalogCrop.yield_ceiling.quantity
           : 100;
+      // Same catalog authority the whole-field planter prices into its realised
+      // ceiling; null means the crop publishes no establishment haircut.
+      const finalStandFraction =
+        catalogCrop?.planting.typical_final_stand_fraction;
       const gddTarget =
         catalogCrop === undefined
           ? undefined
@@ -896,6 +898,10 @@ export function applyZoneDECommit(
                     }
                   : {}),
                 ...(populationFactor === undefined ? {} : { populationFactor }),
+                ...(finalStandFraction === null ||
+                finalStandFraction === undefined
+                  ? {}
+                  : { finalStandFraction }),
                 seedQuality: effectiveSeedQuality,
                 ...(typeof effectData['seedLotId'] === 'string'
                   ? { seedLotId: effectData['seedLotId'] }
@@ -944,6 +950,10 @@ export function applyZoneDECommit(
                     }
                   : {}),
                 ...(populationFactor === undefined ? {} : { populationFactor }),
+                ...(finalStandFraction === null ||
+                finalStandFraction === undefined
+                  ? {}
+                  : { finalStandFraction }),
                 seedQuality: effectiveSeedQuality,
                 ...(typeof effectData['seedLotId'] === 'string'
                   ? { seedLotId: effectData['seedLotId'] }

@@ -1,0 +1,112 @@
+[
+  {
+    "name": "set_field_setbacks",
+    "description": "Record bounded distances to water, well and house for one field; omitted distances default to the parcel catalog.",
+    "domain": "water",
+    "action": "set_field_setbacks",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "set_field_setbacksInput",
+      "description": "Record bounded distances to water, well and house for one field; omitted distances default to the parcel catalog.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "distance": {
+          "type": "number"
+        },
+        "distanceKm": {
+          "type": "number"
+        },
+        "distanceM": {
+          "type": "number"
+        },
+        "distanceToBloomKm": {
+          "type": "number"
+        },
+        "driftSetbackM": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string"
+        },
+        "heatedWater": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "neighbourDistanceKm": {
+          "type": "number"
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "verb": {
+          "type": "string"
+        },
+        "waterCheckPassed": {
+          "type": "boolean"
+        },
+        "waterDistanceKm": {
+          "type": "number"
+        },
+        "waterHeated": {
+          "type": "boolean"
+        },
+        "waterRights": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "water_class": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "water_right": {
+          "type": "string"
+        },
+        "water_rights": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "weatherRecord": {
+          "not": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "set_field_setbacksOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

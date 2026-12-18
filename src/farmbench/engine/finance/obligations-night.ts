@@ -6,10 +6,10 @@ import { applyEffects } from '../effects.ts';
 import { applyUpkeepDeferredAccrual } from '../finance-upkeep.ts';
 import { insuranceSubsidyCents } from '../insurance-engine.ts';
 import {
-  CROP_SHARE_KIND,
   expireRentRenegotiationsForState,
   payableLeaseInstallmentCents,
 } from '../lease-engine.ts';
+import { CROP_SHARE_KIND } from '../lease-shared.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
@@ -58,6 +58,9 @@ const PAYABLE_SCHEDULED_KINDS = new Set([
 
 const LEASE_RENT_DAYS = [1, 215] as const;
 
+const COOP_CALL_PAYABLE_PREFIX = 'coop_call_payable:';
+const COOP_CALL_PAYABLE_CENTS_PREFIX = 'coop_call_payable_cents:';
+
 // @lat: [[finance#Finance and capital#Obligations, tax, and bankruptcy]]
 /** Lists known payables due within the horizon without mutating state. */
 export function upcomingObligationItems(
@@ -79,8 +82,19 @@ export function upcomingObligationItems(
   ): void => {
     if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return;
     const ordinal = dueYearIndex * 365 + dueDay;
-    if (ordinal < start || ordinal > end) return;
-    items.push({ id, kind, label, dueYearIndex, dueDay, amountCents, overdue });
+    if (ordinal > end) return;
+    // Past-due payables stay on the wall only when they are still unpaid;
+    // a settled installment from earlier in the year is not a payable.
+    if (ordinal < start && !overdue) return;
+    items.push({
+      id,
+      kind,
+      label,
+      dueYearIndex,
+      dueDay,
+      amountCents,
+      overdue: overdue || ordinal < start,
+    });
   };
   const wagesPayableCents = state.labour?.wagesPayableCents ?? 0;
   if (wagesPayableCents > 0) {
@@ -111,13 +125,30 @@ export function upcomingObligationItems(
   }
   for (const item of state.scheduled) {
     if (!PAYABLE_SCHEDULED_KINDS.has(item.kind)) continue;
+    const dueYearIndex = item.dueYearIndex ?? state.clock.yearIndex;
     push(
       item.id,
       item.kind,
       `Scheduled ${item.kind.replace(/_/g, ' ')}${item.productId === undefined ? '' : `: ${item.productId}`}`,
-      item.dueYearIndex ?? state.clock.yearIndex,
+      dueYearIndex,
       item.dueDay,
       item.amountCents ?? 0,
+      dueYearIndex * 365 + item.dueDay < start,
+    );
+  }
+  const applications = state.programsState?.applications ?? [];
+  for (const marker of applications) {
+    if (!marker.startsWith(COOP_CALL_PAYABLE_PREFIX)) continue;
+    const id = marker.slice(COOP_CALL_PAYABLE_PREFIX.length);
+    push(
+      `coop-call-payable-${id}`,
+      'coop_capital_call',
+      `Defaulted co-op capital call ${id} payable`,
+      state.clock.yearIndex,
+      state.clock.day,
+      state.programsState?.funds?.[`${COOP_CALL_PAYABLE_CENTS_PREFIX}${id}`] ??
+        0,
+      true,
     );
   }
   for (const obligation of state.obligations) {
@@ -161,7 +192,6 @@ export function upcomingObligationItems(
       false,
     );
   }
-  const applications = state.programsState?.applications ?? [];
   for (const application of applications) {
     const policy = decodeNonCropPolicy(application);
     if (policy === null) continue;
@@ -196,6 +226,19 @@ export function upcomingObligationItems(
       yearIndex += 1
     ) {
       LEASE_RENT_DAYS.forEach((dueDay, index) => {
+        const pastUnpaid =
+          yearIndex * 365 + dueDay < start &&
+          !hasLedgerOnceKey(
+            state.ledger,
+            `settlement:lease-rent:${agreement.leaseId}:${yearIndex}:${dueDay}`,
+          ) &&
+          !hasLedgerOnceKey(
+            state.ledger,
+            uncoveredObligationOnceKey(
+              `lease_rent:${agreement.leaseId}:${dueDay}`,
+              yearIndex,
+            ),
+          );
         push(
           `lease-rent-${agreement.leaseId}-${yearIndex}-${dueDay}`,
           'lease_rent',
@@ -203,7 +246,7 @@ export function upcomingObligationItems(
           yearIndex,
           dueDay,
           agreement.installments[index] ?? 0,
-          yearIndex === state.clock.yearIndex && dueDay < state.clock.day,
+          pastUnpaid,
         );
       });
     }

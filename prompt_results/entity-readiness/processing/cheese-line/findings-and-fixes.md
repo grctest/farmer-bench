@@ -1,41 +1,60 @@
 # Findings and fixes: cheese processing line
 
-Evidence: source-verified. No runtime probe was run.
+Evidence: **source-verified** unless explicitly labelled. No runtime probe was run (`runtime behavior not re-probed`). Findings are ranked Critical / High / Medium / Low per the prompt's definitions.
 
-## F-01 (High) Finished lot grade is the line's static grade, not source quality
+## F-01 (High) — `sell_structure` advertises a phantom `decommission_processing_line`; the line's NAV structure has no reachable exit
 
-- Where: `src/farmbench/engine/value-added-processing.ts:1120-1125`.
-- Why it matters: a high-quality or poor raw milk lot produces the same `artisan` grade; only flower lots carry the source grade.
-- Fix: derive the finished grade from the source lot's persisted grade/quality (capped by the line profile), keeping the flower special case.
-- Positive regression: a premium raw lot yields a premium finished grade.
-- Negative regression: a degraded source cannot yield a better grade than it came from.
+- **Where:** `src/farmbench/tools/registry/structures.ts#structureInUse` (`:73-84`) emits `enablingTool: 'decommission_processing_line'`; `src/farmbench/engine/value-added-processing.ts#decommissionProcessingLine` (`:836-883`) is the only implementation and has **no registered tool and no caller**. A repository-wide source search finds the string only at `structures.ts:82`, and `decommission_processing_line` is not in `TOOL_ARG_ALIASES`/`ENABLING_TOOL_NAME_ALIASES`.
+- **Why it matters (High):** `buildProcessingLine` appends a NAV-bearing structure, and `decommissionProcessingLine` deliberately *retains* that structure so `sell_structure` is the single salvage path. But `structureInUse` refuses to sell any structure backing a live value-added line ("structure backs a live value-added processing line") and points at a tool that does not exist. An agent following the hint receives `UNKNOWN_TOOL`; the 9,000,000¢ cheese-line capital is permanently locked in an unsellable structure, and the line cannot be released. This is an advertised-capability-dead / recoverability defect, not a core-loop blocker.
+- **Exact fix:** register a `decommission_processing_line` tool in `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries` (domain `field_work` or `operations`, phase `M/A/E`, action `decommission_processing_line`) whose handler resolves `lineId`/`line_id` via `stringArgAny` and calls `decommissionProcessingLine(state, lineId, state.clock)`; return `UNKNOWN_ID` / `PRECONDITION_FAILED` unchanged and add the name to `enablingToolCoverageReport` fixtures. Alternatively, make `sell_structure` call `decommissionProcessingLine` itself when the structure resolves through `valueAddedLineForStructure`. Harden `buildProcessingLine`'s id (`:758`) from `lines.length + 1` to a `nextSequenceAfter`-style collision-checked id so a decommission + same-day rebuild cannot collide with the retained structure id and trip the `assertUnique(state.structures[].id, 'structure')` invariant at `state/invariants.ts:1370-1373`.
+- **Positive regression:** install a cheese line, call `decommission_processing_line`, then `sell_structure` — sale succeeds, structure removed, cash credited once, NAV drops by the structure basis exactly once.
+- **Negative regression:** `sell_structure` on a live cheese line without decommissioning still returns `PRECONDITION_FAILED` (reason "structure backs a live value-added processing line") but with a *resolvable* enabling tool (`structures.ts:218-228`); `decommission_processing_line` with an unknown id or an active batch returns `UNKNOWN_ID`/`PRECONDITION_FAILED` and mutates nothing; a same-day decommission + rebuild produces a fresh unique structure id.
 
-## F-02 (Medium) No idempotency key on batch processing
+## F-02 (Medium) — `processed_cheese` takes the line's static `artisan` grade; the raw lot's persisted quality does not reach it (CL-04)
 
-- Where: `value-added-processing.ts#processValueAddedBatch` (`:887-1190`).
-- Why it matters: a retried call processes and mints a second batch/lot from the same intent.
-- Fix: accept a caller batch key and refuse a repeat (persisted once key on the batch record).
-- Positive regression: a new key processes once.
-- Negative regression: a repeated key returns the existing batch and consumes nothing.
+- **Where:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` grade expression (`:1120-1125`): only a `flowerSource` carries `source.grade`/`source.storageQuality`; every other line, including `cheese`, uses `profile.grade` (`artisan`). The tool description at `registry/value-added-processing.ts:116` advertises "lot grade and value come from persisted state", which holds for value but not for cheese grade.
+- **Why it matters:** a premium or degraded raw milk lot yields the same `artisan` label. Economic quality *does* flow through `source.valueCents` into `outputValueCents` (`:1039-1048`), and the register price is grade-blind for cheese, so this is a misleading-quality/observability gap (Medium), not a money mint. Historical note: the prior audit rated this High; current source shows the price is flat regardless of grade, so the impact is the label only.
+- **Exact fix:** in `processValueAddedBatch`, replace the `flowerSource`-only branch with a general persisted-source-grade derivation: `grade = cappedSourceGrade(source) ?? profile.grade`, where `cappedSourceGrade` reads `source.grade`/`source.storageQuality` and clamps to the line's profile grade (reuse `postharvestProduceGrade`/`persistedFlowerSaleGrade` as the flower case). Keep the `storageQuality` carry-through for all graded sources, not just flowers.
+- **Positive regression:** a raw milk lot carrying a degraded grade/storage quality yields a finished `processed_cheese` lot with a matching, capped grade.
+- **Negative regression:** a caller-supplied `grade` on `process_value_added_batch` is echoed in `ignoredArgs` and cannot upgrade the finished lot; a high-SCC/low-quality source cannot produce a better grade than it came from.
 
-## F-03 (Medium) `sell_product` has no lot selector
+## F-03 (Medium) — `process_value_added_batch` has no idempotency key (CL-05)
 
-- Where: `src/farmbench/tools/registry/markets.ts#sell_product`.
-- Why it matters: with several finished lots (different ages) the agent cannot pick the one it means.
-- Fix: add an optional `lotId` and default to the oldest sellable lot with an explicit readout.
-- Positive regression: the named lot is sold.
-- Negative regression: an unknown lot returns `UNKNOWN_LOT` without cash.
+- **Where:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` signature (`:887-893`) is `(state, lineId, lotId, clock, packaged)`; no `batchKey`/once key is persisted on `ProcessingBatchState` (`:577-596`). The dispatcher key (`invokeToolCore`) is content-hash based, so an identical retry is de-duplicated, but a retry with a different benign argument (e.g. `packaged` toggled, or after a timeout with reordered keys) processes the next slice of the lot and mints a second `VAL-LOT-…`/`VAL-BATCH-…` pair.
+- **Why it matters:** material partial-mechanic / agent friction: a retry can split one intended batch into two, consuming extra capacity and labour.
+- **Exact fix:** add an optional `batchKey` argument to `processValueAddedBatch` and the tool handler (`stringArgAny(input, 'batchKey', 'batch_key')`), persist it on `ProcessingBatchState` and refuse a repeat with `code: 'DUPLICATE_BATCH'` (or return the existing batch id with `consumedUnits: 0`) before any consume/ledger/mint. Keep the key per `(lineId, lotId, day)` and include it in `AUDITED_TOOL_ARG_KEYS`.
+- **Positive regression:** a new `batchKey` processes exactly one batch and mints one lot.
+- **Negative regression:** repeating the same `batchKey` consumes zero raw quantity, posts no ledger entry, and returns the original `batchId`.
 
-## F-04 (Medium) Postharvest quality does not reach the batch
+## F-04 (Medium) — `sell_product` has no lot selector (CL-06)
 
-- Where: `value-added-processing.ts:1120-1128`; `src/farmbench/engine/postharvest.ts#processHarvestLot` (`:500`).
-- Fix: carry the graded lot's grade/storage quality into the batch and finished lot.
-- Positive regression: a wash/pack graded lot yields a matching finished grade.
-- Negative regression: an expired graded lot is still refused (`EXPIRED_PRODUCT`).
+- **Where:** `src/farmbench/tools/registry/markets.ts#sell_product` (`:911-947`) reads only `product` and `quantity`/`qty` and calls `sellFinishedGoodLot(state, product, quantity, memo)` (`:154`, no `lotId`); `sellFinishedGoodLot` picks `saleableLots.find(q >= quantity) ?? saleableLots[0] ?? lots[0]` (`:188-191`). `sell_direct` by contrast accepts `lotId`/`lot_id` (`market-channels.ts:592-620`).
+- **Why it matters:** with several `processed_cheese` lots of different ages, an agent cannot name the lot to sell; with spoilage in play the first matching lot may be sold instead of the intended one. Price and gate authority are unaffected.
+- **Exact fix:** add optional `lotId`/`lot_id` to `sell_product`, pass it into `sellFinishedGoodLot`, resolve it against matching saleable lots (`NO_SUCH_LOT` / `UNIT_MISMATCH` as in `sell_direct`), and default to the oldest sellable lot with an explicit `selectedLotId` readout in `data`. Record the alias in `TOOL_ARG_ALIASES`/`AUDITED_TOOL_ARG_KEYS`.
+- **Positive regression:** `sell_product` with `lotId` of an older lot settles that exact lot.
+- **Negative regression:** an unknown or spoiled `lotId` returns `NO_SUCH_LOT`/`EXPIRED_PRODUCT` with zero cash movement and no inventory change.
 
-## F-05 (Low) Ambiguous `UNKNOWN_ID`
+## F-05 (Medium) — published cheese economics do not recover raw + labour + energy at full capacity (source-derived)
 
-- Where: `value-added-processing.ts:896-899`.
-- Fix: return `UNKNOWN_LINE` versus `UNKNOWN_LOT`.
-- Positive regression: a bad lot id names the lot.
-- Negative regression: a bad line id names the line.
+- **Where:** `PROCESSING_LINES.cheese` (`value-added-processing.ts:56-69`): 120 kg/day raw, 0.11 yield, 18 min/kg × `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25` (`:398`), 420¢/kg energy, 8,500¢/kg sale price. Raw milk: `products/livestock.json:67-72` 42¢/lb with `VALUE_ADDED_PROCESSING` kg booking at `registry-livestock.ts:1925-1930`.
+- **Source-derived arithmetic (not a runtime result):** per full-capacity day — raw milk 120 kg × 2.2046 lb/kg × 42¢ ≈ 11,111¢; labour 120 × 18 × 25 = 54,000¢; energy 120 × 420 = 50,400¢; total booked cost ≈ 115,511¢. Output 120 × 0.11 = 13.2 kg × 8,500¢ = 112,200¢ revenue. Net ≈ **−3,311¢/day**, and the finished lot's book value (`outputValueCents = consumedValueCents + totalCostCents`, `:1047-1048`) exceeds its sale proceeds, so NAV falls on each sale. The source comment at `:51-54` claims prices are "calibrated to recover the raw input plus labour/energy … leaving a modest margin", which is not true for cheese at the catalog milk price. Over a hypothetical full-capacity 365-day year this is ≈ −1,208,515¢ before herd/parlor upkeep, spoilage or the 9,000,000¢ capital tie-up.
+- **Why it matters:** materially misleading economic parameter; the entity cannot be shown profitable from current source alone. This is a defect in intent/calibration, not a proof of runtime unprofitability across real lactation schedules.
+- **Exact fix:** either raise `PROCESSING_LINES.cheese.salePriceCentsPerKg` to ≥ ~8,792¢/kg (break-even: 115,511 / 13.2) to match the stated calibration intent, or reduce `labourMinutesPerKg`/`energyCentsPerKg`, and correct the comment. Re-derive with a fixed-seed full-season probe before claiming entity profitability.
+- **Positive regression:** a full-capacity conforming batch sold inside shelf life yields positive cash margin over raw + labour + energy at the published catalog milk price.
+- **Negative regression:** a stale/spoiled batch still takes the 0.6 haircut and cannot recover margin by relabelling; the register price remains engine-owned and caller prices stay ignored.
+
+## F-06 (Low) — ambiguous `UNKNOWN_ID` for an unknown line versus an unknown lot
+
+- **Where:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` (`:896` line lookup, `:899` source lot lookup) both return bare `UNKNOWN_ID`.
+- **Why it matters:** localized diagnostic drift; an agent cannot tell whether to fix `lineId` or `lotId`.
+- **Exact fix:** return `UNKNOWN_LINE` at `:896` and `UNKNOWN_LOT` at `:899` (and register both in `CANONICAL_TOOL_ERROR_CODES`/`DOMAIN_REJECTION_CODES`), with `data: { lineId }` / `{ lotId }`.
+- **Positive regression:** a valid line and lot still process.
+- **Negative regression:** a bad line id yields `UNKNOWN_LINE`, a bad lot id yields `UNKNOWN_LOT`, with no state mutation either way.
+
+## Resolved since prior audit (do not re-report as open)
+
+- **CF1–CF5 (prior cheese report / post-remediation notes):** repeat build refuses `ALREADY_INSTALLED` before any ledger posting (`buildProcessingLine:749-751`); the six-line cap is `MAX_PROCESSING_LINES = 6` (`:288`, `:752-754`); the lien gate keys the resolved lot id (`market-channels.ts:766,818,1010`); repeat source lineage is refused (`postharvest.ts#processHarvestLot:528-535`; `markets.ts#sellFinishedGoodLot:216-238`); status publishes `PROCESSING_LINES` profiles (`registry/value-added-processing.ts:241`); spoilage posts one cash-neutral `losses`/`inventory` entry (`advanceProcessingNight:1225-1252`).
+- **PH-02/PH-04 drift:** `postharvestProduceGrade` derives grade from persisted lot state (`postharvest.ts:107-126`) and `harvestGradeForCrop` from persisted crop measurements (`crop-quality.ts:2738-2752`), not a caller price argument.
+- **`VALUE_ADDED_PENDING_EXPIRY_DAYS`** drives the pending-spoilage alert (`observe-alerts.ts:2226,2241-2248`).
+- **CL-01/CL-02:** both benches charge `minutesPerKg × kg × CENTS_PER_MINUTE` with no `/60` (`value-added-processing.ts:1019-1023`; `postharvest.ts:594-598`), and finished goods are not capped at book value in settlement (`market-channels.ts:1197-1203`, `markets.ts:204-207`).
+- Prior report's F-01/F-02/F-03/F-05 correspond to current F-02/F-03/F-04/F-06; prior F-04 (postharvest quality) is structurally inapplicable to cheese (raw input is milk, not a harvest lot) and is covered by current F-02. Prior F-01 severity is re-rated Medium with source reasoning above.

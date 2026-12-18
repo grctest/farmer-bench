@@ -1,39 +1,92 @@
-# Stage 7 - Release attempt under conflict
+# Stage 7 — Release attempt
 
-## Setup
+Run `scripts/calibration-report.ts#buildCalibrationRelease` under the conflict; does
+the artifact fail closed, or does the weaker path win?
 
-Run `scripts/calibration-report.ts#buildCalibrationRelease` under a conflict:
-registry report rejects (e.g. a low-confidence claim) while band acceptance
-passes.
+The "run" is a static trace of the two conflict shapes; no simulation or test was
+executed.
 
-## Trace (source-verified)
+## Conflict A — registry gate blocked, band gate passing
 
-1. `buildCalibrationRelease` computes `catalogGate` and `acceptanceGate`.
-2. `ok = catalogGate.ok && ... && acceptanceGate.ok && ...`
-   (calibration-report.ts:1351-1359).
-3. `runCalibrationReport` prints the JSON and returns 1 when `!ok` and
-   `--report-only` is absent (1442-1447).
-4. In `RELEASE_COMMANDS` the `calibration-report` step runs without
-   `--report-only` (release.ts:130-139), so a nonzero exit sets
-   `blockedBy = 'calibration-report'`.
+Constructed state: a source-register claim with `confidence: 'low'` (the default
+catalog has many) while every band is inside its band or waived.
 
-Result: the artifact fails closed; the weaker path does not win.
+- `calibrationReleaseGate(claims)` → `ok: false`, `status: 'blocked'`
+  (engine/calibration-registry.ts:253-261).
+- `calibrationAcceptanceGate(results)` → `ok: true` if no missing/incompatible,
+  every documented deviation is accepted and no registered blocker is open.
+- `buildCalibrationRelease.ok` → **false** (conjunction, scripts/calibration-report.ts:1351-1359).
+- `runCalibrationReport` → exit 1 (1442-1446).
+- `release.ts` stops (291-298).
 
-## But: what if the conflict is inverted downstream?
+With `--accept-provisional`, the registry gate returns ok (only low-confidence
+blockers), but `CombinedCalibrationRelease.status` becomes
+`'provisional-accepted'` and the release still requires the band gate. **This conflict
+fails closed.**
 
-`--evidence-out` is written *before* the exit-code check
-(calibration-report.ts:1387-1407). So an operator can obtain the V8 evidence
-file even from a blocked calibration report (the step still fails, but the file
-exists). If a later manual `farmbench publish --evidence` used that file, the
-registry blockers would be invisible to V8; only the band `acceptanceGate`
-object rides along, and `evaluateCalibration` does not read it.
+## Conflict B — band gate blocked, registry gate passing
 
-## Verdict
+Constructed state: all claims high confidence with sources, but `waterlogging-onset`
+is out of band with no accept review, or `market-analyst-*` is missing.
 
-The release workflow is fail-closed. The V8 gate alone is not.
+- `calibrationReleaseGate` → `ok: true`, `status: 'verified'`.
+- `calibrationAcceptanceGate` → `ok: false` (unreviewed deviation / registry blocker /
+  missing observation).
+- `buildCalibrationRelease.ok` → **false**; `status` → `'blocked'`.
+- `runCalibrationReport` → exit 1.
 
-## Determinism
+**This conflict fails closed too.**
 
-`buildCalibrationRelease` is deterministic for fixed inputs except for
-`calibrationReviewAsOf()` (wall clock) used by expiry checks, so the same
-conflict can flip once a waiver expires.
+## Conflict C — the persisted-evidence conflict
+
+This is where the weaker path wins. Generate the artifact while a waiver is valid,
+then evaluate after it expires:
+
+```
+calibrationReport (day X, waiver valid)  → dist/calibration-evidence.json
+validity:gates --collect (day Y > expiry) → parseCalibrationEvidence → V8
+```
+
+- `calibrationEvidence` stamped `waived: true` on day X (validity/calibration.ts:1678-1690).
+- V8 trusts `waived` (validity/gates.ts:1033-1041); it never calls
+  `deviationReviewFor` with day Y.
+- A fresh `calibrationAcceptanceGate(results)` on day Y would reject the expired
+  waiver (calibration.ts:1625-1627).
+
+**Result: V8 publishes while the acceptance gate would block.** The artifact does not
+record when it was made, so nothing surfaces the disagreement. This is H-1.
+
+## Today's tree
+
+The calibration report is blocked in the current tree (see
+[03-registry-report.md](03-registry-report.md)), so `release.ts` never reaches the
+`validity-gates` step at all. The V8 conflict above is latent until the bands are
+clean enough for the calibration step to exit 0.
+
+## Findings
+
+- **H-1 (High)** Stale-waiver artifact can publish through V8 while acceptance
+  blocks.
+- **H-3 (High)** Today the release workflow stops at the calibration step, so the
+  release-attempt path is not runnable end-to-end.
+- **M-2 (Medium)** `--report-only` turns the registry gate into a no-op for the exit
+  code while still writing evidence.
+
+## What works
+
+- `buildCalibrationRelease` fails closed under both live conflicts (A and B) because
+  `ok` is a conjunction of both gates.
+- `acceptProvisional` cannot clear hard registry blockers and cannot touch the band
+  gate.
+
+## Probe substitute (live-caller chain)
+
+```
+scripts/release.ts#runReleaseWorkflow
+  → RELEASE_COMMANDS['calibration-report'] → calibration:report → runCalibrationReport
+      → buildCalibrationRelease → { calibrationReleaseGate, calibrationAcceptanceGate }
+      → ok = catalogGate.ok && … && acceptanceGate.ok && evidence.rejected.length === 0
+      → exit 0 only if ok (or --report-only)
+  → RELEASE_COMMANDS['validity-gates'] → validity-gates.ts#runCollection
+      → parseCalibrationEvidence → evaluateValidityGates → V8 → evaluatePublicationGate
+```

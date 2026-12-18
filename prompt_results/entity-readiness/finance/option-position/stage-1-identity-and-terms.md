@@ -1,13 +1,20 @@
 # Stage 1 — Identity and terms (option)
 
-Verdict: **Fully functional**. Evidence class: **source-verified**.
+Verdict: **Partially functional**. Evidence class: **source-verified**. No runtime probe was run.
+
+Persona: seed `1`, default ruleset, standard opening scenario, 365-day horizon (record only; no probe).
 
 | Gate | Evidence | Result |
 |---|---|---|
-| Exposed | `open_option` (order 121, domain `options`, phase `*`) and `get_options` (order 204) in `src/farmbench/tools/registry/advanced-systems.ts` | Pass |
-| Catalog premium | `#optionCatalogPremiumCentsPerUnit` = `max(1, round(strike × contract.premium_pct / 100))`; default volatility 20 in `#quoteOptionPremiumCents` | Pass |
-| Expiry from engine | `#optionContractExpirySeries` resolves the catalog month/day in the current crop year, rolling forward after expiry; a caller may shorten but never extend | Pass |
-| Caller premium/vol/exercise rejected | `open_option` echoes `volatilityPct`, `exercise`, sale-price aliases and a non-settlement `floorPriceCentsPerUnit` in `ignoredArgs` | Pass |
-| Status readout | `get_options` publishes positions, strikes, expiries and marks | Pass |
+| Exposed — exactly one registry entry per tool | `get_options` (order 111), `open_option` (121), `settle_option` (122) defined once in `src/farmbench/tools/registry/advanced-systems.ts`, all in `advancedSystemsToolEntries` (lines 3077–3095); `get_option_contracts` (order 74.4) defined once in `tools/registry/quotes.ts#getOptionContracts`. None marked `placeholder`/`agentSafe:false`; `providerVisibleTools` admits them. | Pass |
+| Correct phase/domain | `get_options`/`open_option`/`settle_option` are domain `options`, phase `*` (lines 220–222, 969–971, 1266–1268); `get_option_contracts` domain `markets`, phase `*`, readOnly. | Pass |
+| Schema admits handler args | `open_option` uses `schemaWithExtraArgs('open_option','options',{floorPriceCentsPerUnit})`; fallback keys cover `contractId`/`contract_id`, `side`, `positionId`, `quantity`, `strikeCentsPerUnit`, `exercise`, `underlyingPriceCents`, `volatilityPct`. `expiresYearIndex`/`expiresDay` are read by the handler but absent from the schema (see OPT-E). `settle_option` declares `underlyingPriceCents`. | Partial — OPT-E |
+| Catalog-derived premium with default volatility 20 and floor | `options.ts#optionCatalogPremiumCentsPerUnit` = `max(1, round(strike × premium_pct / 100))`; `#quoteOptionPremiumCents` uses `volatilityPct ?? 20` and floors at the catalog rate; `#optionTimeValueCents` also defaults 20. Catalog `premium_pct` 4/4/5/4 and strikes 400–1600 in `catalog/data/options/contracts.json`. | Pass |
+| Expiry is an engine term | `#optionContractExpirySeries` resolves the catalog month/day on the March–February crop-year calendar; a caller may shorten but never extend past the listed series (`open_option` lines 1064–1094). Rollover to next year is an unreachable-in-horizon defect (OPT-B). | Partial — OPT-B |
+| Caller price/premium/volatility/exercise rejected | `open_option` ignores `IGNORED_SALE_PRICE_ARGS` (includes `underlyingPriceCents`, `priceCentsPerUnit`, `premiumCentsPerUnit`), plus `floorPriceCentsPerUnit`, `volatilityPct`, `exercise`, echoed in `ignoredArgs` (lines 1098–1105). `settle_option` echoes caller mark/exercise (lines 1316–1319). | Pass |
+| Published contract size | `contract_size: 5000` is in the catalog/schema but never read by engine or handler (OPT-C). | Partial — OPT-C |
+| Status readout | `get_options` publishes positions, strike, expiry, intrinsic/mark, catalog premium, maintenance margin and enabling tool. | Pass |
 
-Trace: `open_option` → `#openOptionPosition`. No finding.
+**Trace (complete).** Public tools/actions: `open_option` action `open` (schema above), `get_options` action `get_positions` readOnly, `settle_option` action `settle`, `get_option_contracts` readOnly. Registration/availability: ordered arrays spread into `TOOL_REGISTRY` (`tools/registry.ts#TOOL_REGISTRY` lines 844–879), sorted by fractional order, wrapped by `withDryRunEntries` only for `DRY_RUN_DOMAINS` (options is not in that set); `availableToolsForState` (lines 1054–1088) filters by phase, `isAgentAdmitted`, `available`/`prerequisite` (none declared for option tools) and livestock gating (not applicable). Handler: `openOptionTool.invoke` resolves contract from `context.catalog.options.contracts`, derives `marketPrice`, series, standing and unique id (`wellFormedPositionId`, `takenPositionIds`/`nextOptionPositionSequence`), then calls `openOptionPosition`. Engine mutation: `options.ts#openOptionPosition` validates quantity/date/strike and stores `premiumCentsPerUnit`, dates, status `open` and short `marginCents`. Scheduler/Night caller: none for identity (pricing terms come from catalog state; see stage 4 for Night). Persisted state/invariants: `state.options.positions` validated by `state/invariants-advanced-systems.ts#assertOptionsPosition` (unique id, enum kind/side/status, positive quantity, integer strike/premium, date ordering, bounded margin/finite realized). Observation: `get_options`, `get_option_contracts`, `namedDeadlines` option rows. Ledger/NAV: premium and fee postings at open (stage 2); no identity-specific NAV bucket. Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
+
+Findings: OPT-A/OPT-C (partial terms), OPT-B/OPT-E (expiry reachability/schema). See `findings-and-fixes.md`.

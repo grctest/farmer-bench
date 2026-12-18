@@ -1,162 +1,177 @@
 # Paid-consultation farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/information/06-paid-consultation-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/information/06-paid-consultation-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Static analysis only; no Playwright run.
 
 ## Verdict
 
-Partially supported. Specialist replies appear in the Advice inbox with fee, confidence, brief quality, conflict disclosure and an action button, but there is no specialist directory, no cap meter, no scope stamp, and a request is made through a generic tool form where the specialist id and the sub-action are typed by hand.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/06-paid-consultation-farmer.e2e.ts` · 12 expected · 0 unexpected · 0 flaky · 198 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Every specialist card shows the fee, the reply time and the cap left | gap holds | gap: there is no specialist directory - specialists appear only as reply rows, so fee, reply nights and cap left are never shown together; PC-05 adds that the vet's effective fee can differ from the published menu price [assertion: Error: expect(locator).toBeVisible() failed] |
-| A reply arrives only after the promised nights and carries a scope stamp | gap holds | gap: a consult reply shows its reply timing and confidence, but no promised-nights countdown before arrival and no scope stamp on the reply [assertion: Error: expect(locator).toBeVisible() failed] |
-| The per-specialist cap visibly blocks a request with a plain reason | gap holds | gap: no cap meter is rendered and no request control exists to block - the cap is not part of this desk at all, and PC-01 shows the published per-specialist counters count lifetime requests while enforcement counts the current year [assertion: Error: expect(locator).toBeVisible() failed] |
-| A reply suggestion is applied only through a normal action preview | gap holds | gap: a suggestion is one badge with no apply control and no receipt records an applied suggestion; "Act on this" only opens the enabling action [assertion: Error: expect(locator).toBeVisible() failed] |
-| No specialist id, field id or raw tool name appears in the directory, letter or reply;… | gap holds | gap: the reply card falls back to the raw specialist id as its name and prints the raw enabling tool as "Next: <tool_name>", and the second-opinion row joins raw source ids; PC-03 shows ids can also collide after a cancellation [assertion: Error: expect(locator).toBeVisible() failed] |
-| The fee and reply day are shown with units and the cap left is visible before Confirm;… | gap holds | gap: no request letter dialog exists with a bounded question, domain hint, reply day and cap left before Confirm [assertion: Error: expect(locator).toBeVisible() failed] |
-| The sent letter's receipt repeats fee, cash after and reply day, and the cap meter… | gap holds | gap: a consult reply is read-only - there is no sent-letter receipt with fee, cash after and reply day, and no cap meter to lose a stamp [assertion: Error: expect(locator).toBeVisible() failed] |
-| An out-of-domain or capped request is refused with a plain reason before any fee is… | gap holds | gap: there is no request form to refuse - no domain check and no cap check runs before a fee [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px the directory and letter have no horizontal overflow, targets are 44 px, and… | gap holds | gap: Farm office buttons are 26-32 px tall, below the 44 px target, and no specialist directory or letter dialog exists [assertion: Error: every target is at least 44 px tall] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-
-<!-- test-run-evidence:end -->
+Partially supported, and weakest exactly where the prompt is strongest: the money path. The Advice inbox does render a real consult row - specialist label, topic, reply state, fee, confidence, brief quality, conflict note and an "Act on this" handoff (`info-desk.tsx:257-369`) - and the engine enforces fees, lag, specialist scope and the per-year caps before it posts a ledger entry (`consultation.ts:367-586`). But there is no specialist directory and no cap meter anywhere, even though every consult alert already publishes `used`, `max`, `perSpecialist` and `maxPerSpecialist` (`consultation.ts:1399-1405,1441-1445`). There is no scope stamp, no restated question, no consultation id on the reply, no cancel or apply control, and the only way to send a letter is a generic schema form where the player types the action verb, specialist id and topic by hand (`action-catalog.ts:2694-2717`). Because `observe` tools are not dry-runnable (`registry.ts:235-247`), the Review stage shows no fee, cash-after, reply day or cap before Confirm - the price appears only after it has been charged. A student can read a reply; a student cannot yet price, scope, cap or track a consultation.
 
 ## What the prompt asks for
 
-- Every specialist card shows the fee, reply time and remaining requests before the player commits.
-- The fee is a real cash outlay, itemised in the letter receipt.
-- A reply arrives only after the promised nights, with an "in transit" state in between.
-- The reply carries the specialist's domain scope stamp and does not answer outside it.
-- The per-specialist cap is visible and blocks a request with a plain reason.
-- The reply suggests actions in a closed vocabulary, each linkable to a real decision.
-- A specialist directory, a request letter dialog, a pending-replies card, a reply letter and a cap meter.
+- A specialist directory in More Tools: one card per expert with domain words, a fee tag, a reply-night chip and a cap meter ("2 of 3 left").
+- A request letter dialog with a bounded question, a field picker, a domain scope line, and one deal block before Confirm and pay: fee, cash after, expected reply day, cap left.
+- An honest wait: the sent letter keeps its receipt (specialist, question, fee charged, cash after, reply day, "Track it"), and the pending inbox shows "sent day 12, reply day 14" with nights remaining.
+- A reply letter that arrives only after the promised nights, opens with a scope stamp ("within soils and irrigation"), keeps a confidence and age line, and offers up to three suggestions, each applied through the normal action preview.
+- A visible per-specialist cap with a plain refusal that names the reset and suggests another expert.
+- Failure states: not enough cash with the shortfall, cap exhausted, a late-reply badge that still states the fee was charged, an out-of-domain rephrase-or-pick-another prompt, and every failed request leaving cash and cap untouched.
+- Progression from one short-wait specialist, to a second domain, to multi-step suggestions, to a season history on each card; practice with a free first consultation and a compressed wait.
+- Accessibility: the cap in words, scope as text plus icon, tabular currency, calendar day format, reduced motion, keyboard path with focus return, 44 px targets, no 360 px overflow and an axe-clean dialog.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Specialist directory with domain, fee, reply time, cap | no | no | no | Only a generic quick action; no directory component |
-| Reply card with specialist, topic, fee, confidence | yes | partial | partial | `info-desk.tsx:256-368`; test `info-desk.test.ts:87-113` |
-| Conflict disclosure | yes | partial | no | `info-desk.tsx:339-346`; `engine/consultation.ts:461-520` |
-| Reply timing and "in transit" state | partial | partial | no | `info-desk.tsx:268-277`, `287-297` |
-| Cap meter (used / max / per specialist) | no | no | no | Fields exist on alerts (`observe.ts:2048-2062`) but `consultReplies` drops them (`info-desk.tsx:174-234`) |
-| Scope stamp on the reply | no | no | no | Topic badge only (`info-desk.tsx:284-286`) |
-| Suggestions in a closed vocabulary | partial | partial | no | One `suggestion` badge (`info-desk.tsx:298-300`) |
-| Apply a suggestion through a normal preview | partial | partial | no | "Act on this" opens the enabling action (`info-desk.tsx:347-365`) |
-| Request preview (fee, cash after, reply day, cap) | partial | partial | no | Dry-run receipt only; no deal line in `action-summary.ts` |
-| Late-reply badge | no | no | no | No promised-versus-actual comparison |
-| Pending replies card | partial | partial | no | Awaiting-reply rows inside the inbox |
-| Empty / unavailable states | partial | no | no | `info-desk.tsx:1800-1804`, `303-338` |
+| Specialist directory: domain, fee, reply nights, cap left | no | partial | partial | No directory component. The only catalog is the `manage_consultation action=status` receipt (`registry/consultation.ts:211-277`), opened from the generic Info quick action (`action-catalog.ts:2694-2717`); its details are flattened to dotted keys and truncated (`preview-details.ts:4-7,28,44-52`) |
+| Request letter: bounded question, specialist/topic/field pickers, scope line | no | partial | partial | The form is derived from the schema (`action-catalog.ts:2324-2421,2106-2202`): Action, Specialist, Topic and Brief are free-text inputs with no options, defaults or hints (`action-fields.ts:671-876` has no consultation entry; `entity-options.ts:171-211` has no specialist family); Brief is a single-line input (`action-inputs.tsx:828-887`) |
+| Deal preview before paying: fee, cash after, reply day, cap left | no | partial | partial | `observe` is not in the dry-run domains (`registry.ts:235-247`), so Review says "This tool does not accept a dry run" (`action-dialog.tsx:506-521`); `actionSummaryLines` has no consultation case (`action-summary.ts:466-484`); the only fee text lives in the long tool description (`registry/consultation.ts:164-165`) |
+| Fee debit and itemised receipt: fee, cash after, reply day, cap stamp | partial | partial | partial | The debit is real (`consultation.ts:523-539`) and the memo is inspectable in Integrity -> Money (`integrity-desk.tsx:536-565`); the reply row repeats `$150.00 charged at request` (`info-desk.tsx:304-310`); the request result has no cash-after (only `id`, `costCents`, `specialistId`, `arrivalDay`, `registry/consultation.ts:191-204`), and the outcome banner prints "Cost Cents 15000", "Specialist Id agronomist", "Arrival day 14" (`outcome-banner.tsx:596-609`) |
+| Pending letter: sent day, reply day, nights left, track and cancel | partial | partial | partial | The row shows `reply in 2 days (day 5)` or `reply due today` (`info-desk.tsx:269-278`) and an "awaiting reply" badge (`288-298`), but no sent day (the alert has no requested day, `consultation.ts:1432-1449`), no cancel control, and no dedicated in-transit card (`info-desk.tsx:1793-1818`) |
+| Reply letter: question restated, answer, scope stamp, confidence and age | partial | partial | partial | The row shows topic, suggestion, confidence and stale day (`info-desk.tsx:280-339`), but not the brief (absent from the alert), not the answer text, not the specialist's domain (`consultation.ts:1380-1419`), and no reply age |
+| Conflict disclosure | yes | partial | partial | Warning panel "Conflict disclosed: this specialist sells what it recommends." (`info-desk.tsx:340-347`); the alert carries `conflictOfInterest` and the message appends "(conflict disclosed)" (`consultation.ts:1439,1492`) |
+| Cap meter and plain refusal | no | partial | partial | Caps are published on the alert (`consultation.ts:1399-1405,1441-1445`) and in status, but `ConsultReply` drops every cap field (`info-desk.tsx:154-235`); no meter is rendered; `RECORD_CAP_EXCEEDED` is explained as "The record limit is reached; settle or archive first." (`language.ts:61`) |
+| Suggestion in a closed vocabulary, applied through a preview, with an applied receipt | partial | partial | partial | One `suggestion` badge (`info-desk.tsx:299-301`); "Act on this" opens the enabling action's dialog (`237-255,348-366`), which has a Review stage; the engine emits one suggestion (`consultation.ts:1406`), `no_action` maps to `none` (`1197`), and `adviceApplied` is only in status (`registry/consultation.ts:267`) |
+| Late-reply badge that keeps the fee charged | no | partial | no | The timing line shows a negative day difference (`info-desk.tsx:271-278`) but no badge, and the same sentence is used for a delivered reply; no fee-still-charged line |
+| Raw-id and tool-name hygiene on the reply | partial | partial | partial | Label is preferred (`info-desk.tsx:283`), but the fallback prints the raw enabling tool (`348-354`), second-opinion source ids are joined (`323-332`), and the alert message contains `request.specialistId` and the tool (`consultation.ts:1473,1492`) |
+| Empty, unavailable and failure states | partial | no | no | Empty copy "No specialist consultations on the books. Book one from the quick actions below." (`info-desk.tsx:1801-1805`); fee "not published" (`304-310`); no request-disabled or free-request state; cap and scope refusals are generic (`language.ts:61`, `outcome-banner.tsx:490-516`) |
+| Accessibility: 44 px targets, 360 px, axe, focus return | partial | partial | no | Shared buttons are h-6/h-7/h-8 = 24/28/32 px (`button.tsx:21-31`); the reply's "Act on this" is `size="sm"` (`info-desk.tsx:356-366`); the five-tab strip and five-column catalog table have no overflow wrapper (`1224-1230,1696-1782`); axe and 360 px are unverified static |
 
 Legend: yes = a designed surface exists; partial = raw or partial data is shown, or the path is incomplete; no = nothing in the frontend.
 
 ## Gaps
 
-- There is no specialist directory. `SPECIALISTS` (`engine/consultation.ts:35-86`) is engine-only, and the player meets a specialist only through a generic quick action whose name comes from the tool list.
-- The request form is the generated specialist form for `manage_consultation` (`action-catalog.ts:2657-2680`). `specialistId`, `topic` and `brief` are free-text fields with no options, and the `action` sub-verb (`request`, `status`, `cancel`, `apply_advice`, `resolve_second_opinion`) is itself an input the player must type (`tools/registry/consultation.ts:41-135`; no curated hints in `action-fields.ts`).
-- The cap meter is missing even though the reply alerts can carry `used`, `max`, `perSpecialist` and `maxPerSpecialist` (`observe.ts:2048-2062`); `consultReplies` reads only fee, confidence, brief quality, suggestion and second opinion (`info-desk.tsx:174-234`).
-- No scope stamp: the reply shows a topic badge (`info-desk.tsx:284-286`) but never the specialist's domain or "the answer stays within this domain". `SPECIALIST_TOPICS` exists in the engine (`engine/consultation.ts:141-160`).
-- The reply card prints `row.specialistId` when no label is published (`info-desk.tsx:282`), the "Reply kind" row says "advice or procedure: not published" (`info-desk.tsx:320-321`), and a missing enabling action prints the raw tool name "Next: scout_field" (`info-desk.tsx:347-353`; asserted in `info-desk.test.ts:111`).
-- The second-opinion row prints raw source ids joined by commas (`info-desk.tsx:322-331`).
-- No deal block for the request: `action-summary.ts:470-487` has no consultation case, so fee, cash after, reply day and cap appear only after Review as raw receipt rows (`outcome-banner.tsx:595-608`).
-- No late-reply badge and no cancel-with-refund surface in the UI, although `manage_consultation` supports `cancel` with a full refund before arrival (`tools/registry/consultation.ts:290-310`; `engine/consultation.ts:1544-1600`).
-- Pending replies are mixed into the Advice inbox rather than a dedicated in-transit card with nights remaining and a track action.
-- The reply's suggestions are a single badge; there is no list of up to three suggestions with per-suggestion apply buttons.
-- The fee is shown as "$150.00 charged at request" (`info-desk.tsx:304-309`) - good - but the journal and cash line do not itemise consultations.
+Resolved since the last run: no finding from the previous report is fully fixed, and three are partially improved. The reply row now prefers the engine-published `specialistLabel` (`info-desk.tsx:283`) and the alert contract always carries it (`consultation.ts:1389,1434`), so the old "prints the raw specialist id as its name" no longer describes the normal path - the id fallback remains only as a defensive branch. The pending/ready row now computes a real countdown, a due-today line and an overdue line from `arrivalDay` (`info-desk.tsx:269-278`), which the old test evidence called missing. Separately, the alert's per-specialist counter now counts the current year (`yearRequests`, `consultation.ts:1427-1431,1443`) and publishes lifetime use separately (`1445`), so the earlier "published per-specialist counters are lifetime while enforcement is per year" mismatch is fixed in the data - though the card still reads neither. Everything else in the old report reproduces at its current line.
+
+- **[Critical] The letter is paid with no price, no preview and no cap in sight.** `manage_consultation` is in the `observe` domain, which is absent from `DRY_RUN_DOMAINS` (`registry.ts:235-247`), so the Review stage literally says "This tool does not accept a dry run, so there is no preview. Confirming will act on the farm." (`action-dialog.tsx:506-521`) and the confirm label is "Do it" (`481-487`). There is no consultation case in `actionSummaryLines` (`action-summary.ts:466-484`), so no deal block is added, and the action chip says "1 round" because no input looks priced (`action-intents.ts:104-116`). Outside the expandable tool description (which lists fees in cents and never for the vet), the fee, cash-after, reply day and cap appear only after the ledger has posted: the reply row shows `$150.00 charged at request` (`info-desk.tsx:304-310`) and the receipt prints raw details (`outcome-banner.tsx:596-609`). A student is asked to spend $50-$300 with no fee in the decision surface.
+
+- **[Critical] The only request form is a raw schema a student cannot fill correctly.** The specialist action is generated from `manage_consultation`'s schema with `deriveInputs(..., includeOptional = true)` (`action-catalog.ts:2694-2717`), producing required fields Action, Specialist, Topic and Brief plus a tail of optional alias fields (Verb, Subject, Question, Id, Second, Request Key, Key, Consultation) (`action-catalog.ts:2324-2421,2106-2202`). None has options or a default: `action-fields.ts` has no consultation hints (`671-876`), `entity-options.ts` has no specialist family (`171-211`), and every field is a single-line `<input>` (`action-inputs.tsx:828-887`). The player must already know to type `request`, `agronomist`, `crop` and a 12+ character brief. The tool description makes this worse: it names "Crop: 15000c, 3-day lag" and never mentions the vet's fee, while the actual specialist id is `agronomist` (`consultation.ts:36-85`), so a student following the words gets `UNKNOWN_SPECIALIST` ("Unknown specialist." via `language.ts:1064-1079`).
+
+- **[High] The per-specialist cap is published on every alert but never shown, and a cap refusal reads as a record-limit problem.** `ConsultationAlert` carries `used`, `max`, `perSpecialist`, `maxPerSpecialist` and `lifetimeUsed` (`consultation.ts:1399-1405,1441-1445`), and the observation alert type declares the same fields (`observe.ts:2029-2041`), yet `ConsultReply` (`info-desk.tsx:154-173`) and `consultReplies` (`175-235`) read none of them, and no directory, dialog or stamp row renders a cap. When the engine refuses, both the shared 24/year cap and the 6/specialist cap return `RECORD_CAP_EXCEEDED` (`consultation.ts:449-462`), which the frontend explains as "The record limit is reached; settle or archive first." (`language.ts:61`). That is the wrong cause, no count, no specialist, no reset year and no suggestion of another expert - the exact "cap discovered only on refusal" risk the prompt lists.
+
+- **[High] There is no scope stamp or domain line, and the out-of-scope refusal is engine jargon.** The reply renders the topic as a badge (`info-desk.tsx:285-287`) but never says the answer stays inside the specialist's domain. `SPECIALIST_TOPICS` is engine-only (`consultation.ts:143-169`) and the alert publishes only `topic` and `specialistLabel` (`1380-1419`). The request form shows no scope hint (the description lists topics in prose, `registry/consultation.ts:164-165`), and an out-of-scope request comes back as "Some values were not accepted." plus the raw reason "topic outside specialist scope" (`consultation.ts:386-397`; `outcome-banner.tsx:490-516`), with no rephrase help and no "pick another expert" recovery.
+
+- **[High] The reply neither restates the question nor offers any follow-up control, so cancel, apply and second opinion are effectively unreachable.** The alert has no `brief` and no requested day (`consultation.ts:1432-1449`), and the card never renders the consultation id (`info-desk.tsx:257-369`) even though every follow-up verb needs one: `cancel` reads `id`/`requestId`, `apply_advice` reads `consultationId`/`id`, `resolve_second_opinion` reads `id` and `secondId` (`registry/consultation.ts:279-350`). The pending row's "Act on this" only opens `manage_consultation action=status` (`consultation.ts:1189`), and the reply row offers no cancel-with-refund button even though the engine refunds a cancel before arrival (`consultation.ts:1529-1610`). A player cannot tell which letter a button refers to, or act on it beyond the one enabling tool.
+
+- **[High] Raw ids and tool names still reach player surfaces.** The reply prints `Next: {row.enablingTool}` when the action is unavailable in the phase (`info-desk.tsx:348-354`), e.g. "Next: scout_field" (asserted in `tests/info-desk.test.ts:112`); the second-opinion row joins raw source ids such as `crop_consultant` (`info-desk.tsx:323-332`); the pending/ready alert messages shown in the journal and office overview read "Consult reply pending from agronomist ... use manage_consultation action=status" and "agronomist consult CONSULT-... advises ... enabling tool scout_field" (`consultation.ts:1473,1492`). The tool index also prints the raw `manage_consultation` name on its row (`tool-index-dialog.tsx:40-49`), and the status receipt prints dotted raw keys (`preview-details.ts:4-7,28,44-52`).
+
+- **[High] The post-payment receipt is raw cents and ids, with no cash-after, reply day or track action.** The request result is `{ id, costCents, specialistId, arrivalDay }` (`registry/consultation.ts:191-204`), so the outcome banner renders "Id CONSULT-...", "Cost Cents 15000", "Specialist Id agronomist" and "Arrival day 14" (`outcome-banner.tsx:218-235,596-609`). The shared tool receipt does format the fee ("Cost $150.00", `settlement-preview.ts:37-50,63-70,120-127`), but there is no cash-after line (`cashSpan` needs `cashBeforeCents`/`cashAfterCents`, `action-dialog.tsx:1010-1026`, which this result lacks), no cap row and no "Track it" action. The same message appears in two formats, one of them a bare integer.
+
+- **[High] The suggestion is an unlabeled badge with no apply receipt, and "No action" renders as "Next: none".** The reply shows `titleCase(row.suggestion)` (`info-desk.tsx:299-301`) with no explanation of the closed vocabulary and no advisory label; confidence is a separate percentage (`311-316`). "Act on this" opens the enabling tool's dialog (`355-366`), which is a normal action, but nothing records that a suggestion was applied - `adviceApplied` is published only by status (`registry/consultation.ts:267`) and the alert does not carry it (`consultation.ts:1380-1419`). For a `no_action` reply `consultEnablingTool` returns `none` (`consultation.ts:1197`), and the card prints "Next: none (the matching action is not available in this phase)." (`info-desk.tsx:348-354`).
+
+- **[Medium] Reply timing conflates a delivered reply with a late one, and no late badge keeps the fee visible.** `daysToReply = arrivalDay - day` and any negative value renders "reply was due N days ago (day X)" (`info-desk.tsx:269-278`). A `ready` reply is necessarily in the past, so a delivered letter reads as overdue next to a "reply ready" badge (`288-298`), while a genuinely late pending letter gets the identical sentence. There is no late badge and no line saying the fee stays charged, and `arrivalYearIndex` (`consultation.ts:1437`) is ignored (harmless today only because a request cannot cross the run horizon, `consultation.ts:482-494`).
+
+- **[Medium] The pending card lacks the sent day and any dedicated in-transit treatment.** The countdown is an improvement, but the row shows only the reply day (`info-desk.tsx:269-278`), not "sent day 12" or nights elapsed, because the alert has no requested day (`consultation.ts:1432-1449`). Pending letters sit in the same Advice inbox list as ready ones (`info-desk.tsx:1793-1818`), with no separate "in transit" card, no track affordance beyond the generic status form and no cancel.
+
+- **[Medium] The request's unavailable state does not exist.** The fee row falls back to "not published" (`info-desk.tsx:304-310`), but there is no request surface to disable, no "Fee unavailable - request disabled" line, and no "The request is free" path even when the engine would price it at zero (`requestConsultation` clamps to at least 1 cent, `consultation.ts:471-474`). Nothing tells the player why a specialist cannot be booked now, or that the price could change with vet standing.
+
+- **[Medium] The Source catalog looks like the specialist directory but is a different price list, and the numbers disagree.** The Sources tab renders `PUBLISHED_ADVICE_SOURCES` as "Source catalog" with accuracy, bias, cost and lag (`info-desk.tsx:1690-1787`; `info-network.ts:51-132`). It includes `crop_consultant` (agronomist, $150, 1-day lag) and `herd_veterinarian` (veterinarian, $250, 1-day lag), while the paid consultation specialists are `agronomist` ($150, 3-day lag) and `vet` ($250, 2-day lag) (`consultation.ts:36-60`). Two tables with the same advisor names and different waits, and nothing says one is a read service and the other is a letter.
+
+- **[Medium] The brief is unbounded on screen and the reply's numbers have no scale.** Brief is a single-line input with no character count, no minimum, no maximum and no domain hint (`action-inputs.tsx:847-859`), although the engine requires 12 characters, caps at 500 and turns length into `briefQuality` (`consultation.ts:104-105,412-415,495-497,511`). The reply then shows "Brief quality 0.85" and "Confidence 86%" as bare numbers (`info-desk.tsx:311-320`), plus a permanent "Reply kind: advice or procedure: not published" row (`321-322`); nothing says 1 is best, or that confidence is confidence in the estimate rather than a chance of success.
+
+- **[Medium] There is no progression, season history or consult-specific practice.** All six specialists - including the 6-day, $300 lawyer - are bookable from day one: `requestConsultation` gates on scope, caps, cash and the year horizon only (`consultation.ts:367-499`), and `SPECIALISTS` has no unlock field (`36-85`). The reply card has no season history (`info-desk.tsx:257-369`), and practice mode is only a session flag (`PlayScreen.tsx:435-438`) with no free first consultation or compressed wait (`consultation.ts` has no practice branch).
+
+- **[Medium] The "Consultations" record chip and the record-details copy promise records that are never projected.** `INFO_KIND` includes `/consult/` and the Desk settings chips count matching records (`info-desk.tsx:28-41,1242-1251`), and the details panel says "Select a sensor, subscription, forecast, trial or consultation on the left" (`1315-1319`), but consultations reach the dashboard only as alerts (`observe-views.ts:5061`), never as entity records. The chip is permanently 0 and the promised selection cannot exist.
+
+- **[Medium] No consultation vocabulary is explained, and "Specialist" already means a crew rank.** The glossary has no entry for consultation, specialist, cap or scope (`glossary.ts` - searches for consult/specialist return nothing), and no hint, onboarding step or learnability entry mentions consults (`learnability.ts`, `hints.ts`). Meanwhile the People desk uses "Specialist" for a worker seniority level (`people-desk.tsx:526-528`, `crew-plan.ts:511-517`), and the consult chip's verb tag is also "Specialist" (`action-intents.ts:47-55`) - so the word points at two different systems.
+
+- **[Medium] Interactive controls are below the 44 px target.** Shared button heights are h-6 (24 px) for `xs`, h-7 (28 px) for `sm` and h-8 (32 px) for the default (`button.tsx:21-31`); the consult "Act on this" and every Info quick action are `sm` (`info-desk.tsx:356-366,2184-2197`), so the primary consult controls are 28 px tall.
+
+- **[Low] The status readout is truncated, so half the specialists and most requests never reach the player.** The server flattens tool details to at most 40 keys and 3 array entries (`preview-details.ts:4-7,28,44-52`); status returns 6 specialists and every request (`registry/consultation.ts:226-277`), so the receipt shows 3 specialists and at most 3 requests, with 40 dotted keys.
+
+- **[Low] The reply card drops published fields.** `secondOpinion.reconciled` is in the alert (`consultation.ts:1459`) but not in `ConsultReply` (`info-desk.tsx:168-173`), and `arrivalYearIndex` (`consultation.ts:1394,1437`) is ignored by the day arithmetic (`info-desk.tsx:269-278`).
 
 ## Proposed UX
 
-- **Specialist directory** in More tools → Info (or its own "Advisors" card at the top of the Info desk): one card per expert with a portrait, domain words ("soils and irrigation"), a fee tag, a reply-night chip ("reply in 3 nights") and a cap meter rendered as stamps plus "2 of 3 left this season".
-- **Request letter dialog:** pick a specialist card (grouped by domain), pick a field, choose a topic from the specialist's topics, and write a bounded brief with a domain hint and a character count. Above Confirm: "Question: ... · Domain: soils and irrigation · Fee $150.00 · Cash after $850.00 · Reply day 14 · Cap 2 of 3 left". Confirm and pay is the only commit.
-- **Pending replies card:** one letter per request - "sent day 12 · reply day 14 · 1 night remaining" - with a "Track it" action and a "Cancel before reply (full refund)" action while in transit.
-- **Reply letter:** the answer in plain language, a scope stamp at the top ("within soils and irrigation"), a confidence and age line, the fee receipt, and up to three suggestions, each with its own Apply button that opens the normal action preview.
-- **Cap meter:** stamps on the card and in the dialog; a refusal reads "2 of 3 consultations with Dr. Vale used this season - resets next season", with another specialist offered.
-- **Receipt:** after sending, a line "Sent a soils question to Dr. Vale: $150.00, reply expected day 14", and the cap loses one stamp; after cancelling, "Cancelled - $150.00 refunded".
-- **Primary flow:** directory → specialist card → draft → Confirm and pay → pending inbox → reply → apply one suggestion through the normal preview.
-- **Empty state:** "No replies pending. Specialists answer in 1-3 nights - browse the directory to send a question." **Unavailable state:** "Fee unavailable - request disabled" unless the engine really says the request is free.
+- **Specialist directory** in the Info tab (or an "Advisors" card above Consult replies): one card per specialist with a monogram portrait, domain words ("crop and soil", "animal health"), a fee tag ("$150.00", or "$250.00 from your standing - estimate" for the vet), a reply-night chip ("reply in 3 nights"), topic chips and a cap meter as stamps plus words ("2 of 6 this year with this specialist · 7 of 24 farm-wide · resets next year"). Source it from the published catalog and budget, never from a frontend copy.
+- **Request letter dialog:** a specialist picker grouped by domain; the topic becomes a short chip list limited to that specialist; a field picker from `context.fields` with name and crop; a brief textarea with "12-500 characters", a live count and a one-line domain hint. Above Confirm and pay, one deal block: "Question: ... · Specialist: Crop consultant (crop) · Fee $150.00 · Cash after $850.00 · Reply day 14 · Cap 2 of 6 left". Confirm and pay is the only commit, and the button is disabled with a reason when the fee or a cap is unavailable.
+- **Sent-letter receipt:** "Sent a crop question to Crop consultant: $150.00, reply expected day 14" with a "Track it" button, a cap stamp lost, and a journal line. Keep the question in the receipt, and keep the consultation id in a details drawer rather than in the main copy.
+- **Pending replies card:** "Sent day 12 · reply day 14 · 1 night remaining" with a progress line, a "Track it" action and "Cancel before reply - full refund" while in transit. A late letter gets an amber "late - promised day 14, now day 15; the fee stays charged" badge.
+- **Reply letter:** restate the question at the top, then a scope stamp as text plus icon ("within crop advice"), the confidence with its word ("86% - confidence in the estimate"), the age ("replied day 14, 2 days ago"), the fee receipt and the conflict note. The suggestion becomes a sentence ("Investigate: scout the field before spraying") with an Apply button that opens the enabling action's normal preview; "No action" reads "No action needed" instead of "Next: none". A small receipt records "Applied: Investigate - scouted field 3 on day 15".
+- **Second opinion:** a "Ask another specialist" button that opens the same request letter with the topic prefilled and the first letter visible; when a second opinion exists, show "cleared / not cleared" with the advisor names, not source ids.
+- **Cap meter everywhere it matters:** on the card, in the request dialog and in the refusal - "You have used 6 of 6 Crop consultant letters this year - it resets next year. Try Veterinarian (2 of 6)."
+- **States:** empty "No letters pending. Specialists answer in 1-6 nights - open the directory to send a question."; fee unavailable "Fee unavailable - request disabled"; free request only when the engine publishes a zero fee; insufficient cash "You need $150.00 and have $120.00 - $30.00 short. The letter is still drafted."
 
 ## Data and server needs
 
-- Project the specialist catalog (label, domain, topics, fee, lag, accuracy, bias, conflict) into `desks.information` or a new `desks.advisors` slice; `manage_consultation` status already returns it (`tools/registry/consultation.ts:199-236`).
-- Read the cap fields (`used`, `max`, `perSpecialist`, `maxPerSpecialist`) from the reply alerts (`observe.ts:2048-2062`) or from the consultation budget in the status data.
-- Publish a scope stamp or domain string on the reply, and a late flag comparing `arrivalDay` with the actual arrival.
-- Publish the suggestion list (not one badge) and the action each suggestion enables.
-- Replace raw ids in the reply alert with display names, or keep ids only in the evidence drawer.
-- No new Elysia route is needed if the desk slice grows; otherwise a read-only `GET /sessions/:id/consultations` mirroring status.
+- Project the specialist catalog into `desks.information` (or a new `desks.advisors` slice): id, label, domain words or topics, menu fee, lag, accuracy, bias, conflict and standing. `manage_consultation action=status` already assembles it (`registry/consultation.ts:226-277`) but it is only reachable as a tool receipt. `desks.information` is typed `unknown` in the protocol (`protocol.ts:2788`), so no schema change is needed.
+- Project the consultation budget for all specialists: `budgetYearIndex`, `requestsUsed`, `requestsMax`, `perSpecialistUsed`, `maxPerSpecialist`, `requestsUsedLifetime` (`registry/consultation.ts:243-249`). The alert already carries the current specialist's share (`consultation.ts:1399-1405,1441-1445`), so the reply card can show it today; a directory needs all six.
+- Publish the effective fee (vet standing multiplier) or label the menu fee as an estimate. Status publishes `vetStanding` but `SPECIALISTS.vet.costCents` remains the base price (`consultation.ts:36-44,463-474,250`).
+- Add `brief`, `requestedDay`, `requestedYearIndex` and the consultation `id` (or a display reference) to the consult alert, so the reply can restate the question and the pending card can say "sent day 12".
+- Publish a domain string or the topic list on the alert so the scope stamp is words the UI can render without copying `SPECIALIST_TOPICS`.
+- Publish a late flag (arrival day vs delivered day) and a fee-still-charged note, or enough fields for the UI to derive them honestly.
+- Give the request result `cashAfterCents` (and ideally the reply day in the same envelope as the fee), so the receipt can repeat the deal (`registry/consultation.ts:191-204`).
+- Surface the suggestion vocabulary with a human sentence and an applied flag on the reply (`adviceApplied` exists in status, `registry/consultation.ts:267`), and let the card open `apply_advice` for the nutritionist with the id prefilled.
+- On the server side, no new Elysia route is needed if the desk slice grows; if not, a read-only `GET /sessions/:id/consultations` mirroring status would keep the UI out of the generic action form.
 
 ## Accessibility
 
-- The cap meter is read as "2 of 3 consultations left", not as filled dots alone.
-- Scope stamps are text with an icon, never colour alone.
-- The fee is tabular currency; the reply day uses the same day format as the calendar.
-- Reduced motion: the letter does not fly in; it appears in the inbox.
-- The directory, letter and reply are keyboard navigable, and the reply returns focus to its envelope.
-- "Cap" is explained once as "the most times you can ask this specialist in one season".
-- At 360 px the directory cards and letter stack in one column; cap stamps and Confirm are 44 px targets; axe must be clean with the letter dialog open.
+- The reply row must be readable as one sentence: "Crop consultant, crop, reply ready, $150.00, 86% confidence in the estimate, replied day 14". Today the specialist name and the state are separate spans with no group label (`info-desk.tsx:280-302`), and the monogram in a future card is `aria-hidden` (`receipt-celebration.tsx:38-47`), so the name must stay as text beside it.
+- The cap meter must read "2 of 6 consultations left with this specialist this year, 7 of 24 farm-wide", never stamps alone; the scope stamp must be text plus icon, never colour alone.
+- The fee is tabular currency today (`info-desk.tsx:306-309`), which is good; the reply day should use the same day format as the calendar strip ("day 14" vs the strip's "D14", `info-desk.tsx:2020-2031`) - one format, one place.
+- The 44 px minimum is not met: `sm` buttons are 28 px and the default is 32 px (`button.tsx:21-31`). The cap stamps and Confirm button in the proposed dialog must be at least 44 px.
+- Keyboard path: quick action -> dialog focuses the first field (`action-dialog.tsx:282-285`), Escape opens a discard guard only when the form is dirty (`262-271`), and `useFocusTrap` keeps focus in the action dialog (`action-dialog.tsx:166`). The reply row has no expand/collapse or focus return to its letter; the "Track it" and "Cancel" controls should return focus to the row.
+- At 360 px the reply `dl` is a two-column grid (`info-desk.tsx:304-339`) and the tabs are a five-item strip (`1224-1230`); the catalog table has no overflow wrapper (`1696-1782`). Horizontal overflow is unverified static.
+- Axe with the letter dialog open is unverified static; the existing markup uses `role="note"` for the conflict warning (`info-desk.tsx:340-347`), which is a good pattern to keep.
+- Reduced motion: `fb-rise` and transitions are disabled by the media query and the data-motion attribute (`global.css:216-233`); a letter animation must degrade to the row appearing, and sound must stay opt-in.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows experts cost money, take time and have specialties.
-- **Likely misconception:** "A paid expert knows everything instantly." The request dialog states the wait and the scope before the fee.
-- **First success:** sending one request and reading a scoped reply a night later.
-- **Teaching order:** who the specialist is → what they cost → how long they take → what they will answer → how many times → what to do with the answer.
-- **Safe practice:** Practice mode with a free first consultation and a two-night wait compressed into one.
+- **Prerequisites:** the student knows experts cost money, take time, have specialties and can be wrong - and knows what "cash after" means.
+- **Likely misconception:** "A paid expert knows everything instantly, and the price is whatever the game decides." The request letter must state the wait and the scope before the fee, and the fee must be on screen before Confirm; today neither happens (`action-dialog.tsx:506-521`).
+- **First success:** sending one cheap, short-wait letter (union rep, $50, 1 night) and reading a scoped reply the next morning. Today the first "success" requires guessing four field values correctly.
+- **Teaching order:** who the specialist is -> what they cost -> how long they take -> what they will answer -> how many times -> what to do with the answer. The current UI teaches none of these in order; the glossary and hints never mention consults (`glossary.ts`, `hints.ts`).
+- **Safe practice:** practice mode exists as a session flag (`PlayScreen.tsx:435-438`), but it does not make the first consultation free or compress the wait; a practice letter is the same form with the same fee.
 
 ## Usability risks
 
-- **The fee is charged without a clear receipt** - prevention: the letter previews the fee and the journal repeats it; recovery: the balance sheet itemises consultations.
-- **A reply reads as omniscient** - prevention: the scope stamp sits at the top of the letter and out-of-scope suggestions are absent; recovery: the player can ask a different specialist.
-- **The cap is discovered only on refusal** - prevention: the cap meter is on the card and in the dialog; recovery: the refusal names the reset season and another expert.
-- **Trust risk: a suggestion is mistaken for a guaranteed outcome** - prevention: suggestions are labelled advice with a confidence line; recovery: applying one goes through the normal action preview.
-- **The fee is charged for a request the specialist cannot answer** - prevention: the scope line names the domain and the dialog refuses out-of-domain questions before payment; recovery: the player can rephrase or choose another specialist without a charge.
-- **The cap is read as remaining cash or a rating** - prevention: the meter reads "2 of 3 consultations left" in words with the reset season; recovery: a refusal names the season reset and another expert.
+- **The fee is charged without a clear receipt** - prevention: the letter previews fee and cash-after and the reply repeats them; recovery: the ledger postings in Integrity -> Money already name "Consultation: <label>" (`consultation.ts:523-539`, `integrity-desk.tsx:536-565`), so link the receipt to them. Today the only pre-charge number is in the tool description (`registry/consultation.ts:164-165`).
+- **A reply reads as omniscient** - prevention: the scope stamp at the top of the letter and a sentence that out-of-scope suggestions are absent; recovery: "Ask another specialist" from the same letter. Today there is no stamp and the topic badge is the only scope cue (`info-desk.tsx:285-287`).
+- **The cap is discovered only on refusal** - prevention: the meter on the card and in the dialog; recovery: the refusal names the reset year and another expert. Today the refusal says "record limit ... settle or archive first" (`language.ts:61`).
+- **Trust risk: a suggestion is mistaken for a guaranteed outcome** - prevention: label it advice with its confidence and what it enables; recovery: applying it goes through the normal action preview and leaves a receipt. Today it is a bare badge (`info-desk.tsx:299-301`) and no receipt exists.
+- **The fee is charged for a request the specialist cannot answer** - the engine does refuse out-of-scope topics before charging (`consultation.ts:386-398`), but the player learns only after submitting, with the reason "topic outside specialist scope" (`outcome-banner.tsx:490-516`). Prevention: topic chips limited by specialist in the dialog; recovery: rephrase or pick another expert without a charge.
+- **The cap is read as remaining cash or a rating** - prevention: the meter in words with "this year" and "farm-wide"; recovery: the refusal names the season reset and another expert.
 
 ## Emotional experience and pacing
 
-- **Before:** the hopeful hesitation of spending money on advice.
-- **During:** the pleasant wait - checking the inbox, watching the nights count down.
-- **After:** either a useful, clearly-scoped answer or a fair explanation of why it was thin.
-- **Peak and ending:** the peak is opening a reply that reframes a field decision; the ending is a specialist card whose stamps show a relationship, not a vending machine.
+- **Before:** the hopeful hesitation of spending money on advice. Today it is closer to unease - the form asks for an id and the price is invisible.
+- **During:** the pleasant wait - checking the inbox, watching the nights count down. The countdown now exists (`info-desk.tsx:269-278`); the sent day and a cancel path would complete it.
+- **After:** either a useful, clearly-scoped answer or a fair explanation of why it was thin. The current row shows confidence and brief quality but not the question or the answer, so it reads like a machine readout.
+- **Peak and ending:** the peak is opening a reply that reframes a field decision; the ending is a specialist card whose stamps show a relationship, not a vending machine. Remove the feeling of an unexplained charge and of being handed a schema instead of a letter.
 
 ## Juice and feedback moments
 
-- **Letter sent** (level 1): the envelope slides into the pending slot with the fee stamp; reduced motion: it appears; sound: none.
-- **Reply arrives** (level 2): the envelope opens with the specialist's crest and the scope stamp; reduced motion: static letter; sound: a single chime, opt-in.
-- **Suggestion applied** (level 2): the field card gains a small "consulted" tag; reduced motion: tag appears; sound: none.
+- **Letter sent** (level 1): the receipt stage already shows a wax seal (`ReceiptSeal`, `action-dialog.tsx:1073`, `receipt-celebration.tsx:54-71`) and a monogram for the party (`Monogram`, `30-48`); give the consult receipt the specialist's monogram and a fee stamp. Reduced motion: `fb-rise` is already disabled by the global preference (`global.css:216-233`). Sound: none.
+- **Reply arrives** (level 2): the inbox row opens with the specialist crest and the scope stamp, one row only. Reduced motion: static letter. Sound: a single opt-in chime, never on by default.
+- **Suggestion applied** (level 2): the field card gains a small "consulted" tag and the letter's receipt records the applied suggestion; the cap stamp loses one stamp. Reduced motion: the tag appears. Sound: none.
 
 ## Open questions
 
-- Is one night per reply the right wait, or should distance from the farm matter?
-- Do students understand "domain scope" from a stamp, or do they need a sentence?
-- Should the cap reset at a season boundary or a rolling window?
+- Should the directory live in the Info desk or become its own "Advisors" card, and is the vet's standing-scaled fee shown as an estimate before the request or only after?
+- Are the advice source catalog (`crop_consultant`, `herd_veterinarian`) and the paid consultation specialists (`agronomist`, `vet`) the same people? If yes, one price list; if not, they need distinct names before a student sees both.
+- Should the request dialog refuse a specialist/topic mismatch before submission (client-side chip list), or is the engine's post-submit error the intended lesson?
+- Does the cap reset at the farm year (the engine's `yearIndex`) or a rolling window - and which word should the UI use, "season" or "year"?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every specialist card shows the fee, the reply time and the cap left.
-- [ ] A reply arrives only after the promised nights and carries a scope stamp.
-- [ ] The per-specialist cap visibly blocks a request with a plain reason.
-- [ ] A reply suggestion is applied only through a normal action preview.
-- [ ] No specialist id, field id or raw tool name appears in the directory, letter or reply; the scope stamp is words.
-- [ ] The fee and reply day are shown with units and the cap left is visible before Confirm; the question is bounded with a domain hint.
-- [ ] The sent letter's receipt repeats fee, cash after and reply day, and the cap meter loses one stamp.
-- [ ] An out-of-domain or capped request is refused with a plain reason before any fee is charged.
-- [ ] At 360 px the directory and letter have no horizontal overflow, targets are 44 px, and axe is clean with the dialog open.
+- [ ] A student can complete the core task without reading JSON or a tool name. (Unmet: required Action, Specialist, Topic and Brief are typed by hand - `action-catalog.ts:2694-2717,2324-2421`, `action-inputs.tsx:828-887`, no hints in `action-fields.ts`; the reply can print `Next: scout_field`, `info-desk.tsx:348-354`.)
+- [ ] Every expensive or irreversible action has a preview and a confirmation. (Unmet: confirmation exists as Details -> Review -> Do it (`action-dialog.tsx:470-488`), but there is no preview for `observe` tools (`registry.ts:235-247`, `action-dialog.tsx:506-521`) and no consultation deal lines (`action-summary.ts:466-484`).)
+- [ ] The result is visible in the journal/inbox and can be inspected. (Met in presence: the reply row is in the Advice inbox (`info-desk.tsx:1160,1793-1818`) and the charge is inspectable in Integrity -> Money (`integrity-desk.tsx:536-565`) - but the row shows neither the question nor the id.)
+- [ ] Every specialist card shows the fee, the reply time and the cap left. (Unmet: there is no specialist card or directory; the reply row shows fee and reply day but never cap (`info-desk.tsx:280-310`), and the cap fields are dropped (`154-235`) though the alert has them (`consultation.ts:1399-1405,1441-1445`).)
+- [ ] A reply arrives only after the promised nights and carries a scope stamp. (Partially met: arrival is night-gated (`consultation.ts:593-612`) and a countdown exists (`info-desk.tsx:269-278`), but there is no scope stamp or domain words (`info-desk.tsx:285-287`; `consultation.ts:143-169` is engine-only).)
+- [ ] The per-specialist cap visibly blocks a request with a plain reason. (Unmet: no cap meter is rendered; the refusal is explained as a record limit (`language.ts:61`), with no count, reset or alternative.)
+- [ ] A reply suggestion is applied only through a normal action preview. (Partial: "Act on this" opens the enabling action's dialog (`info-desk.tsx:237-255,355-366`), but there is no per-suggestion apply, no applied receipt (`adviceApplied` is status-only, `registry/consultation.ts:267`), and `no_action` renders "Next: none" (`consultation.ts:1197`).)
+- [ ] No specialist id, field id or raw tool name appears in the directory, letter or reply; the scope stamp is words. (Unmet: second-opinion source ids (`info-desk.tsx:323-332`), enabling-tool fallback (`348-354`), alert messages (`consultation.ts:1473,1492`), tool-index name (`tool-index-dialog.tsx:40-49`).)
+- [ ] The fee and reply day are shown with units and the cap left is visible before Confirm; the question is bounded with a domain hint. (Unmet: no fee or cap before Confirm; Brief is an unbounded single-line input (`action-inputs.tsx:847-859`) with no domain hint; the reply day appears only after the call as "Arrival day 14" (`outcome-banner.tsx:596-609`).)
+- [ ] The sent letter's receipt repeats fee, cash after and reply day, and the cap meter loses one stamp. (Unmet: the shared receipt shows the fee (`settlement-preview.ts:37-50,120-127`), but the request result has no cash-after (`registry/consultation.ts:191-204`), the reply day is a raw row, and there is no cap meter.)
+- [ ] An out-of-domain or capped request is refused with a plain reason before any fee is charged. (Partial: the engine refuses before the ledger post (`consultation.ts:375-415,449-477`), but the UI has no pre-check and the reasons are "Some values were not accepted.", "topic outside specialist scope" or the misleading record-limit text; no rephrase or pick-another recovery.)
+- [ ] At 360 px the directory and letter have no horizontal overflow, targets are 44 px, and axe is clean with the dialog open. (Unmet/unverified static: no directory or letter; buttons are 24/28/32 px (`button.tsx:21-31`); the five-tab strip and five-column catalog table have no overflow wrapper (`info-desk.tsx:1224-1230,1696-1782`); axe is unverified static.)
 
 ## Core dependencies (out of scope)
 
-- Fees, reply latency, specialist scopes, caps and the suggestion vocabulary are engine-owned; the UI displays the published values and never invents a reply.
-- The cash debit is engine settlement; the UI shows the receipt and does not compute its own fee.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
-- The specialist catalog must be projected to the dashboard before a directory can exist; the reply's scope stamp and late flag also need engine fields.
+- Fees, reply latency, specialist scopes, caps, the suggestion vocabulary and the vet's standing multiplier are engine-owned (`consultation.ts:36-169,367-586`); the UI displays the published values and never invents a reply or a fee.
+- The cash debit is engine settlement (`consultation.ts:523-539`); the UI shows the receipt and does not compute its own fee.
+- The specialist catalog is not projected to the dashboard today; `manage_consultation action=status` is the only assembled catalog (`registry/consultation.ts:211-277`), and a directory needs it as desk data.
+- The alert publishes the caps but not the brief, requested day, domain string or delivery day (`consultation.ts:1380-1419`); the reply letter and the scope stamp are blocked on those fields.
+- The annual cap is derived from retained records and can be reset by pruning (`consultation.ts:327-364,449-462`): a full store retires resolved requests, so a specialist can be booked past 6 a year. This is an engine accounting issue, not something the UI can fix.
+- The reply is a single draw from one suggestion (`consultation.ts:613-711`), partly ungrounded per specialist; the UI can explain it but cannot make it wiser.
+- Expired replies are filtered out of the inbox for every specialist except `union_rep` (`consultation.ts:1481-1519`); showing an expired row everywhere needs an engine change.
+- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate - the fee when `costCents` is missing, the cap when the budget is missing, the vet's effective price when standing is not applied.

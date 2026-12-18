@@ -7,17 +7,20 @@ import {
   AlertRow,
   BasisChip,
   CalendarStrip,
+  Clock,
   DateWindow,
   DeskKpiHeader,
   EntityPicker,
   LedgerTable,
   MetricGauge,
   MoneyValue,
+  PublishedValue,
   QueueBoard,
   Receipt,
   StatStrip,
   StatusCard,
   Timeline,
+  ToolReceipt,
 } from '../src/components/common/game-ui.tsx';
 
 // @lat: [[unit-dashboard-web#Web dashboard tests#game-ui]]
@@ -368,5 +371,169 @@ describe('desk KPI header', () => {
     expect(textOf(createElement(BasisChip, { basis: 'not-published' }))).toBe(
       'Not published',
     );
+  });
+});
+
+describe('published value', () => {
+  test('a published zero renders as zero, never as not published', () => {
+    const text = textOf(createElement(PublishedValue, { value: 0, unit: 'h' }));
+    expect(text).toBe('0 h');
+    expect(text).not.toContain('Not published');
+  });
+
+  test('an absent value is an explicit not-published state', () => {
+    const text = textOf(createElement(PublishedValue, { value: undefined }));
+    expect(text).toBe('Not published');
+  });
+
+  test('names the field and reason when the value is absent', () => {
+    const text = textOf(
+      createElement(PublishedValue, {
+        value: undefined,
+        field: 'Reserve hours',
+        reason: 'the power seam omits it',
+      }),
+    );
+    expect(text).toContain('Reserve hours');
+    expect(text).toContain('the power seam omits it');
+  });
+
+  test('a non-finite value is not published, never NaN', () => {
+    const text = textOf(
+      createElement(PublishedValue, { value: Number.NaN, unit: 'h' }),
+    );
+    expect(text).toBe('Not published');
+    expect(text).not.toContain('NaN');
+  });
+});
+
+describe('tool receipt', () => {
+  test('itemises lines by section with basis and unit', () => {
+    const text = textOf(
+      createElement(ToolReceipt, {
+        calls: [
+          {
+            name: 'sell_grain',
+            fate: 'ok',
+            lines: [
+              { label: 'Base price', value: '$120.00', kind: 'base' },
+              { label: 'Basis', value: '-$10.00', kind: 'adjustment' },
+              {
+                label: 'Premium',
+                value: '$5.00',
+                kind: 'premium',
+                basis: 'estimate',
+              },
+              { label: 'Handling', value: '$2.00', kind: 'fee' },
+              { label: 'Net', value: '$113.00', kind: 'net', basis: 'settled' },
+              { label: 'Net quantity', value: '100', unit: 'bu' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(text).toContain('Base');
+    expect(text).toContain('Adjustments');
+    expect(text).toContain('Premiums');
+    expect(text).toContain('Fees');
+    expect(text).toContain('Net');
+    expect(text).toContain('$120.00');
+    expect(text).toContain('estimate');
+    expect(text).toContain('settled');
+    expect(text).toContain('100 bu');
+  });
+
+  test('shows before to after cash and never turns a missing side into zero', () => {
+    const both = textOf(
+      createElement(ToolReceipt, {
+        calls: [],
+        cashBeforeCents: 1_000,
+        cashAfterCents: 1_500,
+      }),
+    );
+    expect(both).toContain('$10.00');
+    expect(both).toContain('$15.00');
+    expect(both).toContain('→');
+    const missingAfter = textOf(
+      createElement(ToolReceipt, { calls: [], cashBeforeCents: 1_000 }),
+    );
+    expect(missingAfter).toContain('after not published');
+    expect(missingAfter).not.toContain('$0.00');
+    const nonFinite = textOf(
+      createElement(ToolReceipt, {
+        calls: [],
+        cashBeforeCents: Number.NaN,
+        cashAfterCents: 1_500,
+      }),
+    );
+    expect(nonFinite).toContain('before not published');
+    expect(nonFinite).not.toContain('NaN');
+  });
+
+  test('reports each call fate, cached replay and rollback', () => {
+    const text = textOf(
+      createElement(ToolReceipt, {
+        calls: [
+          { name: 'plant_field', fate: 'ok' },
+          { name: 'spray_field', fate: 'held', code: 'WITHDRAWAL_ACTIVE' },
+          { name: 'sell_grain', fate: 'ok', replayed: true },
+          { name: 'haul_load', fate: 'rejected', rolledBack: true },
+        ],
+      }),
+    );
+    expect(text).toContain('Done');
+    expect(text).toContain('Held');
+    expect(text).toContain('WITHDRAWAL_ACTIVE');
+    expect(text).toContain('cached replay');
+    expect(text).toContain('rolled back');
+    expect(text).toContain('Rejected');
+  });
+});
+
+describe('clock', () => {
+  test('counts down in days and hours', () => {
+    expect(
+      textOf(createElement(Clock, { kind: 'phi', remaining: 3 })),
+    ).toContain('3 days left');
+    expect(
+      textOf(createElement(Clock, { kind: 'rei', remaining: 1, unit: 'hour' })),
+    ).toContain('1 hour left');
+  });
+
+  test('a published zero is due now, not not published', () => {
+    const text = textOf(
+      createElement(Clock, { kind: 'withdrawal', remaining: 0 }),
+    );
+    expect(text).toContain('Due now');
+    expect(text).not.toContain('Not published');
+  });
+
+  test('an absent countdown is not published while the interval still shows', () => {
+    const text = textOf(createElement(Clock, { kind: 'phi', interval: 7 }));
+    expect(text.toLowerCase()).toContain('not published');
+    expect(text).toContain('7 days interval');
+    expect(text).not.toContain('0 days');
+  });
+
+  test('renders the enabling action beside the countdown', () => {
+    const text = textOf(
+      createElement(Clock, {
+        kind: 'margin-call',
+        remaining: 2,
+        action: { label: 'Deposit margin', onOpen: () => undefined },
+      }),
+    );
+    expect(text).toContain('Margin call');
+    expect(text).toContain('2 days left');
+    expect(text).toContain('Deposit margin');
+  });
+
+  test('a non-finite countdown is not published, never NaN', () => {
+    const text = textOf(
+      createElement(Clock, { kind: 'insurance-window', remaining: Number.NaN }),
+    );
+    expect(text).toContain('Insurance window');
+    expect(text).toContain('Not published');
+    expect(text).not.toContain('NaN');
   });
 });

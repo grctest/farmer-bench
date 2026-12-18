@@ -109,7 +109,7 @@ describe('implementation-gaps closure', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        clock: { ...session.run.state.clock, day: 121 },
+        clock: clockAtTick(120 * 4),
       },
     };
     await invokeTool(session, 'order_input', {

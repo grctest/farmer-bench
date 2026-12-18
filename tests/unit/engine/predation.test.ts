@@ -2,10 +2,13 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
   advancePredationNight,
+  assignedGuardianReduction,
+  assignGuardian,
   checkBarnHygiene,
   chooseDisposalMethod,
   installPredatorControl,
@@ -17,13 +20,25 @@ import {
 } from '../../../src/farmbench/engine/predation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import type {
+  FarmState,
+  HerdState,
+} from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
 const SEED = 'predation-tests';
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 const HERD = 'H-001';
 
 async function base(): Promise<FarmState> {
@@ -59,6 +74,60 @@ describe('predation and barn hygiene', () => {
     expect(predationFor(herd(state))?.controls).toHaveLength(0);
     expect(() => assertStateInvariants(state)).not.toThrow();
     expect(registerPredation(state, HERD).ok).toBe(false);
+  });
+
+  test('a guardian dog protects only one herd', async () => {
+    const state = await base();
+    const first = registerPredation(state, HERD);
+    if (!first.ok) throw new TypeError('register failed');
+    const secondHerds: FarmState = {
+      ...first.state,
+      livestock: [...first.state.livestock, { ...herd(state), id: 'H-002' }],
+    };
+    const second = registerPredation(secondHerds, 'H-002');
+    if (!second.ok) throw new TypeError('register failed');
+    const dog: HerdState = {
+      id: 'H-DOG',
+      speciesId: 'guardian_dog',
+      head: 1,
+      valueCents: 40_000,
+      healthPct: 100,
+      predation: {
+        events: [],
+        controls: [],
+        beddingConditionPct: 90,
+        pestCount: 0,
+        guardianWalkYearIndex: second.state.clock.yearIndex,
+        guardianWalkDay: second.state.clock.day,
+      },
+    };
+    const withDog: FarmState = {
+      ...second.state,
+      livestock: [...second.state.livestock, dog],
+    };
+    const assigned = assignGuardian(withDog, HERD, dog.id, withDog.clock);
+    expect(assigned.ok).toBe(true);
+    if (!assigned.ok) throw new TypeError('assign failed');
+    const guarded = assigned.state.livestock.find((item) => item.id === HERD);
+    if (guarded === undefined) throw new TypeError('no guarded herd');
+    expect(
+      assignedGuardianReduction(assigned.state, guarded, assigned.state.clock),
+    ).toBeGreaterThan(0);
+    const reused = assignGuardian(
+      assigned.state,
+      'H-002',
+      dog.id,
+      assigned.state.clock,
+    );
+    expect(reused.ok).toBe(false);
+    if (reused.ok) throw new TypeError('second assignment accepted');
+    expect(reused.code).toBe('GUARDIAN_ALREADY_ASSIGNED');
+    expect(reused.state).toBe(assigned.state);
+    const other = reused.state.livestock.find((item) => item.id === 'H-002');
+    if (other === undefined) throw new TypeError('no second herd');
+    expect(
+      assignedGuardianReduction(reused.state, other, reused.state.clock),
+    ).toBe(0);
   });
 
   test('controls are priced and lethal trapping needs a permit', async () => {
@@ -145,7 +214,11 @@ describe('predation and barn hygiene', () => {
     for (let day = 1; day <= 400; day += 1) {
       many = {
         ...many,
-        clock: { ...many.clock, day: Math.min(365, day) },
+        clock: clockOn(
+          many.clock.yearIndex,
+          Math.min(365, day),
+          many.clock.phase,
+        ),
       };
       many = advancePredationNight(many, SEED);
     }

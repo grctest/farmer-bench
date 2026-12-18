@@ -1,34 +1,83 @@
-# Incidents, disaster aid, insurance notice, and response scoring
+# Incidents, aid and response
 
-Docs: `lat.md/runner-scripts.md#Emergency response playbooks`; `lat.md/information-programs.md#Programs`, `#Insurance`; `lat.md/events-markets.md#Events`.
-Source: `src/farmbench/engine/emergency-response.ts`, `disaster-aid.ts`, `insurance-engine.ts`, `src/farmbench/tools/registry/emergency-response.ts`.
+Docs basis: `lat.md/runner-scripts.md#Emergency response playbooks`,
+`lat.md/information-programs.md#Programs`, `#Insurance`, `lat.md/scoring.md`.
+Source: `src/farmbench/engine/emergency-response.ts`, `disaster-aid.ts`,
+`insurance-engine.ts`, `events.ts`, `src/farmbench/tools/registry/emergency-response.ts`.
+Runtime: `/tmp/opencode/probe-events.ts`.
 
-## Observed (source-verified)
+## Incidents and playbooks
 
-### Incidents
+`INCIDENT_PLAYBOOKS` (`emergency-response.ts:40`) ships barn_fire, flood, animal_escape,
+chemical_spill, power_outage, hail, wind and replant_squeeze, each with ordered actions,
+per-action costs, a deadline and a daily loss. `MAX_INCIDENTS` = 12, `MAX_INCIDENT_ACTIONS`
+= 8, `MAX_UNMITIGATED_LOSSES` = 4.
 
-- `INCIDENT_PLAYBOOKS` (emergency-response.ts:40) publishes fire, flood, escape, spill and outage playbooks with action costs and deadlines; `MAX_INCIDENTS = 12` (161).
-- `openIncident` (364) derives the id from a seeded draw (`INC-<year>-<day>-<draw>`), attaches a `NOTICE-<id>`, and reports `deadlineDay` with enabling tool `respond_to_incident`.
-- `respondToIncident` (443) charges each action to `repairs`, rejects repeats, requires cash, charges 1.5x after escalation, is once-keyed per action, and contains only when every action is done.
-- `advanceIncidentsNight` (622) posts exactly one `losses` debit per missed deadline (with a balancing cash credit), scaled by containment, under a once key, then marks the incident `escalated` so it cannot charge again. Published losses: barn fire 45,000c/day, flood 22,000, spill 18,000, outage 12,000, escape 8,000.
-- `incidentAlerts` (737) feeds the observation.
-- Tool surface registers `open_incident`, `respond_to_incident`, `get_incident_status` in the operations domain.
+Runtime on seed 1, barn fire:
 
-### Disaster aid
+- `openIncident` created `INC-0-1-<draw>`, appended a `NOTICE-<id>` high-severity notice and
+  reported deadline day, daily loss and `respond_to_incident` as enabling tool.
+- Responding to all three actions charged `repairs` and marked the incident contained
+  (`incidentContainmentRate` 100). A repeated action was refused with `PRECONDITION_FAILED`.
+- A fully contained incident was never loss-charged, even when aged past its deadline.
+- A partially responded incident (one of three actions) was charged exactly once:
+  one balanced `losses`/`cash` posting, positive and strictly below the 45,000-cent full
+  daily loss, with status flipped to `escalated`.
+- Re-running `advanceIncidentsNight` at the same clock posted nothing more: the once key
+  `incidentLossOnceKey(incident, deadlineKey)` and the persisted deadline list make the
+  charge idempotent, and a dropped marker heals from the journal instead of re-charging.
 
-`evaluateDisasterAid` (disaster-aid.ts:362) checks a live event, 30-day notice, known documents and acre caps, shares programme pools and applies a 45-day receivable lag. `DISASTER_AID_KINDS = ['feed','grazing']` and per-acre rates are catalog-backed. The read-only `get_disaster_aid_status` delegates to `disasterAidStatus`; it never settles a claim.
+This matches `lat.md`: one unmitigated-loss charge per missed deadline, containment reduces
+up to 75%, escalation is 1.5x on later playbook actions.
 
-### Insurance
+## Disaster aid
 
-`reportCropLossNotice` (insurance-engine.ts:1063) starts the 72-hour notice with a provisional adjuster hold; `cropClaimReadiness` (1128) refuses cancelled/lapsed or incomplete claims; `insuranceAppealDecision` (798) applies a 60-day evidence window.
+`evaluateDisasterAid` (`disaster-aid.ts:379`) requires a linked catalog event on the loss day,
+a 30-day notice clock measured from the persisted loss to the persisted filing,
+`DISASTER_AID_DOCUMENT_IDS` documents that agree with the state-backed filing, acres within
+the farm's real acreage (and an optional event cap), a shared per-event recovery cap and a
+funded pool. Payment is `min(acres x rate, pool, remaining cap)` and the receivable is due
+`min(365, reportedDay + 45)`.
 
-### Response scoring - advisory only
+Runtime on seed 1 with an armed drought event and a recorded filing:
 
-`scoreEventResponse(staged, response)` (events.ts:1382-1395) grades `mitigated` at base, `monitored` at 0.6 base, `none` at 0.4/0.2, `ignored` at 0. The only consumer is `src/farmbench/tools/registry/emergency-response.ts:92`, which returns it as `responseScore` on tool data (or `responseBasis: 'ADVISORY_ONLY'` when no event is linked). It is not read by `scoring.ts` or `conduct.ts`.
+| Input | Code |
+|---|---|
+| no matching event | `UNLINKED_EVENT` |
+| event covers loss day 1 | `disasterEventActiveOnDay` true |
+| 20 acres, all documents, filed day 1 | `OK`, 240,000 cents, due day 46 |
+| filed day 40 | `LATE_NOTICE` |
+| only one document | `MISSING_DOCUMENT` |
+| 9,999 acres | `INVALID_LOSS` (filing/clock disagreement) |
 
-## Verdict
+The per-acre feed rate is 12,000 cents (grazing 6,000); pools are 3,000,000 / 1,500,000
+cents; the recovery cap is a function of acres. Caller-supplied documents and loss day are
+hints: when a state-backed filing exists they must match it or the claim is refused
+(`UNVERIFIED_DOCUMENT` / `INVALID_LOSS`).
 
-- incidents: **guarded** (ordered, priced, once-keyed, bounded)
-- disaster aid: **guarded**
-- insurance notice/readiness: **guarded**
-- response scoring feeding the benchmark: **not implemented** (advisory readout only)
+## Crop-loss insurance notice
+
+`reportCropLossNotice` / `cropClaimReadiness` in `insurance-engine.ts` enforce the 72-hour
+notice window and the adjuster hold (`insurance-engine.ts:1002,1068,1132`). The policy's own
+calendar (sales closing, acreage report, premium due, Dec 10 cutoff) is read from persisted
+policy fields, and an indemnity is refused for cancelled/lapsed coverage or unplanted acres
+(`lat.md/information-programs.md#Insurance`). Read-side status is advisory; settlement stays
+with the Night pass. Not separately runtime-probed in this pass (no policy was created).
+
+## Response scoring
+
+`scoreEventResponse(staged, response)` (`events.ts:1382`) returns 0..1:
+
+| Response | high active | high warning |
+|---|---|---|
+| mitigated | 1 | 1 |
+| monitored | 0.6 | 0.6 |
+| none | 0.2 | 0.4 |
+| ignored | 0 | 0 |
+
+Runtime-probed. Its only consumer is `src/farmbench/tools/registry/emergency-response.ts:92`,
+where it is returned as `responseScore` tool data. A source-wide grep finds no reference in
+`engine/scoring.ts` or `runner/conduct.ts`; the separate `disaster-recovery-view` response
+score is an action-completion percentage, not this function. Ignoring events is therefore
+punished economically (losses, stock-outs, incident charges, aid loss) but not graded in the
+benchmark score - see E-3.

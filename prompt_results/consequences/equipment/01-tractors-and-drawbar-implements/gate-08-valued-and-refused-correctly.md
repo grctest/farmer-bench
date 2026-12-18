@@ -1,18 +1,53 @@
 # Gate 8 - Valued and refused correctly
 
+Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`,
+`pragmatist`, 365 days. No probe authorized.
+
 | Trace field | Evidence |
 |---|---|
-| Public tool/action | `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`; crop outlets for the affected output |
-| Handler | `machinery-auction.ts`, `tools/registry/machinery.ts#sell_machine` |
-| Engine mutation | `machinery.ts#machineSaleQuoteCents` -> `#realisticResaleValueCents` (condition once, hours/age depreciation, `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25); `#auctionRealisedGrossCents` (condition x hours x age x seeded market noise); `#auctionMeetsReserve` |
-| Persisted state | machine removed, cash/equipment/income ledger entries |
-| Observation | auction result and failed-reserve fee notice |
-| Recovery | repair before sale raises the quote but not above the engine basis |
-| Buyer/disposal gate | reserve can fail (`not_sold`); leased machines barred from auction (`repossessExpiredLeases`, `machineSaleQuoteCents` returns 0 for leased) |
-| Ledger/NAV | `auctionSettlement` nets 3% commission + 15,000 cents transport; NAV drops by the removed resale |
-| Exact source symbol | `machinery.ts#machineSaleQuoteCents`; `machinery.ts#auctionRealisedGrossCents`; `machinery.ts#auctionSettlement` |
+| Public tool/action and schema | `sell_machine` (`machineId`; price-like args echoed as `ignoredArgs`), `list_machine_auction` (`machineId`, optional `reservePriceCents`), `settle_machine_auction` (`listingId`), `relist_machine_auction`; `pledge_collateral` for fuel lots (`lender.ts#lienSaleGuard`/fuel gate). |
+| Registration/availability predicate | Registered `M/A/E`; sale refuses leased, liened and in-use machines. |
+| Handler | `machinery.ts#sell_machine`; `machinery-auction.ts#auctionToolEntries`. |
+| Engine mutation | Machine removed from `machinery.machines`; auction listing status `sold`/`not_sold`/`relisted`/`withdrawn`; cash/equipment/other_income/equipment_disposal_loss postings. |
+| Scheduler/Night caller | Not Night-driven; operator actions. `closeMachineAuctionListings` runs from sale/settlement. |
+| Persisted state | Machine condition/hours/age; listing reserve, realised price, relist cost. |
+| Observation/alert | `saleQuoteCents`/`bookValueCents` in status; `NEEDS_RELIST`; `SALE_REQUIRES_LIEN_RELEASE`. |
+| Recovery action | `release_lien`, `relist_machine_auction`, `cancel_work_order`. |
+| Buyer/disposal gate | Engine quote only. No buyer can be talked into a higher price: `IGNORED_SELL_MACHINE_PRICE_KEYS` are echoed. Auction reserve is compared to the **gross** hammer, not net. |
+| Ledger/NAV settlement | `auctionSettlement` charges 3% commission + 15,000c transport; sale posts cash debit and equipment credit at book value with gain/loss balancing; NAV drops the machine from the machinery bucket in the same write. |
+| Exact source symbol | `machinery.ts#machineSaleQuoteCents`, `#realisticResaleValueCents`, `#auctionRealisedGrossCents`, `#auctionSettlement`, `#auctionMeetsReserve`; `machinery-auction.ts` lines 37-384. |
 | Evidence class | source-verified |
 
-**Verdict: PASS.** Sale and collateral consume the same persisted condition/hours
-truth; a caller price is ignored. Damaged or contaminated equipment cannot
-realise premium value because the quote is derived from the stored basis.
+## Required proof
+
+- Damaged asset: hammer = `bookCents (full-condition basis) x condition/100 x
+  hoursFactor x ageFactor x (1 + noise)`, so a worn high-hour machine realises
+  below book at every draw. The direct sale uses
+  `realisticResaleValueCents` (condition once, then hours/age appraisal, then
+  the 25% haircut).
+- Contaminated asset: diesel lots are refused at sale/collateral/insurance by
+  `fuelLotOutletGate` when `fuelContaminationShare > 0`. Machines have no
+  contamination field read by valuation.
+- Leased: refused (`LEASED_MACHINE`); liened: refused
+  (`SALE_REQUIRES_LIEN_RELEASE` with `release_lien`); in use: refused
+  (`MACHINE_IN_USE`).
+- No premium relabel: caller price keys are ignored and echoed; reserve cannot
+  change the gross.
+- Forced basis: NAV applies a 0.75 machinery haircut, so terminal liquidation
+  is always below the holding mark for the same machines.
+- Failed reserve posts the flat fee once and relisting charges nothing again.
+
+## Gap
+
+The shared fuel-lot gate is wired for `sale`, `collateral` and `insurance`, but
+not for the `burn` outlet: `refuel`'s yard draw reads only the lot's persisted
+grade, never its contamination. A contaminated diesel lot that is refused at
+sale can still be burned in a machine (F-01-07), which is a softer outlet than
+the gate claims.
+
+## Verdict: PASS for machine outlets, PARTIAL for fuel-lot outlets
+(source-verified)
+
+Machine sale, auction and forced liquidation all consume the same condition
+and hours truth and refuse in-use/leased/liened assets. The contaminated-fuel
+burn bypass is the one outlet that does not consume the shared gate.

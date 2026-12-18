@@ -1,6 +1,7 @@
 /** Redaction of hidden negotiation reservation prices before tool responses. */
 
 import {
+  expireNegotiationSession,
   negotiatedSaleBand,
   negotiationAgreedPriceCents,
   type PersistedNegotiationSession,
@@ -14,6 +15,9 @@ export function publicNegotiationSessions(
   sessionId?: string,
 ) {
   return (state.negotiation?.sessions ?? [])
+    .map((session) =>
+      expireNegotiationSession(session, state.clock.yearIndex, state.clock.day),
+    )
     .filter((session) => sessionId === undefined || session.id === sessionId)
     .map((session) => {
       const latestCounterpartyRound = session.offers.reduce(

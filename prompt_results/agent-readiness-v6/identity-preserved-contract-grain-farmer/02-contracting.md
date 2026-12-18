@@ -1,40 +1,33 @@
-# Stage 2 - Contracting
+# Stage 2 — Contracting
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
+**Run context:** seed = not re-probed; rulesetId = not re-probed; opening scenario id = not re-probed; horizon = 365 days. Source-only audit; no runtime claim.
 
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `sign_specialty_contract` and `file_specialty_document` registered in `markets-specialty.ts` |
-| Reachable | Pass - M/A/E, requires a published programme id |
-| Executed | Pass (source) - handler validates programme and creates the contract record |
-| Effective | Pass (source) - contract carries premium terms, obligations, required documents |
-| Observable/recoverable | Pass - `enablingTool: sign_specialty_contract` for an unknown contract; `file_specialty_document` for missing documents |
-| Settled/durable | Pass (source) - contract persisted in state |
-| Repeatable/economical | Not established |
+**Stage verdict: Fully functional.** `sign_specialty_contract`, `file_specialty_document`, and `get_specialty_terms` create a real persisted contract with a delivery schedule; `sign_marketing_contract` remains a separate forward family. Duplicate signing, delivery-slot/day validation and missing-document recovery are implemented and fail closed.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Signing creates a real contract record with premium terms and obligations | `src/farmbench/tools/registry/markets-specialty.ts` (`sign_specialty_contract`, line 372) | SV |
-| Document filing validates published document ids against the contract | `src/farmbench/tools/registry/markets-specialty.ts` (`file_specialty_document`, line 560) | SV |
-| Programme id resolution is engine-owned | `src/farmbench/engine/specialty-contracts.ts#programmeIdForContract` | SV |
-| Signed specialty deliveries surface as named deadlines | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (`specialty:delivery:<id>`, line 652) | SV |
-| The legacy deadline helper has no caller | `src/farmbench/tools/registry/markets-specialty.ts#specialtyContractDeadlines` (line 102) | SV |
+| Claim | Class | Source evidence | Gate |
+|---|---|---|---|
+| One registry entry each, markets domain, `M/A/E` | source-verified | `markets-specialty.ts:365-552` (`sign_specialty_contract`, order 31.5), `:554-617` (`file_specialty_document`, order 31.6), `:759-803` (`get_specialty_terms`, order 32) | Exposed |
+| Provider schema admits all handler args/aliases | committed-artifact | `input-schema-fallbacks.json` `tools.sign_specialty_contract` = `['action','contractId','contract_id','deliveryDay','deliverySlot','delivery_day','delivery_slot','priceBasis','price_basis','programmeId','programme_id','slot']` (+ COMMON `quantity`); `tools.get_specialty_terms` includes `programmeId`/`programme`; `file_specialty_document` aliases `document`/`doc`/`documentId` added by `REQUIRED_TOOL_ARGS` (`registry.ts:547-550`, `withRequiredArgs:738-785`) | Exposed |
+| No `available`/`prerequisite` gate from opening state | source-verified | registry literals have no availability predicate; `availableToolsForState` (`registry.ts:1054-1088`) admits them | Reachable |
+| Duplicate signing is idempotent | source-verified | `markets-specialty.ts:464-480`: finds existing signed contract for programme, returns `OK` + `alreadySigned: true` without write | Executed / Effective |
+| Delivery day 1..365 and slot format validated | source-verified | `markets-specialty.ts:410-459` (slot regex, published-slot check for florist, `deliveryDay` safe-integer 1..365) | Executed |
+| Files only published document ids | source-verified | `markets-specialty.ts:578-590`: `terms.documents.includes(document)` else `VALIDATION_ERROR` with `accepted` list; duplicates idempotent (`:591-597`) | Executed |
+| Contract + delivery schedule persisted | source-verified | `markets-specialty.ts:488-536`: `SignedSpecialtyContract` with `deliveryDay`, `deliveryYearIndex`, `documents: []`, `settledLotIds: []`, `premiumCentsPerBu` from programme terms; appends a `SPEC-DELIVERY-<id>` scheduled item | Effective / Durable |
+| Contract visible to agent | source-verified | Sign result returns `contractId`; file result returns `remaining` docs; `namedDeadlines` (`observe-alerts.ts:655-672`) publishes `specialty:delivery:<id>` with `settle_specialty_contract`. No dedicated signed-contract read tool exists, but action results and the deadline wall disclose the contract. | Observable |
+| Invariant on contract seam | source-verified | `src/farmbench/engine/state/invariants-extra.ts:3278-3289` rejects duplicate contract ids | Settled |
+| Forward family is separate | source-verified | `sign_marketing_contract` is registered in `src/farmbench/tools/registry/markets.ts` and settles via `marketing-contracts.ts#signForwardContract`/`#settleDueForwardContracts`; not a substitute for identity gates | Effective |
 
-## Trace
+## Complete trace
 
-- Tools: `sign_specialty_contract` (M/A/E), `file_specialty_document` (M/A/E).
-- Availability: published programme in the certifications/specialty catalog; no existing duplicate contract for the same programme.
-- Handler/engine mutation: appends contract to `programsState.applications` marker space and persists required-document rows.
-- Scheduler/Night: `namedDeadlines` runs from the observation builder, not from the tool.
-- Persisted state/invariants: contract id/status validated by program-state invariants.
-- Observation/alert: delivery deadline with `settle_specialty_contract` as enabling tool.
-- Ledger/NAV: signing fee if any posts once; premium at settlement.
-- Rejection/recovery: duplicate signing rejected; missing document is recoverable by filing.
+- **Public tool/action + schema.** `sign_specialty_contract` (markets, action `sign_specialty_contract`, `M/A/E`, order 31.5); `file_specialty_document` (action `file_specialty_document`, `M/A/E`, order 31.6); `get_specialty_terms` (`'*'`). Handlers read `programmeId`/`programme`, `deliverySlot`/`slot`, `quantity`, `deliveryDay`, `priceBasis`, `contractId`/`contract_id`, `document`/`doc`/`documentId`; all admitted by generated or required-alternative schemas.
+- **Registration/availability.** Spread into `TOOL_REGISTRY` at `registry.ts:171` via `specialtyMarketToolEntries`; no shadow registration (frozen `TOOL_BY_NAME` throws on duplicates). No domain prerequisite.
+- **Handler → engine mutation.** `sign_specialty_contract` resolves `knownProgramme(caller)` or a persisted field/lot programme, validates slot/day, and writes the contract seam via `withSignedContracts`; it also appends one `kind:'delivery'` scheduled row. `file_specialty_document` patches `contract.documents`. Neither posts cash at signing (no premium can be claimed before a real lot settles).
+- **Scheduler/Night caller.** The scheduled delivery row is read by `namedDeadlines` for the deadline wall. Night handling of that row is **defective** — see F25-03 in `findings-and-fixes.md` (the row carries no `quantity`, so `applyDeliveryWindowMisses` skips it).
+- **Persisted state/invariants.** `extendedSystems.signedSpecialtyContracts.contracts` bounded by `MAX_SIGNED_SPECIALTY_CONTRACTS = 12` (`markets-specialty.ts:84`); id `SPEC-<year>-<day>-<programme>-<n>`; duplicate-id invariant in `invariants-extra.ts`.
+- **Observation/alert.** Deadline wall (`namedDeadlines`), plus result data. Recovery hints: `UNKNOWN_PROGRAMME → get_specialty_terms`, `UNKNOWN_CONTRACT → sign_specialty_contract`, `MISSING_DOCUMENT → file_specialty_document` (`:1028`).
+- **Ledger/NAV.** No cash at signing/filing; value is recognised only at settlement (`postSpecialtySettlement`). Scoring does not count signed contracts as assets (`grep signedSpecialtyContracts in scoring.ts` = 0 matches), so no phantom NAV.
+- **Exact source symbols.** `specialtyMarketToolEntries`, `knownProgramme`, `specialtyProgrammeTerms`, `withSignedContracts`, `SpecialtyDeadline`, `applyDeliveryWindowMisses`, `assertStateInvariants`.
 
-## Notes
-
-`sign_marketing_contract` is the separate forward family and does not satisfy specialty identity gates. The dead `specialtyContractDeadlines` helper is now Low-severity drift because the deadline is published by `namedDeadlines`; see `F25-02`.
+**Guard paths.** Unknown programme → `UNKNOWN_PROGRAMME` (state unchanged); invalid slot/day → `VALIDATION_ERROR`; programme cap → `RECORD_CAP_EXCEEDED`; unknown contract → `UNKNOWN_CONTRACT`; non-published/duplicate document → `VALIDATION_ERROR`/idempotent `OK`. All non-destructive and specific.

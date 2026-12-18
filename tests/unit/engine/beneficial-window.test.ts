@@ -7,6 +7,7 @@ import {
   releaseBeneficials,
 } from '../../../src/farmbench/engine/beneficials.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { PEST_PROFILES } from '../../../src/farmbench/engine/pests.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 
 // @lat: [[unit-engine#Engine unit tests#beneficial-window]]
@@ -64,4 +65,25 @@ describe('beneficial persistence window', () => {
       clockValue,
     );
   }
+
+  test('every beneficial targets a published insect pest', () => {
+    for (const profile of Object.values(BENEFICIAL_PROFILES)) {
+      for (const pestId of profile.targetPestIds) {
+        expect(PEST_PROFILES[pestId]?.kind).toBe('insect');
+      }
+    }
+    expect(BENEFICIAL_PROFILES.predatory_mite.targetPestIds).toEqual([
+      'two_spotted_spider_mite',
+    ]);
+  });
+
+  test('the spider-mite profile is a published insect pest of its hosts', () => {
+    const profile = PEST_PROFILES['two_spotted_spider_mite'];
+    if (profile === undefined) throw new Error('missing spider mite profile');
+    expect(profile.kind).toBe('insect');
+    expect(profile.cropIds ?? []).toContain('soybean');
+    expect(profile.susceptibleStages?.length ?? 0).toBeGreaterThan(0);
+    expect(profile.degreeDayThreshold).toBeGreaterThan(0);
+    expect(profile.baseTempC).toBeLessThan(profile.upperTempC);
+  });
 });

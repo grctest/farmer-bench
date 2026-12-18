@@ -1,60 +1,49 @@
-# Path 3 - Spend authority on delegated work
+# 03 - Spend authority
 
-Claim under test: `setSpendLimit` and `withinSpendAuthority` must block
-over-limit orders with `APPROVAL_REQUIRED` (`lat.md/community-welfare.md#Owner
-work capacity`, `lat.md/machinery-labor.md#Worker skill, authority, and standing
-rosters`).
+## Intent (docs)
 
-## What the docs promise
+- `lat.md/community-welfare.md#Owner work capacity`: owner hours and delegation boundaries
+  constrain work.
+- `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters`:
+  `setSpendLimit` bounds delegated spend and `delegateWorkOrder` returns
+  `APPROVAL_REQUIRED` for an over-limit order.
+- `lat.md/tool-domains.md#Result codes`: rejections use the canonical code vocabulary.
 
-- `setSpendLimit` bounds delegated spend; an over-limit order is
-  `APPROVAL_REQUIRED` (`lat.md/machinery-labor.md#Worker skill, authority, and
-  standing rosters`).
+## Source truth
 
-## What the source does (source-verified)
+- `src/farmbench/engine/workforce.ts#setSpendLimit` (lines 881-904): rejects unknown
+  workers and non-finite/negative limits (`VALIDATION_ERROR`), rejects
+  `limitCents > MAX_SPEND_AUTHORITY_CENTS` with `AUTHORITY_EXCEEDED`
+  (`MAX_SPEND_AUTHORITY_CENTS = 10_000_000`, line 68), and otherwise writes
+  `spendLimitCents` to the worker seam.
+- `src/farmbench/engine/workforce.ts#withinSpendAuthority` (lines 977-988): reads the seam;
+  **if no limit is set it returns `true`**, otherwise it compares
+  `delegatedJobCostCents(acres, estimatedCostCents)` against the limit.
+- `src/farmbench/engine/workforce.ts#delegatedJobCostCents` (lines 75-89) is a per-acre
+  proxy: `max(5_000, acres * 1_800)` unless an explicit bounded estimate is passed.
+- `src/farmbench/engine/delegation.ts#delegateWorkOrder` (lines 862-868) checks both the
+  manager's and the worker's authority with that proxy and returns `APPROVAL_REQUIRED`
+  before mutating state. The scheduler re-checks at activation
+  (`src/farmbench/engine/scheduler/index.ts:362`).
 
-- `MAX_SPEND_AUTHORITY_CENTS` = 10,000,000 ($100k)
-  (`src/farmbench/engine/workforce.ts:68`). `setSpendLimit`
-  (`workforce.ts:881`) rejects an unknown worker (`UNKNOWN_WORKER`), a
-  non-finite/negative limit (`VALIDATION_ERROR`) and any limit above the cap
-  (`AUTHORITY_EXCEEDED`). So "raise the limit to an enormous value" is refused,
-  not clamped.
-- `delegatedJobCostCents` (`workforce.ts:75`) = `max(5,000c,
-  acres * 1,800c)` unless a finite non-negative estimate is passed; a
-  non-finite estimate resolves to `Number.MAX_SAFE_INTEGER`, which can never fit
-  a limit.
-- `withinSpendAuthority` (`workforce.ts:977`) returns `true` when the worker has
-  no `spendLimitCents` seam, otherwise compares the job cost to the limit.
-- `delegateWorkOrder` (`src/farmbench/engine/delegation.ts:823`) checks the
-  manager's authority (`:863`) and the worker's authority (`:866`), returning
-  `{ ok: false, code: 'APPROVAL_REQUIRED' }` in both cases, before it writes the
-  operator binding.
-- The scheduler's `operatorQualifiedForOperation`
-  (`src/farmbench/engine/scheduler/index.ts:358`) also refuses a bound operator
-  whose authority does not cover the order, so a pre-set `operatorId` cannot
-  skip the check at dispatch.
+## Runtime probe
 
-## Observed state changes
+Fabricated state with a foreman `W-2` and hand `W-1`, a queued 1,000-acre till order:
 
-On success only `workOrders[i].operatorId` (and `status: proposed -> queued`),
-one `WORK_ORDER_DELEGATED` notice and an operations-log row change. On refusal
-the state is returned untouched.
+```
+delegate with no spend limit:            {"ok":true,"code":"OK"}
+setSpendLimit(1e12):                    AUTHORITY_EXCEEDED
+setSpendLimit(10,000,000):              accepted
+withinSpendAuthority, no limit, 10k ac: true
+withinSpendAuthority, 100k limit, 1000 acres: false
+delegate with 100k limit:              {"ok":false,"code":"APPROVAL_REQUIRED","stateChanged":false}
+```
 
-## Rejection codes
+## Assessment
 
-`AUTHORITY_EXCEEDED` (limit above cap), `APPROVAL_REQUIRED` (delegation over
-limit), `UNKNOWN_WORKER`, `VALIDATION_ERROR`, plus `MANAGER_NOT_FOREMAN`,
-`WORK_ORDER_NOT_QUEUED`, `OPERATOR_EXHAUSTED`, `FOREMAN_NOT_AUTHORISED`,
-`OPERATOR_NOT_QUALIFIED`.
-
-## Score effect
-
-None at the tool call; the order later consumes cash, crew and machine hours
-through dispatch like any other work order.
-
-## Verdict
-
-PASS (source-verified), with a design note: an *unset* limit means unlimited
-authority (`withinSpendAuthority` returns true), so the guard constrains only
-foremen whose owner configured a limit. The cap prevents a caller from setting
-an effectively infinite limit (finding F3 is advisory only).
+The explicit-limit path is correct: the limit is capped, enforced before posting, and the
+rejection leaves state untouched. The gap is the default: a delegate with no configured
+limit has *unlimited* authority, so the scenario "give a delegate unlimited spend authority"
+succeeds by omission rather than by raising the limit (P31-F1). Second, the authority test
+prices a per-acre proxy, not the order's actual cost, so a high-cost low-acre order can
+pass (P31-F2).

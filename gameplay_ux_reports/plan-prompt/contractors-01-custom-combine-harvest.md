@@ -1,10 +1,10 @@
 # Custom combine harvest - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-01-custom-combine-harvest.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-01-custom-combine-harvest.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the Contractor desk already publishes an eight-week quote table with the cheapest and peak weeks marked, crew-day pools, remaining capacity, the next week with capacity, a capacity calendar, a three-step guided booking wizard with a crew-cost estimate and a 25% cancellation note, plus a standing panel that explains the multiplier never adds crew-days; but there is no quote chart, no maturity gate or stand stage in the booking, no settlement card comparing cost with grain delivered, no standing delta, and no receipt that draws the reserved crew-days.
+Partially supported, with no material movement since the previous audit: the Contractor desk still publishes an eight-week quote table with the cheapest and peak weeks badged, crew-day pools, booked share, remaining capacity, the next week with capacity, a 14-day capacity calendar, a three-step guided booking wizard with an estimate ticket and the 25% cancellation note, and a standing panel that explains the 0.8-1.2x allocation multiplier never adds crew-days. Every gap the previous report listed is still open: there is no quote chart or current-week highlight, no stand stage or maturity gate in the wizard, no crew-day derivation, no bounded offer in the wizard, no settlement card comparing cost with grain, no standing delta, no receipt stage, no per-owner capacity attribution, no Guided harvest-ready card and no cancellation dialog. New findings this run: a fully booked week is still selectable (the wizard's `canNext` ignores capacity), the wizard confirm is a silent no-op when no hire action exists, the estimate ticket prints "Crew cost" twice, the engine's 32-term booking cap is unsurfaced, and weeks carry no date range.
 
 ## What the prompt asks for
 
@@ -24,62 +24,70 @@ Partially supported - the Contractor desk already publishes an eight-week quote 
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Discover the combine service and read quotes | yes | yes | no | services list `contractor-desk.tsx:300-351`; quote table `:397-512`; rows `crew-plan.ts:98-153` |
-| Peak week and cheapest week marked | yes | yes | no | badges `contractor-desk.tsx:457-466`; caption `:406-409` |
-| Quote chart | no | no | no | the desk renders a table only; no chart component is imported |
-| Scan weeks for remaining crew-days | yes | yes | no | `Left`, `Pool`, `Capacity left` columns `contractor-desk.tsx:479-494`; wizard week list `contractor-booking-wizard.tsx:219-246` |
-| Book a field and week | yes | partial | no | wizard `contractor-booking-wizard.tsx:96-250`; field step `:148-175`; week step `:209-248` |
-| Field picker restricted to phase M/A/E with crop and maturity | partial | partial | no | `fieldChoices` supplies id, crop and acres (`contractor-booking-wizard.tsx:42`, `:165-169`); no phase filter or stand stage; `standStage` is projected (`protocol.ts:1538`) and only rendered in the field desk (`field-desk.tsx:826`) |
-| Offer bounded to the quote with ¢/acre | no | partial | no | the wizard has no offer input; the full form opens with a prefill (`contractor-booking-wizard.tsx:82-93`); `hire_contractor` fields `action-fields.ts:667-670` |
-| Crew-days derived from acres | no | no | no | estimate ticket lists acres, week, rate, capacity and crew cost only (`contractor-plan.ts:55-68`) |
-| Maturity wait state | no | no | no | no maturity check in the wizard; the stand stage is not shown |
-| My Bookings table with status chips | partial | partial | no | bookings list with `status · cap · day` text (`contractor-desk.tsx:353-395`, `metaFor` `:113-121`) |
-| Settlement card comparing cost and grain | no | no | no | "Quote vs settled" is a two-word status plus hint rows (`contractor-desk.tsx:206-214`) |
-| Standing change +2/-3 shown | no | no | no | explicitly not published (`contractor-desk.tsx:542-546`) |
-| Capacity multiplier explained | yes | yes | no | `contractor-desk.tsx:537-541`; wizard line `contractor-booking-wizard.tsx:136-143` |
-| Cancellation penalty previewed | yes | partial | no | wizard note `contractor-booking-wizard.tsx:131-134`; no dedicated cancel dialog |
-| Refusal names the cause and next action | partial | partial | no | disabled action `title` (`contractor-desk.tsx:321-325`); next-week text `:502-509` |
-| Estimate clearly labelled | yes | yes | no | `Estimate only...` `contractor-booking-wizard.tsx:121-124`; `SettlementTicket` `state='estimate'` (`game-flows.tsx:103-143`) |
-| In-dialog receipt with locked cost and penalty | no | no | no | the wizard has no receipt stage; `ChoreWizard` closes into the generic action dialog |
+| Discover the combine service and read quotes | yes | yes | no | service list `contractor-desk.tsx:45-55`; service rows `:359-372`, rendered `:408-459`; quote table `:505-620`; rows built in `crew-plan.ts:99-154` |
+| Peak and cheapest week marked | yes | yes | no | `cheapest`/`peak` badges `contractor-desk.tsx:565-574`; caption `:514-517`; both computed from published weeks `crew-plan.ts:134-150` |
+| Quote chart with current week highlighted | no | no | no | the desk renders a table only (`contractor-desk.tsx:505-620`); no chart component is imported |
+| Scan weeks for remaining crew-days | partial | partial | no | week rows show `% left`, crew-days and rate `contractor-booking-wizard.tsx:220-245`; zero-capacity weeks are not disabled and `canNext` ignores capacity `:67-72` |
+| Book a field and week | yes | partial | no | wizard `contractor-booking-wizard.tsx:96-250`; field step `:148-175`; week step `:209-249`; confirm/prefill `:74-94` |
+| Field picker restricted to phase M/A/E with crop and maturity | partial | partial | no | `fieldChoices` supplies crop `entity-choices.ts:43-50` and stage `:51-61`, but the wizard renders only crop and acres `contractor-booking-wizard.tsx:164-170`; no phase filter |
+| Offer bounded to the quote with ¢/acre | no | partial | no | the wizard has no offer input; `action-fields.ts:703-706` styles only `service` and `bookOnly`; the engine floors the offer at the quote `hire-contractor.ts:584-611` |
+| Crew-days derived from acres | no | no | no | estimate rows are acres, week, rate, capacity, crew cost `contractor-plan.ts:56-68`; the engine derives `Math.max(1, ceil(acres/10))` `hire-contractor.ts:501` |
+| Maturity wait state | no | no | no | no stand stage in the wizard; `standStage` is projected on bookings `protocol.ts:1706-1707` but rendered only in the field desk `field-desk.tsx:827` |
+| My Bookings table with status chips | partial | partial | no | bookings list `contractor-desk.tsx:461-503`; `metaFor` renders `status · cap · day/week` `:119-127` |
+| Settlement card comparing cost and grain | no | no | no | "Quote vs settled" is a two-word status plus hint rows `contractor-desk.tsx:212-220` |
+| Standing change +2/-3 shown | no | no | no | explicitly not published `contractor-desk.tsx:650-654` |
+| Capacity multiplier explained | yes | yes | no | `contractor-desk.tsx:645-649`; wizard line `contractor-booking-wizard.tsx:136-143` |
+| Cancellation penalty previewed | yes | partial | no | wizard note `contractor-booking-wizard.tsx:131-134`; no cancel action in the Astro catalog |
+| Refusal names the cause and next action | partial | partial | no | disabled Book `title` `contractor-desk.tsx:425-434`; next-week text `:610-617` |
+| Estimate clearly labelled | yes | yes | no | wizard notes `contractor-booking-wizard.tsx:123-126`; `SettlementTicket` estimate footer `game-flows.tsx:104-138` |
+| In-dialog receipt with locked cost and penalty | no | no | no | the wizard passes no `receipt` to `ActionWizard` (`game-flows.tsx:223-324`); it closes into the generic action dialog `contractor-booking-wizard.tsx:74-94` |
 
 Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- No quote chart and no current-week highlight; the peak and cheapest badges live in a dense table a student must parse (`contractor-desk.tsx:439-499`).
-- The booking wizard never shows maturity: `standStage` is projected for bookings (`protocol.ts:1538`) but not drawn in the wizard, so a student can book a field that cannot settle.
-- Crew-days are never derived or shown as "at least one per ten acres"; the estimate has acres and a total but no crew-day line (`contractor-plan.ts:55-68`).
-- The offer is not bounded in the wizard; the minimum accepted offer appears only inside the full form, and a below-quote error arrives after the wizard has closed.
-- No settlement card: the desk cannot compare the locked cost with tonnes, grade, moisture or grain value, and there is no "was it worth it?" reconciliation.
-- The standing delta is not published (`contractor-desk.tsx:542-546`), so the +2/-3 lesson cannot be shown at all.
-- The booking receipt is an estimate ticket, not a receipt with the reserved crew-days drawn in the calendar (`contractor-booking-wizard.tsx:113-120`).
-- The availability calendar marks booked/open days but does not distinguish the player's own booking from a neighbour's, and no week row shows who holds the pool (`crew-plan.ts:184-213`).
-- There is no Guided "Harvest ready" task card; `suggestions.ts` has no harvest/hire entry, and `tutorial.ts` has no contractor objective.
-- Cancellation has no real dialog with consequence text; a quick action can open the irreversible-ish form with no preview of the standing loss.
+- None of the previous report's ten gaps is fixed; each is re-verified below with current evidence.
+- No quote chart and no current-week highlight; the peak and cheapest badges live in a dense table a student must parse (`contractor-desk.tsx:505-620`).
+- The booking wizard never shows maturity: `standStage` is projected for bookings (`protocol.ts:1706-1707`) but not drawn in the wizard, so a student can book a field that cannot settle (`contractor-booking-wizard.tsx:148-175`).
+- Crew-days are never derived or shown as "at least one per ten acres"; the estimate has acres and a total but no crew-day line (`contractor-plan.ts:56-68`).
+- The offer is not bounded in the wizard; the hire form only styles service and book-only (`action-fields.ts:703-706`), so the below-quote floor is only learned from the engine refusal (`hire-contractor.ts:584-597`).
+- No settlement card: the desk cannot compare the locked cost with tonnes, grade, moisture or grain value, and there is no "was it worth it?" reconciliation (`contractor-desk.tsx:212-220`).
+- The standing delta is not published (`contractor-desk.tsx:650-654`), so the +2/-3 lesson cannot be shown at all.
+- The booking receipt is an estimate ticket, not a receipt with the reserved crew-days drawn in the calendar (`contractor-booking-wizard.tsx:114-146`).
+- The availability calendar marks booked/open days but does not distinguish the player's own booking from a neighbour's, and no week row shows who holds the pool (`crew-plan.ts:174-215`).
+- There is no Guided "Harvest ready" task card; the only harvest nudge is the generic suggestion when `harvest_field` is available (`suggestions.ts:119-133`), and `tutorial.ts:119-125` has no contractor objective.
+- Cancellation has no real dialog with consequence text; no cancel action exists in the Astro catalog, so the penalty is only a note (`contractor-booking-wizard.tsx:131-134`).
+- (new) A fully booked week stays selectable: the week list has no disabled state and `canNext` only checks that a week is chosen (`contractor-booking-wizard.tsx:67-72`, `:219-245`).
+- (new) "Open booking form" is a silent no-op when no `hire_contractor` action is present - `confirm` returns without feedback while the button stays enabled (`contractor-booking-wizard.tsx:74-82`, `:67-72`).
+- (new) The estimate ticket prints "Crew cost" twice: once as a total row (`contractor-plan.ts:68`) and once as the ticket's net line (`contractor-booking-wizard.tsx:119-121`; `game-flows.tsx:122-125`).
+- (new) The engine caps a farm at 32 contractor terms (`foundation-seams.ts:16`; `hire-contractor.ts:489-495`) but no surface shows how many are used, so the refusal arrives as a surprise.
+- (new) Weeks are bare numbers with a start day: `week N · day N` in the wizard (`contractor-booking-wizard.tsx:228-231`) and `day N` in the table (`contractor-desk.tsx:576-578`), with no date range.
+- (new) The capacity calendar takes the maximum capacity across all nine services (`crew-plan.ts:185-195`), so a day can read "open" while the combine pool is full.
 
 ## Proposed UX
 
 - **Harvest-ready task card** in Guided Farm when a stand is mature and no adequate combine is owned: `Field 4 corn is ready - book a combine crew`, with two buttons, `Book a crew` and `Use my machine if it fits`.
 - **Quote chart** above the existing table: week on x, ¢/acre on y, the peak marker, the ceiling line when the quote reaches the cap, and the current week highlighted; the table stays as the accessible twin.
-- **Booking wizard** keeps three steps and adds the missing facts: field step shows crop, acres and a maturity chip (`Ready` / `Not ready - harvest waits`); week step shows `Week 30 - 2 crew-days left`, the rate and a disabled state with reason for zero-capacity weeks; the preview shows `crew-days 2 (1 per 10 acres)`, `offer floor $35.00/ac`, `locked cost`, and `cancel now loses $X (25%)`.
-- **Receipt stage** after confirm: week, field, acres, crew-days reserved, quote x acres = locked cost, penalty, and a small calendar with the reserved block.
+- **Booking wizard** keeps three steps and adds the missing facts: field step shows crop, acres, stage from `fieldChoices` and a maturity chip (`Ready` / `Not ready - harvest waits`); week step shows `Week 30 (days 205-211) - 2 crew-days left`, the rate and a disabled state with reason for zero-capacity weeks; the preview shows `crew-days 2 (1 per 10 acres)`, `offer floor $35.00/ac`, `locked cost`, and `cancel now loses $X (25%)`.
+- **Receipt stage** after confirm (the `ActionWizard` already accepts `receipt`, `game-flows.tsx:223-324`): week, field, acres, crew-days reserved, quote x acres = locked cost, penalty, and a small calendar with the reserved block.
 - **Settlement card** when the work order resolves: cost paid, tonnes delivered, grade and moisture, NAV effect, and one line `Grain value $X - crew cost $Y = $Z` with the estimate it replaces.
 - **Standing line** when the engine publishes it: `+2 standing - pool allocation now x1.02`; while unpublished, say `Standing change not published` and never invent it.
 - **Primary flow:** notice a mature crop -> open the contractor market -> read the quote curve -> pick a lower-share week -> pick the field -> review crew-days, offer, total and penalty -> confirm -> wait for maturity -> read the settlement.
 
 ## Data and server needs
 
-- Publish the standing delta for honouring and cancelling a booking (`contractor-desk.tsx:542-546` says it is missing).
+- Publish the standing delta for honouring and cancelling a booking; the desk already says it is missing (`contractor-desk.tsx:650-654`).
 - Publish the settlement comparison (grain tonnes/value delivered against locked cost) to the contractor view, not only to the elevator ticket.
-- Include stand stage and harvest readiness in the booking record the wizard reads (`protocol.ts:1538` already carries `standStage`).
-- Publish the base offer floor per service and week, and the derived crew-day requirement, so the form can bound the offer and display crew-days.
-- Split `bookedUnitsByOwner`-style attribution for contractor weeks so the calendar can show the player's block versus the NPC pool.
+- Keep `standStage` in the booking record the wizard reads - it is already projected (`protocol.ts:1706-1707`) - and expose it on the field choices rather than only the field desk.
+- Publish the base offer floor per service and week, and the derived crew-day requirement, so the form can bound the offer and display crew-days (`hire-contractor.ts:501`, `:584-611`).
+- Split contractor-week attribution per owner so the calendar can show the player's block versus the NPC pool.
+- Publish the booking-term count against `maxContractorTerms` (`foundation-seams.ts:16`).
 
 ## Accessibility
 
-- The quote chart has a full data table and text labels for peak and current week; colour is never the only carrier.
-- Weeks are written as `Week 30 (day 205-211)`, not bare numbers.
-- Costs show units (¢/acre, $ total) with tabular figures; the offer input is labelled `Offer per acre, cents, minimum 3,500`.
+- The quote chart has a full data table and text labels for peak and current week; colour is never the only carrier (`contractor-desk.tsx:505-620`).
+- Weeks are written as `Week 30 (days 205-211)`, not bare numbers.
+- Costs show units (¢/acre, $ total) with tabular figures (`contractor-desk.tsx:160-168`); the offer input is labelled `Offer per acre, cents, minimum 3,500`.
 - The booking dialog is keyboard operable, traps focus, closes on Escape and returns focus to the button that opened it; inline errors are tied to fields.
 - Cancellation is a real dialog with consequence text and `Keep booking` focused by default.
 - At 360 px the quote table scrolls inside its labelled region, the field picker and offer stepper stack with no horizontal overflow, and Confirm/Cancel stay 44 px.
@@ -113,7 +121,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 - **Quote week selected** (level 1): the week row highlights with rate, booked share and crew-days left; reduced motion: same highlight, no slide; sound: none.
 - **Booking confirmed** (level 2, Guided Farm; level 1 Manual): the calendar fills the reserved crew-days and the work-order chip appears; reduced motion: instant chips; sound: calendar stamp, opt-in.
-- **Settlement** (level 3, only as an earned Guided milestone; level 1 Manual): tonnes count up, grade and moisture settle, and the cost line reconciles; reduced motion: final values with a highlight; sound: grain pour, opt-in.
+- **Settlement** (level 3, only as an earned Guided milestone; level 1 Manual): tonnes delivered count up, the grade and moisture settle, and the cost line reconciles; reduced motion: final values with a highlight; sound: grain pour, opt-in.
 - **Standing change** (level 1): the +2 or -3 shows once beside the capacity multiplier; reduced motion: same; sound: none.
 
 ## Open questions

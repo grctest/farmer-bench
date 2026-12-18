@@ -1,10 +1,10 @@
 # Bulk milk tank - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-13-bulk-milk-tank.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/equipment-13-bulk-milk-tank.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the Dairy desk and the herd Milk room already show tank temperature with the engine's own target/safe-max/full-dump marks, the teaching bands, cooler state, dump share, milk holds and the ordered milk sale gate, and cooler service and cool-down are real actions; but there is no volume or headroom, no pickup scheduler, no dump confirmation, no temperature history and no cooler-failure recovery flow.
+**Partially supported** - the Dairy desk and the herd Milk room already show tank temperature with the engine's own target/safe-max/full-dump marks, the teaching bands, cooler state, dump share, milk holds and the ordered milk sale gate, and cooler service, cool-down, binding a tank and mastitis treatment are real catalog actions. But there is no volume or headroom, no pickup scheduler, no dump confirmation, no temperature history and no cooler-failure recovery flow with a countdown, so the cold-chain guardian loop is only half playable.
 
 ## What the prompt asks for
 
@@ -26,38 +26,39 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Tank gauge with volume, temperature, headroom, pickup ETA | partial | partial | no | Temperature gauge with 0-20 °C scale (`dairy-desk.tsx:154-176`); thermometer with marks (`animals-desk.tsx:978-1030`); no volume, headroom or pickup ETA |
-| 3/4/9 °C thresholds explained | yes | partial | no | Band labels and teaching text (`dairy-plan.ts:5-80`; `dairy-desk.tsx:167-174`); engine marks rendered (`animals-desk.tsx:998-1027`) |
-| Cooler-failure alert with countdown and Repair/Dump/Find pickup | partial | partial | no | Cooler badge (`dairy-desk.tsx:124-134`); `Cool the tank` and `Service cooler` actions (`action-catalog.ts:552-570`); no countdown, projected dump time or three-action card |
-| Pickup scheduler with truck availability, volume, grade band, payment estimate | no | no | no | Pickup is a scheduled receivable booked by `sell_product` (`lifecycle-verbs.ts:80-95`); the sell action is generic (`action-catalog.ts:686-694`); no calendar or tank pickup form |
-| Dump confirmation with volume, reason and money lost | no | no | no | No player dump verb exists (`lifecycle-verbs.ts:96-108`); the engine grades and auto-dumps (`dairy-operations.ts:641-660,691-737`) |
-| Persistent warming banner until cool | partial | partial | no | Cold-chain block/warn rows in the sale gate (`dairy-plan.ts:448-480`); a badge on the desk, not a persistent banner |
-| Full tank blocks milking with pickup/dump next step | partial | partial | no | Engine clamps held units to tank capacity (`livestock-tick.ts:581-590`); no capacity in the UI and no block message |
-| Condition shown to affect cooling before the fact | partial | partial | no | Calibration board (`equipment-desk.tsx:1662-1740`); thermostat lapse is an engine factor (`dairy-operations.ts:591-630`); no cooling preview |
-| Tank asset page: condition, hours, service, resale | partial | partial | no | Generic machine detail (`equipment-desk.tsx:1355-1400`); no tank-specific page |
+| Tank gauge with volume, temperature, headroom, pickup ETA | partial | partial | no | Temperature gauge with 0-20 °C display scale (`dairy-desk.tsx:155-176`); thermometer with engine marks (`animals-desk.tsx:1079-1126`); no volume, headroom or pickup ETA (`protocol.ts:3994-4006`) |
+| 3/4/9 °C thresholds explained | yes | partial | no | Band labels and teaching text (`dairy-plan.ts:15-80`; `dairy-desk.tsx:167-174`); engine marks rendered (`animals-desk.tsx:1109,1244-1247`) |
+| Cooler-failure alert with countdown and Repair/Dump/Find pickup | partial | partial | no | Cooler badge (`dairy-desk.tsx:124-134`); `Emergency cool the tank`, `Service the bulk-tank cooler` and `Check the dairy` actions (`action-catalog.ts:555-594`); no countdown, projected dump time or three-action card |
+| Pickup scheduler with truck availability, volume, grade band, payment estimate | no | no | no | Pickup is a scheduled receivable booked by `sell_product` (`lifecycle-verbs.ts:75-84`); the sell action is generic (`action-catalog.ts:692-697`); no calendar or tank pickup form |
+| Dump confirmation with volume, reason and money lost | no | no | no | No player dump verb exists (`lifecycle-verbs.ts:86-98`); the engine grades and auto-dumps (`dairy-operations.ts:634-710`) |
+| Persistent warming banner until cool | partial | partial | no | Cold-chain block/warn rows in the sale gate (`dairy-plan.ts:458-489`); a badge on the desk, not a persistent banner |
+| Full tank blocks milking with pickup/dump next step | partial | partial | no | Engine clamps held units to tank capacity (`livestock-tick.ts:481-517,582-588`); no capacity in the UI and no block message |
+| Condition shown to affect cooling before the fact | partial | partial | no | Calibration board (`equipment-desk.tsx:1656-1748`); thermostat lapse is an engine factor (`dairy-operations.ts:578-630`); no cooling preview |
+| Tank asset page: condition, hours, service, resale | partial | partial | no | Generic machine detail (`equipment-desk.tsx:1419-1484`); no tank-specific page |
 | Records: temperature events, pickups, dumps, repairs | partial | partial | no | Generic journal/inbox; no tank event log or chart |
-| AI tank job view | no | no | partial | Generic decision trace (`RunDetail.tsx:580`; `decision-trace-panel.tsx:163-230`); no tank view |
+| AI tank job view | no | no | partial | Generic decision trace (`RunDetail.tsx:668`; `decision-trace-panel.tsx:190-232,335-337`); no tank view |
 
 Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- No volume. `BULK_TANK_CAPACITY_L` and the per-herd `tankCapacityL` exist (`dairy-operations.ts:531`; `livestock-tick.ts:479-490`) and the catalog row carries `milk_capacity_l: 2000` (`equipment.json:973-999`), but `ParlourCrewView` publishes only `tankTempC` (`protocol.ts:3518-3530`).
-- No headroom and no full-tank block: milking is silently clamped (`livestock-tick.ts:581-590`), so the player never sees the milk that did not fit.
-- No pickup scheduler. The prompt's truck calendar does not exist; pickup is a side effect of a product sale (`lifecycle-verbs.ts:80-95`), and no card tells the player a pickup is the next step.
-- No dump decision. The engine dumps automatically and grades the share (`dairy-operations.ts:641-660,691-737`), while the UI shows only a percentage (`dairy-desk.tsx:178-182`; `animals-desk.tsx:1067-1074`) - never the litres or money lost.
-- No cooler-failure countdown. The failure warms the tank 3 °C per tick toward ambient (`dairy-operations.ts:187-257`), yet the UI offers no projected dump time and no "find pickup" path; the alert is a badge.
+- No volume. `BULK_TANK_CAPACITY_L` and the per-herd `tankCapacityL` exist (`dairy-operations.ts:524`; `livestock-tick.ts:481-517`) and the catalog row carries `milk_capacity_l: 2000` (`equipment.json:973-992`), but `ParlourCrewView` publishes only `tankTempC` (`protocol.ts:3994-4006`).
+- No headroom and no full-tank block: milking is silently clamped (`livestock-tick.ts:582-588`), so the player never sees the milk that did not fit.
+- No pickup scheduler. The prompt's truck calendar does not exist; pickup is a side effect of a product sale (`lifecycle-verbs.ts:75-84`), and no card tells the player a pickup is the next step.
+- No dump decision. The engine dumps automatically and grades the share (`dairy-operations.ts:634-710`), while the UI shows only a percentage (`dairy-desk.tsx:178-182`; `animals-desk.tsx:1168-1174`) - never the litres or money lost, even though the engine can price a dumped load (`dairy-operations.ts:1350-1356`).
+- No cooler-failure countdown. The failure warms the tank toward ambient (`dairy-operations.ts:187-257`), yet the UI offers no projected dump time and no "find pickup" path; the alert is a badge.
 - No temperature history. Only the current value is drawn; the prompt's line chart with bands has no component.
-- No grade or payment forecast. `milkGrade` and the settlement multiplier exist (`dairy-operations.ts:740-780,843-940`), but the UI shows only fat/protein from the last test (`animals-desk.tsx:1075-1092`).
-- No stale-reading treatment: a missing `tankTempC` says "No bulk-tank temperature reported" (`dairy-desk.tsx:154-157`) but carries no age, and an old reading still looks cool.
-- The tank is farm-wide but drawn per herd, with the same temperature repeated; the desk admits attribution is unavailable (`animals-desk.tsx:1136-1139`).
+- No grade or payment forecast. `milkGrade` and the settlement multiplier exist (`dairy-operations.ts:750-828,888-975`), but the UI shows only fat/protein from the last test (`animals-desk.tsx:1176-1180`).
+- No stale-reading treatment: a missing `tankTempC` says "No bulk-tank temperature reported for this herd." (`dairy-desk.tsx:155-158`) but carries no age, and an old reading still looks cool.
+- The tank is farm-wide but drawn per herd, with the same temperature repeated; the desk admits attribution is unavailable (`animals-desk.tsx:1238-1239`).
 - No tank asset page, no pickup/dump receipts, no tank records.
 - AI cockpit has no tank steps, temperature events or dump costs.
+- (new) The teaching bands are deliberately wider than the engine limits - "Cool" up to 4.5 °C and "Warm" up to 10 °C versus the engine's 4 °C safe max and 9 °C full dump (`dairy-plan.ts:9-19`; `dairy-desk.tsx:171-173`). They are honestly labelled guidance, but a tank at 4.4 °C reads "Cool" while the engine is already above its safe maximum, a trust risk the tank card should reconcile.
 
 ## Proposed UX
 
 - **Tank card** (Dairy desk): a large volume gauge with fill marks, a temperature line chart carrying the 3/4/9 °C bands, headroom, expected grade band, pickup ETA, condition and cooler status. Three verbs: `Schedule pickup`, `Cool the tank`, `Service cooler`.
-- **Cooler-failure alert:** a real dialog - "Cooler stopped - milk warming about 3 °C per tick" - with the projected dump time and three ordered actions: `Repair`, `Find pickup`, `Dump`. Escape returns to the dairy card; the warming banner stays.
+- **Cooler-failure alert:** a real dialog - "Cooler stopped - milk warming toward ambient" - with the projected dump time and three ordered actions: `Repair`, `Find pickup`, `Dump`. Escape returns to the dairy card; the warming banner stays.
 - **Pickup scheduler:** a calendar with truck availability, volume defaulted to the tank contents and bounded by them, expected grade band labelled a forecast, and a payment estimate. Confirm, then a settlement receipt (grade, volume, payment).
 - **Dump confirmation:** volume bounded by contents, reason chips (spoiled, wrong cow, contamination), money lost, the next possible pickup date, and a required acknowledgement before Dump enables.
 - **Warming banner:** a fixed slot on the dairy card until the tank is cool again, never a one-shot toast.
@@ -67,11 +68,11 @@ Legend: yes = the mode exposes the task end to end; partial = an action or reado
 
 ## Data and server needs
 
-- Project tank capacity, milk volume, headroom, dump litres and dump value into `ParlourCrewView` or a dedicated tank view (`livestock-tick.ts:479-490` already computes capacity; `milkSpoilageShare` prices warm holding).
-- Add pickup scheduling and a player dump action (or a tank-prefilled `sell_product` with the truck calendar); until a dump verb exists, the UI must show the graded auto-dump with its money.
+- Project tank capacity, milk volume, headroom, dump litres and dump value into `ParlourCrewView` or a dedicated tank view (`livestock-tick.ts:481-517` already computes capacity; `dairy-operations.ts:634-678` prices the dump share).
+- Add pickup scheduling and a player dump action (or a tank-prefilled `sell_product` with the truck calendar); until a dump verb exists, the UI must show the graded auto-dump with its money (`dairy-operations.ts:1350-1356`).
 - Publish the temperature trace (recent points) and the reading's age; the engine has the tick history in its events.
-- Publish the expected grade band and payment estimate, labelled a forecast, from `milkGrade` and the settlement multiplier.
-- Publish cooler capacity, thermostat lapse and the projected dump time in the cooler-failure event.
+- Publish the expected grade band and payment estimate, labelled a forecast, from `milkGrade` and the settlement multiplier (`dairy-operations.ts:750-828,888-975`).
+- Publish cooler capacity, thermostat lapse and the projected dump time in the cooler-failure event (`dairy-operations.ts:263-295,578-630`).
 - Return the full-tank refusal as a structured next step with the enabling actions.
 - For the AI cockpit, tag tank steps in the transcript and expose volume and temperature before/after each decision with dump costs.
 
@@ -80,7 +81,7 @@ Legend: yes = the mode exposes the task end to end; partial = an action or reado
 - The alert is a real dialog: focus lands on Repair, Tab cycles Repair, Find pickup, Dump, and Escape returns to the dairy card with focus restored.
 - The dump acknowledgement must be checked before Dump enables.
 - Temperature is always text, not only a chart point; bands use labels and hatching as well as colour; the gauge and each band have screen-reader labels.
-- Reduced motion updates the graph without animation; the hum indicator is static.
+- Reduced motion updates the graph without animation; the hum indicator is static (`global.css:216`).
 - Units (L, °C, h, $) are always shown; time-to-dump is spelled out ("about 2 ticks").
 - At 360 px the gauge, chart and alert actions stack without horizontal overflow; 44 px targets on the three alert actions; axe clean with the alert open.
 
@@ -124,7 +125,7 @@ Legend: yes = the mode exposes the task end to end; partial = an action or reado
 ## Acceptance criteria
 
 - [ ] A student can keep milk saleable for a season without reading JSON or a tool name.
-- [ ] The 3/4/9 °C thresholds and their meanings are explained in the UI.
+- [ ] The 3/4/9 °C thresholds and their meanings are explained in the UI, and the teaching bands never contradict the engine gate without a note.
 - [ ] A cooler failure produces a visible countdown and at least two valid recovery actions.
 - [ ] A dump always previews the lost volume and money and requires confirmation (unless a player-set policy explicitly auto-dumps).
 - [ ] A full tank blocks milking and offers pickup/dump.

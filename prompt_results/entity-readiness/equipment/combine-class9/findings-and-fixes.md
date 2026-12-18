@@ -1,59 +1,75 @@
-# Findings and fixes - The combine (class 9) (combine_class9)
+# Findings and fixes — The combine (class 9) (`combine_class9`)
 
-Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario. All findings below are **source-verified** against current code; none relies on a runtime probe.
 
 | ID | Severity | Status | Title |
 |---|---|---|---|
-| C9-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
-| C9-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
-| C9-CAL-SCOPE | Low | Open | Calibration clock covers only twelve machine kinds |
+| C9-01 | Medium | Open | Used purchase mints NAV far below its 12,600,000¢ price |
+| C9-TANK-OBS | Medium | Open | 420-bu grain-tank fill is not observable and no proactive full-tank alert is emitted |
+| C9-CAL-SCOPE | Low | Open (machinery-wide; not applicable to `combine_class9`) | Calibration consequence covers twelve kinds only |
 
-## C9-USED-NAV - Used purchase mints NAV far below its price
+Resolved in current source (do not re-report as open): C9-03 / C9-COLD-CAP — see [verification.md#resolved-since-prior-audit](verification.md#resolved-since-prior-audit).
 
-**Severity:** Medium  
-**Status:** Open
+---
 
-**Claim.** A used unit costs 12600000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 24000000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 5220000c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
+## C9-01 — Used purchase mints NAV far below its 12,600,000¢ price
 
-**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
+**Severity:** Medium · **Status:** Open · **Stages:** 1, 10, 12
 
-**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
+**Claim (source-verified).** `buy_machine` with `used: true` charges 12,600,000¢ but the minted machine's `resaleValueCents` (the NAV basis) is ~5,220,000¢. About 7,380,000¢ — roughly 59% of the price — vanishes from NAV at the instant of acquisition, with no ledger event explaining it. This is machinery-wide but lands directly on the class-9 used path the persona is told to consider.
 
-**Regression scenarios.**
+**Evidence / arithmetic.**
+- `src/farmbench/catalog/data/equipment.json`: `combine_class9.purchase_price_cents = 24000000`, `used_price_cents = 12600000`.
+- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (buy handler, lines ~1162–1196): `fullConditionBasisCents = used ? equipment.purchase_price_cents : costCents` (i.e. 24,000,000), `engineHours: 2000`, `condition: USED_MACHINE_CONDITION` (58), and `resaleValueCents: realisticResaleValueCents(...)`.
+- `src/farmbench/engine/machinery.ts#realisticResaleValueCents` → `#resaleValueAtCondition` → `#appraisalResaleCents` (`src/farmbench/engine/transaction-friction.ts`): `appraisal = 24,000,000 × 0.58 = 13,920,000`; `wear = min(0.6, 2000/5000) = 0.4`; `age = floor(2000/1000)=2 → aging = 0.1`; `× (1 − 0.4 − 0.1) = 6,960,000`; `× (1 − 0.25 haircut) = 5,220,000`.
+- Book/price divergence also noted in `lat.md/scoring.md#NAV and outcomes` ("machinery NAV versus its as-of sale quote" caveat).
 
-- Positive: Buying a used unit at 12600000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
-- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
-
-## C9-COLD-CAP - No annual cap on cold-exposure condition loss
-
-**Severity:** Medium  
-**Status:** Open
-
-**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
-
-**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
-
-**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
+**Fix (exact).** `src/farmbench/engine/machinery.ts#realisticResaleValueCents` together with the used-mint block of `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (lines 1162–1196). Stamp a used unit's `fullConditionValueCents` from the **used price normalized to condition** (so condition-applied value equals the price paid) and do not re-charge hours/age/haircut at the acquisition instant; let those depreciation helpers bite only on subsequent operation. Keep `realisticResaleValueCents` as the authority for later resale/auction quotes so no second haircut is introduced.
 
 **Regression scenarios.**
+- **Positive:** Buy a used `combine_class9` for 12,600,000¢; the minted `resaleValueCents` reconciles to the price paid on the published condition/hours basis, and an immediate `sell_machine` realizes a single, disclosed transaction loss (commission/transport only) — no unexplained ~59% NAV drop.
+- **Negative:** A used purchase followed by immediate resale must never mint or destroy NAV; the opening NAV delta must equal `(sale net quote − price paid)` once, and caller-supplied price keys must remain ignored.
 
-- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
-- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
+---
 
-## C9-CAL-SCOPE - Calibration clock covers only twelve machine kinds
+## C9-TANK-OBS — 420-bu grain-tank fill is not observable and no proactive full-tank alert is emitted
 
-**Severity:** Low  
-**Status:** Open
+**Severity:** Medium · **Status:** Open · **Stages:** 2, 5, 11
 
-**Claim.** `CALIBRATION_KINDS` prices overdue calibration for twelve kinds; a machine that matches none (for example a bare tractor with no paired implement) gets no calibration consequence at all, so the 'stale calibration' worst case is unreachable for it.
+**Claim (source-verified).** The combine's `grainTankBu`/`grainTankCapacityBu` are persisted and enforced at bind time (`machine-capability.ts` refuses a full tank with code `GRAIN_TANK_FULL` and `enablingTool: unload_grain`), but `get_machinery_status` does not publish either field, and `GRAIN_TANK_FULL` appears only in the enabling-tool map in `observe-alerts.ts` — no alert is emitted. The agent cannot see the 420-bu fill level before a work-order activation is rejected, so it cannot proactively plan the larger-tank buffering or unload timing the prompt requires.
 
-**Evidence.** Source-verified: `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` and `#CALIBRATION_INTERVAL_DAYS`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` requires a catalog-applicable kind.
+**Evidence.**
+- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`get_machinery_status`, machine rows lines ~691–822): no `grainTankBu`/`grainTankCapacityBu` key.
+- `src/farmbench/engine/scheduler/machine-capability.ts` (lines ~323–333): full-tank gate with `grainTankBu`, `grainTankCapacityBu`, `GRAIN_TANK_FULL`, `enablingTool: 'unload_grain'`.
+- `src/farmbench/engine/observe-alerts.ts` line 4462: `GRAIN_TANK_FULL: 'unload_grain'` — only a mapping entry, no emitter.
+- Repo-wide grep of `grainTankBu` shows writers/readers in state, harvest completion, unload handler and capability gate, but no observation surface.
 
-**Fix.** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`
+**Fix (exact).** Add `grainTankBu`, `grainTankCapacityBu` and a derived `grainTankPct` to the machine row in `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`get_machinery_status`, near line 794 where `headerId` is published), and add a `GRAIN_TANK_FULL` / near-full alert emitter with `enablingTool: 'unload_grain'` in `src/farmbench/engine/observe-alerts.ts` so `buildObservation` discloses the gate before activation.
 
 **Regression scenarios.**
+- **Positive:** After a harvest that partially fills the 420-bu tank, `get_machinery_status` reports the exact fill and capacity and an alert names `unload_grain`; the agent unloads before the next bind.
+- **Negative:** A full tank still refuses a new harvest bind non-destructively with `GRAIN_TANK_FULL` and a working `unload_grain` path — and an empty tank never produces a full-tank alert or minted grain.
 
-- Positive: Every catalog machine either maps to a calibration kind or its status explicitly says calibration does not apply.
-- Negative: A paired implement's overdue calibration must change a persisted outcome, and an unpaired machine must not be able to claim a calibration benefit it never had.
+---
+
+## C9-CAL-SCOPE — Calibration consequence covers twelve kinds only
+
+**Severity:** Low · **Status:** Open (machinery-wide; **not applicable to `combine_class9`**, which has an explicit `combine` kind and 365-day interval)
+
+**Claim (source-verified).** `CALIBRATION_KINDS` enumerates twelve kinds; a machine matching none receives no overdue-calibration consequence. For the class-9 combine this is not a defect — `combine` is in the table with a 365-day interval — so the finding is retained only for continuity with the prior pack and does not affect this entity's verdict.
+
+**Evidence.** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` (lines 39–52, includes `'combine'`) and `#CALIBRATION_INTERVAL_DAYS` (line 81, `combine: 365`); `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` requires a catalog-applicable kind.
+
+**Fix (exact).** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`: either add an explicit `not_applicable` disclosure for catalog machines with no calibration routine, or map them to a neutral routine, so status can state "calibration does not apply" instead of silently omitting the consequence. No change is needed for `combine`.
+
+**Regression scenarios.**
+- **Positive:** Every catalog machine either maps to a calibration kind or its status explicitly says calibration does not apply; the class-9 combine's 365-day clock still clears the base rotor loss after `calibrate_equipment`.
+- **Negative:** A paired implement's overdue calibration must change a persisted outcome, and an unpaired machine must not claim a calibration benefit it never had.
+
+---
+
+## Resolved since prior audit
+
+See [verification.md#resolved-since-prior-audit](verification.md#resolved-since-prior-audit) for C9-03 (cold-exposure annual cap) and the other post-remediation items. Those are not re-reported as open here.
 
 Back to the [pack index](README.md).

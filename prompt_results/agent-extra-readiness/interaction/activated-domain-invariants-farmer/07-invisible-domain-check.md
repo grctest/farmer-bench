@@ -1,35 +1,58 @@
-# Stage 7 - Invisible-domain check
+# Stage 7 — Invisible-domain check
+
+**Question (prompt §3.7):** flag any active domain that is stored in state but
+has no validator, no opportunity or no Night effect.
 
 **Verdict:** WORKS-WITH-GAPS
 **Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-- No real domain is fully invisible: each active domain appears in
-  `Observation.domains` (observe.ts:4366), each has at least one Night path or
-  hub check (stage 6), and the tools that activate it are registered and
-  discoverable.
-- `enterpriseCapabilityReport` lists every active domain plus known capability
-  domains, including inactive rows (`src/farmbench/engine/active-domains.ts`,
-  active-domains.ts:123-152), so absence is representable.
+- No real domain is *fully* invisible. Each appears in `Observation.domains`
+  (`observe.ts:4367` via `activeDomains`), each is validated by a hub delegate
+  (stage 3), and each has some Night mutation path (stage 5/6).
+- `src/farmbench/engine/active-domains.ts#enterpriseCapabilityReport`
+  (:123–152) unions active domains with known capability rows, so inactive rows
+  are representable; its live caller is the dashboard readiness view
+  (`src/_elysia/app/src/sessions/observation.ts:3216`).
 
 ## What is broken or missing
 
-- Partial invisibility:
-  - `bees` and `farm`: no capability row (`domainCapabilityMap`,
-    active-domains.ts:49-107);
-  - `manure`: no profit opportunity, and automation has no manure rule;
-  - `aquaculture`: no capability row of its own in the map (the report adds it
-    from `activeDomains` when active, but `domainCapabilityMap` has no
-    aquaculture entry - active-domains.ts:54-106);
-  - `storage`: no dedicated automation rule.
-- `enterpriseCapabilityReport` marks a domain "present" when active and it has
-  no row (`capability === undefined ? isActive : ...`, active-domains.ts:139-142),
-  which reports "present" without evidence - the opposite of the module's own
-  documented purpose.
+Partial invisibility, by domain:
 
-## Fix
+- **manure** — active on a filed MMP (active-domains.ts:25–30), validated and
+  Night-ticked, but **no profit opportunity**; a `get_profit_levers` call
+  (`tools/registry/profit-levers.ts#get_profit_levers` :28–78) returns nothing
+  that acts on the filed MMP or stored manure. Finding **F1**.
+- **apiary / bees** — active and validated, with `bees`/`pollination_contract`
+  levers, but **no standing automation rule or asset** inside
+  `runNightAutomations` (`AUTOMATION_RULE_KINDS` and `AUTOMATION_ASSET_PROFILES`
+  have no hive entry). Finding **F2**. `bees` additionally has no capability row
+  in `domainCapabilityMap` (active-domains.ts:49–107).
+- **aquaculture** — active and validated, `pond` lever exists but only gains
+  relevance once ponds exist (`profit-opportunities.ts:875–876`), and there is
+  no automation rule/asset. Findings **F2**, **F6**.
+- **machinery** — active and validated, but the only lever is `bootstrap_machine`
+  (buy another machine), not an operation on the existing fleet
+  (`profit-opportunities.ts:244–249, 868–870`). Finding **F6**.
+- **farm / bees capability rows** — `domainCapabilityMap` has no row for them,
+  and `enterpriseCapabilityReport` fills the gap with
+  `present: capability === undefined ? isActive : ...` (active-domains.ts:139–142),
+  i.e. reports "present" from activation alone, the opposite of the module's
+  stated purpose of distinguishing absent from misconfigured state. Finding
+  **F5**. Note: the prior report claimed aquaculture also lacked a row; the
+  current source *does* have one (active-domains.ts:87–96) — see **Resolved
+  since prior audit** in `findings-and-fixes.md`.
+- **Night-effect status** — the agent cannot see whether a Night effect ran:
+  `lastAutomationNight` is written (`automation.ts:862–874`) but absent from
+  `get_automation_status` and from `Observation`; only the dashboard helper
+  `observe-views.ts#projectAutomationView` (:2711–2767) exposes it. Finding
+  **F3**.
 
-- Give every real domain a capability row with concrete `present` evidence, or
-  return `present: false` with a "no seam" note for domains without one. Add
-  `assertDomainCapabilities` coverage for all rows.
+## Fix pointers
+
+- Populate every active domain's three cells (validator / opportunity / Night
+  effect) or publish an explicit, machine-readable exemption per empty cell.
+- Add `farm` and `bees` capability rows with concrete evidence and stop
+  reporting "present" from activation alone (F5).
+- Surface per-domain Night status on the agent surface (F3).

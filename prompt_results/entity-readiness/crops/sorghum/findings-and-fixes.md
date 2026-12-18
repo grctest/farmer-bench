@@ -1,13 +1,51 @@
-# Findings and fixes - sorghum
+# Findings and fixes — sorghum
 
-| ID | Severity | Finding | Exact fix | Positive / negative regression |
-|---|---|---|---|---|
-| SG-01 | Low | Catalog provenance estimate/low (`sorghum.json`). | Disclose confidence. | Positive: shown. Negative: treated as calibrated. |
-| SG-02 | Low | Uptake baseline references 120 bu/ac while the ceiling is 110. | Reconcile or document the reference. | Positive: ceiling lot exports baseline removal. Negative: mid-yield lot unchanged. |
-| SG-03 | Medium | 0.85 final-stand fraction does not reach yield (`crop-completion.ts`). | Apply the stand fraction for sorghum or remove the field. | Positive: realised yield reflects stand. Negative: canola unchanged. |
-| SG-04 | Medium | Only `spot_elevator` lists sorghum although the prompt names co-op/CSA/food hub. | Add sorghum to the channel crop lists or correct the guide. | Positive: direct sale works. Negative: unsupported channel refuses specifically. |
-| SG-05 | Low | No fixed-seed sorghum economics lane; drought-hedge value is structural, not measured. | Add a sorghum-vs-corn hot/dry-site pair to the lens harness. | Positive: sorghum beats corn on a hot dry site. Negative: corn wins on a good site. |
+Ranking: **Critical** = core-loop blocker/state corruption/money mint/harness crash;
+**High** = advertised capability dead, materially misleading, economically
+exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or
+material agent friction; **Low** = localized schema/document/helper drift.
 
-## Not re-reported (resolved in current source)
-The explicit 0.65 Ky is selected and consumed; `waterStressKyDiagnostics` is live;
-`settledLotPriceCents` is the sale authority.
+All findings are **source-verified** against current source. No runtime probe was
+performed. Finding IDs SG-01…SG-10 are this audit's IDs; prior-report IDs (SG-01…
+SG-05) are *not* reused.
+
+| ID | Severity | Finding (exact symbol) | Exact fix | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| SG-01 | **High** | Sorghum is absent from `coop_contract`, `direct_csa` and `food_hub` `crop_ids` in `src/farmbench/catalog/data/markets/markets.json`; only `spot_elevator` lists it. `tools/registry/market-channels.ts:540-555` refuses `sell_direct` with `VALIDATION_ERROR`, and `tools/registry/markets.ts:460-475` applies the same channel lists to contract buyers. The prompt's four-channel outlet set is dead for three of four. | Add `"sorghum"` to the `crop_ids` arrays of `coop_contract`, `direct_csa` and `food_hub` in `markets.json`; bump the catalog content hash and regenerate any golden artifacts. If the omission is intentional, publish a refusal reason in `get_crop_guide` so the agent is not promised an unreachable channel. | A clean sorghum lot can be sold through `sell_direct` on `direct_csa`/`food_hub` and a co-op contract can be signed; premium/standing terms apply. | `sell_direct` with a sorghum lot and `channel: food_hub` still returns `VALIDATION_ERROR` "channel does not accept this crop"; `sign_marketing_contract` with `buyer: coop_contract` refuses. |
+| SG-02 | **Medium** | `engine/specialty-contracts.ts# SPECIALTY_PROGRAMME_TERMS` entry `ip_sorghum` (lines 818-842) has no `allowedCropIds`; `#specialtyProgrammeAcceptsCrop` (line 1139) returns `true` for any crop when the field is absent. The helper is currently invoked only for florist programmes (`tools/registry/markets-specialty.ts:1101-1104`), so a live cross-crop premium is not demonstrated, but the advertised crop-scope constraint fails open. | Add `allowedCropIds: ['sorghum']` to the `ip_sorghum` row, mirroring `ip_dry_bean` (line 815). Extend the scope check in `markets-specialty.ts` to all grain specialty settlement paths, not only florist programmes. | `specialtyProgrammeAcceptsCrop('ip_sorghum','sorghum') === true` and a corn lot carrying a forged `ip_sorghum` identity is refused at specialty settlement. | `specialtyProgrammeAcceptsCrop('ip_sorghum','corn') === false`; no caller can claim the 40¢/bu sorghum IP premium on a non-sorghum lot. |
+| SG-03 | **Medium** | `engine/timing-curves.ts#REPLANT_TRIGGERS` has no `sorghum` row. `engine/crop-zones.ts:1889-1898` gates `replantRecommended` on `hasReplantTriggerForCrop(cropId)`, so a crust-damaged sorghum stand never gets a replant recommendation; `tools/registry/observability.ts:2751` reports `supported: false`. The prompt's "crusting loss can justify a second pass" is unavailable for the crust-prone drought hedge crop. | Add a `sorghum` row to `REPLANT_TRIGGERS` using the catalog population: `targetPlantsPerAcre ≈ 70,000 × 0.85 = 59,500`, `thresholdPlantsPerAcre ≈ 0.65–0.69 × target ≈ 40,000`, `deadlineDay ≈ 140` (inside the day-170 final-planting deadline). The replant work-order path then rebinds seed/labour/machine as it does for canola/potato. | A crust-killed sorghum stand above the trigger before day 140 produces `replantRecommended: true`, a bound replant work order and a new stand. | A healthy sorghum stand, or a crust event after the deadline, leaves `replantRecommended: false` and no seed/labour charge. |
+| SG-04 | **Medium** | `engine/calibrated-finance.ts#RMA_CROP_PROFILES` has no `sorghum` row. `insurance-engine.ts#createInsurancePolicy` only stamps `finalPlantingDay` for RMA crops (lines 329-334), and `tools/registry/insurance.ts:732-742` gates prevented-planting on `policy.finalPlantingDay !== undefined`. The published day-170 sorghum deadline is therefore not consumed by the insurance path. | Add a provisional `sorghum` entry to `RMA_CROP_PROFILES` with `finalPlantingDay: 170` (matching `NON_RMA_FINAL_PLANTING_DAYS.sorghum`), a tagged-estimate price/APH band and premium rows; or, in `createInsurancePolicy`, fall back to `finalPlantingDayForCrop(input.cropId)` when the RMA profile is absent. | A prevented-planting claim for sorghum filed after day 170 is refused with the final-planting reason; a timely claim settles from the policy. | A claim inside day 170 is not gated out; a policy with no crop id still has no `finalPlantingDay`. |
+| SG-05 | **Medium** | `engine/crop-quality.ts#grainTestWeightBand` has an explicit sorghum clamp at lines 2793-2799 returning `published.max` (56) regardless of `cumulativeQuality`. With `topGradeFloorForCrop('sorghum') = min(58,56) = 56` and `minTestWeightLbPerBu = 56`, `harvestGrade` can never emit `light test weight` for sorghum — the test-weight quality channel is dead. | Replace the constant return with a bounded band around the catalog 56 lb/bu (e.g. `56 − 4 × (1 − quality)` down to the catalog `min`), keeping `minTestWeightLbPerBu` at a level a poor stand can actually cross, and stamp the realized measurement on the lot as today. | A low-quality sorghum stand realizes <56 lb/bu and its lot grade is `light test weight`; `harvestExplainView` reports the lower test weight. | A high-quality stand still realizes 56 lb/bu and reaches `US No. 1` via `topGradeFloorForCrop = 56`. |
+| SG-06 | **Low** | `engine/nutrient-demand.ts#UPTAKE_BASELINES.sorghum.targetYield = 120 bu/ac` exceeds the catalog ceiling of 110 bu/ac. `cropNutrientYieldScale` divides by 120, so even a ceiling stand draws ~133 kg N/ha against a 100 lb/ac (~112 kg/ha) catalog reference. | Set `targetYield: 110` (or derive it from `findCropDefinition(catalog,'sorghum').yield_ceiling`) and reconcile `nitrogenKgHa` to the 100 lb/ac reference; keep the broad sorghum uptake shape. | At the 110 bu/ac ceiling, scaled uptake equals the published baseline; the 100 lb/ac order meets sufficiency. | A 90 bu/ac stand scales uptake proportionally and does not over-draw the soil pool. |
+| SG-07 | **Low** | `engine/markets.ts#DEFAULT_PRICE_PROFILES.sorghum.basePriceCents = 500`, not the catalog's 450; the corn fallback is also 500 (catalog corn 460). Live runs use catalog prices via `scenario.ts:643-651`, so settlement is correct, but no-catalog tool/fixture reads can quote sorghum as corn-priced. | Set the fallback to 450 (`DEFAULT_PRICE_PROFILES.sorghum`) and add a band test pinning `BASE_PRICES_CENTS.sorghum !== BASE_PRICES_CENTS.corn` and equal to the catalog value. | A no-catalog `createMarketState()` quote for sorghum is 450¢/bu. | A catalog run still settles a clean lot at the market quote derived from 450¢/bu. |
+| SG-08 | **Low** | `tools/registry/observability.ts:2032` publishes the generic `stageAliases` string "pod fill = grain_fill (soybean reproductive stage)" for sorghum. `boot` is published as a guide stage (`:2011-2013`) but is not a machine stage (`phenology.ts#STAGE_GDD_FRACTIONS`), so the agent gets a misleading alias for the crop's published water-sensitivity peak. | Add a sorghum branch to `stageAliases`: "boot = late vegetative / pre-flowering; flowering = boot+anthesis (machine stage unchanged)". Do not add `boot` to `CropStage` unless a settlement consumer is also added. | `get_crop_guide(crop:'sorghum')` shows a sorghum-correct boot/flowering alias. | Other crops keep their current alias strings unchanged. |
+| SG-09 | **Low** | `catalog/data/crops/sorghum.json#provenance` marks GDD, seeding, economics and nitrogen as `estimate`/`low`. The guide publishes derived bands without a visible confidence marker on the economics block. | Disclose `confidence: low` alongside `advisoryEconomics` in `getCropGuide` (`observability.ts:1732-1757`) and add a source-register row/calibration band for the sorghum GDD/price literals. | `get_crop_guide(crop:'sorghum').advisoryEconomics` carries a `provenance`/`evidenceStatus` marker. | No scored state or settlement value changes; only advisory output. |
+| SG-10 | **Low** | `phenology.ts#frostEscapeProjectionFor` (line 150) projects maturity at the full `gddTarget`, while the live mature stage opens at `STAGE_GDD_FRACTIONS.mature = 0.95 × target` (line 188). For a Jul 5 sorghum planting the advisory projection says `frostRisk: true` while the stage ladder would mature about 5 days earlier. The projection is explicitly advisory, but the mismatch can steer an agent away from a viable late planting. | Use the same 0.95 fraction in `frostEscapeProjectionFor` (or publish both a `stageMaturityDay` and a conservative `fullGddDay` with labels). Keep `predictedFloweringDayFor` advisory as documented. | For the same planting day and frost day, the projection's maturity day agrees with the day the stand first reaches `stage: 'mature'`. | A stand that is actually immature still reports `frostRisk: true`. |
+
+## Resolved since prior audit
+
+These were open in the prior report in this folder and are **not** re-reported as open:
+
+- **Prior SG-03 (0.85 final stand did not reach yield).** Resolved:
+  `engine/crop-completion.ts:1025-1026` now applies
+  `yieldPopulationFactor = planterPopulationFactor × finalStandFraction` for every
+  crop, including sorghum. Source-verified.
+- **Advisory-only legacy water-stress helper / missing Ky caller.** Resolved:
+  `engine/agronomy.ts#waterStressKyDiagnostics` is live in `observe-alerts.ts`,
+  `observe-views.ts` and `tools/registry/observability.ts`; the explicit 0.65 Ky is
+  selected by `waterStressCropIdFor`/`waterStressStageFor` and consumed by
+  `etDeficitYieldFactor` through `etWaterQualityFactor` in the tick. The prior
+  "advisory-only legacy stress-helper" gap is closed. Source-verified.
+- **Caller-controlled sale pricing.** Resolved:
+  `market-sale-paths.ts#settledLotPriceCents` is the single sale price authority;
+  proposed work orders bind or queue before seed consumption. Source-verified.
+- **`MULCH_BONUS_CROPS` / grain handling profile.** Resolved: sorghum is in
+  `MULCH_BONUS_CROPS` (`timing-curves.ts:1145`) and `drying.ts#grainHandlingCropIdFor`
+  resolves its own profile (13–13.5% safe moisture, 56 lb/bu). Source-verified.
+
+## Deliberately not asserted
+
+- No Critical finding: no state corruption, money mint or harness crash was found in
+  the sorghum path from source.
+- No claim of runtime success or of crop profitability: no dispatcher probe, test run
+  or fixed-seed economic measurement was performed (operator prohibition).

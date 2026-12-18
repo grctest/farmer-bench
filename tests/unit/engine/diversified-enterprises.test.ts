@@ -6,6 +6,8 @@ import {
   applyDigestate,
   buildDigester,
   convertFieldToEnergy,
+  ENERGY_SETTLEMENT_DAYS,
+  energyPaybackYears,
   hostAgritourism,
   settleBiogasRevenue,
   settleEnergyContracts,
@@ -60,14 +62,97 @@ describe('diversified enterprises', () => {
     expect(
       convertFieldToEnergy(converted.state, fieldId, 'wind', rich.clock).ok,
     ).toBe(false);
-    const settled = settleEnergyContracts(converted.state, rich.clock);
+    const dueClock = { ...rich.clock, day: 365 };
+    const settled = settleEnergyContracts(converted.state, dueClock);
     expect(settled.ok).toBe(true);
     if (!settled.ok) throw new TypeError('settlement failed');
-    expect(settleEnergyContracts(settled.state, rich.clock).ok).toBe(false);
+    expect(settleEnergyContracts(settled.state, dueClock).ok).toBe(false);
     const navBefore = scoreFarmRun(rich, rich).terminal.total;
     const navAfter = scoreFarmRun(converted.state, converted.state).terminal
       .total;
     expect(navBefore).not.toBe(navAfter);
+  });
+
+  test('annual energy settlement waits for the settlement day', () => {
+    const base = buildStartingState(catalog);
+    const rich = {
+      ...base,
+      finance: { ...base.finance, cashCents: 100_000_000 },
+    };
+    const converted = convertFieldToEnergy(
+      rich,
+      rich.fields[0]?.id ?? 'F-001',
+      'solar',
+      rich.clock,
+      1,
+    );
+    if (!converted.ok) throw new TypeError('conversion failed');
+    const early = settleEnergyContracts(converted.state, rich.clock, {
+      solarMjSeasonTotal: 1_000,
+    });
+    expect(early.ok).toBe(false);
+    if (early.ok) return;
+    expect(early.code).toBe('NOT_DUE');
+    expect(early.data?.['settlementDueDay']).toBe(ENERGY_SETTLEMENT_DAYS);
+    expect(
+      converted.state.ledger.postings.some((posting) =>
+        posting.onceKey?.startsWith('energy-settlement:'),
+      ),
+    ).toBe(false);
+
+    const due = settleEnergyContracts(
+      converted.state,
+      { ...rich.clock, day: ENERGY_SETTLEMENT_DAYS },
+      { solarMjSeasonTotal: 1_000 },
+    );
+    expect(due.ok).toBe(true);
+    if (!due.ok) return;
+    expect(
+      due.state.ledger.postings.filter((posting) =>
+        posting.onceKey?.startsWith('energy-settlement:'),
+      ),
+    ).toHaveLength(1);
+  });
+
+  test('energy payback follows metered generation and condition', () => {
+    expect(energyPaybackYears('solar')).toBe(7.5);
+    const base = buildStartingState(catalog);
+    const rich = {
+      ...base,
+      finance: { ...base.finance, cashCents: 100_000_000 },
+    };
+    const converted = convertFieldToEnergy(
+      rich,
+      rich.fields[0]?.id ?? 'F-001',
+      'solar',
+      rich.clock,
+      1,
+    );
+    if (!converted.ok) throw new TypeError('conversion failed');
+    const settled = settleEnergyContracts(
+      converted.state,
+      { ...rich.clock, day: ENERGY_SETTLEMENT_DAYS },
+      { solarMjSeasonTotal: 1_000 },
+    );
+    if (!settled.ok) throw new TypeError('settlement failed');
+    const site = settled.state.extendedSystems?.diversified?.energySites[0];
+    expect(site).toBeDefined();
+    const healthy = energyPaybackYears('solar', site!, 100);
+    const worn = energyPaybackYears('solar', site!, 25);
+    expect(healthy).not.toBe(7.5);
+    expect(worn).toBeGreaterThan(healthy);
+
+    const weak = settleEnergyContracts(
+      converted.state,
+      { ...rich.clock, day: ENERGY_SETTLEMENT_DAYS },
+      { solarMjSeasonTotal: 200 },
+    );
+    if (!weak.ok) throw new TypeError('settlement failed');
+    const weakSite = weak.state.extendedSystems?.diversified?.energySites[0];
+    expect(weakSite).toBeDefined();
+    expect(energyPaybackYears('solar', weakSite!, 100)).toBeGreaterThan(
+      healthy,
+    );
   });
 
   test('digester is scale-gated, settles revenue and returns digestate N', () => {

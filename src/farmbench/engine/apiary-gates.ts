@@ -34,6 +34,12 @@ export const APIARY_CHORE_PHASE_CAP = 8;
 /** Minimum colony health for a split to leave a viable daughter. */
 export const SPLIT_MIN_HEALTH_PCT = 50;
 
+/** Minimum colony population before a split leaves both halves viable. */
+export const SPLIT_MIN_POPULATION = 10_000;
+
+/** Minimum stored syrup (kg) before a split leaves both halves fed. */
+export const SPLIT_MIN_SYRUP_KG = 5;
+
 /** Result of allocating the next monotonic apiary colony identifier. */
 export interface ColonyIdAllocation {
   readonly id: string;
@@ -95,7 +101,7 @@ export function splitGate(
   if ((entry.queenStatus ?? 'queenright') !== 'queenright') {
     blockers.push('colony is not queenright');
   }
-  if (entry.colony.population < 10_000) {
+  if (entry.colony.population < SPLIT_MIN_POPULATION) {
     blockers.push('population is below 10,000');
   }
   if (entry.colony.healthPct < SPLIT_MIN_HEALTH_PCT) {
@@ -107,7 +113,7 @@ export function splitGate(
   ) {
     blockers.push('colony is inside a treatment withdrawal');
   }
-  if ((entry.syrupReserveKg ?? 0) < 5) {
+  if ((entry.syrupReserveKg ?? 0) < SPLIT_MIN_SYRUP_KG) {
     blockers.push('syrup reserve is below 5 kg');
   }
   if (entry.lastSplitTick !== undefined && entry.lastSplitTick > ticks) {

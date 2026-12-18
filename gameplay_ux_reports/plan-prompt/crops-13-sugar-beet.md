@@ -1,136 +1,133 @@
 # Sugar beets - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/crops-13-sugar-beet.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/crops-13-sugar-beet.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Needs core work - the long 1,550 GDD season, the beet defoliator-lifter scope, root storage with clamp conditions, the sugar/tare/value-factor bands and the next-season plow are all modelled, but the sugar and tare numbers are never shown to the player, the co-op delivery tool only accepts bushel lots while beets settle in tonnes, and the clamp's quality decline is invisible until it has already cost money.
+Partially supported. The coop delivery path and clamp language exist: there is a `deliver_to_coop` action with required lot and quantity (`src/_astro/src/game/action-catalog.ts:1185-1189`; `src/_astro/src/game/action-fields.ts:421`), a "Protect a clamp" option (`:195`), a clamp-condition field on storage lots (`src/_astro/src/components/game/storage-desk.tsx:264,291`), a plain-language clamp-days validation message (`src/_astro/src/game/language.ts:680`) and root guidance that says "Cure sugar beet in clamps or a ventilated shed with forced-air cooling for 10-30 days, protected from frost" (`src/_astro/src/game/lot-quality.ts:866-873`). But the identity of the crop is missing on the surface: there is no cooperative-contract hero, no 1,550 GDD long-season strip, no defoliation scheduler, no value-factor/tare/sugar ticket, no crop-scoped lifter gate and no next-season plow obligation. The value-factor cap — the defining economic lesson — is not published anywhere in the frontend.
 
 ## What the prompt asks for
 
-- Teach the cooperative contract: one buyer, fixed terms, and a grade built from sugar versus tare.
-- Make the long season and 1,550 GDD commitment legible, with a late harvest.
-- Show the clamp as a living store: 10-30 days with frost protection, quality falling over time.
-- Make the crop-scoped `beet_defoliator_lifter` a real requirement and the next-season plow a real obligation.
-- Explain the 0.75-1.2 value factor and why a high value factor may not lift cash if the co-op price caps settlement.
-- Guided Farm: an early-spring plan entry, a defoliation schedule card, a frost alert, a clamp dashboard and a co-op delivery screen.
-- Manual: the guide, machine picker, clamp panel, Field drawer and plant/irrigate/weed/defoliate/lift/clamp/deliver actions.
-- AI cockpit: a Sugar Beet job card with sugar/tare estimates, clamp life and delivery timing.
-- A co-op contract volume bounded to expected tonnes, a scoped lifter picker with a hire option, and a clamp cover choice with cost.
-- Accessibility: sugar and tare with units and plain-language explanation, a text-plus-bar clamp countdown, a one-sentence delivery announcement, and a keyboard-reachable "why this value factor" expander.
+- Teach the cooperative contract: one buyer, fixed terms, grade is sugar versus tare.
+- Make the 1,550 GDD long season and late harvest legible.
+- Show the clamp as a living store: 10-30 days, frost protection, quality falling.
+- Make the beet defoliator-lifter a real requirement and the next-season plow a real obligation.
+- Explain the 0.75-1.2 value factor and why a high factor may not lift cash under the coop cap.
+- Guided Farm: plan board, defoliation schedule, frost alert, clamp dashboard, coop delivery screen.
+- Manual: guide, machine picker, clamp panel, field drawer, plant/irrigate/weed/defoliate/lift/clamp/deliver actions.
+- AI cockpit: job card with sugar/tare estimates, clamp life and delivery timing.
+- Coop sign action with volume bounded to expected tonnes and a delivery-window picker.
+- Lifter picker with incompatible machines grouped and explained plus a hire option.
+- Defoliation date picker bounded to the harvest window with a frost overlay and sugar-build trade-off.
+- Accessibility: text-plus-bar clamp countdown, named value factor, table alternatives, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
+Legend: yes = surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Sugar-beet guide with co-op hero card, long-season strip, clamp profile and plow note | partial | partial | no | The guide card shows only name, category, maturity, seed rate and stand life (`crop-desk.tsx:1686-1740`); the root handling profile gets no card (only `produce`, `:284-297`); no varieties exist (`varieties.json`) |
-| Sugar and tare visible and explained | no | no | no | The field read publishes sugar %, tare %, grade and value factor (`observability.ts:990-1010`) and the band note (`:2056-2075`); no frontend component reads them; the saleable lot carries no sugar/tare (`observe.ts:2211-2248`) and the storage lot protocol omits them (`protocol.ts:1475-1512`) |
-| Co-op contract gate and bounded volume | partial | partial | no | Sugar beet has a co-op channel and is a contract-discounted crop (`markets.json`, `timing-curves.ts:1066-1111`); `deliver_to_coop` is a curated action (`action-catalog.ts:1180-1186`) but `join_coop` is not; the contract book shows signed contracts, not the beets gate (`contract-book.tsx:113-251`) |
-| Co-op delivery of a beet lot | no | partial | no | `deliver_to_coop` requires `lot.unit === 'bu'` (`tools/registry/community.ts:535-545`); sugar beet yields tonnes (`catalog/data/crops/sugar_beet.json:59-66`); the refusal language exists (`language.ts:300-301`) |
-| Clamp as a living store with frost protection | partial | partial | no | Root lots store via `store_root_crop` with clamp condition, hold days and frost protection (`tools/registry/storage.ts:2798`); `protect_clamp` costs $12 (`storage.ts:274`, `:290-300`); the storage desk shows clamp and held days (`storage-desk.tsx:373-548`); no sugar/tare trend or deliver-now advice |
-| Value factor explained with its cap story | no | no | no | Bands and formula are engine-side (`crop-quality.ts:250-310`); the settlement uses the state factor with a 1.2 bound (`market-sale-paths.ts:700-708`); no UI shows the factor, and the quote bands are tool-only (`tools/registry/quotes.ts:397-415`) |
-| Crop-scoped beet lifter enforced with a reason and hire | partial | partial | no | Scope is in the catalog (`equipment.json:891-909`) and enforced at harvest (`registry-work-order-harvest.ts:442-480`); the machine picker lists every machine unfiltered (`entity-options.ts:183`) |
-| Frost risk at lift and in the clamp | partial | partial | no | Harvest publishes a frost gate and override (`registry-work-order-harvest.ts:508-565`); clamp multipliers are frozen 3x, wet 2.4x, warm 1.8x (`crop-quality.ts:264-272`); the UI shows a generic outcome and a clamp string only |
-| Next-season plow obligation | partial | partial | no | Alert published (`observability.ts:860-870`), hard gate at planting (`registry-work-order-planting.ts:1414-1430`), 15% yield penalty if skipped (`crop-completion.ts:1001-1003`); no frontend card |
-| Delivery ticket as estimate then settled check | partial | partial | no | The action preview and receipt show settlement lines (`action-dialog.tsx:983-1072`), but sugar/tare/value factor are not among the published lot fields, so they cannot appear on the ticket |
-| AI job card with sugar/tare, clamp life and delivery timing | no | no | partial | The cockpit is a generic job launcher with a strategy brief and log/timeline (`AIScreen.tsx:455-500`, `:812-860`) |
-
-Legend: yes = the surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists; every evidence cell names the component, module or tool.
+| Sugar-beet guide with coop / 1,550 GDD / clamp / plow notes | no | no | no | Crop guide is generic (`crop-desk.tsx:1690-1744`); no crop-specific card |
+| Coop contract as one buyer with fixed terms | partial | partial | no | Coop delivery action exists (`action-catalog.ts:1185-1189`); contract book lists contracts with price, delivery and shortfall (`contract-book.tsx:131-229`) but no fixed coop terms |
+| Volume bounded to expected tonnes | no | no | no | `coop-deliver` requires lot/quantity (`action-fields.ts:421`); no bound to field tonnes |
+| Defoliation scheduler with frost overlay | no | no | no | No defoliate action or date picker on the crop surface; work-window utility mentions clamp, not defoliation (`work-window.ts:3`) |
+| Crop-scoped lifter gate with hire option | no | no | no | Machine options are name/id pairs (`entity-options.ts:171-200`); generic scope refusal (`language.ts:524`) |
+| Root bulking / sugar / tare field card | no | no | no | Field risk chips cover moisture, pest and weed (`crop-plan.ts:194-260`); no sugar or tare |
+| Clamp guidance and frost protection | partial | partial | no | Root guidance names clamp storage 10-30 days, frost protection (`lot-quality.ts:866-873`); clamp condition shown in storage hints (`storage-desk.tsx:264,291`) |
+| Clamp-days validation | partial | partial | no | Plain-language clamp band message (`language.ts:680`) |
+| Value factor and coop cap | no | no | no | No `value factor`, `sugar` or `tare` field is read by the frontend; sale estimate is grade/moisture/dockage only (`sale-estimate.ts:28-44`) |
+| Delivery ticket with grade and net | partial | partial | no | Lot-quality ticket lists grade, moisture, dockage, base/net quote (`lot-quality.ts:39-218`); no sugar/tare lines |
+| Next-season plow obligation | no | no | no | No standing-obligation surface |
+| AI job card with delivery timing | no | no | no | Generic job list/log/timeline (`AIScreen.tsx:62-90`, `:243-297`) |
 
 ## Gaps
 
-- The central numbers never reach the player: sugar content, tare, grade and value factor are computed at harvest and in the field read (`crop-quality.ts:296-352`, `observability.ts:990-1010`) but are absent from the saleable-lot view (`observe.ts:2211-2248`) and the storage-lot protocol (`protocol.ts:1475-1512`).
-- The co-op delivery path cannot accept a beet lot: `deliver_to_coop` rejects any unit other than `bu` (`tools/registry/community.ts:535-545`), while beets settle in tonnes (`catalog/data/crops/sugar_beet.json:59-66`). The player is told to use a channel that handles the unit (`language.ts:300-301`), but no beet co-op path exists.
-- Co-op membership is hidden: `join_coop` is a tool (`tools/registry/finance.ts:2120`) with no curated action, while `deliver_to_coop` is curated (`action-catalog.ts:1180-1186`); a delivery without membership fails with an enabling tool the player cannot find in Guided Farm.
-- The clamp's quality decline is invisible: sugar falls and tare rises with clamp days and condition (`crop-quality.ts:1580-1605`) and the multipliers are explicit (`:264-272`), but the lot passport shows only a clamp string (`storage-desk.tsx:263`, `:290`).
-- Frost protection is a costed engine choice (`tools/registry/storage.ts:274`, `:290-300`) with no frost alert card and no projected damage.
-- The value-factor story cannot be told: no surface shows the factor, its 0.75-1.2 band, or how it interacts with the quoted price (`market-sale-paths.ts:700-708`).
-- The defoliation scheduler has no engine model to sit on: the beet harvest is a lifter operation (`equipment.json:891-909`) and sugar content depends on cumulative quality, delay, water and N (`crop-quality.ts:320-352`), not on a defoliation date.
-- The guide never shows 1,550 GDD, the Sep 20-Nov 15 harvest window, the 10-30 day clamp profile or the $48/t co-op basis, though all are in the catalog (`catalog/data/crops/sugar_beet.json:4-66`).
+- **The coop identity is invisible.** The only coop surface is a delivery action (`action-catalog.ts:1185-1189`) and a capital-call concept in finance (`finance-plan.ts:634-661`); no "one buyer, fixed terms" card.
+- **No sugar/tare/value factor.** The frontend never reads sugar or tare; the sale estimate is built from base price, grade rate, standing, moisture and dockage (`sale-estimate.ts:28-44`). The cap that defines the lesson cannot be shown.
+- **No defoliation scheduler.** No date picker, frost overlay or sugar-build trade-off exists.
+- **The lifter gate is a late refusal.** No incompatible-machine list or hire button; `language.ts:524` fires only after submission.
+- **Clamp is a string field** (`storage-desk.tsx:264,291`), not a dashboard with days, cover, frost status and quality decline.
+- **No next-season plow obligation.**
 
 ## Proposed UX
 
-- **Guide card.** "One buyer, one contract" header with the co-op basis ($/t), the 1,550 GDD long-season strip, the Sep 20-Nov 15 window, the clamp profile (`10-30 days, frost-protected, quality falls`) and the plow note. Sugar and tare are explained in one sentence each: "Sugar is what the co-op pays for; tare is dirt and tops it deducts."
-- **Contract card.** The fixed terms, volume bounded to the field's expected tonnes, the delivery window, and a gate sentence: "Beets are sold through the co-op; a signed contract earns the full band, without one the lot takes the 0.8x fallback." A membership step sits beside it, not buried in the tool index.
-- **Field card.** Stage timeline, sugar and tare estimates, frost risk and water/N stress. The sugar and tare estimates are labelled estimates until the co-op settlement.
-- **Lift panel.** Expected tonnes, the scoped-lifter gate with incompatible machines grouped and explained, a hire option, root breakage and tare preview, and the frost override choice.
-- **Clamp dashboard.** Days held / 10-30, temperature, cover on/off with cost, frost-protection status, projected sugar and tare at delivery, and a "deliver now" recommendation. Changing cover previews the new projection without resetting the clock.
-- **Delivery screen.** Days in clamp, sugar and tare now, projected at the chosen slot, value factor with a "why this value factor" expander, the check marked an estimate until the co-op settles, then the settled number. Receipt with tonnes, sugar, tare, factor and "Deliver another lot".
-- **Plow obligation card.** In the autumn plan, with a scheduled till and the 15% haircut named if skipped.
+- **Sugar-beet guide.** "One buyer, one contract" hero card; 1,550 GDD long-season strip; clamp profile; plow obligation note. Use the existing root clamp guidance (`lot-quality.ts:866-873`) as the clamp text.
+- **Coop contract card.** Fixed terms, volume bounded to expected tonnes and a delivery-window picker. Reuse the **contract book** (`contract-book.tsx:131-229`) and the coop-deliver action (`action-catalog.ts:1185-1189`) with the gate explained before planting.
+- **Field card.** Stage timeline (planted → emergence → vegetative → root bulking → mature), water/N stress, sugar estimate, tare estimate and frost risk; missing values read "not published".
+- **Defoliation scheduler.** Date picker bounded to the harvest window with a frost overlay, machine/hire choice and a live sugar-build trade-off and expected lift date; reuse the "Protect a clamp" action option (`action-fields.ts:195`).
+- **Lift panel.** Expected tonnes, root breakage, tare and a machine-scope list: incompatible lifters focusable with reasons, hire button visible; the refusal copy (`language.ts:524`) stays as the fallback.
+- **Clamp dashboard.** Days held, temperature, cover on/off with cost, frost-protection status, projected sugar and tare change, "deliver now" recommendation; countdown is text plus bar. Reuse the storage lot fields (`lot-quality.ts:378-405`).
+- **Delivery ticket.** Sugar %, tare %, value factor, grade, settled check and a "why this value factor" expander; expected check marked an **estimate** until settled. Show the coop cap beside the factor so a high factor is not read as a higher cheque (`sale-estimate.ts:28-44` supplies the estimate pattern). Receipt stays in the dialog (`action-dialog.tsx:1043-1082`).
+- **Next-season plow card.** Standing obligation in the autumn plan. Reuse **Records/Crop guide**, **farm map**, **field card**, **action dialog**, **equipment desk**, **storage desk**, **contract book**, **market desk**, **suggestions** and the **AI cockpit**; no new desk.
 
 ## Data and server needs
 
-- Publish sugar content, tare, grade and value factor on `SaleableLotObservation` and `StorageLotView`; the engine already holds them on the lot (`crop-quality.ts:296-352`, `observe.ts:2211-2248`, `protocol.ts:1475-1512`).
-- Provide a co-op delivery path for tonne/cwt root lots, or a beet-specific settlement route; `deliver_to_coop` is bushel-only (`tools/registry/community.ts:535-545`).
-- Add a co-op membership step to the Guided Farm action set; `join_coop` exists in the tool registry (`tools/registry/finance.ts:2120`).
-- Surface the clamp projection: sugar/tare decay and clamp condition are engine values (`crop-quality.ts:264-272`, `:1580-1605`) and should be projected per lot.
-- Expose frost alert and clamp protection state to the clamp card (`tools/registry/storage.ts:274`).
-- Project the value-factor band and its formula to the delivery screen (`tools/registry/quotes.ts:397-415`).
-- The field array is `readonly unknown[]` (`protocol.ts:4214`), so sugar/tare field readouts have no typed contract.
+- Publish sugar %, tare % and value factor on saleable lots, and publish the coop price cap; none is read by the frontend today (`sale-estimate.ts:28-44`, `lot-quality.ts:39-218`).
+- Publish the coop contract's fixed terms and a bounded expected-tonnes figure for the sign action.
+- Publish defoliation window, frost overlay and machine scope (crop compatibility) on machine records.
+- Publish clamp days, cover cost, frost-protection status and projected sugar/tare trend on storage lots.
+- Publish the next-season plow obligation.
+- Redaction: missing sugar/tare samples read "not published" and hold delivery, never zero.
 
 ## Accessibility
 
-- Sugar, tare and value factor are announced as one sentence with units, and the "why this value factor" expander is keyboard reachable and returns focus when closed.
-- The clamp countdown is text plus a bar, never colour alone.
-- Machine gates explain themselves in words, and the lifter picker targets are 44 px.
-- At 360 px the clamp dashboard and delivery ticket stack as labelled rows with no horizontal overflow.
-- Charts have table alternatives and respect reduced motion.
+- Sugar and tare carry units and plain-language explanations; clamp countdown is text plus bar.
+- The delivery ticket's sugar, tare and value factor are announced as one sentence with units; "why this value factor" is keyboard reachable and returns focus on close (`action-dialog.tsx:264`).
+- Machine gates explain themselves in words; charts have table alternatives and respect reduced motion.
+- At 360 px clamp dashboard and ticket stack as labelled rows with no horizontal overflow, lifter targets 44 px, axe clean.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has completed a contract crop and a storage lesson, and can read a delivery ticket.
-- **Likely misconception:** a high value factor means a high check, and beets store like grain. The delivery ticket must show the factor beside the quoted price, and the clamp card must show quality falling with days.
-- **First success:** plant under the co-op contract, lift with the beet lifter, clamp with frost cover, and deliver a clean ticket with sugar and tare explained.
-- **Teaching order:** one buyer and fixed terms, the long season, lifting and tare, clamp life and frost, the value factor and settlement, the next-season plow.
-- **Safe practice:** the clamp dashboard projects sugar and tare before delivery, and the delivery preview can be compared across two dates without a penalty.
+- **Prerequisites:** completed a contract crop and a storage lesson; can read a delivery ticket.
+- **Likely misconception:** a high value factor means a high cheque. The ticket shows the factor beside the coop cap.
+- **First success:** plant under coop contract, defoliate on time, lift with the beet lifter, clamp with frost cover, deliver a clean explained ticket.
+- **Teaching order:** one buyer and fixed terms, 1,550 GDD season, defoliation, lifting and tare, clamp life and frost, value factor and settlement, plow.
+- **Safe practice:** the scheduler previews the sugar trade-off; the clamp dashboard projects sugar and tare before delivery.
 
 ## Usability risks
 
-- **Frost in the clamp** - prevention: frost cover is a visible, costed choice with a frost alert; recovery: the dashboard shows damage and offers a salvage delivery with the discounted ticket.
-- **Assuming a high value factor lifts cash** - prevention: the expander shows the factor beside the quoted price; recovery: the settlement line explains the final check.
-- **Booking the wrong lifter** - prevention: the picker groups incompatible machines with a reason; recovery: the order is refused with the correct machine and a hire option.
-- **A missing sugar or tare sample treated as zero** - prevention: an unmeasured value reads "not published" and the ticket holds delivery; recovery: the screen says how to get the sample and what it costs.
-- **Delivering without co-op membership** - prevention: the contract card includes the membership step; recovery: the failure names the step in plain words.
-- **Frost damage discovered only when the clamp is opened** - prevention: the frost alert and cover choice are costed before storing; recovery: the salvage delivery shows the discounted ticket.
+- **Defoliating on the wrong date** - prevention: scheduler shows trade-off and frost overlay; recovery: clamp projection shows the cost.
+- **Frost in the clamp** - prevention: cover is a visible costed choice; recovery: damage and salvage delivery shown.
+- **High value factor read as payout** - prevention: factor beside the coop cap and "estimate" tag; recovery: settlement shows the capped price with the expander.
+- **Booking the wrong lifter** - prevention: lift panel lists scoped machines with reasons and hire; recovery: refusal names the right machine.
+- **Missing sugar or tare sample read as zero** - prevention: "not published" holds delivery; recovery: explain how to sample and what it costs.
 
 ## Emotional experience and pacing
 
-- **Before:** the seriousness of a co-op season - one buyer, one long commitment.
-- **During:** patient summer work, then a compressed, frost-aware harvest and clamp watch.
-- **After:** a clean delivery ticket, or a clear account of sugar lost in the clamp.
-- **Peak and ending:** the first lift into the clamp is the peak; the delivery ticket with sugar, tare and value factor is the ending. Remove the sense that the co-op is an adversary.
+- **Before:** seriousness of a coop season — one buyer, one long commitment.
+- **During:** patient summer work, then a compressed frost-aware harvest and clamp watch.
+- **After:** a clean ticket, or a clear account of sugar lost in the clamp.
+- **Peak and ending:** first lift into the clamp is the peak; the ticket with sugar, tare and factor is the ending. Remove the adversary feeling.
 
 ## Juice and feedback moments
 
-- **Lift into the clamp** (level 2): the beet pile rises and the clamp-cover status appears; reduced motion: the status and tonnes; sound: none.
-- **Delivery ticket** (level 3): sugar %, tare % and value factor count up to the settled check; reduced motion: final numbers highlighted; sound: opt-in paper tear.
-- **Clamp frost watch** (level 2): the cover status flips to protected and the temperature line steadies; reduced motion: static status; sound: none.
+- **Defoliation committed** (level 1): sugar curve settles on the chosen date; reduced motion: date and estimate; sound: none.
+- **Delivery ticket** (level 3): sugar, tare and factor count up to the settled check; reduced motion: final numbers; sound: opt-in paper tear.
+- **Clamp frost watch** (level 2): cover flips to protected; reduced motion: static status; sound: none. Policy from `juice.ts:4-34`.
 
 ## Open questions
 
-- Is one buyer understandable as a cooperative rather than as a monopoly?
-- Does the value-factor cap feel fair when a student sees it for the first time?
-- How many clamp days are enough to teach quality decline without making delivery a panic?
+- Is one buyer understandable as a cooperative rather than a monopoly?
+- Does the value-factor cap feel fair on first sight?
+- How many clamp days teach decline without making delivery a panic?
 
 ## Acceptance criteria
 
-- [ ] A student understands before planting that sugar beets are sold through the co-operative.
+- [ ] Before planting, the player understands beets are sold only through the coop.
 - [ ] Sugar and tare are visible and explained before delivery.
-- [ ] The clamp shows holding days, frost protection and quality decline.
-- [ ] The value factor is explained on the delivery ticket.
-- [ ] The crop-scoped lifter is enforced with a clear reason and a hire option.
+- [ ] The clamp shows days, frost protection and quality decline.
+- [ ] The value factor is explained on the ticket beside the cap.
+- [ ] The crop-scoped lifter is enforced with a reason and hire option.
 - [ ] The next-season plow is a real obligation.
-- [ ] Every irreversible action has a preview and a confirmation.
-- [ ] No raw tool name, JSON or machine id appears on a player surface; the lifter reads by name with the crop requirement in words.
-- [ ] Contract volume is bounded to expected tonnes, sugar/tare/value factor are unit-labelled, and the check is marked an estimate until settled.
-- [ ] The delivery screen shows days in clamp and sugar/tare now and projected beside the choice, and delivery ends in a receipt.
-- [ ] A missing sugar or tare sample reads "not published" and holds delivery with an explanation, never a zero.
-- [ ] The clamp dashboard and delivery ticket are axe-clean, keyboard complete, and fit 360 px with 44 px targets.
-- [ ] A test names the behaviour: a value factor above the quoted band renders the capped settlement, not an uncapped check.
+- [ ] Every irreversible action has a preview and confirmation.
+- [ ] No raw tool name, JSON or machine id appears on a player surface.
+- [ ] Contract volume is bounded to expected tonnes; sugar, tare and factor are unit-labelled; check is an estimate until settled.
+- [ ] Delivery shows days in clamp and sugar/tare now and projected beside the choice, and ends in a receipt.
+- [ ] Missing sample reads "not published" and holds delivery; dashboard and ticket fit 360 px with 44 px targets.
 
 ## Core dependencies (out of scope)
 
-- The sugar/tare quality model and clamp storability.
-- Co-operative contract settlement, the value-factor cap and the delivery path for non-bushel lots.
-- Crop-scoped machine enforcement.
-- The mandatory next-season plow rule.
+- Sugar/tare quality model and clamp storability.
+- Cooperative settlement and the value-factor cap.
+- Crop-scoped machine enforcement and the mandatory next-season plow rule.
+- Publishing sugar, tare, value factor and the coop cap to the information projection.

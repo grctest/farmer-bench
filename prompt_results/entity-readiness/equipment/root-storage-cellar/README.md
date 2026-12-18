@@ -1,36 +1,46 @@
-# The root-cellar manager (ROOT-STORAGE-n / ROOT-STORE-n) - entity readiness audit
+# The root-cellar manager (`ROOT-STORAGE-n` / `ROOT-STORE-n`) — entity readiness audit
 
 **Overall verdict: Partially functional**
 
-| Result | Summary |
+| Result | Verdict |
 |---|---|
-| Technical support | Build, cwt occupancy, capacity overflow, cure/hold decay, storability, grade at sale, failed-structure spoilage, storm/flood damage, repair, resale and recovery are source-wired; caller-reported climate drives decay and two structural checks are incomplete. |
-| Economic viability | Not established: no fixed-seed root-storage year was executed and 1-12% per-30-day loss plus grade haircuts are unmeasured against cost. |
+| Technical support | **Partially functional.** Build/acquisition, cwt/t/short-ton occupancy, capacity/overflow, Night storability-and-decay, grade-at-sale, frost, storm/flood, repair, resale and recovery are wired to live callers. Three material caveats remain: caller-reported cellar climate drives Night decay; the cure band and cure/hold timers are prose/lot-day arithmetic rather than persisted climate timers; and root-cellar repair carries an undisclosed construct-work-order prerequisite. |
+| Economic viability | **Not established.** A source-only audit cannot prove a profitable fixed-seed 365-day root-storage year. Storability (0.45–0.95), 1–12 % loss per 30 days, clamp multipliers, grade haircuts and resale haircuts are source-verified arithmetic, but no dispatcher run was executed. |
 
-One root store: `ROOT-STORAGE-n`/`ROOT-STORE-n`, built by `build_root_storage`, weight-based (cwt/t/short ton), ventilated. Potato cure/hold and sugar-beet clamp are in scope only as the store mediates them. No runtime probe was performed.
+## Persona / audit parameters (recorded, not executed)
 
-No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: High 1, Medium 2.
+- **Seed:** `rc-audit-2026` (declared audit seed; **no dispatcher probe was run**).
+- **Ruleset:** `standard` (`src/farmbench/engine/run-config.ts#difficulty ?? 'standard'`); `realism_v1` noted as the alternate ruleset.
+- **Opening scenario:** `standard` canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`, `buildStartingState`).
+- **Horizon:** 365 days, four-phase (morning / afternoon / evening / night) clock; second storage year is the repeatability check.
+- **Runtime probe:** not re-probed (no operator authorization). All dynamic claims are **source-verified** static traces; nothing is labelled `runtime-probed`.
+
+## Scope
+
+One ventilated root store built by `build_root_storage` (operations domain) or auto-created by `store_root_crop` (storage domain). Potato cure → hold → sale and sugar-beet clamp → frost protection → sale are in scope only as the store mediates them. Grain bins, dairy, greenhouse and processing are out of scope except where they gate a root lot's grade, feed diversion or sale.
 
 ## Stage index
 
 | # | Stage document | Stage verdict |
 |---|---|---|
 | 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
-| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 2 | [Capability and compatibility](02-capability-compatibility.md) | Fully functional |
+| 3 | [Best and worst conditions](03-best-worst-conditions.md) | Partially functional |
+| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation and capacity](05-operation-capacity.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Partially functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Partially functional |
+| 8 | [Winter, cold and storm exposure](08-winter-cold-storm-exposure.md) | Partially functional |
+| 9 | [Interaction with crops, livestock and storage](09-interaction-crops-livestock-storage.md) | Fully functional |
+| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional |
 | 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
 | 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
 ## Companion documents
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
-- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and *Resolved since prior audit*.
+- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
 
+**Findings by severity:** High 1 · Medium 3 · Low 2.
 
+Top findings: (1) `RC-CALLER-CLIMATE` — Night root decay uses caller-reported temperature/RH; (2) `RC-CURE-TIMERS` — cure/hold timing is lot-day arithmetic, cure band not persisted; (3) `RC-REPAIR-PREREQ` — a damaged root cellar cannot reach `repair_structure` without an undisclosed construct work order.

@@ -1,115 +1,115 @@
 # Labour-compliance farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/83-labor-compliance-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/83-labor-compliance-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the People desk has an Employer obligations card and a payroll board with the deadline, wages due, withholding and overdue days, but there are no per-form filing cards, no PPE store, no sourced penalty ledger and no injury notice; the filing tool itself is not in the dashboard action catalog.
+**Partially supported.** The People desk reads a real labour slice: assessed penalties with notice counts and last-penalty night, unfiled markers, an on-call reserve with bond, and a payroll board with deadline countdown, withheld pay and a per-worker table. `pay_payroll` and `buy_ppe` are Guided Farm actions. But the filing actions themselves are missing: `file_labour_compliance`, `get_labour_status` and `set_labour_reserve` have no catalog entries, so the "status" and "reserve" buttons the desk tries to render (`title={labour.enablingTool}`) silently disappear. There is no employer-obligation card per form, no PPE store showing what each item covers, and no penalty ledger with per-pass sources.
 
 ## What the prompt asks for
 
-- See every obligation: filings, due days, filed records, PPE stock, hazard factor, wages payable, the payroll deadline and injury notices before they bite.
-- File the minimum-wage report and the guest-worker plan once per year, each with its own due day.
-- Handle follow-ups: one bounded charge per late record, tracked by year, never duplicated daily.
-- Stock PPE that measurably cuts injury rolls.
-- Pay payroll with wages, review withholding, workers' comp premium and penalties before the seven-day deadline.
-- Understand scope: what the full-working-age assumption covers and does not, with no invented exemptions.
-- Reconcile penalties, injuries and compliance costs against cash and NAV.
-- An Employer desk with obligations, payroll, PPE store and penalty ledger; crew hazard and coverage chips; suggestion cards.
+- An Employer desk with obligations list, payroll card, PPE store and penalty ledger.
+- One card per annual filing with year, due date, countdown, status and late penalty.
+- A payroll card with wages, review withholding, workers' comp premium, seven-day deadline and separate lines.
+- PPE stock that measurably changes the crew's hazard factor.
+- A penalty ledger where a duplicate charge appears as two linked lines with sources.
+- Bounded filing forms (year select, no free-text form name) and payroll amounts defaulted to the full balance with a partial-payment path.
+- Empty, error and receipt states: every action ends in a receipt with `Do another`, and the penalty ledger gains the row on the same screen.
+- A season summary reconciling penalties, injuries and compliance costs to cash and NAV.
+- Plain dates and countdowns, tabular money, and an honest unavailable state for anything the engine does not publish.
 
 ## Current UX support
 
+Legend: yes = named surface; partial = generic form/flat fact; no = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Obligations overview | partial | partial | partial | Employer obligations card `people-desk.tsx:898-992`; `LabourDeskView` `protocol.ts:1764-1782` |
-| Per-form filing card with year, due day, penalty | no | partial | partial | `file_labour_compliance` tool `compliance.ts:924-957`; no catalog entry in `action-catalog.ts` |
-| Filed records visible | no | partial | partial | status tool returns filings and previews `compliance.ts:1012-1050`; not projected into the desk |
-| Bounded follow-up charge, once per year | partial | partial | partial | requirements `labour-compliance.ts:51-75`; follow-up `:38-48`; UI shows unfiled markers only `people-desk.tsx:951-961` |
-| PPE store with stock and exposure | no | partial | partial | `buy_ppe` action `action-catalog.ts:1523-1527`; no store panel and no hazard coverage |
-| Hazard factor on crew chips | no | no | no | `ppeHazardFactor` `labour-compliance.ts:184-211`; not in `LabourDeskView` |
-| Payroll deadline and wages due | yes | yes | partial | due badge and wages `people-desk.tsx:1026-1040`; `payrollDeadline` `crew-plan.ts:752-776` |
-| Withholding and comp premium before payment | partial | partial | partial | withheld shown `people-desk.tsx:1041-1045`; premium computed at settlement `labor-payroll.ts:98-102, 212-217` |
-| Pay a partial amount with the remainder visible | partial | yes | partial | `amountCents` input `action-fields.ts:1006-1008`; generic form `action-dialog.tsx:623-692` |
-| Set workers' comp coverage | no | yes | partial | `set_workers_comp` tool `labor-payroll.ts:229-265`; no catalog entry |
-| Penalty ledger with sources | partial | partial | partial | one aggregate `people-desk.tsx:920-938`; last penalty night only |
-| Injury notice with cause and cost | no | partial | partial | injured/ill count `people-desk.tsx:1519`; no cause, cost or missing protection |
-| Season reconciliation to NAV | partial | n/a | n/a | labour rows `season-recap.ts:188-196`; no NAV tie-out |
-| Empty state that teaches the payroll deadline | no | n/a | n/a | roster sentence `people-desk.tsx:1598-1601` has no payroll lesson |
-
-Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic form, a flat fact or a raw slice; no = nothing in the dashboard.
+| Obligations list per filing with due date and penalty | partial | no | partial | `src/_astro/src/components/game/people-desk.tsx:949-960` unfiled markers as a flat string list |
+| File minimum-wage report / guest-worker plan | no | no | partial | engine `file_labour_compliance` exists; zero entries in `src/_astro/src/game/action-catalog.ts` |
+| Status action for the labour desk | no | no | partial | `src/_astro/src/components/game/people-desk.tsx:906-947` uses `labour.enablingTool`, uncatalogued |
+| Payroll deadline, wages due, withholding | partial | partial | partial | `src/_astro/src/components/game/people-desk.tsx:1025-1049` deadline badge, wages due, withheld |
+| Payroll paid with `pay_payroll` | yes | partial | partial | `src/_astro/src/game/action-catalog.ts:1520-1526`; button `people-desk.tsx:1050-1059` |
+| Per-worker payroll detail with dash for missing | yes | partial | partial | `src/_astro/src/components/game/people-desk.tsx:1066-1153` |
+| PPE store with hazard coverage | no | partial | partial | `buy_ppe` `src/_astro/src/game/action-catalog.ts:1528-1532`; no store panel |
+| Penalty ledger with sources and duplicate lines | partial | no | partial | penalty total + notice count `src/_astro/src/components/game/people-desk.tsx:918-937`; no ledger rows |
+| Reserve bond and on-call head | partial | no | no | `src/_astro/src/components/game/people-desk.tsx:961-983`; reserve action uncatalogued |
+| Workers' comp premium as a separate line | no | partial | no | no comp line in PayrollBoardCard |
+| Season compliance reconciliation | no | no | no | `src/_astro/src/components/game/season-recap.tsx` has no compliance section |
+| Crew hazard / coverage chips | partial | partial | no | `src/_astro/src/components/game/workforce-panel.tsx` crew rows |
+| In-dialog receipt with `Do another` | partial | partial | partial | `src/_astro/src/components/game/action-dialog.tsx:1043-1133` generic only |
+| Deal preview before commitment | partial | partial | no | `src/_astro/src/components/game/action-dialog.tsx:516-554`; no owed/cash/deadline/blocked block |
 
 ## Gaps
 
-- There is no Employer desk or tab and no per-form obligations list. The filings exist only as a specialist tool (`compliance.ts:924-957`) and an aggregate "unfiled markers" line (`people-desk.tsx:951-961`).
-- Filed records, due days and annual liability previews are returned by `get_labour_compliance_status` (`compliance.ts:1012-1050`) but nothing projects them into the People desk.
-- The penalty ledger is one number, a count and the last night (`people-desk.tsx:920-938`); there are no per-line source, date and amount rows, so a double charge cannot be seen as two linked lines.
-- There is no PPE store: no stock, unit cost, covered hazard or exposed crew. The only PPE surface is the generic `buy_ppe` form (`action-catalog.ts:1523-1527`), and the hazard factor never reaches the crew chips.
-- The payroll card shows withheld pay but not the workers' comp premium, even though `pay_payroll` computes and returns it (`labor-payroll.ts:98-102, 212-217`).
-- `set_workers_comp` has no Guided entry (`labor-payroll.ts:229-265`).
-- Injury notices are a count (`people-desk.tsx:1519`); cause, cost and the missing protective action are not shown.
-- No suggestion card names a filing deadline; the generic deadline card only says "Review a deadline" (`suggestions.ts:428-441`).
-- The full-working-age assumption is only in the tool description (`compliance.ts:930-933`), not in player-facing copy.
-- The annual reset is implied by the filing ids but never stated on a card, so "I filed it once" has no visible counter-evidence.
-- The empty state is a plain sentence (`people-desk.tsx:1598-1601`) with no "first payroll is due seven days after wages accrue" lesson.
+- The status and reserve buttons are keyed to `labour.enablingTool` and `labour.reserveEnablingTool` (`src/_astro/src/components/game/people-desk.tsx:906-911`), and those engine tool names (`get_labour_status`, `set_labour_reserve`) have no Guided Farm catalog entry; the buttons at `:938-947` and `:975-983` never render.
+- Unfiled markers are printed as raw strings with the `labour_filing_unfiled:` prefix stripped (`src/_astro/src/components/game/people-desk.tsx:949-959`); there is no per-form card with year, due date, countdown and penalty.
+- The penalty line is a total plus a notice count (`:918-937`), not a ledger with a source column; a charge posted by both the compliance and payroll passes cannot be shown as two linked lines.
+- `buy_ppe` exists (`src/_astro/src/game/action-catalog.ts:1528-1532`) but there is no PPE store showing stock, unit cost, the hazard covered and exposed crew members.
+- The payroll board has no workers' comp premium line and no withholding line; it shows rate, hours, overtime, accrued and withheld (`:1073-1134`).
+- No season compliance reconciliation exists in the Season Recap.
+- The reserve action is uncatalogued even though the card reads a bond and on-call head; the emergency-resolution path (`resolve_night_emergency`) is likewise absent from the catalog.
+- The receipt is generic and labels all detail lines settled (`src/_astro/src/components/game/action-dialog.tsx:984-1007, 1043-1133`); no wages/withholding/premium/penalty itemization.
+- The KPI header shows a labour penalty and payroll due at `src/_astro/src/components/game/office-dialog.tsx:449-489`, but filing due days are not in that header.
+- There is no visible "estimated vs posted" distinction on penalty figures.
 
 ## Proposed UX
 
-- **Employer desk (or an Employer tab on People):** four compact cards in one column - Obligations, Payroll, PPE store, Penalty ledger - with a single "needs you" strip at the top.
-- **Obligations list:** one card per form with name, year, due day, countdown chip, status (Unfiled / Filed / Late), the capped penalty and a File button. The annual reset is written on the card, not in a tooltip.
-- **Payroll card:** accrued wages, withholding, comp premium, penalties, due date, and one Pay action opening a receipt preview with wages / premium / cash after. A partial payment keeps the remainder visible with the same deadline.
-- **PPE store:** four rows with stock, unit cost, the hazard each covers and the crew exposed without it; a coverage line shows stocked versus assigned. Buying updates the hazard chip on the roster.
-- **Penalty ledger:** a table with source (compliance pass or payroll pass), date, amount and a link between duplicates; a dispute note says what evidence to keep.
-- **Injury notice:** worker, cause, cost and the missing protective action, with a link to the PPE row.
-- **Primary flow:** People -> Employer -> due strip -> file or pay -> receipt -> row clears -> journal entry.
-- **Progressive disclosure:** the four cards stay collapsed to a header with one count each; only the due card opens.
+- **Employer obligations card** on the existing People desk: one row per annual filing with its name, year, due date, countdown word, status and a read-only late-penalty line. Each row opens its own bounded year form via `ActionDialog`; no free-text form name.
+- **PPE store** as a compact table inside the same card: four items with stock on hand, unit cost, hazard covered and the crew members exposed without it; buy opens `buy_ppe` with quantity bounded by cash.
+- **Payroll card** stays from `PayrollBoardCard` and gains two separate, read-only lines for withholding and comp premium, the seven-day deadline countdown and a partial-payment toggle that shows the remainder live.
+- **Penalty ledger** as a table with source, date and amount; a duplicate charge renders as two linked rows, never one hidden sum. A "dispute" card links to the source.
+- **Receipt** for a filing, purchase or payment lists year filed, cleared due date, wages, withholding, premium and penalty as separate lines plus `Do another`; the ledger gains the row on the same screen.
+- **Season summary** section reconciling penalties, injuries and compliance costs to cash and NAV.
+- **Reused building blocks**: Office dialog, Shop, Records, More Tools, plan queue, suggestions, inbox, farm map, holdings, crew panel, weather, action dialog, schema-driven forms, entity pickers, AI cockpit.
 
 ## Data and server needs
 
-- Extend `LabourDeskView` (`protocol.ts:1764-1782`) with per-filing rows (id, year, due day, filed day, status, penalty preview), PPE stock and hazard factor, and penalty lines with sources; the engine already holds them (`labour-compliance.ts:51-75`; `compliance.ts:1012-1050`).
-- Expose `file_labour_compliance` and `set_workers_comp` in the dashboard action catalog with bounded defaults (current year, full amount).
-- Surface the `pay_payroll` payload - `paidCents`, `premiumCents`, `remainingPayableCents`, `coveredHands`, `payBasisCents`, `reviewWithheldCents` (`labor-payroll.ts:212-221`) - in the dry-run preview and the receipt.
-- Filing deadlines already enter the deadline projection (`observe-alerts.ts:880-896`; payroll at `:899-906`), so obligation countdowns can reuse those rows.
-- Injury cause and cost need a labour-incident projection; if the engine does not publish it, the desk must show an honest unavailable state.
+- Expose `file_labour_compliance`, `get_labour_status` and `set_labour_reserve` in the Guided Farm catalog so the People desk buttons resolve; publish filing kind and year in the result details.
+- Publish per-filing due day, penalty cap, status and "follow-up charged once" state in `LabourDeskView` (`src/_elysia/app/src/protocol.ts:1900-1912`); today only unfiled markers and totals exist.
+- Publish PPE stock per item and the hazard it covers, plus a crew hazard factor, so the store can show what a purchase changes.
+- Publish withholding and workers' comp premium as separate payroll lines and each penalty with its producing pass (`compliance` vs `payroll`).
+- Keep the "engine owns the penalty math" honesty already in the card (`src/_astro/src/components/game/people-desk.tsx:985-988`); never derive a UI estimate.
+- Worker names are published labels; avoid surfacing private identifiers in the ledger (`src/_elysia/app/src/redact.ts:47-95`).
 
 ## Accessibility
 
-- Dates are spelled out and countdowns are text ("due in 3 days"), never colour alone (`people-desk.tsx:1026-1035` is already worded).
-- Money is tabular with units; withholding, premium and penalties stay separate labelled lines.
-- Forms are keyboard-complete with inline validation; the penalty ledger is a table with a source column and a caption for screen readers.
-- Reduced motion removes the receipt count-up while final values remain.
-- 360 px: the obligations list, payroll card and penalty ledger stack to one column with no horizontal overflow; 44 px targets on File, Buy and Pay.
-- The due chips' accessible names include the day count they visibly show ("Minimum-wage report, due in 3 days").
+- Dates are spelled out and countdowns are text ("due in 3 days"), never colour alone; the KPI header already uses a `not-published` basis for missing figures.
+- Money is tabular with units; withholding and premium are separate labelled lines.
+- Forms are keyboard-complete with inline validation (`src/_astro/src/components/forms/schema-form.tsx:441-455` bounds).
+- The penalty ledger is a table with a source column, readable by screen reader.
+- Reduced motion removes receipt count-ups (`src/_astro/src/styles/global.css:216`); final values remain.
+- 360 px: obligations, payroll card and ledger stack to one column; 44 px targets on File, Buy and Pay; accessible names include the day count; axe clean.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** an employer has recurring paperwork and a payday.
-- **Likely misconception:** filing once covers forever, or payroll is just wages. The annual reset and the withholding/comp lines must be visible on the card.
-- **First success:** paying the first payroll on time and watching the due date clear.
-- **Teaching order:** read status -> pay payroll -> file a report -> buy PPE -> handle a late follow-up.
-- **Safe practice:** practice mode; filings are previewed and no penalty is charged without a confirmation.
+- **Likely misconception:** filing once covers forever, or payroll is just wages. The annual reset and the withholding/comp lines must be visible.
+- **First success:** pay the first payroll on time and watch the due date clear.
+- **Teaching order:** status → payroll → file a report → buy PPE → handle a late follow-up.
+- **Safe practice:** practice mode; filings previewed; no penalty charged without a confirmation.
 
 ## Usability risks
 
-- **A deadline is missed silently** - prevention: a countdown on each form card and on the payroll board; recovery: file late and see the capped penalty.
-- **A penalty is charged twice** - prevention: the ledger shows each source and links duplicates; recovery: a dispute card with the evidence.
+- **A deadline is missed silently** - prevention: countdown and calendar; recovery: file late and see the penalty.
+- **Trust risk: a penalty is charged twice** - prevention: the ledger shows each source and links duplicates; recovery: a dispute card with evidence.
 - **PPE is bought but not used** - prevention: coverage shows stocked versus assigned; recovery: assign it.
-- **One filing is assumed to cover another** - prevention: each form gets its own card and year.
+- **One filing is assumed to cover another** - prevention: each form has its own card and year.
 - **An estimate is read as a posted penalty** - prevention: "estimated" versus "posted" labels; recovery: the ledger receipt.
-- **The Pay button is disabled with no visible reason** (insufficient cash, nothing owed) - prevention: the reason is written under the button; recovery: the line links to the fix.
-- **A partial payment disappears from view** - prevention: the remainder stays on the card with its own countdown; recovery: pay the rest from the same card.
+- **Pay is disabled with no visible reason** (insufficient cash, nothing owed) - prevention: write the reason under the button; recovery: link to the fix.
+- **A partial payment disappears from view** - prevention: the remainder stays on the payroll card with its own countdown; recovery: pay the rest from the same card.
 
 ## Emotional experience and pacing
 
-- **Before:** mild anxiety about the mailbox.
-- **During:** the order of a checklist cleared one line at a time.
-- **After:** relief when payroll clears; a sting when a penalty lands.
+- **Before:** mild anxiety about the mailbox, replaced by a desk that shows the whole picture.
+- **During:** the order of a checklist cleared one line at a time; decision surfaces at level 1.
+- **After:** relief when payroll clears; a sting when a penalty lands, with its cause named.
 - **Peak and ending:** the peak is a full annual cycle with no penalties; the ending is the season summary. Remove arbitrary punishment: every charge names its cause.
 
 ## Juice and feedback moments
 
-- **Payroll clears** (level 2): the due chip turns to Paid and the cash and liability rows settle together; reduced motion: final rows; sound: a soft ledger click, opt-in.
-- **Filing accepted** (level 2): the form card stamps Filed and the countdown disappears; reduced motion: static stamp; sound: none.
-- **Penalty-free year** (level 3): the season summary shows a zero-penalty line and the compliance badge fills; reduced motion: static badge; sound: one warm tone, opt-in.
+- **Payroll clears** (level 2): the due chip turns to "paid" and cash and liability rows settle; reduced motion: final rows; sound: soft ledger click, opt-in.
+- **Filing accepted** (level 2): the form card stamps "filed" and the countdown disappears; reduced motion: static stamp; sound: none.
+- **Penalty-free year** (level 3): the season summary shows a zero-penalty line and the badge fills; reduced motion: static badge; sound: warm tone, opt-in.
 
 ## Open questions
 
@@ -123,22 +123,20 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Each annual filing is unique per year and shows its due date and penalty.
-- [ ] A late filing posts a capped penalty immediately, and the follow-up is charged once.
+- [ ] A late filing posts a capped penalty and the follow-up is charged once.
 - [ ] PPE stock is visible and changes the crew's hazard factor.
 - [ ] Payroll shows the seven-day deadline, withholding and comp premium before payment.
-- [ ] If a penalty is charged by two passes, both lines are visible with their sources.
-- [ ] The season summary reconciles penalties, injuries and compliance costs to cash and NAV.
-- [ ] No raw tool name, JSON or worker id appears on the Employer desk; forms read by name and year and workers by name.
-- [ ] Filing year, payroll amount and PPE quantity are bounded, unit-labelled and defaulted (full balance, current year, one item).
-- [ ] The payroll preview shows owed, cash on hand, deadline countdown and the late penalty beside the amount field, with wages, withholding and premium as separate lines.
-- [ ] Every filing, purchase and payment ends in a receipt with `Do another`, and the penalty ledger gains the row on the same screen.
-- [ ] A partial payment leaves a visible remainder with its due date; nothing is charged twice without both lines shown.
-- [ ] The desk and payroll dialog render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
-- [ ] A test names the behaviour: a late filing posts one capped penalty, and a payroll paid in two parts posts two receipts summing to the balance.
+- [ ] A penalty charged by two passes shows both lines with their sources.
+- [ ] No raw tool name, JSON or worker id is a primary label.
+- [ ] Filing year, payroll amount and PPE quantity are bounded, unit-labelled and defaulted.
+- [ ] The payroll preview shows owed, cash, deadline and penalty beside the amount field.
+- [ ] Every action ends in a receipt with `Do another`, and the ledger gains the row on the same screen.
+- [ ] The desk and payroll dialog render at 360 px without horizontal overflow and pass axe clean.
+- [ ] A test names the behaviour: a late filing posts one capped penalty, and a two-part payment posts two receipts summing to the balance.
 
 ## Core dependencies (out of scope)
 
-- Filing requirements, due days, penalty caps and follow-up charges are engine rules (`labour-compliance.ts`).
-- Payroll settlement, workers' comp premiums and claims are engine/Night truth (`labor-payroll.ts`).
-- PPE hazard factors and injury rolls are engine models; the UI shows their inputs and results.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- Filing requirements, due days, penalty caps and follow-up charges are engine rules.
+- Payroll settlement, workers' comp premiums and claims are engine/Night truth.
+- PPE hazard factors and injury rolls are engine models; the UI shows inputs and results.
+- Exposing the three uncatalogued labour tools is a frontend/server action-surface change; the engine tools already exist.

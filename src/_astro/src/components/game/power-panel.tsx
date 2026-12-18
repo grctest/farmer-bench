@@ -1,6 +1,7 @@
 import { match } from 'ts-pattern';
 import {
   MetricGauge,
+  PublishedValue,
   RiskBadge,
   StatusCard,
 } from '@/components/common/game-ui';
@@ -187,7 +188,9 @@ function PowerSeamBlock({
         <dt className={MUTED}>Automation load</dt>
         <dd className="text-right">{seam.installedAutomationLoadKw} kW</dd>
         <dt className={MUTED}>Reserve at this load</dt>
-        <dd className="text-right">{seam.generatorReserveHours} h</dd>
+        <dd className="text-right">
+          <PublishedValue value={seam.generatorReserveHours} unit="h" />
+        </dd>
         <dt className={MUTED}>Transfer switch</dt>
         <dd className="text-right">
           {seam.autoTransfer === undefined
@@ -212,8 +215,12 @@ function PowerSeamBlock({
       </p>
       {nights === undefined ? (
         <p className={`text-xs ${MUTED}`}>
-          Nights of backup: Not published - reserve hours are zero (no fuel or
-          no installed load).
+          Nights of backup: Not published - the power seam does not report
+          reserve hours.
+        </p>
+      ) : nights === 0 ? (
+        <p className="text-xs text-destructive">
+          Nights of backup: 0 - under a tenth of a night at the reported load.
         </p>
       ) : (
         <MetricGauge

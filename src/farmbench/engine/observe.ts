@@ -3516,6 +3516,7 @@ import {
   domainObservationAlerts,
   fieldDecisionProjection,
   herdDecisionProjection,
+  mergeAlertsById,
   optionalChanges,
   type PublishedForecastBandDay,
   perennialPaybackAlerts,
@@ -4675,12 +4676,12 @@ export function buildObservation(
     ...(postharvestView === undefined ? {} : { postharvest: postharvestView }),
     ...(transplantView === undefined ? {} : { transplants: transplantView }),
     workOrders,
-    alerts: [
+    alerts: mergeAlertsById([
       ...allAlerts,
       ...cashFlowAlerts,
       ...domainObservationAlerts(state, options.seed),
       ...copperRiskAlerts(state),
-    ].sort(
+    ]).sort(
       (left, right) =>
         alertPriority(left) - alertPriority(right) || byId(left, right),
     ),
@@ -4756,12 +4757,22 @@ export function observationDelta(
       ? { navCents: current.finance.navCents - previous.finance.navCents }
       : {}),
   };
+  const noticeChanges = optionalChanges(
+    'notices',
+    previous.notices,
+    current.notices,
+  );
+  const noticesAdded = noticeChanges['notices']?.added.length ?? 0;
+  const noticesRemoved = noticeChanges['notices']?.removedIds.length ?? 0;
+  const noticesDroppedDelta =
+    (current.noticesDropped ?? 0) - (previous.noticesDropped ?? 0);
+  const noticeCountDelta = noticesAdded - noticesRemoved + noticesDroppedDelta;
   const changes = {
     ...optionalChanges('fields', previous.fields, current.fields),
     ...optionalChanges('herds', previous.herds, current.herds),
     ...optionalChanges('workOrders', previous.workOrders, current.workOrders),
     ...optionalChanges('alerts', previous.alerts, current.alerts),
-    ...optionalChanges('notices', previous.notices, current.notices),
+    ...noticeChanges,
     ...optionalChanges('deadlines', previous.deadlines, current.deadlines),
     ...optionalChanges(
       'postings',
@@ -4787,19 +4798,15 @@ export function observationDelta(
       : {
           workOrderCountDelta: current.workOrderCount - previous.workOrderCount,
         }),
-    ...(previous.noticeCount === current.noticeCount
-      ? {}
-      : { noticeCountDelta: current.noticeCount - previous.noticeCount }),
+    ...(noticeCountDelta === 0 ? {} : { noticeCountDelta }),
     ...(current.noticesDropped === undefined
       ? {}
       : { noticesDropped: current.noticesDropped }),
-    ...(typeof previous.noticesDropped === 'number' &&
-    typeof current.noticesDropped === 'number' &&
-    previous.noticesDropped !== current.noticesDropped
-      ? {
-          noticesDroppedDelta: current.noticesDropped - previous.noticesDropped,
-        }
-      : {}),
+    ...(previous.noticesDropped === undefined &&
+    current.noticesDropped === undefined &&
+    noticeCountDelta === 0
+      ? {}
+      : { noticesDroppedDelta }),
     ...(Object.keys(financeDelta).length === 0 ? {} : { financeDelta }),
     ...(Object.keys(changes).length === 0 ? {} : { changes }),
   };

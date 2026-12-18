@@ -104,6 +104,30 @@ export function shopFor(state: FarmState): ShopState {
   };
 }
 
+/** Keeps the job ledger within its cap, dropping the oldest completed rows. */
+function boundedShopJobs(
+  jobs: readonly RepairJobRecord[],
+): readonly RepairJobRecord[] {
+  if (jobs.length <= MAX_REPAIR_JOBS) return jobs;
+  const excess = jobs.length - MAX_REPAIR_JOBS;
+  const completed = jobs.filter((job) => job.complete);
+  if (completed.length < excess) {
+    throw new RangeError('shop repair jobs exceed their cap');
+  }
+  const dropped = new Set(completed.slice(0, excess).map((job) => job.id));
+  return jobs.filter((job) => !dropped.has(job.id));
+}
+
+/** Next job sequence that cannot collide with a retained record. */
+function nextShopJobSequence(jobs: readonly RepairJobRecord[]): number {
+  return jobs.reduce((sequence, job) => {
+    const suffix = Number(job.id.slice(job.id.lastIndexOf('-') + 1));
+    return Number.isSafeInteger(suffix)
+      ? Math.max(sequence, suffix + 1)
+      : sequence;
+  }, 0);
+}
+
 function withShop(state: FarmState, shop: ShopState): FarmState {
   return {
     ...state,
@@ -336,7 +360,7 @@ export function openRepairJob(
       ? 'service'
       : 'repair';
   const record: RepairJobRecord = {
-    id: `JOB-${clock.yearIndex}-${clock.day}-${shop.jobs.length}`,
+    id: `JOB-${clock.yearIndex}-${clock.day}-${nextShopJobSequence(shop.jobs)}`,
     machineId,
     openedYearIndex: clock.yearIndex,
     openedDay: clock.day,
@@ -369,7 +393,7 @@ export function openRepairJob(
       ...withShop(paid, {
         ...shop,
         parts: lines,
-        jobs: [...shop.jobs, record],
+        jobs: boundedShopJobs([...shop.jobs, record]),
       }),
       machinery: { ...paid.machinery, machines },
     },
@@ -734,9 +758,12 @@ export function bookCustomHireReplacement(
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
   const shop = shopFor(state);
+  if (shop.jobs.filter((job) => !job.complete).length >= MAX_REPAIR_JOBS) {
+    return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
+  }
   const readyTick = readyTickAfterDays(clock.ticks, quote.coverDays);
   const record: RepairJobRecord = {
-    id: `HIRE-${clock.yearIndex}-${clock.day}-${shop.jobs.length}`,
+    id: `HIRE-${clock.yearIndex}-${clock.day}-${nextShopJobSequence(shop.jobs)}`,
     machineId,
     openedYearIndex: clock.yearIndex,
     openedDay: clock.day,
@@ -784,7 +811,10 @@ export function bookCustomHireReplacement(
   return {
     ok: true,
     state: {
-      ...withShop(paid, { ...shop, jobs: [...shop.jobs, record] }),
+      ...withShop(paid, {
+        ...shop,
+        jobs: boundedShopJobs([...shop.jobs, record]),
+      }),
       machinery: { ...paid.machinery, machines },
     },
     data: { id: record.id, costCents: quote.feeCents },

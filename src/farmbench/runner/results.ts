@@ -26,6 +26,10 @@ export {
 import { sharedAjv } from '../catalog/validate.ts';
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
 import {
+  resolveLivestockDetail,
+  SPATIAL_DEFAULTS,
+} from '../engine/run-config.ts';
+import {
   assertNavBreakdownReconciles,
   type FarmScoreBreakdown,
   type NavBreakdown,
@@ -44,6 +48,7 @@ import { redactProviderText } from '../providers/types.ts';
 import {
   readPublicationSeasonManifest,
   readSeasonManifest,
+  type SeasonManifestBundle,
 } from '../season/manifests.ts';
 import type { AttemptManifest } from '../season/orchestration.ts';
 import { ENGINE_VERSION } from '../version.ts';
@@ -286,6 +291,8 @@ export type RunResultRecord = Static<typeof RunResultRecordSchema>;
 export const SealedRunResultRecordSchema = Type.Object(
   {
     schemaVersion: Type.Literal(2),
+    /** Seal version; cards sealed before the payload-binding seal fail closed. */
+    sealVersion: Type.Literal(2),
     seasonId: Type.String({ minLength: 1 }),
     runId: Type.String({ minLength: 1 }),
     provider: Type.String({ minLength: 1 }),
@@ -336,13 +343,18 @@ const ModelUsageSummarySchema = Type.Object(
 /** Validated model usage summary record derived from its TypeBox schema. */
 export type ModelUsageSummary = Static<typeof ModelUsageSummarySchema>;
 
+const LeaderboardMedianRunSchema = Type.Union([
+  RunResultRecordSchema,
+  SealedRunResultRecordSchema,
+]);
+
 const LeaderboardEntrySchema = Type.Object(
   {
     rank: Type.Integer({ minimum: 1 }),
     provider: Type.String({ minLength: 1 }),
     modelKey: Type.String({ minLength: 1 }),
     runCount: Type.Integer({ minimum: 1 }),
-    medianRun: RunResultRecordSchema,
+    medianRun: LeaderboardMedianRunSchema,
     medianTerminalNavCents: MoneySchema,
     minTerminalNavCents: MoneySchema,
     maxTerminalNavCents: MoneySchema,
@@ -585,9 +597,9 @@ export function buildResultProvenance(
     ...(input.perturbation === undefined
       ? {}
       : { perturbation: input.perturbation }),
-    rulesetId: 'realism_v1',
-    livestockDetail: 'cohort',
-    spatialCellM: 1,
+    rulesetId: input.rulesetId ?? 'realism_v1',
+    livestockDetail: input.livestockDetail ?? resolveLivestockDetail(),
+    spatialCellM: input.spatialCellM ?? SPATIAL_DEFAULTS.cellM,
   });
 }
 
@@ -596,6 +608,38 @@ export function resultProvenanceFingerprint(
   provenance: ResultProvenance,
 ): string {
   return canonicalHash(validateResultProvenance(provenance));
+}
+
+const SEALED_RESULT_FINGERPRINT_DOMAIN = 'farmbench-sealed-result-v2';
+
+/**
+ * Fingerprint over the sealed payload: provenance plus the run identity, score,
+ * usage, failure class and ranking exclusion. Versioned by its domain so a
+ * provenance-only seal from an older card can never verify.
+ */
+function sealedResultFingerprint(record: {
+  readonly runId: string;
+  readonly seasonId: string;
+  readonly score: SealedRunResultRecord['score'];
+  readonly usage?: RunUsage;
+  readonly failureClass?: FailureClass;
+  readonly excludedFromRanking?: boolean;
+  readonly provenance: ResultProvenance;
+}): string {
+  return canonicalHash({
+    domain: SEALED_RESULT_FINGERPRINT_DOMAIN,
+    provenance: validateResultProvenance(record.provenance),
+    runId: record.runId,
+    seasonId: record.seasonId,
+    score: record.score,
+    ...(record.usage === undefined ? {} : { usage: record.usage }),
+    ...(record.failureClass === undefined
+      ? {}
+      : { failureClass: record.failureClass }),
+    ...(record.excludedFromRanking === undefined
+      ? {}
+      : { excludedFromRanking: record.excludedFromRanking }),
+  });
 }
 
 export type PortableProvenanceInput =
@@ -703,10 +747,7 @@ export function verifySealedRunResultRecord(
     );
   }
   const sealed = value;
-  if (
-    sealed.provenanceFingerprint !==
-    resultProvenanceFingerprint(sealed.provenance)
-  ) {
+  if (sealed.provenanceFingerprint !== sealedResultFingerprint(sealed)) {
     throw new TypeError(
       'Invalid sealed run result: provenance fingerprint does not match',
     );
@@ -776,8 +817,13 @@ export function stripPrivateArtifactFields(value: unknown): unknown {
  */
 export function assertPublicArtifactDisclosesNoSeed(
   value: unknown,
-  seeds: readonly string[] = [],
+  seeds: readonly string[],
 ): void {
+  if (!Array.isArray(seeds)) {
+    throw new TypeError(
+      'public artifact seed check requires an explicit seed set',
+    );
+  }
   let stripped: string;
   let original: string;
   try {
@@ -876,8 +922,9 @@ export function createSealedRunResultRecord(
       'Invalid sealed run result: provenance does not belong to this run',
     );
   }
-  const sealed = {
-    schemaVersion: 2,
+  const sealedCore = {
+    schemaVersion: 2 as const,
+    sealVersion: 2 as const,
     seasonId: record.seasonId,
     runId: record.runId,
     provider: record.provider,
@@ -897,7 +944,10 @@ export function createSealedRunResultRecord(
       ? {}
       : { failureClass: record.failureClass }),
     provenance: validatedProvenance,
-    provenanceFingerprint: resultProvenanceFingerprint(validatedProvenance),
+  };
+  const sealed: SealedRunResultRecord = {
+    ...sealedCore,
+    provenanceFingerprint: sealedResultFingerprint(sealedCore),
   };
   if (!validateSealedRunResultSchema(sealed)) {
     throw new TypeError(
@@ -1069,22 +1119,42 @@ export { medianTerminalNavCents };
  */
 export type LeaderboardBasis = 'terminal' | 'holding' | 'forced';
 
-/** One consistent terminal NAV for ranking, with legacy fallback. */
+/** One consistent terminal NAV for ranking; a missing requested basis refuses. */
 function rankedTerminalNav(
   record: RunResultRecord,
   basis: LeaderboardBasis,
 ): number {
   if (basis === 'holding') {
-    return (
-      record.score.terminalBases?.holding.total ?? record.score.terminal.total
-    );
+    const holding = record.score.terminalBases?.holding;
+    if (holding === undefined) {
+      throw new TypeError(
+        `Cannot rank ${record.runId} on the holding basis: no holding NAV was recorded`,
+      );
+    }
+    return holding.total;
   }
   if (basis === 'forced') {
-    return (
-      record.score.terminalBases?.forced.total ?? record.score.terminal.total
-    );
+    const forced = record.score.terminalBases?.forced;
+    if (forced === undefined) {
+      throw new TypeError(
+        `Cannot rank ${record.runId} on the forced basis: no forced NAV was recorded`,
+      );
+    }
+    return forced.total;
   }
   return record.score.terminal.total;
+}
+
+/** Provenance identity that every record on one board must share. */
+function resultProvenanceIdentityKey(record: RunResultRecord): string {
+  const provenance = record.provenance;
+  return canonicalStringify({
+    rulesHash: provenance?.rulesHash ?? null,
+    catalogHash: provenance?.catalogHash ?? null,
+    scoringHash: provenance?.scoringHash ?? null,
+    engineBuildHash: provenance?.engineBuildHash ?? null,
+    seasonCommitment: provenance?.seasonCommitment ?? null,
+  });
 }
 
 export function buildLeaderboard(
@@ -1114,9 +1184,18 @@ export function buildLeaderboard(
 
   const models = new Map<string, RunResultRecord[]>();
   const runIdsByModel = new Map<string, Set<string>>();
+  let provenanceIdentity: string | undefined;
   for (const record of validatedRecords) {
     if (record.seasonId !== seasonId) {
       throw new TypeError('Leaderboard records must belong to one season');
+    }
+    const identity = resultProvenanceIdentityKey(record);
+    if (provenanceIdentity === undefined) {
+      provenanceIdentity = identity;
+    } else if (identity !== provenanceIdentity) {
+      throw new TypeError(
+        'Leaderboard records must share one provenance identity',
+      );
     }
     const modelId = JSON.stringify([record.provider, record.modelKey]);
     const modelRuns = models.get(modelId) ?? [];
@@ -1377,33 +1456,48 @@ function isMissingSeasonManifest(error: unknown): boolean {
   return false;
 }
 
+/**
+ * Effective seeds that must stay private, derived from the season manifest.
+ * A base seed is a public commitment, so it is never treated as a secret; a
+ * run-1 effective seed equal to its base seed is public for the same reason.
+ */
+function publicationSecretSeeds(
+  manifest: SeasonManifestBundle | undefined,
+): readonly string[] {
+  const baseSeeds = new Set<string>();
+  const effectiveSeeds = new Set<string>();
+  const add = (set: Set<string>, seed: unknown): void => {
+    if (typeof seed === 'string' && seed.length > 0) set.add(seed);
+  };
+  for (const attempt of manifest?.attempts ?? []) {
+    add(baseSeeds, attempt.baseSeed);
+    add(effectiveSeeds, attempt.seed);
+  }
+  return [...effectiveSeeds].filter((seed) => !baseSeeds.has(seed));
+}
+
 async function committedPublicationSeeds(
   dataDir: string,
   seasonId: string | undefined,
   leaderboard: Leaderboard,
 ): Promise<readonly string[]> {
-  const seeds = new Set<string>();
-  const add = (seed: unknown): void => {
-    if (typeof seed === 'string' && seed.length > 0) seeds.add(seed);
-  };
-  for (const entry of leaderboard.entries) {
-    add(entry.medianRun.baseSeed);
-  }
+  let manifest: SeasonManifestBundle | undefined;
   if (seasonId !== undefined) {
     try {
-      const manifest = await readSeasonManifest(dataDir, seasonId, {
+      manifest = await readSeasonManifest(dataDir, seasonId, {
         allowUnsealed: true,
         verifyArchives: false,
       });
-      for (const attempt of manifest.attempts) {
-        add(attempt.seed);
-        add(attempt.baseSeed);
-      }
     } catch (error) {
       if (!isMissingSeasonManifest(error)) throw error;
     }
+    if (manifest !== undefined && leaderboard.seasonId !== manifest.seasonId) {
+      throw new TypeError(
+        'Leaderboard and season manifest belong to different seasons',
+      );
+    }
   }
-  return [...seeds];
+  return publicationSecretSeeds(manifest);
 }
 
 /** Writes a schema-validated leaderboard JSON file, replacing the derived prior export. */
@@ -1450,21 +1544,14 @@ export async function commitPublicationSeedsStrict(
   seasonId: string | undefined,
   leaderboard: Leaderboard,
 ): Promise<readonly string[]> {
-  const seeds = new Set<string>();
-  const add = (seed: unknown): void => {
-    if (typeof seed === 'string' && seed.length > 0) seeds.add(seed);
-  };
-  for (const entry of leaderboard.entries) {
-    add(entry.medianRun.baseSeed);
+  if (seasonId === undefined) return publicationSecretSeeds(undefined);
+  const manifest = await readPublicationSeasonManifest(dataDir, seasonId);
+  if (leaderboard.seasonId !== manifest.seasonId) {
+    throw new TypeError(
+      'Leaderboard and season manifest belong to different seasons',
+    );
   }
-  if (seasonId !== undefined) {
-    const manifest = await readPublicationSeasonManifest(dataDir, seasonId);
-    for (const attempt of manifest.attempts) {
-      add(attempt.seed);
-      add(attempt.baseSeed);
-    }
-  }
-  return [...seeds];
+  return publicationSecretSeeds(manifest);
 }
 
 export async function writeLeaderboardStrict(

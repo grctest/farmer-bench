@@ -1,144 +1,146 @@
 # Pure tenant farmer (lease-only, zero owned acres) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/20-pure-tenant-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/20-pure-tenant-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Land desk lists parcels, lease files and obligations, the renewal wizard negotiates rent, and the grazing lease sheet publishes installments and notice days, but there is no tenancy header stating owned acres as zero, no lease board for crop leases, no tenant map, no crop-share settlement sheet, and NAV never separates leased possession from owned equity.
+Partially supported - the Land desk is a real lease workspace: it renders parcels with tenure, rent/acre and expiry, lease files with acres, rent, term end and notice days, an obligations panel, a lease-obligation deadline list and a guided renewal wizard (`src/_astro/src/components/game/land-desk.tsx:368-498`, `:636-681`, `:236-260`), and `lease-plan.ts` composes crop-share, notice and renewal lines with plain-language warnings (`src/_astro/src/game/lease-plan.ts:219-271`). What is missing is the *tenant frame*: there is no opening state that says owned acres = 0, no tenant NAV that labels leased possession as not owned, no rent payable wall, no share settlement sheet, no notice countdown on a header, and no acres checklist. A repo-wide read finds no UI string for "leased possession", "tenant NAV" or "owned acres" - a genuine absence, not a stale citation.
 
 ## What the prompt asks for
 
-- An honest tenant opening: owned acres = 0, current leases, remaining rent, NAV buckets, and a way to add acreage without buying land.
-- A lease board comparing fixed, flex, crop-share and grazing terms on rent, share, term and notice, with installments and a Settle/Give notice/Renegotiate/End verb set.
-- Normal farming on leased ground: planting, irrigation, harvest and work orders with no hidden owned-land gate.
-- Rent settled on the payable wall, crop-share settled at the shared price, flex rent labelled as an estimate until it settles.
-- Notice windows, renewal, renegotiation and a clean exit that releases fields and parcels.
-- An acreage checklist: reports matching planted history, grants, and program payments.
-- A season recap that reconciles rent, inputs, labour, sales and a tenant NAV, with leased land at possession value.
-- Tenant-specific empty states, map treatment, warnings and journal lines.
+- A Land desk with a Tenancy header: leased acres, owned acres = 0, rent due, notice countdown and tenant NAV.
+- A lease board with one row per lease: parcel, structure, basis, installments with dates, notice countdown, renewal status and a Settle/Notice/Renegotiate/End verb set.
+- Lease terms compared across fixed, flex, crop-share and grazing, with which settle automatically and which need scheduling.
+- Farming leased fields normally - no hidden owned-land assumption blocking planting, irrigation or harvest.
+- Rent installments on the payable wall; crop-share settled with the shared price; flex rent labelled an estimate until trigger.
+- Notice windows, renewal, renegotiation and clean exit with fields/parcels released consistently.
+- Acreage reports matched to planted history, grants and program payments collected once.
+- A season recap reconciling rent, inputs, labor, sales and tenant NAV, with leased land at possession value and a "not owned equity" note.
+- In-dialog receipts for signing, clearing rent and settling a share, with a repeat action.
+- Accessibility: keyboard path with focus trap/restore, pattern + icon + word, written-out units, map table alternative, reduced motion, 8th-grade copy.
 
 ## Current UX support
 
+Legend: yes = complete; partial = reachable but missing the tenant frame, preview or recovery; no = absent; n/a = no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Tenancy header (leased, owned = 0, rent due, notice countdown) | partial | partial | no | `land-desk.tsx:240-249` StatStrip counts leased/owned rows, not acres; lease files show acres, rent, term end and notice `land-desk.tsx:452-496` |
-| Take a lease without buying land | partial | yes | no | `create_lease` exists server-side `tools/registry/leases.ts:398`; the frontend catalog only offers `lease-pasture` `action-catalog.ts:372-379` and has no `create_lease` entry |
-| Compare fixed / flex / crop-share / grazing terms | partial | partial | no | `leasePlan` prints acres, rent, term end, days left and crop share `lease-plan.ts:239-248`; no structure comparison; the grazing sheet is separate `animals-desk.tsx:2536-2686` |
-| Farm leased acres like owned ground | yes | yes | partial | Field actions are ownership-agnostic (`plant`, `harvest`, `irrigate`, `start_work_order`); no owned-land gate appears in the crop path |
-| Rent installments on the payable wall | partial | partial | no | Grazing installments `animals-desk.tsx:2619-2624`; generic obligations `finance-plan.ts:969-1018` and Finance desk `finance-desk.tsx:720,1544` carry no lease-rent bucket |
-| Crop-share settlement at the shared price | no | partial | no | `settle_crop_share` exists server-side `tools/registry/leases.ts:1604`; no frontend action; `leasePlan` only lists a share field `lease-plan.ts:243-248` |
-| Notice window, renewal and renegotiation | partial | yes | no | Renewal wizard `lease-renewal-wizard.tsx:125-169`; negotiation room `lease-renewal-wizard.tsx:207-366`; grazing verbs Give notice/Renegotiate/End `animals-desk.tsx:2500-2502` |
-| Termination releases fields and parcel | partial | yes | no | `terminate_lease` `action-catalog.ts:1431-1436`; no preview of released fields, and `language.ts:170` only explains an unknown lease |
-| Acreage report matches planted history | partial | partial | no | `file-acreage` `action-catalog.ts:1513-1518`; spot check `programs-desk.tsx:217-268`; no field-level filed-vs-planted diff |
-| Grants and program payments | partial | partial | no | Programs desk applications/certifications `programs-desk.tsx:428-558`; application wizard `program-application-wizard.tsx:177-181`; NAV delta `programs-desk.tsx:376-425` |
-| Season recap with tenant NAV | partial | partial | no | Settled Cash/Debt/Operating line/NAV `season-recap.ts:167-172`; grazing rent is an annual estimate `season-recap.ts:206-216`; no rent-by-structure or possession/equity split |
-| Tenant map (lease pattern, never owned fill) | no | n/a | no | `farm-board.tsx:17-41` colours fields by crop hash only; the board is a card grid `farm-board.tsx:483-488`, with no tenure pattern |
-| Journal/inbox links to the lease result | yes | partial | no | Inbox entity links `journal-panel.tsx:368-464`; lease explanation copy `language.ts:242` |
-| Tutorial for the tenant path | no | n/a | n/a | Objectives are generic plant/tend/harvest/sell/chore/release/scout/bees/pond `tutorial.ts:97-173`; no lease objective |
-| Keyboard, units, non-colour, reduced motion | partial | partial | n/a | Buttons are native and the dialog traps focus `action-dialog.tsx:137,262-263`; badges are words; reduced motion `global.css:216`; the map has no table alternative |
-
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+| Tenancy header with owned = 0 and tenant NAV | no | no | no | No such strings exist in `src/_astro`; the Land desk header shows "Leased / owned" counts only (`land-desk.tsx:246-249`) and NAV is farm-level (`finance-plan.ts:359-478`). |
+| Lease board with per-lease rows and verbs | partial | yes | partial | Lease files list acres, rent, term end, notice (`land-desk.tsx:454-498`); quick actions are generic buttons with tooltip reasons (`:656-681`). |
+| Fixed / flex / crop-share / grazing comparison | partial | yes | partial | Crop-share and notice/renew are recognised in `lease-plan.ts:36-41`, `:246`; no side-by-side term comparison surface. |
+| Plant, irrigate and harvest leased fields normally | partial | yes | partial | Crop and work-order actions target any field (`action-catalog.ts:163`, `:258`); no lease tag on the field card or map to confirm possession. |
+| Rent installments on a payable wall | partial | partial | partial | Land deadlines list obligations (`land-desk.tsx:636-654`); finance calendar marks rent (`finance-plan.ts:698-718`), but rent is not a first-class wall row. |
+| Crop-share settlement with shared price | no | partial | partial | `lease-plan.ts` names share but no sheet shows shared price or both shares before posting. |
+| Flex rent labelled estimate until trigger | no | partial | partial | No flex-estimate state anywhere; action descriptions only. |
+| Notice countdown and missed-window consequence | partial | yes | partial | Notice days on lease files (`land-desk.tsx:486-488`) and deadline warnings (`lease-plan.ts:261-271`); no header countdown or renewal card on miss. |
+| Guided renewal / renegotiation / exit | partial | yes | partial | `LeaseRenewalWizard` is wired into the Land desk (`land-desk.tsx:255-258`); no renegotiate or terminate receipt stage. |
+| Tenant map with lease pattern and table alternative | no | n/a | n/a | Farm map colours fields but has no lease fill/pattern or legend (`src/_astro/src/components/play/farm-map.tsx`). |
+| Acres checklist / grants / program payments | partial | yes | partial | `file_acreage_report` action (`action-catalog.ts:1539`) and a Programs desk (`programs-desk.tsx`), but no linked acres checklist on the Land desk. |
+| Season recap with tenant NAV | no | partial | partial | Season recap exists (`season-recap.ts`), but leased possession is never valued separately. |
+| In-dialog receipt with repeat action | partial | yes | n/a | Shared receipt stage and "Do another" (`action-dialog.tsx:115`, `:1065-1137`) apply to lease tools via More tools. |
+| Accessibility: focus trap, pattern legend, word labels | partial | partial | n/a | ActionDialog traps focus and restores on Escape (`action-dialog.tsx:264-285`); lease pattern has no legend because no pattern exists. |
 
 ## Gaps
 
-- `land-desk.tsx:240-249` shows "Leased / owned" as a count of records; a 640-acre lease and a 40-acre lease look identical, and nothing states owned acres as zero.
-- `land-desk.tsx:455-456` has only "No lease agreements reported." There is no "Take your first lease" entry, and the only guided lease flow is grazing (`animals-desk.tsx:2536-2686`) or renewal of an existing file (`lease-renewal-wizard.tsx:125`).
-- `create_lease` (`tools/registry/leases.ts:398`) and `settle_crop_share` (`tools/registry/leases.ts:1604`) are engine tools with no Guided Farm action, so the zero-owned-acre opening and the share settlement are unreachable from the dashboard.
-- Lease installments are modelled (`engine/lease-engine.ts:41` fixes installment days at 1 and 215) and published for grazing leases (`protocol.ts:1811-1813`), but crop lease rows only show a single rent badge (`land-desk.tsx:474-478`) and no per-installment dates.
-- `finance-plan.ts:969-1018` builds obligations generically from deadlines; there is no "remaining lease obligation" bucket, no rent grouping, and no paid/unpaid state per installment.
-- `finance-plan.ts:373-425` treats any key containing "land" or "equity" as an asset. A leased parcel valued at possession would enter NAV indistinguishably from owned land; `season-recap.ts:167-172` repeats NAV without a possession/equity split.
-- There is no crop-share settlement sheet: no shared price, landlord/tenant split, deduction lines or posted receipt. `settle_negotiated_lease` (`action-catalog.ts:1447-1452`) settles a negotiated rent, not a share.
-- The tenant map does not exist: `farm-board.tsx` draws crop colour cards, and no parcel ever shows a lease pattern or lease id.
-- `programs-desk.tsx:217-268` shows one spot-check block from record fields; there is no field-by-field acreage mismatch view even though `ACREAGE_SPOT_CHECK_FAILED` is explained (`language.ts:111-112`).
-- `glossary.ts:477-486` defines fee simple and crop share, but flex rent, installment, notice window and holdover are undefined.
-- The AI cockpit is a raw log (`AIScreen.tsx:790-806`) and `decision-trace-panel.tsx:107-155` groups calls by round and domain, not by lease, so a rejected rent or notice call has no tenancy context.
+- **No tenant opening state.** Nothing states owned acres = 0 or offers a lease-only start; the persona must be constructed manually from parcel tools.
+- **No tenant NAV or "not owned" label.** The NAV reader classifies buckets by key (`finance-plan.ts:375-383`) and cannot distinguish leased possession from owned equity - the exact misconception the prompt wants corrected.
+- **No rent payable wall.** Rent appears only as an obligation line or calendar marker (`land-desk.tsx:638-654`, `finance-plan.ts:698-718`), not alongside payroll/tax/loan with funding source.
+- **No crop-share settlement sheet.** The shared price and both shares are never composed before posting.
+- **No notice countdown/header.** Notice days are a badge on a lease row (`land-desk.tsx:486-488`) with no days-remaining logic at the top of the desk.
+- **No acres checklist.** `file_acreage_report` is an isolated action (`action-catalog.ts:1539`), not linked to planted history for field-level mismatch display.
+- **Raw ids as primary labels.** Parcel and lease ids are the buttons (`land-desk.tsx:408-415`, `:464-472`), violating "no raw id as a label".
+- **Disabled reason invisible.** Land quick actions put `action.reason` in `title` only (`land-desk.tsx:665-668`), so a touch player cannot see why Settle is unavailable.
+- **Map has no lease pattern.** No legend or table alternative tying fields to leases exists.
+- **AI cockpit is generic.** Live output and cancel only (`AIScreen.tsx:633-645`); no lease/rent job view.
 
 ## Proposed UX
 
-- **Tenancy header (Land desk, always visible):** three settled chips - "Leased 640 ac · 4 leases", "Owned 0 ac", "Remaining rent $48,000 · 2 installments" - plus a notice strip "Notice for L-12 closes in 9 days" and "Tenant NAV $310,000". Leased acres sum by structure with a small breakdown popover; owned acres render an explicit em-dash with "0 - nothing owned" rather than hiding.
-- **Lease board:** one row per lease: parcel id, structure badge (Fixed / Flex / Crop-share / Grazing) with an icon, rent or share basis, next installment (amount, date, paid/unpaid), notice countdown, renewal state, and four verbs. Expanding a row reveals every installment with its date and funding source, plus the term and any conservation duty.
-- **Take a lease flow:** empty state -> "Take your first lease" -> parcel picker with rent/acre, acres, soil class and structure tabs -> side-by-side term comparison (rent today, share %, notice date, fields that will materialize) -> cash preview -> confirm. This wires `create_lease`; no down payment is implied.
-- **Tenant map:** leased parcels drawn with a hatched outline and a lease-id label; a field from a leased parcel carries a small lease chip. An owned fill is never used. A "Table" toggle lists field, acres, lease and notice day, mirroring the map.
-- **Rent wall (Finance desk):** a "Lease rent" group above payroll, tax and loan items. Each installment is a row: lease, structure, amount, due date, paid/unpaid, and a single Pay verb that opens the settlement form. Flex rent rows carry an "estimate until trigger" chip.
-- **Share settlement sheet:** opened from the lease row. Shows the shared price and its source, landlord share, tenant share, deduction lines and net; all but the posted receipt are labelled estimates. After posting, the receipt reconciles to the shared price.
-- **Acres checklist:** a per-crop table of filed acres vs planted acres by field, with a difference column and a correction link; below it, grant applications and program payments with due dates and evidence.
-- **Season recap:** add a tenancy block - rent by structure, inputs, labour, program payments, remaining obligation and tenant NAV - with a footnote "rented parcels are shown at possession value, not owned equity".
-- **Primary flow:** Land desk -> tenancy header -> lease board -> Take a lease -> compare terms -> preview -> confirm -> map shows fields -> plant -> harvest -> rent wall -> Pay installment -> share sheet -> acres checklist -> recap.
-- **Empty state:** "No leases yet. The Land desk lists parcels for fixed, flex, crop-share and grazing terms; no down payment is needed."
+- **Tenancy header** on the Land desk: leased acres by structure, owned acres shown as 0, rent due with days, next notice window, remaining-rent liability and tenant NAV - all read from published slices, with "unavailable" where the engine does not publish a value.
+- **Lease board:** one card per lease with parcel name and acres, structure word, rent/share basis, installment dates, a notice countdown in days, renewal status and a Settle/Give notice/Renegotiate/End verb row. Disabled verbs state why on the card face.
+- **Tenant map:** existing farm map (`farm-map.tsx`) gains a lease pattern plus a text legend and a table alternative listing each field and its lease; field accessible names include the lease, matching the visible label.
+- **Rent wall:** reuse the finance calendar markers (`finance-plan.ts:698-718`) as a table of rent installments with due date and funding source, beside payroll/tax/loan.
+- **Share settlement sheet:** shared price, landlord share, tenant share, deduction lines and posted receipt; flex figures marked `state="estimate"` until the trigger (the shared `PreviewPanel` at `irrigation-pass-wizard.tsx:326-425` already supports this).
+- **Acres checklist:** report status, spot-check note, grant applications and program payments with due dates, reusing Programs desk rows (`programs-desk.tsx:432-465`); a mismatch shows a field-level difference and correction path.
+- **Season recap:** add a tenant section to `season-recap.ts` with rent by structure and leased possession at possession value, explicitly "not owned equity".
+- **Receipts:** signing, clearing rent and settling share end on the shared receipt stage with "Take another lease" (`action-dialog.tsx:1129`); a missed notice window renders a renewal card with new term and next window.
+- No new desk - all of this lives in the existing Land/Finance/Programs surfaces and the Home tray.
 
 ## Data and server needs
 
-- Add frontend catalog entries for `create_lease` and `settle_crop_share` (`tools/registry/leases.ts:398,1604`) with typed fields; the engine already owns rent bands and term arithmetic (`engine/lease-engine.ts:97-120`).
-- Publish rent installments for every lease in the land slice (grazing already has `installments` in `protocol.ts:1811-1813`); add a deadline per installment with `enablingTool` so `obligationRows` can render a Pay verb (`finance-plan.ts:969-1018`).
-- Split NAV buckets into leased possession and owned equity at the projection, not in the UI; `assetLiabilityBuckets` currently buckets by label only (`finance-plan.ts:363-425`).
-- Publish the filed-vs-planted acreage reconciliation per crop and field, plus the spot-check risk note, instead of only a single spot-check record block (`programs-desk.tsx:217-268`).
-- Expose the notice and renewal deadline rows for crop leases with their ids so the header countdown and the `leaseDeadline` lookup can find them (`animals-desk.tsx:2510-2534`).
-- Keep `redactSeeds`; acres, rent, share and notice fields must survive redaction.
+- Publish a typed tenancy slice: owned acres (0 for this scenario), leased acres by structure, remaining rent as a liability, notice deadlines with days, renewal status, shared price availability for crop-share and flex-trigger status.
+- Publish installment-level rent rows with due day and funding source, and link them to the ledger (`finance-plan.ts:634-680` already reads co-op-equivalent records).
+- Publish field→lease mapping for the map pattern and the table alternative; field identity stays a name with acres and lease, not a bare id.
+- Publish acreage report vs planted-history differences field by field, plus grant/program payment status.
+- Add a tenant NAV basis that values leased land as possession, separate from owned equity; if the engine does not publish it, the UI says "unavailable" rather than inventing a value.
+- Keep RNG-seed redaction (`observation.ts:255-268`) while leaving lease, parcel and field identity visible.
 
 ## Accessibility
 
-- Keyboard path: Land desk -> lease row (native button, `land-desk.tsx:286-299`) -> board -> verb -> dialog -> preview -> confirm; `useFocusTrap` restores focus to the invoking control (`hooks/use-focus-trap.ts:38-41`, used at `action-dialog.tsx:137`).
-- Lease structure and status never rely on colour: badge word + icon + row pattern, following the existing alert-word pattern.
-- Units everywhere with tabular figures: acres, $/acre, % share, bu, and dates written out ("notice by day 185"), not raw day numbers.
-- The tenant map needs a table alternative listing each field and its lease; the board cannot be read otherwise by a screen reader.
-- Reduced motion (`global.css:216`) must leave the notice countdown as text, and rent count-ups must land on the settled value.
-- 8th-grade copy; add flex rent, installment, notice window and holdover to the glossary used by `glossary.ts:477-486`.
+- Keyboard: Land desk → lease row → dialog → confirm, with focus trapped and restored (`action-dialog.tsx:264-285`).
+- No colour-only structure/status: pattern, icon and word ("Crop-share", "Notice due").
+- Units everywhere: acres, $/acre, % share, bushels, dates written out.
+- Tenant map has a table alternative; each field's accessible name includes its lease.
+- Reduced motion turns off map and count-up effects; rent and NAV values appear final.
+- 8th-grade copy; add handbook entries for crop-share, flex, installment and notice window.
+- 360 px: one card per lease, verb row wrapping under the parcel name, no horizontal scroll, 44 px verbs, axe-clean on the Land desk and with a lease dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** land can be rented; rent is paid on a schedule; a lease has terms and an end; crops still cost inputs.
-- **Likely misconception:** that a lease is only rent, and that leased land counts toward net worth like owned land. The board must show term, share and notice, and the NAV view must say "possession, not equity"; the recap is the correction.
-- **First success:** planting and harvesting one leased field, then clearing the first rent installment.
-- **Teaching order:** fixed lease -> first installment -> notice date -> plant/harvest -> flex or share settlement -> renewal or exit -> acreage report.
-- **Safe practice:** practice mode; any lease can be previewed with all terms before signing; renewal is previewed; nothing terminates without a confirmation.
+- **Prerequisites:** land can be rented, rent is paid on a schedule, a lease has terms and an end, crops still cost inputs.
+- **Likely misconception:** leased land counts toward net worth like owned land, and a lease is only rent. The board must show term, share and notice; the tenant recap must label possession separately.
+- **First success:** planting and harvesting a leased field, then clearing the first rent installment and reading the receipt.
+- **Teaching order:** fixed lease → rent installment → notice date → plant/harvest → flex or share settlement → renewal/exit → acreage report.
+- **Safe practice:** practice mode; a lease previews all terms before signing; renewal previews; nothing terminates without confirm.
 
 ## Usability risks
 
-- **The notice date is missed and the lease silently renews** - prevention: a notice countdown on the header and every lease row; recovery: a renewal card naming the new term and the next window.
-- **Remaining rent is double-counted in NAV or forgotten as a liability** - prevention: one bucket labelled "remaining lease obligation" in the NAV breakdown; recovery: the recap reconciles it to paid installments.
-- **Leased land is mistaken for owned equity** - prevention: the map hatch and the NAV label "leased possession - not owned"; recovery: the recap shows the split.
-- **A crop-share settlement is assumed to match last year** - prevention: the sheet shows the period price and both shares as estimates before posting; recovery: the receipt reconciles to the shared price.
-- **A disabled lease verb with no visible reason** - prevention: a row whose Settle is unavailable (no shared price yet) says why on the row, not in a tooltip; recovery: it links to the price source or the waiting period.
+- **Notice missed and lease silently renews** - prevention: countdown on row and header; recovery: renewal card with next window and renegotiation.
+- **Remaining rent double-counted or forgotten** - prevention: one liability bucket labelled "remaining lease obligation"; recovery: recap reconciles to paid installments.
+- **Leased land mistaken for owned equity** - prevention: map pattern and NAV label "leased possession - not owned"; recovery: tenant recap.
+- **Share settlement assumed to match last year** - prevention: sheet shows period price and both shares as estimates before posting; recovery: receipt reconciles.
+- **Disabled lease verb with invisible reason** - prevention: row says "No shared price yet - next price report day X" on its face, not in a tooltip (`land-desk.tsx:665-668` is the current anti-pattern); recovery: link to price source.
+- **Trust risk - flex rent read as settled** - prevention: mark `state="estimate"` until trigger; recovery: settlement receipt restates it.
+- **Dialog traps focus** - prevention: Escape closes with a discard guard and focus returns to the lease row (`action-dialog.tsx:264-271`); recovery: draft preserved.
 
 ## Emotional experience and pacing
 
 - **Before:** resolve - no land, but a plan and a lease list.
-- **During:** the focused care of a renter: dates, shares, a field that must be planted while the window is open.
-- **After:** satisfaction when rent clears and the harvest sells; quiet pride at keeping the acres.
-- **Peak and ending:** a positive tenant margin after rent is the peak; renewing the first lease is the ending. Remove the feeling of being a second-class farmer: tenancy must read as a strategy with its own metrics, not a lesser ownership.
+- **During:** focused care of a renter: dates, shares, a field that must be planted while the window is open.
+- **After:** satisfaction when rent clears and the harvest sells; quiet pride of a tenant who kept their acres.
+- **Peak and ending:** season recap showing a positive tenant margin after rent; renewal of the first lease is the ending. Remove the feeling of being a second-class farmer - tenancy is a strategy with its own metrics.
 
 ## Juice and feedback moments
 
-- **Lease signed** (level 2): the lease row slides onto the board and the parcel draws with its field count; reduced motion: static row and map; sound: a pen scratch, opt-in.
-- **Rent installment cleared** (level 2): the wall row folds away and the remaining-rent number ticks down to the settled value; reduced motion: final value; sound: a soft coin, opt-in.
-- **Share settlement posted** (level 2): the two share columns meet at the posted receipt; reduced motion: final receipt; sound: none.
-- **Renewal secured** (level 3): the row stamps "Renewed" and the notice countdown resets to the next term; reduced motion: static stamp; sound: one warm chime, opt-in.
+- **Lease signed** (level 2): row slides onto the board and parcel draws with field count; reduced motion: static; sound: pen scratch, opt-in.
+- **Rent installment cleared** (level 2): wall row folds away and remaining rent ticks to settled value; reduced motion: final value; sound: soft coin, opt-in.
+- **Share settlement posted** (level 2): two share columns meet at the receipt; reduced motion: final receipt; sound: none.
+- **Renewal secured** (level 3): row stamps "Renewed", countdown resets; reduced motion: static stamp; sound: warm chime, opt-in.
 
 ## Open questions
 
-- Should the tenant opening be a dedicated scenario, or a choice inside a normal farm start?
-- How should the shared price for crop-share settlement be explained before the first settlement?
-- Does the tenant persona need landlord characters at all, or are terms enough for the learning goal?
-- Should owned acres = 0 be a hard lock, or a starting state the player may leave by buying land later?
+- Is the tenant opening a dedicated scenario or a choice inside a normal farm start? The current dashboard offers neither explicitly.
+- How should the crop-share period price be explained before the first settlement, given `lease-plan.ts` names share but shows no price source?
+- Does the tenant persona need landlord characters, or are terms and deadlines enough for the learning goal?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A zero-owned-acre run is possible from the opening, and the desk states owned acres as zero.
-- [ ] Leased parcels materialize plantable fields with unique ids, and every field shows which lease it belongs to.
-- [ ] Rent installments appear on the payable wall with dates and match the ledger.
-- [ ] A crop-share settlement shows the shared price and both shares before posting.
-- [ ] Notice windows are visible with days remaining, and a missed window is explained with its consequence.
-- [ ] Remaining rent is a visible liability in NAV and leased land is never valued as owned.
-- [ ] Termination releases fields and parcel consistently, with no orphaned field.
-- [ ] An acreage report mismatch is shown field by field with a correction path.
-- [ ] No raw lease, parcel or tool id appears on the Land desk; ids live only in a disclosure or hover title.
+- [ ] No JSON/tool names or raw lease/parcel ids on player surfaces; ids only in disclosures.
+- [ ] Expensive/irreversible actions have preview and confirmation (`action-dialog.tsx:115`, `:476-506`).
+- [ ] Results visible in journal/inbox and inspectable via Records.
+- [ ] A zero-owned-acre run is possible from the opening and the desk states owned acres as zero.
+- [ ] Leased parcels materialize plantable fields and every field shows its lease.
+- [ ] Rent installments appear with dates and match the ledger.
+- [ ] Crop-share sheet shows shared price and both shares before posting.
+- [ ] Notice windows show days remaining; a missed window renders a renewal card.
+- [ ] Remaining rent is a visible liability and leased land is never valued as owned.
+- [ ] Termination releases fields and parcel consistently.
+- [ ] An acreage mismatch is shown field by field with a correction path.
+- [ ] All tenancy numbers bounded, unit-labelled and prefilled from published terms where safe.
+- [ ] Forms show remaining rent and cash before → after and end in a receipt with repeat.
+- [ ] Land desk axe-clean, no horizontal overflow at 360 px, Escape returns focus to the lease row.
+- [ ] A test names a missed notice window producing a renewal card, not a silent row change.
 
 ## Core dependencies (out of scope)
 
-- Lease structures, rent formulas, term arithmetic, installments, notice and renewal dates, and field materialization are engine rules (`engine/lease-engine.ts:41-120`, `engine/leases.ts:21-30`); the UI displays them.
-- Crop-share and flex settlement prices come from engine market state, not from the player or the UI.
-- The Night order for rent, the NAV treatment of leased land, and acreage program keys and spot checks are engine authority.
-- Any value the engine does not publish (for example a projected renewal rent) keeps an honest unavailable state instead of a UI estimate.
+- Lease structures, rent formulas, term arithmetic, installments, notice/renewal dates, field materialization, crop-share and flex prices, Night rent order, NAV treatment of leased land, acreage program keys and spot checks are engine, catalog and scoring authority (`src/farmbench/...`). The UI displays published values and receipts only.
+- Typing a tenancy slice and adding a tenant NAV basis are server projection needs (`protocol.ts:2735-2839`), listed above; they are not requests to change engine rules.

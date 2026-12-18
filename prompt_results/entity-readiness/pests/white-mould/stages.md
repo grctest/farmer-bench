@@ -1,45 +1,20 @@
-# white_mould - stage trace
+# Stage documents — `white_mould`
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+This single-file stage summary was from an earlier audit and is retained only as a
+historical lead. The current audit uses one document per section-3 stage:
 
-## Stage 1 - Identity and profile
-All gates pass. `PEST_PROFILES.white_mould` (16 h wetness, flowering/grain_fill).
-Finding WM-01 (Low): plan-derived magnitudes.
+1. [Identity and profile](stage-01-identity-and-profile.md)
+2. [Pressure and infection model](stage-02-pressure-and-infection-model.md)
+3. [Advisory-only separation](stage-03-advisory-only-separation.md)
+4. [Live settlement path](stage-04-live-settlement-path.md)
+5. [Economic threshold and treatment](stage-05-economic-threshold-and-treatment.md)
+6. [Crop loss and quality](stage-06-crop-loss-and-quality.md)
+7. [Resistance across seasons](stage-07-resistance-across-seasons.md)
+8. [Beneficial and wildlife interaction](stage-08-beneficial-and-wildlife-interaction.md)
+9. [Observation and alerts](stage-09-observation-and-alerts.md)
+10. [Failure modes and recovery](stage-10-failure-modes-and-recovery.md)
+11. [Profit, invariants and repeatability](stage-11-profit-and-repeatability.md)
 
-## Stage 2 - Pressure and infection model
-All gates pass. `pestDegreeDaysForDay`, `leafWetnessHours`,
-`diseaseInfectionPressure` (thermal x wetness x canopy x inoculum), consumed by
-`agronomy.ts#advancePestPressure` and `crop-zones.ts`.
-
-## Stage 3 - Advisory-only separation
-All gates pass. `pestLossBand` settles via `pestSettlementEconomics`;
-`pestTreatmentDecision` alerts; `pestDailyGrowth`/`projectResistanceTrajectory`
-advisory only (V-03). Finding WM-02 (Low).
-
-## Stage 4 - Live settlement path
-All gates pass. `sclerotiniaDiseasePressure` -> `sclerotiniaHarvestSettlement`
-in `crop-completion-harvest.ts`; wetness-shaped pressure drives the dry-bean
-disease grade helper as well.
-
-## Stage 5 - Economic threshold and treatment
-All gates pass. Threshold live; label/PHI/REI enforced; 2,800c/ac from the profile;
-caller efficacy/cost ignored.
-
-## Stage 6 - Crop loss and quality
-All gates pass. Harvest settlement applies the profile loss; grade reaches every
-sale outlet.
-
-## Stage 7 - Resistance across seasons
-All gates pass. `resistanceFactorAfterSpray` via `fieldMoaResistance`.
-
-## Stage 8 - Beneficial and wildlife interaction
-All gates pass. `beneficialSuppression` live; `wildlifeFieldFactor` trailing.
-
-## Stage 9 - Observation and alerts
-All gates pass. `pestObservationAlerts`; provisional-profile disclosure.
-
-## Stage 10 - Failure modes and recovery
-All gates pass. Specific refusals, no state minting.
-
-## Stage 11 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. No fixed-seed white-mould season executed.
+See [README.md](README.md) for the index and verdict,
+[findings-and-fixes.md](findings-and-fixes.md) for ranked findings, and
+[verification.md](verification.md) for the verification record.

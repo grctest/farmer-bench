@@ -2,16 +2,37 @@
 
 ## What works (source-verified)
 
-- `relativeHumidityForDay` is computed from the day's temperatures and rain plus a seeded anomaly, and the storage settlement uses it: `bees-winter-storage.ts` reads `wx.relativeHumidityPct` (default 55) and `wx.tMaxC` and feeds `advanceHoneyStorage`, which running-averages ambient humidity/temperature into the stored climate.
-- `honeyStorageTempC(ambientTempC)` converts ambient heat to a storage temperature, so a hot day warms the store.
-- Honey moisture defaults from ambient humidity (`15 + (RH - 50) * 0.08`, clamped 14-24%).
+- `relativeHumidityForDay` (`weather.ts`, 517-548) is a seeded daily mean from
+  diurnal range, mean temperature, wet-day bump and an isolated `humidity` RNG
+  coordinate, bounded 30-98. It is computed inside `dailyWeather` (493-497) and
+  therefore rides on `weatherForRunDay`/`weatherForStateRead`.
+- The Night storage settlement consumes it: `bees-winter-storage.ts` reads
+  `wx.relativeHumidityPct ?? 55` and `wx.tMaxC` (107-116) and feeds
+  `advanceHoneyStorage`, which running-averages ambient humidity and
+  `honeyStorageTempC(ambient)` into the stored climate
+  (`apiary-quality.ts`, 351-387).
+- A daytime call echoes the persisted climate unchanged (`advanceDay: false`,
+  366-372), so weather advances storage only on the Night pass.
+- Honey moisture defaults from ambient humidity when unset
+  (`15 + (RH - 50) * 0.08`, clamped 14-24; `bees-winter-storage.ts`, 119-121).
 
 ## Gaps for an agent
 
-- The running average is unweighted by stored mass and uses `(days - 1)` as the weight, so with storageDays starting at 0 the first day divides by 0 (clamped?) - check `advanceHoneyStorage`: `day === 1 ? 1 : min(365, days+1)` guards day 1, but if `storageDays` is 0 on day 2, `(days-1)` = 0 and the average is just ambient - acceptable.
-- Storage humidity is not affected by whether the honey is in a sealed structure or open; no storage structure is required.
-- The agent cannot see the running-average climate used in settlement without calling the mutating tool.
+- The apiary tick's weather read omits `events`/`tick`, so the persisted heat-dome
+  uplift that the agronomy settlement applies never reaches the honey store
+  (N10).
+- The running average is mass-agnostic and uses only daily maximum temperature
+  (N23); humidity is not affected by sealing or structure (previous L2).
+- The running average is calendar-based, not lot-based (N3) - early-season
+  weather keeps diluting late-season storage.
+- Drought severity has two authorities: the apiary tick's inline event/regime/
+  dry-streak value (`bees.ts`, 1111-1121) versus `droughtSeverityForState`
+  (event magnitude only) used by `get_apiary_quality` (`foundation.ts`, 789-790,
+  831-838), so the readout can show no drought while the tick penalizes forage.
+  This is outside the storage lens but affects honey supply.
 
 ## Verdict
 
-**Functional**: actual daily weather reaches stored-honey quality at Night.
+**Functional**: real daily weather reaches stored-honey temperature and
+humidity at Night. Incomplete on extreme-heat days and in how the average is
+weighted.

@@ -1,43 +1,42 @@
-# fusarium_head_blight - stage trace
+# fusarium_head_blight — consolidated stage evidence matrix
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+Evidence class for every row below is **source-verified** (current file + symbol
+read). No runtime probe was performed. Gate key: E = Exposed, R = Reachable,
+X = Executed, F = Effective, O = Observable/recoverable, S = Settled/durable,
+P = Repeatable/economical.
 
-## Stage 1 - Identity and profile
-All gates pass. `PEST_PROFILES.fusarium_head_blight` (winter_wheat, barley,
-flowering only). Finding FH-01 (Low): plan-derived magnitudes.
+| # | Stage | E | R | X | F | O | S | P | Verdict | Link |
+|--- |--- |--- |--- |--- |--- |--- |--- |--- |--- |--- |
+| 1 | Identity and profile | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fully functional | [stage-01](stage-01-identity-and-profile.md) |
+| 2 | Pressure and infection model | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fully functional | [stage-02](stage-02-pressure-and-infection-model.md) |
+| 3 | Advisory-only separation | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fully functional | [stage-03](stage-03-advisory-only-separation.md) |
+| 4 | Live settlement path | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fully functional | [stage-04](stage-04-live-settlement-path.md) |
+| 5 | Economic threshold and treatment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | partially functional (FH-05, FH-06) | [stage-05](stage-05-economic-threshold-and-treatment.md) |
+| 6 | Crop loss and quality | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | partially functional (FH-01) | [stage-06](stage-06-crop-loss-and-quality.md) |
+| 7 | Resistance across seasons | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fully functional | [stage-07](stage-07-resistance-across-seasons.md) |
+| 8 | Beneficial and wildlife interaction | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | fully functional (FH-08, Low) | [stage-08](stage-08-beneficial-and-wildlife-interaction.md) |
+| 9 | Observation and alerts | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | partially functional (FH-02, FH-03, FH-04) | [stage-09](stage-09-observation-and-alerts.md) |
+| 10 | Failure modes and recovery | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | partially functional (FH-06) | [stage-10](stage-10-failure-modes-and-recovery.md) |
+| 11 | Profit and repeatability | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | not verifiable (FH-07) | [stage-11](stage-11-profit-and-repeatability.md) |
 
-## Stage 2 - Pressure and infection model
-All gates pass. `pestDegreeDaysForDay`, `leafWetnessHours`,
-`diseaseInfectionPressure`; consumed by `agronomy.ts#advancePestPressure` and
-`crop-zones.ts`.
+`P` is deliberately `?` for stage 11: a fixed-seed dispatcher probe was not
+authorized, so no 365-day terminal-state run is claimed. The `—` entries for
+other stages mean the repeatability gate is scoped to stage 11 only by the
+prompt's structure.
 
-## Stage 3 - Advisory-only separation
-All gates pass. `pestLossBand` settles; `pestTreatmentDecision` alerts;
-`pestDailyGrowth`/`projectResistanceTrajectory` advisory (V-03). Finding FH-02 (Low).
+## Cross-cutting source anchors
 
-## Stage 4 - Live settlement path
-All gates pass. Harvest settlement applies the loss; DON composition reaches
-`effectiveGradeForLot` through `donAdjustedMycotoxinRisk`.
-
-## Stage 5 - Economic threshold and treatment
-All gates pass. Threshold live; `CROP_SPRAY_WINDOWS` alerts the flowering window;
-label/PHI/REI gates enforced; 2,400c/ac from the profile.
-
-## Stage 6 - Crop loss and quality
-All gates pass. The 0.3 max loss reaches grade and mycotoxin risk, and the malting
-grade path rejects DON for barley.
-
-## Stage 7 - Resistance across seasons
-All gates pass. `resistanceFactorAfterSpray` via `fieldMoaResistance`.
-
-## Stage 8 - Beneficial and wildlife interaction
-All gates pass. `beneficialSuppression` live; `wildlifeFieldFactor` trailing.
-
-## Stage 9 - Observation and alerts
-All gates pass. `pestObservationAlerts`; spray-window alert.
-
-## Stage 10 - Failure modes and recovery
-All gates pass. Specific refusals, no state minting.
-
-## Stage 11 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. No fixed-seed FHB season executed.
+- Registry: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`,
+  `#TOOL_BY_NAME` (duplicate throws), `#providerVisibleTools`,
+  `#exportToolSchemas`, `#availableToolsForState`.
+- Dispatch: `src/farmbench/runner/dispatcher.ts#invokeTool`,
+  `#invokeToolCore`, `#normalizeToolArgKeys`;
+  `src/farmbench/runner/tool-validation.ts#validateToolArgs`.
+- Tick/settlement: `src/farmbench/engine/tick.ts#runTick` (16 systems,
+  agronomy before finance/scoring/observation),
+  `src/farmbench/engine/state/invariants.ts#assertStateInvariants`,
+  `src/farmbench/engine/scoring.ts#scoreFarmRun`.
+- Pest authority: `src/farmbench/engine/pests.ts#PEST_PROFILES`,
+  `#profileForCropState`, `#diseaseInfectionPressure`,
+  `#pestSettlementEconomics`, `#pestObservationAlerts`,
+  `#CROP_SPRAY_WINDOWS`.

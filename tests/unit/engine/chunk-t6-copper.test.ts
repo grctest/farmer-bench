@@ -149,6 +149,16 @@ describe('T6 closed list: sheep-mineral agrees four ways', () => {
       true,
     );
   });
+
+  test('the copper-free bag is a sheep substitute, not a no-substitute ration', () => {
+    const complete = evaluateRation('sheep', ['hay', 'sheep-mineral']);
+    expect(complete.complete).toBe(true);
+    expect(complete.outputMultiplier).toBe(1);
+    const mineralOnly = evaluateRation('sheep', ['sheep-mineral']);
+    expect(mineralOnly.missing).toEqual(['hay']);
+    expect(mineralOnly.substituteOnly).toBe(true);
+    expect(mineralOnly.outputMultiplier).toBe(0.7);
+  });
 });
 
 // @lat: [[unit-engine#Engine unit tests#T6 happy path first: sheep mineral doses clean]]

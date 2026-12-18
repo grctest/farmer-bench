@@ -1,21 +1,9 @@
-# Stage 4 - Effective
+# Gate roll-up — Effective (superseded index)
 
-**Gate:** the intended production, quality, risk, compliance or economic variable changes; dependent reads and settlement consume persisted truth rather than caller labels; every sale outlet enforces the same gates.
+Refreshed from the prior packet. Authoritative detail: [02-relations-and-channel.md](02-relations-and-channel.md), [03-standing-and-buyer.md](03-standing-and-buyer.md), [09-duties-premium-default.md](09-duties-premium-default.md), [10-interactions.md](10-interactions.md).
 
-## Evidence matrix
+**Result: Partial.** The intended economic variables do change: equity, calls, patronage, premium, standing, inventory, cash and NAV all move through persisted truth, and caller prices/premiums are ignored. Settlement shares the elevator's graded quote, shrink, drying and food-safety gates.
 
-| Check | Evidence | Class |
-|---|---|---|
-| Equity in NAV | coop equity reconciled with ledger (`assertStateInvariants` coop check, `src/farmbench/engine/state/invariants.ts:243`) | source-verified |
-| Standing observable | community report includes coop standing | source-verified |
-| Durable | coop seam in `FarmState` | source-verified |
+But three effects are incomplete: (1) the premium gate reads neighbour standing while buyer tools report different stores and a missed delivery never lowers it (COOP-H1, High); (2) a missed delivery is not a co-op default and carries no premium consequence (COOP-M4, Medium); (3) the channel's crop list/delivery slot (COOP-M6) and lien gate (COOP-M7) are not enforced on `deliver_to_coop`.
 
-## Trace
-
-- Persisted: coop membership/equity
-- Symbols: `coopEquityValueCents`
-- Class: source-verified
-
-## Assessment
-
-Pass.
+Evidence class: source-verified. Runtime not re-probed.

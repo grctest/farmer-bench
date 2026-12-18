@@ -1,10 +1,10 @@
 # Cooperative representative (Prairie Growers Co-op) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-13-cooperative-representative.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/workers-13-cooperative-representative.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the co-op exists as a counterparty with a standing band, and patronage, retained equity, capital call and due day are already read into the Money desk while patronage also appears as a Market slice, and join/deliver/pay-call/leave are reachable as generic forms; but there is no co-op card, membership panel, capital-call banner, delivery tracker, premium preview or patronage statement, and the competing farm is never labelled.
+Partially supported - the co-op is still a set of scattered facts rather than a place: standing and the counterparty shell live in the Counterparty panel, patronage, retained equity, capital call and due day are four cells in the Money desk's Co-op capital panel, patronage also appears as a Market slice, and join/deliver/pay-call/leave are reachable as generic tool forms or quick actions. What moved since the previous report is small: capital-call refusals now have plain sentences (`CALL_ALREADY_SCHEDULED`, `NO_OUTSTANDING_CALL`), `coop_capital_call` has a player-facing label, and co-op haul distance now reads the seeded neighbour's catalog distance instead of a flat 28 km. No old gap is fully fixed: there is still no co-op card, membership panel, capital-call banner with days left and a funding-source picker, delivery tracker, premium-over-spot preview, patronage statement or separately labelled competing farm, and leaving the co-op still hides its forfeiture schedule behind a generic irreversible form.
 
 ## What the prompt asks for
 
@@ -27,35 +27,39 @@ Partially supported - the co-op exists as a counterparty with a standing band, a
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Co-op card: name, kind, distance, standing, member status, equity, next obligation | partial | partial | partial | Counterparty row and gauge `counterparty-panel.tsx:183-215`; capital cells `finance-desk.tsx:1339-1389`; no combined card |
-| Membership panel: equity, haircut, calls, patronage, cash | partial | partial | no | Co-op capital `finance-desk.tsx:1339-1389`; `coopCapital` `finance-plan.ts:632-690`; haircut only in tool copy `finance.ts:2124` |
-| Capital call banner with amount, due date, days left, consequence | partial | partial | no | Amount and due day `finance-desk.tsx:1368-1387`; Money calendar marker `finance-plan.ts:782`; no banner |
-| Funding source and deferral | partial | partial | no | Tool `finance.ts:2212-2220`; generic form; no source picker |
-| Delivery contract tracker: committed, delivered, remaining, premium | partial | partial | no | Contract delivered/remaining `contract-book.tsx:160-162`; delivery form `action-fields.ts:879-882`; no co-op tracker |
-| Premium over spot preview | no | no | no | Premium described `community.ts:515`; computed at delivery, shown only in the result |
-| Patronage statement: volume, rate, cash, retained | partial | partial | no | Market slice `market-desk.tsx:1159-1163`; Money figure `finance-desk.tsx:1348-1353`; no statement |
-| Co-op distinct from the competing farm | partial | partial | partial | "Co-op records" chip `neighbours-desk.tsx:271`; competitor table mixes kinds `competitor-plan.ts:55-78`; no role labels |
-| Standing in one band vocabulary | yes | yes | partial | `bandFor` `counterparty-plan.ts:459-466`; gauge `counterparty-panel.tsx:183-215` |
-| Default penalty and repair path | partial | partial | no | Capital call and equity fields exist; no penalty preview or repair card |
-| Pre-commit deal summary | partial | partial | no | No co-op case in `action-summary.ts:449-490` |
-| In-dialog receipt with "Do another" | yes | partial | partial | `action-dialog.tsx:900-970` |
-| Missing values read "not published yet" | partial | partial | partial | `NOT_REPORTED` `finance-desk.tsx:1340-1345`; "not reported" `neighbours-desk.tsx:452-464` |
-| Empty state | partial | n/a | n/a | "No co-op capital reported." `finance-desk.tsx:1345` |
+| Co-op card: name, kind, distance, standing, member status, equity, next obligation | partial | partial | partial | Counterparty row shows only kind/id/role/standing `counterparty-panel.tsx:108-131`; standing card and gauge `counterparty-panel.tsx:184-216`; capital cells `finance-desk.tsx:1335-1383`; no combined card |
+| Membership panel: equity, haircut, calls, patronage, cash | partial | partial | no | Co-op capital panel `finance-desk.tsx:1335-1383`; `coopCapital` `finance-plan.ts:634-680`; haircut only in tool copy `finance.ts:2133` and `observe.ts:1544` |
+| Capital call banner with amount, due date, days left, consequence | partial | partial | no | Amount and due day `finance-desk.tsx:1364-1379`; Money calendar marker `finance-plan.ts:781-785`; no banner, no days-left count, no consequence |
+| Funding source and deferral | partial | partial | no | `coop_capital_call` with `defer` `finance.ts:2220-2232`; generic form; no cash-versus-reserve picker |
+| Delivery contract tracker: committed, delivered, remaining, premium | partial | partial | no | Contract delivered/remaining `contract-book.tsx:173-174`; delivery form `action-fields.ts:906-909`; no co-op tracker |
+| Premium over spot preview | no | no | no | Premium described `community.ts:515-516`; computed at delivery and returned only in the result `community.ts:841-869` |
+| Patronage statement: volume, rate, cash, retained | partial | partial | no | Market slice `market-desk.tsx:1364-1368`; Money figure `finance-desk.tsx:1344-1351`; no statement |
+| Co-op distinct from the competing farm | partial | partial | partial | "Co-op records" chip `neighbours-desk.tsx:272`; competitor table mixes kinds `competitor-plan.ts:7,55-75`; no role labels |
+| Standing in one band vocabulary | yes | yes | partial | `bandFor` `counterparty-plan.ts:463-469`; gauge `counterparty-panel.tsx:194-207` |
+| Default penalty and repair path | partial | partial | no | Capital-call refusal copy `language.ts:476-477,811-812`; no penalty preview or repair card |
+| Pre-commit deal summary | partial | partial | no | No co-op case in `action-summary.ts:466-483` |
+| In-dialog receipt with "Do another" | yes | partial | partial | `action-dialog.tsx:1043-1133` |
+| Missing values read "not published yet" | partial | partial | partial | `NOT_REPORTED` `finance-desk.tsx:1346-1377`; "not reported" `neighbours-desk.tsx:457-461`; "not published" `:464` |
+| Empty state | partial | n/a | n/a | "No co-op capital reported." `finance-desk.tsx:1340` |
 
 Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- No co-op card: the membership facts are split between the Money desk (`finance-desk.tsx:1339-1389`), the Counterparty panel (`counterparty-panel.tsx:183-215`) and the Market patronage slice (`market-desk.tsx:1159-1163`), and no surface names the co-op as a place.
-- No membership panel: equity, haircut, calls outstanding, patronage earned and cash received are never assembled; the haircut exists only in a tool description (`finance.ts:2124`).
-- The capital call is four cells in a Finance panel; there is no banner with days left, consequence, Pay/Plan, a cash-versus-reserve source picker or the defer option the tool supports (`finance.ts:2212-2220`).
-- No delivery tracker and no premium preview: `deliver_to_coop` names the trusted-member premium and the gates in its description (`community.ts:515`), but the form shows only lot and quantity (`action-fields.ts:879-882`) and the premium appears only in the result (`community.ts:747-765`).
-- No patronage statement: the Market slice is an opaque `EngineSlice` (`market-desk.tsx:1159-1163`) and the Money panel has one figure (`finance-desk.tsx:1348-1353`).
-- The co-op and the competing farm share the same tables: `competitorRows` matches `neighbour|competitor` (`competitor-plan.ts:10,55-78`), and the only separation is a chip count (`neighbours-desk.tsx:267-272`) and a "Kind" column.
-- `leave_coop` is irreversible with a forfeiture schedule (`action-catalog.ts:2501`; `finance.ts:2523-2529`) but the form does not spell out the standing penalty or rejoin cooldown.
-- No default penalty or repair path is rendered; there is no card showing what a missed call costs and how to recover.
-- No co-op-specific preview: `action-summary.ts:449-490` has no co-op case, so the deal is only visible in the engine's raw field list.
-- A `coop_contract` delivery booking is a real destination (`logistics.ts:202,218-219,255`) but the co-op queue and slot are not shown anywhere.
+Prior gaps were re-checked one by one against the current code; all remain open unless marked otherwise, and new findings are marked (new).
+
+- No co-op card: the membership facts are split between the Money desk (`finance-desk.tsx:1335-1383`), the Counterparty panel (`counterparty-panel.tsx:108-216`) and the Market patronage slice (`market-desk.tsx:1364-1368`), and no surface names the co-op as a place.
+- No membership panel: equity, haircut, calls outstanding, patronage earned and cash received are never assembled; the haircut is still only described in tool copy (`finance.ts:2133`, `observe.ts:1544`).
+- The capital call is four cells in a Finance panel; there is no banner with days left, consequence, Pay/Plan, a cash-versus-reserve source picker or the defer option the tool supports (`finance.ts:2220-2232`).
+- No delivery tracker and no premium preview: `deliver_to_coop` names the trusted-member premium and the gates in its description (`community.ts:515-516`), but the form shows only lot and quantity (`action-fields.ts:906-909`) and the premium appears only in the result (`community.ts:841-869`).
+- No patronage statement: the Market slice is an opaque `EngineSlice` (`market-desk.tsx:1364-1368`) and the Money panel has one figure (`finance-desk.tsx:1344-1351`).
+- The co-op and the competing farm share the same tables: `competitorRows` matches `neighbour|competitor` (`competitor-plan.ts:7,55-75`), and the only separation is a chip count (`neighbours-desk.tsx:268-273`) and a "Kind" column (`neighbours-desk.tsx:445-478`).
+- `leave_coop` is irreversible with a forfeiture schedule (`action-catalog.ts:2498-2512`; `finance.ts:2531-2536`) but the form does not spell out the standing penalty or rejoin cooldown.
+- No default penalty or repair path is rendered; there is no card showing what a missed call costs and how to recover. The refusal sentences (`language.ts:476-477,811-812`) explain an error, not the consequence of a miss.
+- No co-op-specific preview: `action-summary.ts:466-483` has no co-op case, so the deal is only visible in the engine's raw field list.
+- A `coop_contract` delivery booking is a real destination (`logistics.ts:195-215,247`) but the co-op queue and slot are not shown anywhere.
+- (new) Co-op capital is still read by regex across records (`finance-plan.ts:634-643`) rather than from a typed co-op view, so a record that happens to carry a `capitalCall`-ish field can surface in the panel with no membership context beside it.
+- (new) The leave action has no confirmation copy naming forfeiture: `coopDeparture` is applied inside `leave_coop` (`finance.ts:2531-2549`) and the only client signal is the generic irreversible acknowledgement (`action-catalog.ts:2507`; `action-dialog.tsx:787-797`), which says the action cannot be undone but names no forfeiture, standing penalty or rejoin cooldown.
 
 ## Proposed UX
 
@@ -72,13 +76,13 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Data and server needs
 
-- Project membership state: member status, shares, equity, haircut, calls outstanding, patronage cash and retained, and cash received; `coopCapital` (`finance-plan.ts:632-690`) already reads part of this.
+- Project membership state: member status, shares, equity, haircut, calls outstanding, patronage cash and retained, and cash received; `coopCapital` (`finance-plan.ts:634-680`) already reads part of this.
 - Project the capital call as an obligation with due day, days left, consequence, funding sources (cash, reserve) and the deferral cap.
-- Project delivery contract rows with committed, delivered, remaining, premium per delivery and grade eligibility; contract rows already carry delivered and remaining (`contract-book.tsx:160-162`).
-- Project the premium quote over spot per lot before delivery; the engine computes it at delivery (`community.ts:515`).
+- Project delivery contract rows with committed, delivered, remaining, premium per delivery and grade eligibility; contract rows already carry delivered and remaining (`contract-book.tsx:173-174`).
+- Project the premium quote over spot per lot before delivery; the engine computes it at delivery (`community.ts:841-869`).
 - Project a patronage statement per year; if the engine does not retain the rows, label them "not published yet".
-- Keep the co-op and the competing farm as distinct kinds or roles in the community and competitor projections rather than one regex (`competitor-plan.ts:10`).
-- Project the replay guard or transfer id into the receipt details.
+- Keep the co-op and the competing farm as distinct kinds or roles in the community and competitor projections rather than one regex (`competitor-plan.ts:7`).
+- Project the replay guard or transfer id into the receipt details, and expose the departure forfeiture before the leave action (`finance.ts:2531-2549`).
 
 ## Accessibility
 

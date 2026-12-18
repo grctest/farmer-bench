@@ -1,33 +1,33 @@
-# Cross-outlet parity
+# Surface 3 - cross-outlet parity
 
-Covers `lat.md/marketing-channels.md#Elevator and freight` (committed-artifact) against
-source (source-verified).
+Design: `lat.md/marketing-channels.md` - every path prices from engine state; a caller
+cannot mint cash by switching channel.
 
-## One pricing chain
+## Shared authority
 
-Every crop outlet passes the same persisted lot truth into `settledLotPriceCents`:
+Every cash crop outlet routes through the same pricing function,
+`src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (line 476), so the
+graded quote and booked ceiling cannot differ by outlet:
 
-- spot / sell tool: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:632`
-- elevator: `src/farmbench/tools/registry/logistics.ts:1757`
-- specialty: `src/farmbench/tools/registry/markets-specialty.ts:1270`
-- market channels: `src/farmbench/tools/registry/market-channels.ts:1204`
-- flowers: `src/farmbench/engine/flower-enterprise.ts:560`
-- livestock products: `src/farmbench/tools/livestock/registry-livestock-sales.ts:663`
+- Spot: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:632` and the engine `markets.ts#sellSpotLot` (`markets.ts:874`).
+- Elevator: `src/farmbench/tools/registry/logistics.ts:1759` forwards `lot.valueCents` into the shared call.
+- Direct channels: `src/farmbench/tools/registry/market-channels.ts:1207` forwards `lot.valueCents`.
+- Specialty: `src/farmbench/tools/registry/markets-specialty.ts:1266-1299` builds the same input object (value, per-unit value, settled factor, quality index, grade, market quote, lot quality).
+- Donation/neighbour/collateral/insurance: the shared consumption and lot gates
+  (`food-safety.ts#sharedOutletLotBlock`, `lender.ts#collateralOutletLotDecision`,
+  `community.ts#donationOutletDecision`).
 
-Each caller constructs the input from the persisted lot (`effectiveGradeForLot`,
-moisture, DON, germination, bruise, value) rather than from tool arguments. Buyer
-reputation and delivery-miss penalties are applied inside the same function after the
-grade floor, so two outlets cannot apply standing twice or differently.
+`src/farmbench/engine/grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS` is the one haircut
+table, re-forwarded by `market-sale-paths.ts#GRADE_DISCOUNTS` (line 367), so a grade
+cannot price differently by path.
 
-## Hall test
+## Runtime observation
 
-The same graded lot routed through elevator, direct and spot must produce the same
-`gradeAdjustedMarketPriceCents`; only channel-specific premiums (florist, direct, IP) and
-capacity gates may differ, and those are engine-owned. The elevator's own ticket builder
-(`buildSettlementTicket`) prices line items from the same grade discount helper
-(`gradeDiscountFromPriceCents`), which the docs describe as the live rate-based path.
+A real `sell_bulk_lot` settled 3,800c for 100 kg, matching the catalog quote exactly
+(`38 c/kg`). A real `get_nav_breakdown` before/after shows the inventory debit equal to
+the cash credit (see [04-nav-leak.md](04-nav-leak.md)).
 
-## Observed outcome
+## Verdict
 
-No outlet accepts a caller price that would break parity. A forged lot value is capped in
-all of them by the same `min`.
+Parity is by construction - one function, one table. No outlet-specific price authority
+was found in the inspected call sites.

@@ -66,9 +66,13 @@ describe('structure sales and diversified enterprises', () => {
       refused.state.extendedSystems?.diversified?.energySites,
     ).toHaveLength(1);
 
-    const settled = settleEnergyContracts(state, state.clock, {
-      solarMjSeasonTotal: 1_000,
-    });
+    const settled = settleEnergyContracts(
+      state,
+      { ...state.clock, day: 365 },
+      {
+        solarMjSeasonTotal: 1_000,
+      },
+    );
     expect(settled.ok).toBe(true);
 
     const retire = findTool('retire_enterprise');

@@ -4,43 +4,19 @@
 
 ## Verdict
 
-Partially supported - the herd and milk sale gates already name standstill, quarantine and withdrawal with days remaining, and the herd page shows disease, withdrawal clocks, tank temperature and vaccine cold chain, but there is no outlet matrix, no control-zone or test-result card, no movement log, dead-stock card or honey hold, and the vet dialog does not compute the earliest legal sale date before confirm.
+Partially supported - the herd page puts one ordered sale gate above the tabs and on the Sell tab, the milk gate covers standstill, quarantine, withdrawal, milk hold and cold chain, and the herd health tab names treatment products with days left. But there is still no outlet matrix, no control-zone, clinical-sickness, dead-stock or immature-batch row even though the engine publishes those codes, no movement log card, no computed earliest legal sale date, and raw tool names still leak onto the herd surface.
 
-<!-- test-run-evidence:start -->
-## Test run evidence
+## Since the last report
 
-> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/04-contagion-biosecurity-and-quarantine.e2e.ts` · 11 expected · 3 unexpected · 0 flaky · 220 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Every outlet shows the same gate code for the same animal or lot | gap holds | gap: no per-outlet gate matrix shows the same code at auction, processor, direct, honey, donation and collateral - the herd gate emits six rows and never control zone, residue, dead stock or outlet rows [assertion: Error: expect(locator).toBeVisible() failed] |
-| Withdrawal and hold countdowns are visible before the sale attempt | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/treatment/i).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--085f7-le-before-the-sale-attempt-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--085f7-le-before-the-sale-attempt-/error-context.md) |
-| A test result and a hold are shown as separate states | gap holds | gap: no test-result card is separated from the hold; the desk never says that a negative test does not clear the hold [assertion: Error: expect(locator).toBeVisible() failed] |
-| An unreported movement posts its fine once and still cannot bypass the standstill | gap holds | gap: no movement log states the evasion fine or that the standstill still applies - movements are engine state with no UI card; the fine itself posts once and its unpaid remainder is now a real payable [assertion: Error: expect(locator).toBeVisible() failed] |
-| Quarantine, withdrawal and holds survive herd replacement and the year boundary | gap holds | gap: nothing on the herd header shows a quarantine, withdrawal or hold carried across a year or a herd replacement; carryover is only a finance-desk panel - gate 5 confirms the episode, quarantine, hold and residue fields are absolute or persisted [assertion: Error: expect(locator).toBeVisible() failed] |
-| Dead stock has a visible deadline, duty and disposal action | gap holds | gap: no dead-stock card shows a deadline, a duty and a disposal action - dead stock is only a line inside manure waste duties [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON or id appears as a label; animal, lot and outlet ids stay in a… | UNEXPECTED FAIL | Error: the tool name "husbandry_task" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "husbandry_task" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing Water & E… (artifact: ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--86398-outlet-ids-stay-in-a-title-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--86398-outlet-ids-stay-in-a-title-/error-context.md) |
-| Treatment is a named product plus a bounded course, with the withdrawal end day… | gap holds | gap: the desk shows a withdrawal but never the product, the course, or a computed earliest legal sale date before confirm [assertion: Error: expect(locator).toBeVisible() failed] |
-| The vet and sale dialogs end in an in-dialog receipt with the gate codes and the fine… | gap holds | gap: no vet or sale receipt repeats the gate codes or a fine line in the dialog [assertion: Error: expect(locator).toBeVisible() failed] |
-| A disabled outlet button states its gate code in plain words; a test names that the… | gap holds | gap: only one gate sentence is shown; no outlet list repeats the same code for the same animal [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px the gate matrix stacks with no horizontal overflow; axe reports no serious or… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--8e029-s-with-the-vet-dialog-open-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--8e029-s-with-the-vet-dialog-open-/error-context.md) |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `Withdrawal and hold countdowns are visible before the sale attempt` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/treatment/i).first() · Expected: visible · Timeout: 20000ms.
-- **New truth** - `No raw tool name, JSON or id appears as a label; animal, lot and outlet ids stay in a…` fails before its gap marker: Error: the tool name "husbandry_task" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "husbandry_task" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing Water & E….
-- **New truth** - `At 360 px the gate matrix stacks with no horizontal overflow; axe reports no serious or…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
-
-
-
-### Notes
-
-- Axe reports `color-contrast` violations on the 360 px gate matrix.
-- The herd surface leaks the raw tool name `husbandry_task`.
-- No `treatment` text is visible before the sale attempt.
-<!-- test-run-evidence:end -->
+- **Partly fixed** - the herd health tab still reads the engine's typed `withdrawalClocks` projection and shows each product with days left (`src/_astro/src/game/herd-plan.ts:1705-1727`; `src/_astro/src/components/game/animals-desk.tsx:963-976`). The earliest legal sale date is still not computed anywhere, and the clock has no end day even though the copper panel prints `until Day N` when the engine publishes it (`animals-desk.tsx:914-920`).
+- **Remains** - the herd standstill projection still carries only `daysRemaining` and `quarantined` (`src/_elysia/app/src/protocol.ts:3877-3880`), so control zone, certificate state and premises radius still cannot be shown even though the engine persists `controlZoneMiles` (`src/farmbench/engine/livestock-reportable.ts:104,233-262`).
+- **Remains** - the herd gate still emits six rows: standstill, quarantine, withdrawal, certificate (not published), traceability (not published), buyer test (not published) (`src/_astro/src/game/herd-plan.ts:861-913`). The engine publishes thirteen codes (`src/farmbench/engine/livestock-sale-gate.ts:74-88`).
+- **Remains** - raw tool syntax still reaches the player: `Next step: manage_livestock action:standstill_status` (`src/_astro/src/components/game/sale-gate-banner.tsx:116-119`; remedies set at `src/_astro/src/game/herd-plan.ts:869,878`), the care chip prints `enablingTool` verbatim (`src/_astro/src/components/game/animals-desk.tsx:2273-2277`), and the copper gate code is printed raw (`animals-desk.tsx:935-937`).
+- **Remains** - the dairy desk still shows "Last milk test" and "Milk hold" as separate rows (`src/_astro/src/components/game/dairy-desk.tsx:238-257`), but neither says that a negative test does not clear the hold.
+- **Remains** - the honey-lot hold countdown is projected (`src/farmbench/engine/observe.ts:1720-1727`; parsed at `src/_astro/src/game/apiary-plan.ts:219-235`) and only appears as a need badge "Treatment withdrawal · N days left" (`apiary-plan.ts:367-380`); the hive card has no hold or bottling row (`src/_astro/src/components/game/apiary-desk.tsx:200-260`).
+- **Remains** - dead-stock disposal rows exist in the sales slice with `deathDay`, `deadlineHours`, `disposed`, `daysSinceDeath` and an enabling tool (`src/farmbench/engine/observe-views.ts:1589-1620`), but the dashboard only renders them through a generic EngineSlice titled "Disposal" in the Market desk (`src/_astro/src/components/game/market-desk.tsx:1339-1343`) - no deadline card, duty or disposal action.
+- **Newly found** - the milk gate's withdrawal row is `blocked` with a detail but no `daysRemaining` and no remedy (`src/_astro/src/game/dairy-plan.ts:424-433`), while the herd gate's withdrawal row carries days and the milk-hold row carries a remedy that is a read tool, `get_dairy_status` (`:442-456`).
+- **Newly found** - the livestock gate and the milk gate disagree about which checks exist for the same herd: the milk gate has milk-hold and cold-chain rows (`src/_astro/src/game/dairy-plan.ts:434-514`) but no certificate or traceability row; the herd gate has certificate and traceability but no milk-hold or cold-chain (`src/_astro/src/game/herd-plan.ts:892-913`).
 
 ## What the prompt asks for
 
@@ -60,69 +36,72 @@ Partially supported - the herd and milk sale gates already name standstill, quar
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Barrier on herd header | partial | partial | no | `animals-desk.tsx:1890-1894,2149-2153`; standstill only `herd-plan.ts:853-916` |
-| Control zone | no | no | no | engine has it `livestock-reportable.ts:103,237-250`; projection drops it `protocol.ts:3368-3371` |
-| One gate at every outlet | partial | partial | no | herd gate `herd-plan.ts:853-916`; milk gate `dairy-plan.ts:394-470`; no outlet matrix |
-| Withdrawal with clock | partial | partial | no | `animals-desk.tsx:862-875,1968-1979`; `dairy-desk.tsx:64-79,240-275` |
-| Test result separate from hold | partial | partial | no | milk hold row only `dairy-plan.ts:432-445`; no test card |
-| Movement log and evasion fine | no | no | no | engine `livestock-movements.ts:37-190,413-517`; no UI card |
-| Dead stock deadline/duty | partial | partial | no | waste duties `manure-desk.tsx:891-1017`; no dead-stock card; engine `livestock-husbandry.ts:42-44,1581-1586` |
-| Honey hold / bottling | partial | partial | no | honey kg only `apiary-desk.tsx:108,245,867-882`; `HONEY_WITHDRAWAL_ACTIVE` `language.ts:32` |
-| Year carry of episode/hold | partial | partial | no | generic carryover `finance-desk.tsx:1332-1437`; no herd carryover note |
-| Vet dialog pre-commit disclosure | partial | partial | no | generic form `action-dialog.tsx:542-730`; no earliest legal date |
-| In-dialog receipt | partial | partial | no | `action-dialog.tsx:883-981`; `outcome-banner.tsx:468-617` |
-| Empty state | partial | n/a | n/a | section-level "No ... values reported" `animals-desk.tsx:1843-1852` |
+| Barrier on herd header | partial | partial | no | Gate banner `src/_astro/src/components/game/animals-desk.tsx:1998-2002,2118-2122`; header lines `src/_astro/src/game/herd-plan.ts:1947-1953`; standstill only `src/_elysia/app/src/protocol.ts:3877-3880` |
+| Control zone | no | no | no | Engine `src/farmbench/engine/livestock-reportable.ts:233-262`; projection drops it `src/_elysia/app/src/protocol.ts:3877-3880` |
+| One gate at every outlet | partial | partial | no | Herd gate `src/_astro/src/game/herd-plan.ts:855-918`; milk gate `src/_astro/src/game/dairy-plan.ts:402-520`; no outlet matrix |
+| Withdrawal with clock | partial | partial | no | Product clocks `src/_astro/src/components/game/animals-desk.tsx:963-976`; dairy rows `src/_astro/src/components/game/dairy-desk.tsx:238-257`; typed data `src/_elysia/app/src/protocol.ts:3866-3874` |
+| Test result separate from hold | partial | partial | no | Separate rows only `src/_astro/src/components/game/dairy-desk.tsx:238-257`; no "does not clear" note |
+| Movement log and evasion fine | no | partial | no | Read tool exists `src/farmbench/tools/registry/foundation.ts:173`; engine `src/farmbench/engine/livestock-movements.ts:31-56`; no UI card |
+| Dead stock deadline/duty | partial | partial | no | Generic slice `src/_astro/src/components/game/market-desk.tsx:1339-1343` over `src/farmbench/engine/observe-views.ts:1589-1620`; no card |
+| Honey hold / bottling | partial | partial | no | Need badge `src/_astro/src/game/apiary-plan.ts:367-380`; hive rows `src/_astro/src/components/game/apiary-desk.tsx:98-197`; no bottling state |
+| Year carry of episode/hold | partial | no | no | Generic carryover `src/_astro/src/components/game/finance-desk.tsx:1467-1572`; no herd note |
+| Vet dialog pre-commit disclosure | partial | partial | no | Generic form `src/_astro/src/components/game/action-dialog.tsx:470-505`; treat hint `src/_astro/src/game/action-fields.ts:1184-1187`; no end date |
+| In-dialog receipt | partial | partial | no | `src/_astro/src/components/game/action-dialog.tsx:1043-1132`; no gate codes |
+| Teaching empty state | partial | n/a | n/a | Section-level "No ... values reported" `src/_astro/src/components/game/animals-desk.tsx:407-426` |
 
 Legend: yes = present and usable; partial = exists but incomplete, ambiguous or unreachable; no = absent. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
 
 ## Gaps
 
-- The herd `standstill` projection carries only `daysRemaining` and `quarantined` (`protocol.ts:3368-3371`), so control zone, certificate and premises radius cannot be shown even though the engine persists `controlZoneMiles` (`livestock-reportable.ts:103,237-266`).
-- `saleGate` emits six rows - standstill, quarantine, withdrawal, certificate, traceability, buyer test (`herd-plan.ts:853-916`) - but no control zone, residue test, dead stock or outlet rows; the type already lists `phi`, `milk-hold`, `cooler`, `grade`, `price` and others (`herd-plan.ts:805-821`) that no herd gate produces.
-- There is no outlet matrix: auction, processor, direct buyer, honey buyer, donation and collateral are not listed side by side, and donation or collateral paths never show the gate.
-- The remedy string is raw tool syntax - `manage_livestock action:standstill_status` (`herd-plan.ts:867,876`; `dairy-plan.ts:407,417`) - and `sale-gate-banner.tsx:76-87` prints "Next step: manage_livestock action:standstill_status" verbatim when no matching action is available.
-- The copper sale gate code is printed raw (`animals-desk.tsx:829-845`), not in plain words.
-- Withdrawal clocks show days left but never the earliest legal sale date, and the vet form does not compute the withdrawal end before confirm (`action-dialog.tsx:542-730`).
-- There is no test result card: a lab or residue result lands in the journal/inbox as a tool result, separate from the hold only by luck of wording.
-- No movement log card exists; movements are engine state (`livestock-movements.ts:413-517`) and only appear, if at all, as linked records in the herd history.
-- No dead-stock card with carcass count, hours to deadline, disposal options and duty; dead-stock work is only a line inside the manure waste duties (`manure-desk.tsx:891-900`).
-- The honey card shows kilograms but no hold, treatment withdrawal or bottling state (`apiary-desk.tsx:108,245,867-882`).
-- Quarantine and withdrawal have no year-boundary note on the herd header; carryover is only a finance-desk panel (`finance-desk.tsx:1332-1437`).
-- The animal care empty state is per-section, not the prompt's "No health events..." teaching state (`animals-desk.tsx:1843-1852`).
+- The herd standstill projection is only `{ daysRemaining, quarantined }` (`src/_elysia/app/src/protocol.ts:3877-3880`), so the header cannot show a control zone, certificate state, premises radius or infection pressure; the engine has `controlZoneMiles` (`src/farmbench/engine/livestock-reportable.ts:104,233-262`) and the sale gate even computes distance-to-premises refusals (`src/farmbench/engine/livestock-sale-gate.ts:604-643`).
+- The herd gate emits six rows (`src/_astro/src/game/herd-plan.ts:861-913`) while the engine's code union includes `CLINICAL_SICK`, `CONTROL_ZONE_BLOCK`, `COHORT_MIXED_WITHDRAWAL`, `DEADSTOCK_NOT_SALEABLE` and `IMMATURE_BATCH` (`src/farmbench/engine/livestock-sale-gate.ts:74-88`). `src/_astro/src/game/language.ts:32-84` already has plain words for several of them, but the gate never produces those rows.
+- No outlet matrix: auction, processor, direct buyer, honey, donation and collateral are never listed side by side. The herd page shows one banner (`src/_astro/src/components/game/animals-desk.tsx:1998-2002`), the dairy page another (`src/_astro/src/components/game/dairy-desk.tsx:148-153`), and the grain/flower wizards their own (`src/_astro/src/components/game/grain-sale-wizard.tsx:165-169`; `src/_astro/src/components/game/florist-bench.tsx:304`). Donation and collateral paths show no gate at all.
+- Remedy strings are raw tool syntax (`src/_astro/src/game/herd-plan.ts:869,878`; `src/_astro/src/game/dairy-plan.ts:412,421,455`) and `src/_astro/src/components/game/sale-gate-banner.tsx:116-119` prints "Next step: manage_livestock action:standstill_status" when no matching action is available.
+- The copper gate code is printed raw beside "Sale blocked" (`src/_astro/src/components/game/animals-desk.tsx:935-937`) instead of a plain sentence.
+- Withdrawal clocks show days or ticks left (`src/_astro/src/game/herd-plan.ts:1705-1727`) but never the earliest legal sale date, and the vet form does not compute the withdrawal end before confirm (`src/_astro/src/components/game/action-dialog.tsx:470-505`; the treat hint at `src/_astro/src/game/action-fields.ts:1184-1187` only warns that a withdrawal starts).
+- Test versus hold is only two adjacent rows in the dairy facts list (`src/_astro/src/components/game/dairy-desk.tsx:238-257`); there is no test-result card and no "this test does not clear the hold" sentence.
+- No movement log card exists. `get_livestock_movements` is a manual read tool (`src/farmbench/tools/registry/foundation.ts:173`), the engine keeps a capped movement ledger with certificates and an evasion marker (`src/farmbench/engine/livestock-movements.ts:31-56`), and the only Guided surface is an alert that tells the player to call the tool (`src/farmbench/engine/observe-alerts.ts:3226-3233`).
+- Dead stock has a deadline and disposed flag in the sales slice (`src/farmbench/engine/observe-views.ts:1589-1620`) but no dedicated card, no duty amount, no inspection outcome and no disposal action in the UI; it is a generic engine slice in the Market desk (`src/_astro/src/components/game/market-desk.tsx:1339-1343`).
+- The honey card shows hive facts (`src/_astro/src/components/game/apiary-desk.tsx:98-197`) but no per-lot hold, treatment withdrawal or bottling state; the hold is only a need badge (`src/_astro/src/game/apiary-plan.ts:367-380`).
+- Quarantine and withdrawal have no year-boundary note on the herd header; carryover is only the finance panel (`src/_astro/src/components/game/finance-desk.tsx:1467-1572`; flattened at `src/_astro/src/game/carryover-plan.ts:168-187`).
+- The animal care empty states are per-section (`src/_astro/src/components/game/animals-desk.tsx:407-426`), not the prompt's "No health events. A purchase, a movement or a contact starts the first episode."
+- The vet receipt (`src/_astro/src/components/game/action-dialog.tsx:1043-1132`) repeats the tool receipt and outcome banner but no gate codes, blocked outlets or fine line.
+- Disabled action reasons stay in `title` attributes (`src/_astro/src/components/game/animals-desk.tsx:2327`; `src/_astro/src/components/game/dairy-desk.tsx:292`; `src/_astro/src/components/game/sale-gate-banner.tsx:120-127`), invisible on touch and to many screen readers.
 
 ## Proposed UX
 
-- **Herd header barrier strip:** chips for `Quarantine` (day started), `Standstill 12 d`, `Control zone 10 mi`, `Withdrawal 5 d · sale day 219`, `Infection pressure high`, each icon plus words; clicking one scrolls to its card.
-- **Sale gate matrix:** one row per outlet (Auction, Processor, Direct buyer, Honey, Donation, Collateral) with the same code words and days, a `Blocked / Check / Clear / Not checked` badge, and the enabling action per row. The footer keeps "Checks run in engine order".
-- **Withdrawal card:** product, course, remaining days, milk hold, earliest legal sale date, and the outlets it blocks.
-- **Test result card:** result, day, lab fee, and "does not clear the hold" when a hold remains, with the hold days beside it.
-- **Vet dialog:** product picker from the vet list, bounded course, animal or pen picker, a computed withdrawal end day and blocked outlets, the test fee, then a receipt with course, end day, gate codes and the fine line, plus "Do another".
-- **Movement log:** each movement with certificate state, the standstill it started, and any evasion fine; an unreported move shows the fine once and "the standstill still applies".
-- **Dead-stock card:** carcass count, hours to deadline, disposal options, duty and the inspection outcome.
-- **Honey card:** grade, moisture, hold, treatment withdrawal and bottling state.
-- **Quarantine on the map:** the affected pen outlined on the farm board with a `Quarantine` chip, so the barrier is spatial as well as textual.
+- **Herd header barrier strip:** chips for Quarantine (day started), Standstill N d, Control zone N mi, Withdrawal N d · sale day M, Infection pressure high - each icon plus words, each scrolling to its card. Needs the projection fields first.
+- **Sale gate matrix:** one row per outlet (Auction, Processor, Direct buyer, Honey, Donation, Collateral) with the same code words and days, a Blocked/Check/Clear/Not checked badge, and the enabling action per row. The footer keeps "Checks run in engine order" (`src/_astro/src/components/game/sale-gate-banner.tsx:134-138`).
+- **Withdrawal card:** product, course, remaining days, milk hold, earliest legal sale date and the outlets it blocks; reuse `TreatmentClockList` (`src/_astro/src/components/game/animals-desk.tsx:963-976`) and add the computed date.
+- **Test result card:** result, day, lab fee and "does not clear the hold" when a hold remains, with hold days beside it.
+- **Vet dialog:** product picker from the vet list, bounded course, animal or pen picker, computed withdrawal end day and blocked outlets, test fee, then a receipt with course, end day, gate codes and the fine line, plus "Do another".
+- **Movement log:** each movement with certificate state, the standstill it started and any evasion fine; an unreported move shows the fine once and "the standstill still applies".
+- **Dead-stock card:** carcass count, hours to deadline, disposal options, duty and inspection outcome, using the existing disposal rows (`src/farmbench/engine/observe-views.ts:1589-1620`).
+- **Honey card:** grade, moisture, hold, treatment withdrawal and bottling state, fed by the hold countdown (`src/farmbench/engine/observe.ts:1720-1727`).
+- **Quarantine on the map:** the affected pen outlined on the farm board with a Quarantine chip, so the barrier is spatial as well as textual.
 - **Year boundary:** a carryover note on the header for episodes, quarantine, withdrawal, hold and residue results.
 - **Empty state:** "No health events. A purchase, a movement or a contact starts the first episode."
 
 ## Data and server needs
 
-- Publish `controlZoneMiles`, certificate state and premises distance in the herd standstill projection (`protocol.ts:3368-3371`; `livestock-reportable.ts:237-266`; `livestock-sale-gate.ts:599-647`).
-- Publish the full outlet list and each outlet's gate code from `livestock-sale-gate.ts`, so the matrix is one engine truth and not a UI union.
-- Publish `earliestLegalSaleDate` and the withdrawal end day on the withdrawal projection (`protocol.ts:3354-3364` already has `withdrawalUntilTick` and `ticksRemaining`; the day is not derived for the player).
-- Project herd movements with certificate state and evasion fines (`livestock-movements.ts:413-517`), or expose them as records.
-- Project dead-stock deadlines and duty (`livestock-husbandry.ts:1581-1586`) and the honey hold from the hive/lot state.
+- Publish `controlZoneMiles`, certificate state and premises distance in the herd standstill projection (`src/_elysia/app/src/protocol.ts:3877-3880`; `src/farmbench/engine/livestock-reportable.ts:233-262`; `src/farmbench/engine/livestock-sale-gate.ts:604-643`).
+- Publish the full outlet list and each outlet's gate code from `src/farmbench/engine/livestock-sale-gate.ts:471-640`, so the matrix is one engine truth rather than a UI union.
+- Publish `earliestLegalSaleDate` and the withdrawal end day on the withdrawal projection; `withdrawalClocks` already carries `withdrawalUntilTick` and `daysRemaining` (`src/_elysia/app/src/protocol.ts:3866-3874`) but no player-facing date.
+- Project herd movements with certificate state and evasion fines (`src/farmbench/engine/livestock-movements.ts:31-56,127-200`) or expose them as records; a read tool exists (`src/farmbench/tools/registry/foundation.ts:173`).
+- Project dead-stock duty and inspection next to the disposal rows (`src/farmbench/engine/observe-views.ts:1589-1620`; engine duties `src/farmbench/engine/waste-system.ts:361-399`).
 - Add residue test results as their own record fields (result, day, fee, clears-hold) rather than free-text inbox lines.
-- Carry episode, quarantine, withdrawal, hold and residue result through the year-boundary carryover with their source herd ids (`carryover-plan.ts`).
-- Add plain-language entries for the gate codes (`STANDSTILL_BLOCK`, `QUARANTINE_BLOCK`, `CONTROL_ZONE_BLOCK`, `CERTIFICATE_REQUIRED`, `MILK_HOLD`, `TRACEABILITY_INCOMPLETE` already exist in `language.ts:61-72`; the UI must use them instead of raw codes).
+- Carry episode, quarantine, withdrawal, hold and residue result through the year-boundary carryover with source herd ids (`src/_astro/src/game/carryover-plan.ts:168-187`).
+- Use the plain-language gate entries that already exist (`src/_astro/src/game/language.ts:32-84`) instead of raw codes.
 
 ## Accessibility
 
-- Keyboard: Animals desk -> herd -> health tab -> action -> confirm, fully tabbable, Escape closes the vet dialog with a discard guard and returns focus to the herd header.
-- Quarantine, standstill and withdrawal are icon plus text plus days remaining; colour is never the carrier.
-- Units: days, mL, kg, dollars, head, with tabular counts.
-- Reduced motion converts countdown rings to plain day counts; no flashing on a positive test.
-- Plain words for residue, withdrawal, standstill and control zone with first-use tooltips.
-- At 360 px the gate matrix stacks one row per outlet with the same code text and no horizontal overflow; Test, Treat and Sell are 44 px; the vet dialog is axe-clean.
+- Keyboard: Animals desk -> herd -> tabs (`src/_astro/src/components/game/animals-desk.tsx:2004-2032`) -> health tab -> action -> confirm. The tablist supports Arrow/Home/End (`:1961-1979`), which is a real strength. Escape raises a discard guard in the action dialog when the form is dirty (`src/_astro/src/components/game/action-dialog.tsx:262-272`) but is not handled by the Office dialog (`src/_astro/src/hooks/use-focus-trap.ts:34-57` handles Tab only).
+- Quarantine, standstill and withdrawal are icon plus text plus days remaining (`src/_astro/src/components/game/sale-gate-banner.tsx:98-131`); colour is never the only carrier.
+- Units: days, ticks, mL, kg, dollars and head appear in text, with tabular numbers on clocks (`src/_astro/src/components/game/animals-desk.tsx:970`).
+- Reduced motion: no countdown ring animation exists; a positive test has no flash. Pure text counts are already the default.
+- Plain words for residue, withdrawal, standstill and control zone: `src/_astro/src/game/language.ts:32-84` has entries but the gate and copper panel still print raw codes (`src/_astro/src/components/game/animals-desk.tsx:935-937`; `src/_astro/src/components/game/sale-gate-banner.tsx:118`).
+- 44 px targets: the shared Button sizes are 24-36 px (`src/_astro/src/components/ui/button.tsx:21-30`), so Test, Treat and Sell do not meet 44 px.
+- 360 px: gate rows are `flex-wrap` list items (`src/_astro/src/components/game/sale-gate-banner.tsx:98-101`), which should stack; axe status cannot be verified by reading code and is unchecked this pass.
 
 ## Player mental model and learnability
 
@@ -134,50 +113,50 @@ Legend: yes = present and usable; partial = exists but incomplete, ambiguous or 
 
 ## Usability risks
 
-- **A treated animal is sold inside withdrawal** - prevention: Sell disabled with the countdown and earliest legal date; recovery: the refusal stays in the journal.
-- **A negative test is read as full clearance** - prevention: test and hold are separate cards; recovery: the hold card names the remaining days.
+- **A treated animal is sold inside withdrawal** - prevention: Sell disabled with the countdown and earliest legal date (the countdown exists at `src/_astro/src/components/game/sale-gate-banner.tsx:72-96`; the date does not); recovery: the refusal stays in the journal.
+- **A negative test is read as full clearance** - prevention: test and hold as separate cards with "does not clear the hold" (today only two rows at `src/_astro/src/components/game/dairy-desk.tsx:238-257`); recovery: the hold card names remaining days.
 - **A quarantine is assumed to lift at the year boundary** - prevention: the carryover note on the header; recovery: the episode record shows the start year.
-- **Trust risk: one outlet refuses while another accepts** - prevention: the matrix shows every outlet from one code set; recovery: any acceptance is reported as a bug through the record id.
-- **A hold with no published end date reads as clear** - prevention: "end date not published" in words; recovery: the vet card names the product and course that set it.
-- **Sell is disabled with an invisible reason** - prevention: each row keeps its button with the gate code in plain words; recovery: it names the enabling action or the wait.
+- **Trust risk: one outlet refuses while another accepts** - prevention: the matrix shows every outlet from one code set; recovery: any acceptance is reported as a bug through the record id. Today the herd and milk gates do not even agree on which rows exist.
+- **A hold with no published end date reads as clear** - prevention: "end date not published" in words (`src/_astro/src/components/game/dairy-desk.tsx:253-255` already does this for the milk hold); recovery: the vet card names the product and course that set it.
+- **Disabled outlet with an invisible reason** - the gate action button and the desk buttons carry reasons in `title` only (`src/_astro/src/components/game/sale-gate-banner.tsx:120-127`; `src/_astro/src/components/game/animals-desk.tsx:2327`; `src/_astro/src/components/game/dairy-desk.tsx:292`); prevention: each outlet row keeps its button with the gate code in plain words beside it; recovery: the row names the enabling action or the wait.
+- **The herd card overflows on a phone** - prevention: header chips wrap and the gate matrix stacks (`src/_astro/src/components/game/sale-gate-banner.tsx:98`); recovery: the withdrawal card is reachable from the header without sideways scroll.
 
 ## Emotional experience and pacing
 
 - **Before:** vigilance - a herd you are responsible for.
 - **During:** tension around the test, the countdown and a buyer's offer.
 - **After:** relief at a clean result; sober resolve when culling is right.
-- **Peak and ending:** the peak is the clean test after an outbreak; the ending is the quarantine lifted with the history still readable. Remove shame - the UI teaches, it does not accuse.
+- **Peak and ending:** the peak is the clean test after an outbreak; the ending is the quarantine lifted with the history still readable. The current gate shows the countdown but not the release date, so the peak has no landing point.
 
 ## Juice and feedback moments
 
 - **Quarantine tape** (level 2): the chip drops over the pen card with the day it started; reduced motion: static chip; sound: one low, serious note, opt-in.
 - **Clean test** (level 3): the result card settles on negative and the hold card shows what remains; reduced motion: final result; sound: a soft exhale, opt-in.
 - **Residue fail** (level 2): the card turns amber with the fine and blocked outlets; reduced motion: static card; sound: one dull note, opt-in.
-- **Standstill countdown** (level 1): the day count ticks once per day; reduced motion: static number; sound: none.
+- **Standstill countdown** (level 1): the day count ticks down once per day; reduced motion: static number; sound: none.
 
 ## Open questions
 
 - How much of the disease chain should be visible versus discovered through the vet?
 - Should the player see individual animals or only the herd aggregate by default?
 - Is quarantine best taught as a drawn boundary on the farm map or as a list of blocked outlets?
-- Does the outlet matrix reduce anxiety or increase it by showing every refusal at once?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Every outlet shows the same gate code for the same animal or lot.
-- [ ] Withdrawal and hold countdowns are visible before the sale attempt.
-- [ ] A test result and a hold are shown as separate states.
-- [ ] An unreported movement posts its fine once and still cannot bypass the standstill.
-- [ ] Quarantine, withdrawal and holds survive herd replacement and the year boundary.
-- [ ] Dead stock has a visible deadline, duty and disposal action.
-- [ ] No raw tool name, JSON or id appears as a label; animal, lot and outlet ids stay in a title.
-- [ ] Treatment is a named product plus a bounded course, with the withdrawal end day computed, unit-labelled and shown before confirm.
-- [ ] The vet and sale dialogs end in an in-dialog receipt with gate codes and the fine line.
-- [ ] A disabled outlet button states its gate code in plain words; a test names that the same code is shown at every outlet.
-- [ ] At 360 px the gate matrix stacks with no horizontal overflow; axe is clean with the vet dialog open.
+- [ ] A student can complete the core task without reading JSON or a tool name. - Raw tool names render (`src/_astro/src/components/game/sale-gate-banner.tsx:118`; `src/_astro/src/components/game/animals-desk.tsx:2273-2277`).
+- [ ] Every expensive or irreversible action has a preview and a confirmation. - Action dialog has a preview and an irreversible acknowledgement (`src/_astro/src/components/game/action-dialog.tsx:470-544`).
+- [ ] The result is visible in the journal/inbox and inspectable. - Journal and receipt exist (`src/_astro/src/components/game/journal-panel.tsx:130-176`; `src/_astro/src/components/game/action-dialog.tsx:1043-1132`).
+- [ ] Every outlet shows the same gate code for the same animal or lot. - No outlet matrix exists; one banner per family (`src/_astro/src/components/game/animals-desk.tsx:1998-2002`).
+- [ ] Withdrawal and hold countdowns are visible before the sale attempt. - Countdowns render on the Sell tab and dairy card (`src/_astro/src/components/game/sale-gate-banner.tsx:72-96`; `src/_astro/src/components/game/dairy-desk.tsx:238-257`).
+- [ ] A test result and a hold are shown as separate states. - Rows are separate (`src/_astro/src/components/game/dairy-desk.tsx:238-257`) but there is no explanatory card.
+- [ ] An unreported movement posts its fine once and still cannot bypass the standstill. - Engine does it; no Guided card shows it (`src/farmbench/engine/livestock-movements.ts:31-56`; `src/farmbench/engine/observe-alerts.ts:3226-3233`).
+- [ ] Quarantine, withdrawal and holds survive herd replacement and the year boundary. - No herd carryover note; only the finance panel (`src/_astro/src/components/game/finance-desk.tsx:1467-1572`).
+- [ ] Dead stock has a visible deadline, duty and disposal action. - Only a generic slice (`src/_astro/src/components/game/market-desk.tsx:1339-1343`).
+- [ ] No raw tool name, JSON or id appears as a label; animal, lot and outlet ids stay in a title. - Raw tool and code strings render (`src/_astro/src/components/game/animals-desk.tsx:935-937,2273-2277`).
+- [ ] Treatment is a named product plus a bounded course, with the withdrawal end day computed, unit-labelled and shown before confirm. - Product is named after the fact (`src/_astro/src/components/game/animals-desk.tsx:963-976`); no end date in the form.
+- [ ] The vet and sale dialogs end in an in-dialog receipt with the gate codes and the fine line. - Receipt has no gate codes (`src/_astro/src/components/game/action-dialog.tsx:1082-1109`).
+- [ ] A disabled outlet button states its gate code in plain words; a test names that the same code is shown at every outlet. - Disabled reasons are `title` attributes (`src/_astro/src/components/game/animals-desk.tsx:2327`).
+- [ ] At 360 px the gate matrix stacks with no horizontal overflow; axe reports no serious or critical violations with the vet dialog open. - Rows wrap; axe and 44 px targets unverified this pass, shared buttons are 24-36 px (`src/_astro/src/components/ui/button.tsx:21-30`).
 
 ## Core dependencies (out of scope)
 

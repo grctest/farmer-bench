@@ -155,7 +155,7 @@ describe('disaster-aid shared recovery cap', () => {
     };
     const decision = decide(partial);
     expect(decision.code).toBe('OK');
-    expect(decision.priorRecoveryCents).toBe(70_000);
+    expect(decision.priorRecoveryCents).toBe(20_000);
     expect(decision.paymentCents).toBe(cap - 70_000);
   });
 

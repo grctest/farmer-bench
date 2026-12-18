@@ -1,10 +1,10 @@
 # Nutritionist - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-12-nutritionist.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-12-nutritionist.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported: the ration card, mineral/copper readout, the copper-risk dry run and the copper-gated advice application are real, but there is no nutritionist entry point, no ration before/after preview and no FCR trend for a living herd; applying the advice is a raw tool action that picks the herd for the player.
+Partially supported: the ration card, mineral/copper readout, the copper-risk dry run and the copper-gated advice application are real, and the Health tab keeps a readable copper band with dose, toxic level and margin. But there is no nutritionist entry point, no ration before/after preview and no FCR trend for a living herd; applying the advice is a raw tool action that picks the herd for the player, and the reply card still hides the budget and the conflict hold.
 
 ## What the prompt asks for
 
@@ -23,33 +23,34 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Herd nutrition card with ration, FCR, phase, minerals, copper gauge | partial | partial | no | The Feed tab shows `RationCard` with completeness, missing components and the change-penalty clock (`animals-desk.tsx:464-570`), and the Health tab shows copper band, dose, toxic level and margin (`:706-760`; `herd-plan.ts:1428-1444`). No FCR trend exists for a live herd, and no phase-feed mismatch readout ties the herd's phase to its ration. |
-| "Ask a nutritionist" verb | no | partial | partial | No herd verb; booking is the generic specialist form (`action-catalog.ts:2657-2688`) for `manage_consultation` (`registry/consultation.ts:142-143`). |
-| $120 fee and two-day reply visible | partial | partial | partial | `SPECIALISTS.nutritionist` is $120/2 days (`consultation.ts:52-59`); the reply card shows the fee after booking as "charged at request" (`info-desk.tsx:304-309`). |
-| Conflict of interest before a ration change | partial | partial | no | The reply card shows the conflict note (`info-desk.tsx:339-346`); applying conflicted advice is refused until a second opinion clears it (`consultation.ts:885-898`). Nothing warns before booking. |
-| Copper safety as a hard gate | yes | yes | partial | `assess_copper_risk` is a read-only dry run (`w3-read-tools.ts:544-560`) surfaced as "Assess copper risk" (`action-catalog.ts:526-534`); `applyNutritionistAdvice` blocks a poisoned mineral lot (`consultation.ts:936-962`). The ration preview does not compute copper live. |
-| Ration before/after preview | no | partial | no | `RationCard` renders the current ration only (`animals-desk.tsx:516-560`); the feed action opens the generic feed form, with no feed-cost, protein/energy or copper columns. |
-| Apply the ration from the reply | no | partial | no | Only `manage_consultation action=apply_advice` with a `consultationId` (`registry/consultation.ts:258-273`), an input hidden under "More arguments" (`action-catalog.ts:2679-2683`). It auto-selects a dairy cow or the first herd (`consultation.ts:903-905`). |
-| Feed inventory check and shortage copy | partial | partial | partial | `RationCard` lists missing components (`animals-desk.tsx:506-545`); applying selects backed feed lots and fails with `INSUFFICIENT_INVENTORY` when they cannot cover a kilogram (`consultation.ts:914-927,1000-1007`). No Shop link in the UI. |
-| Second opinion | partial | partial | no | The resolver accepts nutrition (`consultation.ts:1076-1085`) but reads the free extension bulletin by default (`:1115-1177`); the conflict gate names `resolve_second_opinion` (`:895`). |
-| Pending consult, due day, reply notice | yes | partial | partial | Countdown from `arrivalDay` (`info-desk.tsx:268-277`), in the generic inbox (`:1797-1815`). |
-| Nutritionist standing visible | partial | partial | no | `nutritionistConsultStanding` exists (`consultation.ts:1672-1684`) and reputation moves on booking and settlement (`:573-581,780-782`), but only the generic reputation slice (`observe-views.ts:5426-5443`) shows it. |
-| Professional-fee ledger line | partial | yes | partial | The fee posts to `professional_fees` (`consultation.ts:524-540`), visible only through the generic journal/ledger (`integrity-desk.tsx:456`). |
-| AI copper-gate decision line | no | no | no | The trace humanizes tool names only (`decision-trace-panel.tsx:44-60`); `manage_consultation` has no domain mapping (`decision-trace.ts:1-20`). |
+| Herd nutrition card with ration, FCR, phase, minerals, copper gauge | partial | partial | no | The Feed tab shows `RationCard` with completeness, missing components and the change-penalty clock (`animals-desk.tsx:567-666`), and the Health tab shows `MineralsPanel` with copper band, dose, toxic level and margin (`:805-960`, rendered at `:2076-2087`). No FCR trend exists for a live herd - the engine computes cohort FCR (`livestock-health.ts:396-398`) but the protocol publishes none - and no phase-feed mismatch readout ties the herd's phase to its ration (phase appears only for poultry batches, `herd-plan.ts:1488-1526,1732-1804`). |
+| "Ask a nutritionist" verb | no | partial | partial | No herd verb; booking is the generic specialist form (`action-catalog.ts:2694-2716`). |
+| $120 fee and two-day reply visible | partial | partial | partial | `SPECIALISTS.nutritionist` is $120/2 days (`consultation.ts:53-60`); the reply card shows the fee after booking as "charged at request" (`info-desk.tsx:305-310`). |
+| Conflict of interest before a ration change | partial | partial | no | The reply card shows the conflict note (`info-desk.tsx:340-347`); applying conflicted advice is refused until a second opinion clears it (`consultation.ts:877-890`). Nothing warns before booking. |
+| Copper safety as a hard gate | yes | yes | partial | "Assess copper risk" is a curated read-only dry run (`action-catalog.ts:532-542`; `w3-read-tools.ts:542-574`); `applyNutritionistAdvice` blocks a poisoned mineral lot (`consultation.ts:928-954`). The ration preview does not compute copper live. |
+| Ration before/after preview | no | partial | no | `RationCard` renders the current ration only (`animals-desk.tsx:567-666`); the feed action opens the generic feed form, with no feed-cost, protein/energy or copper columns. |
+| Apply the ration from the reply | no | partial | no | Only `manage_consultation action=apply_advice` with a `consultationId` (`registry/consultation.ts:279-292`), an input under "More arguments" (`:85`; `action-dialog.tsx:672-680`). It auto-selects a dairy cow or the first herd (`consultation.ts:895-898`). |
+| Feed inventory check and shortage copy | partial | partial | partial | `RationCard` lists missing components (`animals-desk.tsx:638-646`); applying selects backed feed lots and fails with `INSUFFICIENT_INVENTORY` when they cannot cover a kilogram (`consultation.ts:906-927,992-999`). No Shop link in the UI. |
+| Second opinion | partial | partial | no | The resolver accepts nutrition (`consultation.ts:1084-1166`) but reads the free extension bulletin by default (`:1103,1144-1165`); the conflict gate names `resolve_second_opinion` (`:887`). |
+| Pending consult, due day, reply notice | yes | partial | partial | Countdown and due-day text (`info-desk.tsx:268-278`), reply state (`:288-298`), in the generic inbox (`:1793-1819`). |
+| Nutritionist standing visible | partial | partial | no | `nutritionistConsultStanding` exists (`consultation.ts:1657-1668`) and reputation moves on booking and settlement (`:573-581,775-782`), but only the generic reputation slice (`observe-views.ts:5412-5426`) shows it. |
+| Professional-fee ledger line | partial | yes | partial | The fee posts to `professional_fees` (`consultation.ts:523-540`), visible only through the generic journal/ledger (`journal-panel.tsx`). |
+| AI copper-gate decision line | no | no | no | `domainOfTool` has no `manage_consultation` mapping (`decision-trace.ts:94-103`); the panel groups tool calls by domain only (`decision-trace-panel.tsx:351-381`). |
 
 ## Gaps
 
-- The copper gauge is excellent evidence, but there is no verb beside it: a student who sees a toxic margin has no "Ask a nutritionist" or "Adjust the ration" path from the herd page (`animals-desk.tsx:706-760`).
-- FCR is only published on a sold meat-chicken lot (`animal-care.ts:1361-1390`); a herd card cannot show a trend, so the prompt's central "FCR is drifting" trigger has no visible signal.
-- Applying advice chooses the herd in the engine: `dairy_cow` first, else `livestock[0]` (`consultation.ts:903-905`). The player is not asked which herd gets the ration.
-- The apply action is not a visible product: it is a value typed into `action` plus a `consultationId` under More arguments (`registry/consultation.ts:258-273`; `action-dialog.tsx:623-627`).
-- The brief is silently truncated to 500 characters when stored (`consultation.ts:512`), and no 4000-character maximum is enforced, so a detailed ration history loses detail the reply never mentions.
-- No before/after ration table exists, so feed cost, protein/energy and copper cannot be compared before Apply (`animals-desk.tsx:516-560`).
-- A conflict reply cannot be consumed until a second opinion clears it (`consultation.ts:885-898`), yet the second opinion defaults to the free extension bulletin (`:1115-1177`) and the card does not explain the hold.
-- The copper failure returns the band, a note and an enabling tool but no suggested fix amount (`consultation.ts:948-960`), and the feed-shortage failure names no product or Shop link (`:920-927`).
-- No nutritionist/phase-feed panel exists: the herd page shows a phase for poultry batches and ration switches but never compares it with the ration (`herd-plan.ts:1514-1523,1764-1803`).
-- Budget counters are dropped by the reply card (`consultation.ts:1447-1460` versus `info-desk.tsx:153-172`).
+- The copper gauge is excellent evidence, but there is no verb beside it: a student who sees a toxic margin has no "Ask a nutritionist" or "Adjust the ration" path from the herd page (`animals-desk.tsx:805-960`).
+- FCR is still not a player-facing herd signal: the engine has cohort FCR (`livestock-health.ts:396-398`) and a sold-lot FCR (`animal-care.ts:1380-1409`), but neither the protocol nor the herd card publishes a value or trend, so the prompt's central "FCR is drifting" trigger has no visible signal.
+- Applying advice chooses the herd in the engine: `dairy_cow` first, else `livestock[0]` (`consultation.ts:895-898`). The player is not asked which herd gets the ration.
+- The apply action is not a visible product: it is a value typed into `action` plus a `consultationId` under More arguments (`registry/consultation.ts:279-292`; `action-dialog.tsx:672-680`).
+- The brief is silently truncated to 500 characters when stored (`consultation.ts:511`), and no 4000-character maximum is enforced, so a detailed ration history loses detail the reply never mentions.
+- No before/after ration table exists, so feed cost, protein/energy and copper cannot be compared before Apply (`animals-desk.tsx:567-666`).
+- A conflict reply cannot be consumed until a second opinion clears it (`consultation.ts:877-890`), yet the second opinion defaults to the free extension bulletin (`:1103,1144-1165`) and the card does not explain the hold.
+- The copper failure returns the band, a note and an enabling tool but no suggested fix amount (`consultation.ts:940-952`), and the feed-shortage failure names no product or Shop link (`:912-927,992-999`).
+- No nutritionist/phase-feed panel exists: the herd page shows a phase for poultry batches and ration switches but never compares it with the ration (`herd-plan.ts:1488-1526,1732-1804`).
+- The budget counters are dropped by the reply card (`consultation.ts:1398-1405,1441-1445` versus `info-desk.tsx:153-173`).
 - The advice receipt is absent: nothing states the fee changed no feed or herd state.
+- (new) The reply card now shows second-opinion state and the stale day (`info-desk.tsx:323-338`), but a held advice still reads as ordinary advice until the apply is rejected.
 
 ## Proposed UX
 
@@ -64,13 +65,13 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 ## Data and server needs
 
-- A nutrition desk projection with `nutritionistConsultStanding` (`consultation.ts:1672-1684`), the copper curve, feed lots, phase and FCR history.
-- Make `applyNutritionistAdvice` take a `herdId` argument, or derive it from the opening context, instead of choosing the first dairy cow (`consultation.ts:903-905`).
-- Extend `ConsultationAlert` with `bias`, `accuracy`, `adviceOnly`, `conflictHeld` and `adviceApplied` (`consultation.ts:1394-1434`).
-- Publish an FCR history per herd from production records; today the ratio is only on a sold lot (`animal-care.ts:1361-1390`).
-- Expose a ration preview function that computes cost, protein/energy and copper without consuming a lot, reusing `assessCopperRisk` (`consultation.ts:942-947`).
-- Return structured shortage data (product, kg needed, kg on hand) so the UI can link to the Shop (`consultation.ts:920-927`).
-- Allow a paid second opinion with its own brief and fee, reconciled with `secondId` (`consultation.ts:1117-1155`).
+- A nutrition desk projection with `nutritionistConsultStanding` (`consultation.ts:1657-1668`), the copper curve, feed lots, phase and FCR history.
+- Make `applyNutritionistAdvice` take a `herdId` argument, or derive it from the opening context, instead of choosing the first dairy cow (`consultation.ts:895-898`).
+- Extend `ConsultationAlert` with `bias`, `accuracy`, `adviceOnly`, `conflictHeld` and `adviceApplied` (`consultation.ts:1380-1419`).
+- Publish an FCR history per herd from production records; today the engine ratio is not projected (`livestock-health.ts:396-398`) and the sold-lot value is elsewhere (`animal-care.ts:1380-1409`).
+- Expose a ration preview function that computes cost, protein/energy and copper without consuming a lot, reusing `assessCopperRisk` (`consultation.ts:934-954`).
+- Return structured shortage data (product, kg needed, kg on hand) so the UI can link to the Shop (`consultation.ts:912-927`).
+- Allow a paid second opinion with its own brief and fee, reconciled with `secondId` (`consultation.ts:1105-1143`).
 
 ## Accessibility
 
@@ -92,10 +93,10 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 ## Usability risks
 
-- **Accepting a product-pushing suggestion without scrutiny** - prevention: conflict ribbon on the reply and a cleared-second-opinion requirement before apply (`consultation.ts:885-898`); recovery: the second-opinion brief pre-fills.
+- **Accepting a product-pushing suggestion without scrutiny** - prevention: conflict ribbon on the reply and a cleared-second-opinion requirement before apply (`consultation.ts:877-890`); recovery: the second-opinion brief pre-fills.
 - **Applying a copper-unsafe ration** - prevention: a hard red block with the limit and the excess; recovery: the block suggests lowering the supplement and links to the mineral row.
 - **Assuming the $120 fee improved production** - prevention: an advice-only banner; recovery: the herd card shows a response only after a ration is applied.
-- **Applying the ration to the wrong herd** - prevention: the preview names the herd and asks; recovery: the herd picker can change it before Apply (`consultation.ts:903-905`).
+- **Applying the ration to the wrong herd** - prevention: the preview names the herd and asks; recovery: the herd picker can change it before Apply (`consultation.ts:895-898`).
 - **Running out of feed after applying** - prevention: the preview checks feed inventory; recovery: the shortage message links to the Shop and the ration can be reduced.
 - **A missing FCR or copper value shown as safe/zero** - prevention: an unmeasured value reads "not available" and the band says "cannot assess", never Safe; recovery: the preview can run the copper check before Apply.
 
@@ -131,6 +132,7 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 - [ ] Cancellation shows standing and fee consequences first.
 - [ ] The consult and the ration application each end in an in-dialog receipt, and the fee alone changes no herd or feed state.
 - [ ] Ration amounts are bounded by feed stock and unit-labelled in kg, and the copper level is computed and shown before Apply.
+- [ ] An unsafe copper plan is blocked with the limit and excess, even when the reply recommends it.
 - [ ] An unavailable FCR or copper value reads "not available", never 0 or Safe.
 - [ ] The herd receiving the ration is chosen by the player, not by the engine.
 - [ ] At 360 px there is no overflow, targets meet 44 px, the flow is keyboard-complete with Escape and focus return, axe is clean for serious/critical, and a test names the copper gate.

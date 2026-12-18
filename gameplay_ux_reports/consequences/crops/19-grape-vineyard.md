@@ -4,38 +4,31 @@
 
 ## Verdict
 
-Partially supported - the Perennials desk draws block cards, the wrap-aware prune and thin season windows, bearing state, load against the engine target, chill shortfall, fruit lots and care shortcuts, but the training system is chosen blind in a free-text field, never shown on the block card, and its promised yield factor is never repeated at the lot, so the one decision the prompt is built around is invisible from planting to sale.
+Partially supported - the Perennials desk draws block cards, the wrap-aware prune and thin windows, bearing state, load against the engine target, chill when a row carries it, fruit lots and care shortcuts, but the training system is still chosen blind in a free-text field, never shown on the block card, and its promised yield factor is never repeated at the lot, so the one decision the prompt is built around is invisible from planting to sale.
 
-<!-- test-run-evidence:start -->
-## Test run evidence
+## Since the last report
 
-> 2026-12-16 · `ux_playwright/specs/consequences/crops/19-grape-vineyard.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 177 s · seed per test, Guided Farm, slot 1
+> Static reading only this pass: no tests, build or type-check were run (compute constraint), so each classification cites the current tree rather than a fresh run.
 
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The three-year bearing wait and run horizon are stated before establishment | gap holds | gap: the establish step carries no three-year bearing wait and no run-horizon note; the only horizon sentence is the disabled Harvest title after a block exists, while the engine discloses bearsWithinHorizon: false for a 365-day run [assertion: Error: expect(locator).toBeVisible() failed] |
-| Both training systems show their yield and cost factors before commitment | gap holds | gap: training systems are a blind text field with no curated options, so pergola (1.15x yield / 1.18x cost) versus spur-pruned (0.96x / 0.92x) is invisible at the moment it is paid for [assertion: Error: expect(locator).toBeVisible() failed] |
-| The wrap-around prune window is reachable and readable | gap holds | gap: the window is a non-focusable role="img" strip with a static caption (work-window-strip.tsx), so the wrap-around prune window cannot be stepped from the keyboard; the engine publishes the 345-60 window and a severity step after 30 late days [assertion: Error: expect(locator).toHaveAttribute(expected) failed] |
-| A refused or liened lot cannot be sold, and disposal posts once | UNEXPECTED FAIL | Error: POST /sessions/e6f506a5-be70-484d-a50b-ee5357781fdf/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_e82ea0d2-8e4d-40cf-b7e2-3ea423930720","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte… (artifact: ux_playwright/.campaign/artifacts/chunk-007/consequences-crops-19-grap-da400-ld-and-disposal-posts-once-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-007/consequences-crops-19-grap-da400-ld-and-disposal-posts-once-/error-context.md) |
-| Care stamps, yield slots and structure value survive the year boundary | gap holds | gap: the four yield slots are not projected and no structure panel shows condition or resale, so nothing carries care stamps or structure value across the year boundary on the desk - gate 5 confirms state persists [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON or id appears on a player surface; `get_perennial_profiles` and… | verified | passed end to end |
-| Establish shows both training systems as named options with yield and cost before… | gap holds | gap: the establish form renders training as free text with no pergola / spur-pruned cards, no yield and cost factors, and no bounded defaulted acre field [assertion: Error: expect(locator).toBeVisible() failed] |
-| Prune and Thin are bounded to their wrap-aware windows and show the expected load… | gap holds | gap: GR-01 - the thin dialog offers a free numeric cropLoadPct with no 70% target, no bounds and no load preview, and prune/thin days are raw numbers with no window state; an in-window thin at target earns no factor gain [assertion: Error: expect(locator).toBeVisible() failed] |
-| Each care action ends in an in-dialog receipt with the posted stamp and value change; a… | gap holds | gap: the receipt stage renders a code and money lines only - no posted prune/thin stamp and no structure value change - and a disabled care action states its reason only in a title attribute [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px there is no horizontal overflow and axe is clean of serious or critical… | verified | passed end to end |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `A refused or liened lot cannot be sold, and disposal posts once` fails before its gap marker: Error: POST /sessions/e6f506a5-be70-484d-a50b-ee5357781fdf/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_e82ea0d2-8e4d-40cf-b7e2-3ea423930720","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte….
-
-
-
-### Notes
-
-- `sell_perennial_fruit` is called with `lotId`, which the tool rejects as an unknown argument (`TURN_INVALID`), so the refused/liened-lot test never reaches its assertions.
-<!-- test-run-evidence:end -->
+- **Partly fixed - vineyard card: training badge, bearing, load vs 70%, chill vs 700.** Bearing, age and the crop-load text with the engine target render (`perennial-plan.ts:207-215,260-297`, `perennial-desk.tsx:594-614`), and the server now projects `cropLoadPct`, `targetCropLoadPct`, prune/thin stamps and the horizon (`observe-alerts.ts:3908-3927`). There is still no training badge and no chill: the grape profile's 700 chill hours (`perennial-blocks.ts:132`) are never in the field row.
+- **Remains - trellis comparison at establishment.** `establish_perennial_block` declares `trainingSystem` as a plain string (`src/farmbench/tools/registry/perennial-blocks.ts:148-199`) and `get_perennial_profiles` lists each system's yield and cost factor (`596-601`), but `action-fields.ts` has no option entry, so pergola versus spur-pruned is a text box at the moment it is paid for.
+- **Remains - wrap season dial for prune 345-60 and thin 110-170.** `WorkWindowStrip` draws the bands and today marker (`work-window-strip.tsx:43-70`) from `windowAlerts` (`perennial-plan.ts:460-514`, `perennial-desk.tsx:451-492`), but it is a non-focusable `role="img"` with a static caption, so the wrap cannot be stepped by keyboard.
+- **Remains - four yield slots with advisory entries excluded.** `yieldHistory` is engine state (`perennial-blocks.ts:451,1497-1505`) not published to the desk; the records walker drops id-less entries (`records.ts:245-306`) and the Vintage timeline reads unrelated year records (`perennial-plan.ts:402-428`).
+- **Remains - structure ledger: condition, resale basis, removal release.** No panel exists (`perennial-desk.tsx:530-640` has no structure or Remove section); salvage is only inside `get_perennial_status` (`src/farmbench/tools/registry/perennial-blocks.ts:638-641`).
+- **Remains - training yield factor repeated on the lot.** Harvest returns `trainingSystemYieldFactor` (`perennial-blocks.ts:1105`), but the lot card shows grade, pounds and value only (`perennial-desk.tsx:494-528`), so a promised factor that did not apply has no answer surface.
+- **Remains - fruit lot with lien and Sell.** The lot card has no lien chip and no Sell button (`perennial-desk.tsx:494-528`); the lien only surfaces as an engine refusal (`perennial-blocks.ts:1182-1185`).
+- **Remains - prune / thin / harvest / remove actions.** Prune, thin and harvest buttons exist (`perennial-desk.tsx:624-634`); Remove is absent; the Harvest button resolves to the first `/harvest/` action (`551-553`), which can be the annual `harvest_field`.
+- **Remains - owner hours before the action.** `PERENNIAL_OWNER_HOURS` is published (`src/farmbench/tools/registry/perennial-blocks.ts:31-33`) and the People desk shows the budget (`people-desk.tsx:735-736`), but no care button shows hours left.
+- **Remains - overdue severity after 30 late days.** The engine steps severity (`perennial-blocks.ts:1695`) and carries the window and next open day (`1691-1700`); the desk badge shows only days to close or days late (`perennial-desk.tsx:461-478`).
+- **Remains - care receipt with stamp and load change.** Prune/thin return only `{ fieldId, costCents }` (`perennial-blocks.ts:643`), so the generic receipt (`action-dialog.tsx:1043-1133`, `settlement-preview.ts:37-50`) cannot show the posted stamp or the load change.
+- **Remains - refusal / lien gate named.** The engine code exists (`perennial-blocks.ts:1182-1185`) with plain-language text (`language.ts:132-134`), but no lot surface names it before the call.
+- **Remains - GR-01 thin dialog.** `cropLoadPct` is a plain required number in the schema (`src/farmbench/tools/registry/perennial-blocks.ts:311,328-329`) with no 70% target, no bounds and no load preview; the engine validates 0-100 later (`579-581`). The target is only a plan line when the block row carries it (`perennial-plan.ts:260-297`).
+- **Remains - chill hours toward 700 never render.** `perennial-plan.ts:217-258` can read chill fields, but the projection omits them (`observe-alerts.ts:3908-3927`).
+- **Remains - frost and disease pressure are projected but not displayed.** `perennialBlockView` computes `standHealthPct` and `diseasePressurePct` (`perennial-blocks.ts:1535-1536,1573-1577`); the field projection forwards neither and no `_astro` file reads the names.
+- **Remains - the sell lot argument mismatch.** The handler accepts `lotId` or `lot_id` (`perennial-blocks.ts:433`), but the published schema declares only `lot_id` under `additionalProperties: false` (`docs/reference/tools/field-work-19.json:105-168`) - the same `Unknown argument lotId` failure as the last run.
+- **Partly fixed - the horizon note.** `horizonYears`/`bearsWithinHorizon` are now projected (`observe-alerts.ts:3913-3914`) and a payback alert is merged into views (`observe-views.ts:5049-5050`), but the establish step shows none of it and only the disabled Harvest title carries a sentence (`perennial-desk.tsx:627-633`).
+- **Newly found - the harvest action takes no crew.** The prompt asks for a crew picker, but `harvest_perennial_block`'s schema declares only `fieldId`, `field_id` and `dry_run` (`src/farmbench/tools/registry/perennial-blocks.ts:367-389`); owner hours are charged internally instead.
+- **Newly found - the training system is absent from the block view, and the lot card prints raw identity.** `perennialBlockView`'s return type lists crop, age, bearing, load, health, stamps, horizon and next tool (`perennial-blocks.ts:1528-1545`) but not `trainingSystem`, so even a future badge has no field to read; the `FRUIT-…` id and raw `productId` stay on the lot card (`perennial-desk.tsx:502,508`) although the prompt keeps lot ids in a title or drawer.
 
 ## What the prompt asks for
 
@@ -58,38 +51,39 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Vineyard card: training badge, bearing, load vs 70%, chill vs 700 | partial | partial | no | `blockPlan` `perennial-plan.ts:182-398`; projection `observe-alerts.ts:3912-3938` has no training system, no chill |
-| Trellis comparison at establishment | no | partial | no | `get_perennial_profiles` `perennial-blocks.ts:554-611` lists each training system's factors; the establish form has a free-text field |
-| Wrap season dial for prune 345-60 and thin 110-170 | yes | partial | no | `windowAlerts` `perennial-plan.ts:458-511`; `WorkWindowStrip` `perennial-desk.tsx:482-489` |
-| Four yield slots with advisory entries excluded | no | partial | no | `yieldHistory` is engine state (`perennial-blocks.ts:665-700`) but not projected; the "Vintage timeline" reads unrelated records `perennial-plan.ts:400-426` |
-| Structure ledger: condition, resale basis, removal release | no | partial | no | No panel; `get_perennial_status` computes salvage `perennial-blocks.ts:636-660` |
-| Training yield factor repeated on the lot | no | partial | no | Harvest result carries `trainingSystemYieldFactor` `perennial-blocks.ts:1050-1060`; the lot card shows none `perennial-desk.tsx:496-530` |
-| Fruit lot with lien and Sell | partial | partial | no | Grade/pounds/value only `perennial-desk.tsx:496-530`; lien in Finance `finance-desk.tsx:1740-1800` |
-| Prune / thin / harvest / remove actions | partial | yes | partial | Buttons `perennial-desk.tsx:552-586,630-640`; removal only in the tool index; tools `perennial-blocks.ts:136-424` |
-| Owner hours before the action | partial | partial | no | `people-desk.tsx:705-790`; not beside the block buttons |
-| Overdue severity after 30 late days | partial | no | no | Engine severity `perennial-blocks.ts:1694-1698`; the desk badge has no severity step `perennial-desk.tsx:463-473` |
-| Care receipt with stamp and load change | partial | partial | partial | `ReceiptStage` code and money lines `action-dialog.tsx:883-975` |
-| Refusal / lien gate named | no | partial | partial | `SALE_REQUIRES_LIEN_RELEASE` `perennial-blocks.ts:1180-1195`; explained in `language.ts` |
+| Vineyard card: training badge, bearing, load vs 70%, chill vs 700 | partial | partial | no | `blockPlan` `perennial-plan.ts:184-400`; projection `observe-alerts.ts:3908-3927` has no training system and no chill |
+| Trellis comparison at establishment | no | partial | no | `get_perennial_profiles` `src/farmbench/tools/registry/perennial-blocks.ts:555-607`; establish schema `142-237`; no frontend option |
+| Wrap season dial for prune 345-60 and thin 110-170 | yes | partial | no | `windowAlerts` `perennial-plan.ts:460-514`; `WorkWindowStrip` `perennial-desk.tsx:480-487` |
+| Four yield slots with advisory entries excluded | no | partial | no | `yieldHistory` `perennial-blocks.ts:451,1497-1505`; not projected; vintage table `perennial-plan.ts:402-428` |
+| Structure ledger: condition, resale basis, removal release | no | partial | no | `get_perennial_status` `src/farmbench/tools/registry/perennial-blocks.ts:638-641`; remove `508-550` |
+| Training yield factor repeated on the lot | no | partial | no | Harvest data `perennial-blocks.ts:1105`; lot card `perennial-desk.tsx:494-528` |
+| Fruit lot with lien and Sell | partial | partial | no | Lots `perennial-desk.tsx:494-528`; lien `perennial-blocks.ts:1182-1185` |
+| Prune / thin / harvest / remove actions | partial | yes | partial | Buttons `perennial-desk.tsx:624-634`; tools `src/farmbench/tools/registry/perennial-blocks.ts:242-420,508-550` |
+| Owner hours before the action | partial | partial | no | `PERENNIAL_OWNER_HOURS` `src/farmbench/tools/registry/perennial-blocks.ts:31-33`; `people-desk.tsx:735-736` |
+| Overdue severity after 30 late days | partial | no | no | Engine `perennial-blocks.ts:1695`; badge `perennial-desk.tsx:461-478` |
+| Care receipt with stamp and load change | partial | partial | partial | `perennial-blocks.ts:643`; `action-dialog.tsx:1043-1133` |
+| Refusal / lien gate named | no | partial | partial | Engine `perennial-blocks.ts:1182-1185`; `language.ts:132-134` |
 
 ## Gaps
 
-- The training choice is blind. `establish_perennial_block` requires `trainingSystem` (`perennial-blocks.ts:141-235`), the factors are published (`perennial-blocks.ts:243-254`), yet the form renders a plain text input because `action-fields.ts` has no entry for it. A typo is a `UNKNOWN_PRODUCT` refusal, and the pergola premium is never seen at the moment it is paid for.
-- The chosen system is never shown again on the block card: `perennialBlockView` (`perennial-blocks.ts:1528-1606`) omits it, so the vineyard card cannot carry the badge the prompt asks for. Only Manual's `get_perennial_status` repeats it in a raw record.
-- The promised factor is never reconciled with the paid one. Harvest returns `trainingSystemYieldFactor` (`perennial-blocks.ts:1050-1060`), but the fruit lot card (`perennial-desk.tsx:496-530`) shows grade, pounds and value only, so "the pergola factor was promised; check it applied" has no answer surface.
-- The four-slot yield history is not projected (`observe-alerts.ts:3912-3938`), and the records walker does not turn history entries into records (`records.ts:246-306`), so the desk's vintage table is empty for a block and the mild 0.07 biennial dip is unexplained.
+- The training choice is blind. `establish_perennial_block` requires `trainingSystem` (`src/farmbench/tools/registry/perennial-blocks.ts:148-199`), the factors are published (`596-601`), yet the form renders a plain text input because `action-fields.ts` has no entry for it. A typo is an `UNKNOWN_PRODUCT` refusal, and the pergola premium is never seen at the moment it is paid for.
+- The chosen system has no labelled badge: `blockPlan` never renders it and the field projection omits it from `perennialBlockView`'s return (`perennial-blocks.ts:1524-1602`), so the vineyard card cannot carry the badge the prompt asks for. Only Manual's `get_perennial_status` repeats it in a raw record (`src/farmbench/tools/registry/perennial-blocks.ts:618-677`).
+- The promised factor is never reconciled with the paid one. Harvest returns `trainingSystemYieldFactor` (`perennial-blocks.ts:1105`), but the fruit lot card shows grade, pounds and value only, so "the pergola factor was promised; check it applied" has no answer surface.
+- The four-slot yield history is not projected, and the records walker does not turn history entries into records, so the desk's vintage table is empty for a block and the mild 0.07 biennial dip is unexplained.
 - The structure ledger is missing: condition, resale basis and what removal releases exist only inside the `get_perennial_status` receipt.
-- The block hub's Harvest button resolves to the first `/harvest/` action, the annual `harvest_field`, not `harvest_perennial_block` (`perennial-desk.tsx:552-560`).
+- The block hub's Harvest button resolves to the first `/harvest/` action, not `harvest_perennial_block` (`perennial-desk.tsx:551-553`).
 - No Remove button on the card; removal, repair and the resale release hide in the tool index.
 - Crop load is a text line, not a meter, and the thin dialog offers a free numeric `cropLoadPct` with no 70% target, no bounds and no load preview.
 - Chill hours toward 700 never render because the field projection carries no chill field.
-- Frost injury and disease pressure (`standHealthPct`, `diseasePressurePct`) are projected but never displayed.
+- Frost injury and disease pressure are projected by `perennialBlockView` but never displayed.
 - Prune and Thin dialogs show no window state, owner hours left or expected factor change; the day is a raw number.
+- The sell tool's camelCase lot argument is rejected by its own published schema.
 
 ## Proposed UX
 
-- **Entry:** Perennials desk -> Vineyard card -> block sheet. The card header carries the training badge (`Pergola` or `Spur-pruned`) with its factors on hover, `load 78% of 70%`, `prune due`, `thin in 9 d`, and the first bearing year.
+- **Entry:** Perennials desk -> Vineyard card -> block sheet. The card header carries the training badge (`Pergola` or `Spur-pruned`) with its factors, `load 78% of 70%`, `prune due`, `thin in 9 d`, and the first bearing year.
 - **Establish flow (two steps):** step 1 shows two full-width cards - `Pergola · yield 1.15x · cost 1.18x` and `Spur-pruned · yield 0.96x · cost 0.92x` - each with the resulting per-acre establishment cost for the field's acres; step 2 is the bounded acre field defaulted from the field, with the horizon note above the confirm ("grapes crop from year three; the scored year may end first").
-- **Season dial:** one wrap-aware dial for prune 345-60 and thin 110-170, a today marker, days left or late, and a late band that turns amber after 30 days.
+- **Season dial:** one wrap-aware dial for prune 345-60 and thin 110-170, a today marker, days left or late, and a late band that turns amber after 30 days, operable by keyboard.
 - **Yield slots:** four rows with year, score and status; advisory entries greyed and labelled "advisory - not in the biennial mean"; an empty slot reads "no crop yet - juvenile", never zero.
 - **Thin sheet:** the day bounded to the window, a target slider around 70% with the resulting load previewed and the grade effect named, owner hours `2 h - 4 h left today`, cost per acre.
 - **Fruit lot card:** grade, pounds, value, the applied factor line "training 1.15x was applied", lien chip with holder, Sell and Dispose.
@@ -99,17 +93,17 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 ## Data and server needs
 
-- Project `trainingSystem`, `yieldHistory` (bounded to four), `chillHours`, structure resale and stand health into the field block view (`perennial-blocks.ts:1528-1606` already computes most; `observe-alerts.ts:3912-3938` publishes a subset).
-- Add a `trainingSystem` select sourced from `TRAINING_SYSTEMS` in `action-fields.ts`, and a `cropLoadPct` field with min/max and the block's target as its default.
+- Project `trainingSystem`, `yieldHistory` (bounded to four), `chillHours`, structure resale and stand health into the field block view (`perennialBlockView` `perennial-blocks.ts:1524-1602` already computes most; `observe-alerts.ts:3908-3927` publishes a subset).
+- Add a `trainingSystem` select sourced from `TRAINING_SYSTEM_FACTORS` in `action-fields.ts`, and a `cropLoadPct` field with min/max and the block's target as its default.
 - Carry the harvest's `trainingSystemYieldFactor` into the fruit lot record so the drawer can repeat it beside the grade.
-- Expose `PERENNIAL_OWNER_HOURS` (`perennial-blocks.ts:40-42`) and the remaining owner-hour budget beside each care action.
-- Project the lot lien state so the drawer can name the holder before the tool refusal.
+- Expose `PERENNIAL_OWNER_HOURS` (`src/farmbench/tools/registry/perennial-blocks.ts:31-33`) and the remaining owner-hour budget beside each care action.
+- Project the lot lien state so the drawer can name the holder before the tool refusal, and align the sell schema with the handler's `lotId` alias.
 - Keep training factors, owner-hour capacity and care windows engine truth; the UI never recomputes them.
 
 ## Accessibility
 
 - Keyboard path: field list -> vineyard card -> care action -> confirm; Escape closes each dialog and focus returns to the card.
-- The wrap window is read as "day 345 through day 60" and drawn as one dial.
+- The wrap window is read as "day 345 through day 60" and drawn as one dial that is keyboard-operable.
 - Load, chill hours, pounds and dollars are tabular with units.
 - Overdue and juvenile states are icon plus words.
 - Reduced motion: the structure-value trace jumps to its final figure; no flashing on frost.
@@ -166,7 +160,8 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] Establish shows both training systems as named options with yield and cost before commitment; acres are bounded and defaulted.
 - [ ] Prune and Thin are bounded to their wrap-aware windows and show the expected load effect beside the choice.
 - [ ] Each care action ends in an in-dialog receipt with the posted stamp and value change; a disabled action states its reason in text.
-- [ ] At 360 px there is no horizontal overflow and axe is clean with the establish dialog open.
+- [ ] The training factor applied at harvest is readable on the lot.
+- [ ] At 360 px there is no horizontal overflow and axe is clean of serious or critical violations with the establish dialog open.
 
 ## Core dependencies (out of scope)
 

@@ -2,6 +2,11 @@
 
 import { match } from 'ts-pattern';
 import type { UnknownRecord } from 'type-fest';
+import waterCatalogData from '../catalog/data/water/water.json' with {
+  type: 'json',
+};
+import { waterSourceDroughtAvailability } from '../catalog/water.ts';
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
@@ -89,7 +94,7 @@ export const LITRES_PER_ML = 1_000_000;
 /** Provisional implied right for the legacy farmstead well (25 ML/year). */
 export const DEFAULT_ANNUAL_LIMIT_ML = 25;
 
-/** Provisional implied irrigation-well flow (litres per minute). */
+/** Provisional ceiling for a legacy irrigation-well flow (litres per minute). */
 export const DEFAULT_WELL_FLOW_LPM = 3_000;
 
 /** Provisional pumping energy per megalitre at perfect efficiency. */
@@ -106,6 +111,64 @@ const MAX_IRRIGATION_EVENTS = 400;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+type CatalogWaterSource = Parameters<typeof waterSourceDroughtAvailability>[0];
+
+function catalogWaterSourceForType(
+  sourceType: WaterAllocationState['sourceType'],
+): CatalogWaterSource | undefined {
+  return waterCatalogData.sources.find(
+    (source) => source.source_type === sourceType,
+  ) as CatalogWaterSource | undefined;
+}
+
+/** Allocated megalitres of a held right, honouring the foundation allocation seam. */
+function allocatedMlForRight(right: WaterAllocationState): number {
+  return Math.max(0, right.allocationMl ?? right.annualLimitMl);
+}
+
+/** Curtailment share 0..1 persisted on the right. */
+function curtailmentShareForRight(right: WaterAllocationState): number {
+  return clamp((right.curtailmentPct ?? 0) / 100, 0, 1);
+}
+
+/** Remaining volume of a held right after curtailment and use. */
+function remainingMlForRight(right: WaterAllocationState): number {
+  return Math.max(
+    0,
+    allocatedMlForRight(right) * (1 - curtailmentShareForRight(right)) -
+      right.usedMl,
+  );
+}
+
+/**
+ * Drought availability for one source type, delegated to the catalog's single
+ * curve: wells keep pumping at a 25% cut, reclaimed water at 10%, and surface
+ * rights fall to zero at their reliability cutoff.
+ */
+function droughtAvailabilityForSource(
+  sourceType: WaterAllocationState['sourceType'],
+  droughtSeverity: number,
+): number {
+  const severity = clamp(droughtSeverity, 0, 1);
+  const source = catalogWaterSourceForType(sourceType);
+  return source === undefined
+    ? 1 - severity * 0.25
+    : waterSourceDroughtAvailability(source, severity);
+}
+
+/**
+ * Implied flow of the lazily created legacy well: the held right's deliverable
+ * volume spread evenly across the crop year, never above the published default.
+ */
+function defaultWellCapacityLpm(right: WaterAllocationState): number {
+  const deliverableMl =
+    allocatedMlForRight(right) * (1 - curtailmentShareForRight(right));
+  const continuousLpm =
+    (deliverableMl * LITRES_PER_ML) / (DAYS_PER_CROP_YEAR * 1_440);
+  if (!(continuousLpm > 0)) return DEFAULT_WELL_FLOW_LPM;
+  return Math.min(DEFAULT_WELL_FLOW_LPM, continuousLpm);
 }
 
 /** Permit id. */
@@ -165,11 +228,14 @@ function defaultRight(
 }
 
 /** Default well. */
-function defaultWell(field: FieldState, rightId: string): WellCapacityState {
+function defaultWell(
+  field: FieldState,
+  right: WaterAllocationState,
+): WellCapacityState {
   return {
     id: wellId(field.id),
-    waterRightId: rightId,
-    capacityLpm: DEFAULT_WELL_FLOW_LPM,
+    waterRightId: right.id,
+    capacityLpm: defaultWellCapacityLpm(right),
     pumpEfficiency: DEFAULT_PUMP_EFFICIENCY,
     energyKwhPerMl: DEFAULT_ENERGY_KWH_PER_ML,
     condition: 100,
@@ -219,7 +285,7 @@ export function ensureFieldWater(
   const wellIndex = wells.findIndex((well) => well.id === wellId(field.id));
   let well = wellIndex >= 0 ? wells[wellIndex] : undefined;
   if (well === undefined) {
-    well = defaultWell(field, right.id);
+    well = defaultWell(field, right);
     wells.push(well);
   }
   next = { ...next, rights, wells };
@@ -253,12 +319,15 @@ export function acquireWaterRight(
     yearIndex,
     day,
   );
+  const priorRight = (base.rights ?? []).find(
+    (candidate) => candidate.id === permitId(field.id),
+  );
   const right: WaterAllocationState = {
     id: permitId(field.id),
     sourceType: source.sourceType,
     acres: field.acres,
     annualLimitMl: source.annualLimitMl,
-    usedMl: 0,
+    usedMl: Math.min(priorRight?.usedMl ?? 0, source.annualLimitMl),
     priorityYear: yearIndex,
     expiresYearIndex: yearIndex + Math.max(1, years),
   };
@@ -298,14 +367,17 @@ export function wellCapacityMm(
   well: WellCapacityState,
   acres: number,
   droughtSeverity = 0,
+  sourceType: WaterAllocationState['sourceType'] = 'well',
 ): number {
   if (!Number.isFinite(well.capacityLpm) || well.capacityLpm <= 0) {
     throw new RangeError('well capacity must be finite and positive');
   }
   if (!Number.isFinite(acres) || acres <= 0) return 0;
   const condition = clamp(well.condition ?? 100, 0, 100) / 100;
-  const severity = clamp(droughtSeverity, 0, 1);
-  const availability = 1 - severity * 0.25;
+  const availability = droughtAvailabilityForSource(
+    sourceType,
+    droughtSeverity,
+  );
   const litresPerDay =
     Math.max(0, well.capacityLpm) * 1_440 * condition * availability;
   return litresPerDay / (acres * LITRES_PER_ACRE_MM);
@@ -735,7 +807,7 @@ export function checkIrrigationFeasibility(
     };
   }
   const remainingRightMm =
-    (Math.max(0, right.annualLimitMl - right.usedMl) * LITRES_PER_ML) /
+    (remainingMlForRight(right) * LITRES_PER_ML) /
     (input.acres * LITRES_PER_ACRE_MM);
   if (input.mm > remainingRightMm + 1e-9) {
     return {
@@ -750,7 +822,12 @@ export function checkIrrigationFeasibility(
     };
   }
   const capacityMm =
-    wellCapacityMm(well, input.acres, clamp(input.droughtSeverity ?? 0, 0, 1)) -
+    wellCapacityMm(
+      well,
+      input.acres,
+      clamp(input.droughtSeverity ?? 0, 0, 1),
+      right.sourceType,
+    ) -
     pumpedTodayLitres(water, input.field.id, input.yearIndex, input.day) /
       (input.acres * LITRES_PER_ACRE_MM);
   if (input.mm > capacityMm + 1e-9) {
@@ -1717,11 +1794,16 @@ export function applyIrrigateCompletion(
     );
   }
   const { right, well } = resolved;
-  const remainingRightMl = Math.max(0, right.annualLimitMl - right.usedMl);
+  const remainingRightMl = remainingMlForRight(right);
   const remainingRightMm =
     (remainingRightMl * LITRES_PER_ML) / (order.acres * LITRES_PER_ACRE_MM);
   const remainingCapacityMm =
-    wellCapacityMm(well, order.acres, droughtSeverityForState(state)) -
+    wellCapacityMm(
+      well,
+      order.acres,
+      droughtSeverityForState(state),
+      right.sourceType,
+    ) -
     pumpedTodayLitres(
       resolved.water,
       field.id,
@@ -2123,22 +2205,30 @@ export function fieldWaterBudgetView(
     (total, well) => total + Math.max(0, well.capacityLpm),
     0,
   );
+  const droughtAvailability = droughtAvailabilityForSource(
+    rights[0]?.sourceType ?? 'well',
+    droughtSeverity,
+  );
   const droughtAdjustedWellCapacityLpm =
     Math.round(
       wells.reduce(
         (total, well) =>
           total +
           Math.max(0, well.capacityLpm) *
-            (clamp(well.condition ?? 100, 0, 100) / 100) *
-            (1 - droughtSeverity * 0.25),
+            (clamp(well.condition ?? 100, 0, 100) / 100),
         0,
-      ) * 100,
+      ) *
+        droughtAvailability *
+        100,
     ) / 100;
   return {
     fieldId: field.id,
     rightsMl,
     usedMl,
-    remainingMl: Math.max(0, rightsMl - usedMl),
+    remainingMl: rights.reduce(
+      (total, right) => total + remainingMlForRight(right),
+      0,
+    ),
     wellCapacityLpm,
     droughtAdjustedWellCapacityLpm,
     droughtSeverity: Math.round(droughtSeverity * 100) / 100,

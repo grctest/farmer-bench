@@ -225,6 +225,48 @@ export function NotPublished({
   );
 }
 
+/**
+ * Renders a number only when the engine published it. An absent (or
+ * non-finite) value becomes an explicit not-published state, while a published
+ * zero still renders as zero - the two are never conflated.
+ */
+export function PublishedValue({
+  value,
+  unit,
+  format,
+  field,
+  reason,
+}: {
+  value: number | undefined;
+  /** Unit appended after the number, e.g. `ML` or `h`. */
+  unit?: string;
+  /** Overrides plain number formatting; receives the published value. */
+  format?: (value: number) => string;
+  /** Names the value when it is absent, so the gap is traceable. */
+  field?: string;
+  /** Why the value is absent, or where the engine publishes it instead. */
+  reason?: string;
+}) {
+  if (value === undefined || !Number.isFinite(value)) {
+    if (field === undefined && reason === undefined) {
+      return <span className="text-muted-foreground">Not published</span>;
+    }
+    return (
+      <NotPublished
+        field={field ?? 'Value'}
+        reason={reason ?? 'The engine did not publish it for this view.'}
+      />
+    );
+  }
+  const text = format === undefined ? String(value) : format(value);
+  return (
+    <span className="tabular-nums">
+      {text}
+      {unit === undefined ? '' : ` ${unit}`}
+    </span>
+  );
+}
+
 export type MoneyState = 'estimate' | 'settled' | 'range';
 
 export function MoneyValue({
@@ -300,6 +342,241 @@ export function Receipt({
           </div>
         ))}
       </dl>
+      {footer === undefined ? null : (
+        <div className="mt-1 border-t border-dashed pt-1">{footer}</div>
+      )}
+    </div>
+  );
+}
+
+/** How a receipt line was obtained: engine-settled or still an estimate. */
+export type ReceiptBasis = 'settled' | 'estimate';
+
+/** Where a line sits in a settlement: base, adjustment, premium, fee, memo or net. */
+export type ToolReceiptLineKind =
+  | 'base'
+  | 'adjustment'
+  | 'premium'
+  | 'fee'
+  | 'memo'
+  | 'net';
+
+export interface ToolReceiptLine {
+  readonly label: string;
+  readonly value: string;
+  readonly kind?: ToolReceiptLineKind;
+  readonly basis?: ReceiptBasis;
+  /** Unit the value is already expressed in, e.g. `bu` or `mm`. */
+  readonly unit?: string;
+}
+
+/** The engine's fate for one call in a submitted batch. */
+export type CallFate =
+  | 'ok'
+  | 'queued'
+  | 'partial'
+  | 'held'
+  | 'rejected'
+  | 'error';
+
+export interface ToolReceiptCall {
+  readonly name: string;
+  /** Omitted when the surface has no per-call fate (a saved record receipt). */
+  readonly fate?: CallFate;
+  readonly code?: string;
+  readonly message?: string;
+  /** The batch replayed this call from its dedupe cache. */
+  readonly replayed?: boolean;
+  /** A later call failed and the batch rolled this row back. */
+  readonly rolledBack?: boolean;
+  readonly lines?: readonly ToolReceiptLine[];
+}
+
+const FATE_LABEL: Record<CallFate, string> = {
+  ok: 'Done',
+  queued: 'Queued',
+  partial: 'Partial',
+  held: 'Held',
+  rejected: 'Rejected',
+  error: 'Error',
+};
+
+const FATE_CLASS: Record<CallFate, string> = {
+  ok: 'bg-success/15 text-foreground',
+  queued: 'bg-chart-3/15 text-foreground',
+  partial: 'bg-warning/20 text-foreground',
+  held: 'bg-warning/20 text-foreground',
+  rejected: 'bg-destructive/15 text-destructive',
+  error: 'bg-destructive text-white',
+};
+
+const LINE_SECTION: Record<ToolReceiptLineKind, string> = {
+  base: 'Base',
+  adjustment: 'Adjustments',
+  premium: 'Premiums',
+  fee: 'Fees',
+  memo: 'Memo (not cash)',
+  net: 'Net',
+};
+
+/** Section order matching the engine's ticket order: net settles last. */
+const LINE_ORDER: readonly ToolReceiptLineKind[] = [
+  'base',
+  'adjustment',
+  'premium',
+  'memo',
+  'fee',
+  'net',
+];
+
+function ReceiptLines({ lines }: { lines: readonly ToolReceiptLine[] }) {
+  if (lines.length === 0) return null;
+  return (
+    <div className="space-y-1">
+      {LINE_ORDER.map((kind) => {
+        const rows = lines.filter((line) => (line.kind ?? 'base') === kind);
+        if (rows.length === 0) return null;
+        return (
+          <div
+            key={kind}
+            className={kind === 'net' ? 'border-t border-border pt-0.5' : ''}
+          >
+            <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+              {LINE_SECTION[kind]}
+            </p>
+            <ul className="space-y-0.5">
+              {rows.map((row, index) => (
+                <li
+                  key={`${row.label}-${index}`}
+                  className="flex items-baseline justify-between gap-3"
+                >
+                  <span className="flex min-w-0 items-baseline gap-1">
+                    <span className="truncate">{row.label}</span>
+                    {row.basis === undefined ? null : (
+                      <span
+                        className={`rounded px-1 text-[10px] uppercase tracking-wide ${
+                          row.basis === 'estimate'
+                            ? 'bg-warning/20 text-foreground'
+                            : 'bg-success/15 text-foreground'
+                        }`}
+                      >
+                        {row.basis === 'estimate' ? 'estimate' : 'settled'}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-right tabular-nums">
+                    {row.value}
+                    {row.unit === undefined ? '' : ` ${row.unit}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * One engine tool receipt, shared by every surface that reports a call: the
+ * itemised lines grouped base, adjustments, premiums, memos, fees and net,
+ * each line's settled-or-estimate basis and unit, the before -> after cash,
+ * and each call's fate in a batch (done, queued, held, rejected, error, a
+ * cached replay or a rolled-back row). It only renders what the engine
+ * published; an absent side stays "not published" rather than zero.
+ */
+export function ToolReceipt({
+  title = 'Tool receipt',
+  subtitle,
+  calls,
+  cashBeforeCents,
+  cashAfterCents,
+  cashState = 'settled',
+  footer,
+}: {
+  title?: string;
+  subtitle?: string;
+  calls: readonly ToolReceiptCall[];
+  cashBeforeCents?: number;
+  cashAfterCents?: number;
+  cashState?: MoneyState;
+  footer?: ReactNode;
+}) {
+  const cashBefore =
+    cashBeforeCents !== undefined && Number.isFinite(cashBeforeCents)
+      ? cashBeforeCents
+      : undefined;
+  const cashAfter =
+    cashAfterCents !== undefined && Number.isFinite(cashAfterCents)
+      ? cashAfterCents
+      : undefined;
+  const showCash = cashBefore !== undefined || cashAfter !== undefined;
+  return (
+    <div className="rounded-lg border bg-muted/30 p-3 font-mono text-xs">
+      <div className="flex items-baseline justify-between gap-2 border-b border-dashed pb-1">
+        <span className="font-semibold uppercase tracking-wide">{title}</span>
+        {subtitle === undefined ? null : (
+          <span className="text-muted-foreground">{subtitle}</span>
+        )}
+      </div>
+      {showCash ? (
+        <div className="mt-1 flex flex-wrap items-baseline gap-1.5 border-b border-dashed pb-1">
+          <span className="text-muted-foreground">Cash</span>
+          {cashBefore === undefined ? (
+            <span className="text-muted-foreground">before not published</span>
+          ) : (
+            <MoneyValue cents={cashBefore} state={cashState} />
+          )}
+          <span aria-hidden="true">→</span>
+          {cashAfter === undefined ? (
+            <span className="text-muted-foreground">after not published</span>
+          ) : (
+            <MoneyValue cents={cashAfter} state={cashState} />
+          )}
+        </div>
+      ) : null}
+      {calls.length === 0 ? (
+        <p className="mt-1 text-muted-foreground">No calls were recorded.</p>
+      ) : (
+        <ul className="mt-1 space-y-1.5">
+          {calls.map((call, index) => (
+            <li key={`${call.name}-${index}`} className="space-y-0.5">
+              <div className="flex flex-wrap items-baseline gap-1.5">
+                <span className="font-medium">{call.name}</span>
+                {call.fate === undefined ? null : (
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide ${FATE_CLASS[call.fate]}`}
+                  >
+                    {FATE_LABEL[call.fate]}
+                  </span>
+                )}
+                {call.replayed === true ? (
+                  <span className="rounded border px-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+                    cached replay
+                  </span>
+                ) : null}
+                {call.rolledBack === true ? (
+                  <span className="rounded border border-warning/50 px-1 text-[10px] uppercase tracking-wide text-warning">
+                    rolled back
+                  </span>
+                ) : null}
+                {call.code === undefined ? null : (
+                  <span className="text-[10px] text-muted-foreground">
+                    {call.code}
+                  </span>
+                )}
+              </div>
+              {call.message === undefined ? null : (
+                <p className="text-[11px] text-muted-foreground">
+                  {call.message}
+                </p>
+              )}
+              <ReceiptLines lines={call.lines ?? []} />
+            </li>
+          ))}
+        </ul>
+      )}
       {footer === undefined ? null : (
         <div className="mt-1 border-t border-dashed pt-1">{footer}</div>
       )}
@@ -440,6 +717,99 @@ export function DateWindow({
         <p className="mt-1 text-muted-foreground">{hint}</p>
       )}
     </div>
+  );
+}
+
+/** Countdown clocks the dashboard renders; each is a published engine window. */
+export type ClockKind =
+  | 'phi'
+  | 'rei'
+  | 'plant-back'
+  | 'withdrawal'
+  | 'margin-call'
+  | 'insurance-window';
+
+const CLOCK_KIND_LABEL: Record<ClockKind, string> = {
+  phi: 'PHI',
+  rei: 'REI',
+  'plant-back': 'Plant-back',
+  withdrawal: 'Withdrawal',
+  'margin-call': 'Margin call',
+  'insurance-window': 'Insurance window',
+};
+
+function clockUnit(unit: string, count: number): string {
+  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * One countdown clock: PHI, REI, plant-back, withdrawal, margin call or an
+ * insurance window. It reads only engine-published values - `remaining` is
+ * the countdown left, `interval` the clock's full length when the remaining
+ * time is not published - and offers the enabling action beside it. An absent
+ * countdown says Not published; it is never rendered as zero.
+ */
+export function Clock({
+  kind,
+  remaining,
+  unit = 'day',
+  interval,
+  detail,
+  action,
+  label,
+}: {
+  kind: ClockKind;
+  /** Countdown left in `unit`; undefined when the engine did not publish it. */
+  remaining?: number;
+  unit?: 'day' | 'hour' | 'tick';
+  /** Full clock length, shown when only the interval is published. */
+  interval?: number;
+  detail?: string;
+  /** The action that clears or resolves the clock. */
+  action?: { readonly label: string; readonly onOpen: () => void };
+  /** Overrides the kind's badge text, e.g. "Milk hold" for a withdrawal. */
+  label?: string;
+}) {
+  const kindLabel = label ?? CLOCK_KIND_LABEL[kind];
+  const left =
+    remaining !== undefined && Number.isFinite(remaining)
+      ? remaining
+      : undefined;
+  const full =
+    interval !== undefined && Number.isFinite(interval) ? interval : undefined;
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-1.5 text-xs">
+      <span className="rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide">
+        {kindLabel}
+      </span>
+      {left === undefined ? (
+        <span className="text-muted-foreground">
+          {full === undefined
+            ? 'Not published'
+            : `${clockUnit(unit, full)} interval · remaining not published`}
+        </span>
+      ) : left < 0 ? (
+        <span className="tabular-nums text-destructive">
+          {clockUnit(unit, -left)} past
+        </span>
+      ) : left === 0 ? (
+        <span className="tabular-nums">Due now</span>
+      ) : (
+        <span className="tabular-nums">{clockUnit(unit, left)} left</span>
+      )}
+      {detail === undefined ? null : (
+        <span className="text-muted-foreground">{detail}</span>
+      )}
+      {action === undefined ? null : (
+        <button
+          type="button"
+          onClick={action.onOpen}
+          className="fb-focus rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
+        >
+          {action.label}
+        </button>
+      )}
+    </span>
   );
 }
 

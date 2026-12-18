@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the Contract book already lists receivables, blacklisted buyers, default markers and whether appeal evidence is ready, the buyer card shows suspension and delivery standing, and the appeal is a real gated engine action; but no screen shows the haircut or the collection delay, the appeal is a generic one-field form with no evidence checklist or restoration preview, and the marker change never lands on a receipt.
+**Partially supported** - the Contract book now has a Receivables tab with contract, buyer, due day, amount and status, plus blacklisted-buyer and default-marker lines, the buyer card shows suspension and delivery standing, and the appeal is a real gated engine action whose evidence field is finally in the generated schema; but no screen shows the haircut or the collection delay, the appeal is a single free-text field with no evidence checklist or restoration preview, the $250 filing fee is undisclosed, and the marker change never lands on a receipt.
 
 ## What the prompt asks for
 
@@ -28,31 +28,34 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Default shows promised, recovered, haircut and delay | partial | partial | no | The receivables tab shows contract, buyer, due day, amount and status with one explanatory line (`contract-book.tsx:253-295`; `protocol.ts:1284-1291`); the haircut (50%) and 30-day delay are engine constants never projected (`marketing-contracts.ts:148-166`). |
-| Blacklist marker visible and effect explained | partial | partial | no | Suspended buyers carry a badge and sort last (`buyer-card.tsx:24-31`, `market-depth.tsx:268-283`), the book prints "Blacklisted: ..." (`contract-book.tsx:227-231`), and the counterparty panel shows a risk badge (`counterparty-panel.tsx:122-126`); the effect on offers is not explained anywhere. |
-| Appeal dialog lists required evidence | no | partial | no | The action is a generic form over `appeal_contract_default`; the only signal is the aggregate flag "Appeal evidence ready/missing" (`contract-book.tsx:245-247`), and the generated schema exposes no evidence field at all (`registry.ts:363-384`) even though the engine's gate needs an argument plus recorded evidence (`market-channels.ts:277-306`, `marketing-contracts.ts:174-193`). |
-| Appeal without evidence refused, missing items named | partial | partial | partial | The engine returns `APPEAL_DENIED` with a reason and `evidenceTool: file_force_majeure` (`market-channels.ts:295-306`), but the banner shows the generic `CLAIM_DENIED`/code text (`language.ts:103-104`, `outcome-banner.tsx:450-462`). |
-| Appeal with evidence changes state; receipt says what changed | partial | partial | no | The tool clears the blacklist and the buyer-default markers and restores standing and reputation (`market-channels.ts:355-419`, `marketing-contracts.ts:195-226`); the generic receipt shows money lines only and the marker change appears only when the book refreshes (`action-dialog.tsx:883-981`). |
-| Buyer blacklist visible before contracting | partial | partial | no | Buyer board and book name it (`market-depth.tsx:268-283`, `contract-book.tsx:227-231`); the signing form's buyer picker labels counterparties with ids only (`entity-options.ts:255-276`). |
-| Default history inspectable after resolution | partial | partial | no | Counterparty history lists linked or mentioning records (`counterparty-panel.tsx:290-333`); there is no default timeline, and notices are not surfaced as a history. |
-| Journal/inbox links to the receivable and buyer | partial | partial | partial | Inbox entries carry `entityRefs` and `raw` (`manager.ts:197-228`); the book has no receipt link. |
-| No raw receivable id, marker code or JSON | partial | partial | no | Contract ids are headings in mono (`contract-book.tsx:134`, `:279-280`) and default markers are joined raw ids (`:232-236`); the outcome banner prints raw detail keys (`outcome-banner.tsx:592-608`). |
-| Amounts, dates and delays tabular; expected collection marked estimate | partial | partial | no | Money is formatted but the expected collection is not shown at all; the receivable `amountCents` is the full figure until the posted haircut (`protocol.ts:1284-1291`). |
-| Pre-appeal panel shows what clearing would and would not restore | no | no | no | Nothing previews the effect; the appeal form's dry run returns the aggregate standing/blacklist fields as flat rows at best (`preview-details.ts:17-63`). |
-| Verdict on an in-dialog receipt; test names the gate | partial | partial | no | The generic receipt exists (`action-dialog.tsx:883-981`); the prompt's e2e cases are all `test.fixme` stubs (`ux_playwright/specs/sales-prompts/35-contract-default-appeal-farmer.e2e.ts:17-24`). |
-| Axe, 360 px, focus return | no | no | no | No axe or 360 px coverage exists for the default screen or appeal dialog. |
+| Default shows promised, recovered, haircut and delay | partial | partial | no | The Receivables tab shows contract, buyer, due day, amount and status (`contract-book.tsx:332-397`; `protocol.ts:1391-1398`); the 50% haircut, 30-day delay and 0% recovery are engine constants never projected (`marketing-contracts.ts:148-163`), and the collection is only booked when recovery is positive (`:944-967`). |
+| Blacklist marker visible and effect explained | partial | partial | no | Suspended buyers carry a badge and sort last (`buyer-card.tsx:25-32`, `market-depth.tsx:542-559`), the book prints "Blacklisted: ..." (`contract-book.tsx:274-278`), and the counterparty panel shows a risk badge (`counterparty-panel.tsx:123-127`); the effect on offers is not explained anywhere. |
+| Appeal dialog lists required evidence | partial | partial | no | `buyer` and `evidence` are now required in the generated schema (`registry.ts:551-554`), and the book shows an aggregate "Appeal evidence ready/missing" (`contract-book.tsx:292-294`); there is no per-item checklist, and the gate checks state evidence rather than the text alone (`marketing-contracts.ts:168-189`). |
+| Appeal without evidence refused, missing items named | partial | partial | partial | The engine returns `APPEAL_DENIED` with a reason and `evidenceTool: file_force_majeure` (`market-channels.ts:296-306`), but the banner shows the generic denial copy and code (`language.ts:428`, `outcome-banner.tsx:596-615`). |
+| Appeal with evidence changes state; receipt says what changed | partial | partial | no | The tool clears the blacklist and buyer-default markers and restores standing and reputation (`market-channels.ts:360-434`, `marketing-contracts.ts:195-225`); the generic receipt shows tool details and the marker change appears only when the book refreshes (`action-dialog.tsx:1043-1133`). |
+| Buyer blacklist visible before contracting | partial | partial | no | Buyer board and book name it (`market-depth.tsx:542-559`, `contract-book.tsx:274-278`); the signing form's buyer picker labels counterparties with ids only (`entity-options.ts:271-275`). |
+| Default history inspectable after resolution | partial | partial | no | Counterparty history lists linked or mentioning records (`counterparty-panel.tsx:291-334`); there is no default timeline and appeal attempts are not surfaced as a history. |
+| Journal/inbox links to the receivable and buyer | partial | partial | partial | Results render in the receipt and banner (`action-dialog.tsx:1080-1109`); the book has no receipt link. |
+| No raw receivable id, marker code or JSON | partial | partial | no | Contract ids are headings in mono (`contract-book.tsx:147`, `:323`, `:382`) and default markers are joined raw ids (`:279-283`); the outcome banner prints raw detail keys (`outcome-banner.tsx:596-609`). |
+| Amounts, dates and delays tabular; expected collection marked estimate | partial | partial | no | Money is formatted and tabular (`contract-book.tsx:321`, `:379`), but the expected collection is not shown at all; the receivable keeps its full `amountCents` until the haircut posts (`protocol.ts:1391-1398`). |
+| Pre-appeal panel shows what clearing would and would not restore | no | no | no | Nothing previews the effect; the appeal dry run returns the aggregate standing/blacklist fields as flat rows at best (`preview-details.ts:20-64`). |
+| Verdict on an in-dialog receipt; test names the gate | partial | partial | no | The generic receipt exists and ends with "Do another" (`action-dialog.tsx:1043-1133`); the e2e spec asserts the engine gate and marks the UI expectations as expected failures (`ux_playwright/specs/sales-prompts/35-contract-default-appeal-farmer.e2e.ts`). |
+| Axe, 360 px, focus return | no | no | no | No axe or 360 px coverage exists for a default screen or appeal dialog. |
 
 ## Gaps
 
-- There is no Default detail screen and no timeline: default markers are bare contract ids joined into one sentence (`contract-book.tsx:232-236`), and blacklisted buyers likewise (`:227-231`).
-- The two costs of a default are invisible: the 50% haircut and the 30-day collection delay are engine constants (`marketing-contracts.ts:148-166`), the receivable keeps its full amount until the haircut posts (`protocol.ts:1284-1291`), and the only UI hint is "a buyer default haircuts it" (`contract-book.tsx:290-292`).
-- The collection or write-off path lives in scheduled items and notices (`marketing-contracts.ts:921-1015`), while `scheduled` is excluded from entity records (`records.ts:19-31`), so the player sees at most a notice, never a tracked default record with its next step.
-- The appeal is a generic form with no evidence field: the tool reads `evidence`, `evidenceType`, `notes` or `reason` (`market-channels.ts:277-283`), none of which survives the generated schema (`registry.ts:363-384`), so the gate (`marketing-contracts.ts:174-193`) cannot be satisfied from the dashboard and there is no per-item attachment or status.
-- The $250 filing fee is charged at invocation (`market-channels.ts:307`) and is not disclosed before submission.
-- A granted appeal's marker, standing and reputation changes are returned as flat tool details, not as a receipt with a before/after (`market-channels.ts:421-433`).
-- The buyer card carries suspension and delivery standing but no default marker or link to the default (`buyer-card.tsx:38-91`).
-- The buyer directory has no "exclude blacklisted" filter; suspension only affects sort order (`market-depth.tsx:268-283`).
+- There is no Default detail screen and no timeline: default markers are bare contract ids joined into one sentence (`contract-book.tsx:279-283`), and blacklisted buyers likewise (`:274-278`).
+- The two costs of a default are invisible: the 50% haircut, 30-day delay and 0% recovery are engine constants (`marketing-contracts.ts:148-163`), the receivable keeps its full amount until the haircut posts (`protocol.ts:1391-1398`), and the only UI hint is "a buyer default haircuts it" (`contract-book.tsx:392-394`).
+- The collection path lives in scheduled items (`marketing-contracts.ts:940-967`) while `scheduled` is excluded from entity records (`records.ts:20-33`), so the player sees at most a notice, never a tracked default record with its next step.
+- The appeal is one free-text evidence field: the gate reads `evidence`, `evidenceType`, `notes` or `reason` (`market-channels.ts:278-284`) and checks state corroboration (`marketing-contracts.ts:168-189`); there is no per-item attachment, status or document picker.
+- The $250 filing fee is charged at invocation (`market-channels.ts:308-355`) and is not disclosed before submission.
+- A granted appeal's marker, standing and reputation changes are returned as flat tool details, not as a receipt with a before/after (`market-channels.ts:414-434`).
+- The buyer card carries suspension and delivery standing but no default marker or link to the default (`buyer-card.tsx:39-92`).
+- The buyer directory has no "exclude blacklisted" filter; suspension only affects sort order (`market-depth.tsx:542-559`).
 - Refused appeals do not stay visible as attempts anywhere; there is no per-attempt record in the UI.
+- New: the "Outstanding" total sums each receivable's full `amountCents` (`contract-book.tsx:334-340`), so a defaulted receivable still counts 100% even though half is about to be lost - the headline number overstates what will be collected.
+- New: `appeal_contract_default` always grants once the gate passes (`market-channels.ts:333`) but still returns a seeded `reviewDraw` (`:319-332`, `:432`), which reads like a random review outcome that does not exist.
+- New: the appeal is a global Market action in the catalog (`action-catalog.ts:1170-1176`), not an action on the defaulted receivable row, so the player must re-enter the buyer and evidence by hand.
 
 ## Proposed UX
 
@@ -66,11 +69,12 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 ## Data and server needs
 
 - A typed default record: contract id, buyer, promised, recovered, haircut cents, due day, revised day, marker state, collection day.
-- The collection scheduled item projected to the player (`records.ts:19-31` currently hides `scheduled`).
-- Per-item evidence requirement and provided/missing state, from the same predicates the engine uses (`marketing-contracts.ts:174-193`).
+- The collection scheduled item projected to the player (`records.ts:20-33` currently hides `scheduled`).
+- Per-item evidence requirement and provided/missing state, from the same predicates the engine uses (`marketing-contracts.ts:168-189`).
 - A restoration preview computed by the engine: what a granted appeal changes (standing, blacklist, markers, reputation) and what it does not (haircut, delay).
-- The receipt's before/after values, not only the scalar tool details (`market-channels.ts:421-433`).
-- Blacklist state and cause per buyer on the buyer card (`buyer-card.tsx:24-31` already reads the cause).
+- The receipt's before/after values, not only the scalar tool details (`market-channels.ts:414-434`).
+- Blacklist state and cause per buyer on the buyer card (`buyer-card.tsx:25-32` already reads the cause).
+- The filing fee on the action surface before submission (`market-channels.ts:308`).
 
 ## Accessibility
 
@@ -98,6 +102,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Losing the history after resolution** - prevention: the timeline keeps every attempt; recovery: the default stays inspectable after the appeal.
 - **A missing recovered amount read as zero** - prevention: "recovered: pending" until the collection posts, and the haircut shown only once both amounts exist; recovery: the timeline shows the collection as the next step.
 - **Submit disabled with an invisible reason** - prevention: Submit is blocked only by missing evidence, and each missing item says why; recovery: "find document" links straight to the item.
+- **The outstanding total read as collectible cash** - prevention: the total separates posted from at-risk amounts and marks the haircut estimate (`contract-book.tsx:334-340`); recovery: the default detail reconciles promised, recovered and lost.
 - **Estimate dressed as settled** - prevention: the expected collection with its haircut is labelled "(estimate)" and visually distinct from the posted amount on the receipt.
 
 ## Emotional experience and pacing

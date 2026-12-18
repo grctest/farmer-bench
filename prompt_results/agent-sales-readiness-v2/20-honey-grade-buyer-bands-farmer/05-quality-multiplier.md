@@ -1,26 +1,54 @@
 # Stage 5 — Quality multiplier
 
-**Question:** find live callers of `gradeMultiplier` on the persisted honey grade;
-does it reach the settlement price?
+**Prompt stage:** find live callers of `gradeMultiplier` on the persisted honey grade; does it reach
+the settlement price?
 
-## What the source shows
+**Stage verdict: PARTIAL.** `honeyGradeMultiplier` in the sale result is a readout, not the priced
+multiplier. The same grade does reach settlement through `productGrade` → `settledLotPriceCents`,
+so grade-to-price transmission is real, but the reported multiplier can disagree with the one paid.
 
-- `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier` maps a grade to `1 - GRADE_DISCOUNTS[grade]` clamped to `[0.25, 1.5]`; it has live callers in wool (`animal-enterprises.ts`, `animal-care.ts`), apiary harvest (`registry-apiary-harvest.ts`), honey storage (`registry-livestock-bees-storage.ts`), sheep auction and carcass sales.
-- In the honey product sale, `honeyGradeMultiplier: gradeMultiplier(apiaryHoneyGrade)` is reported in the result data (line ~1560), but the **settlement** price applies the honey grade through
-  `worstGrade → settledLotPriceCents → qualityAdjustedPriceCents`, not through that field.
-- `registry-apiary-harvest.ts` uses `gradeMultiplier` to keep the worst of stored and fresh grades when writing the lot.
+## What the docs intend
 
-## Verdict
+- `lat.md/enterprise-economics.md` (Apiary quality): a grade downgrade always cuts payable cash.
+- `lat.md/marketing-channels.md` (Direct channels): the channel price is handed to
+  `settledLotPriceCents`, so standing is applied once and grade is priced there.
 
-**Works with a readout caveat (F2, Low).** The reported `honeyGradeMultiplier` is a display value; the actual haircut is applied by the shared settlement helper. They use the same table, so they agree, but an agent reconciling the reported field against cash must understand it is not the posted term.
+## Traced reality
+
+- Readout: `src/farmbench/tools/livestock/registry-livestock-sales.ts` 1550–1552 publishes
+  `honeyGradeMultiplier: gradeMultiplier(apiaryHoneyGrade)` in the result `data`. Nothing reads that
+  field back (`grep honeyGradeMultiplier` → only the harvest result and this line).
+- Priced path: the same `apiaryHoneyGrade` is folded into `productGrade` at 673–676, passed to
+  `settledLotPriceCents` (678–683), and the returned `priceCentsPerUnit` becomes `settledUnitCents`
+  (701), which enters `baseRevenueCents` (1242–1245).
+- `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier` (744–748) reads
+  `GRADE_MULTIPLIERS` (729–737), which is derived from `GRADE_DISCOUNTS`.
+- The harvest result also publishes `honeyGradeMultiplier: lotGradeMultiplier`
+  (`registry-apiary-harvest.ts` 405–415), where the value is used for the lot book value (285–289).
+
+## What works
+
+- Grade reaches the cash price: the grade haircut is applied inside `settledLotPriceCents` before
+  the band premium is applied by the caller.
+- Caller grades cannot upgrade the settled grade (see Stage 2).
+
+## What is broken or missing for an AI agent
+
+- **F6c The advertised multiplier is not the settled multiplier.** `honeyGradeMultiplier` reports
+  `gradeMultiplier(apiaryHoneyGrade)` while settlement prices
+  `worstGrade([settledLotGrade, apiaryHoneyGrade])`. If the stored lot is C and the hive is A, the
+  result says 1.0 while the price is 0.72×. An agent tuning hive health to improve the reported
+  number may see no cash change.
+- **F6a Table duplication** (also in Stage 2): the honey grade factor table exists in
+  `apiary-quality.ts` 205–210, `grade-discounts.ts` 28–46 (via `market-sale-paths.ts` 729–737) and
+  `scoring.ts` 418–424.
 
 ## Fix
 
-Label the field `honeyGradeMultiplierReadout` or include the settled per-unit
-price beside it in the same result.
+- Report the multiplier actually used: compute `pricedGrade = worstGrade([settledLotGrade,
+  apiaryHoneyGrade])` once, publish `honeyGradeMultiplier: gradeMultiplier(pricedGrade)` and
+  `honeyGrade: pricedGrade`, and pass the same value to `settledLotPriceCents`.
+- Export one multiplier table and consume it from both the sale and scoring.
 
-## Evidence
-
-Source-verified: `engine/market-sale-paths.ts#gradeMultiplier`,
-`tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`,
-`tools/livestock/registry-apiary-harvest.ts`.
+**Evidence:** source-verified; probe confirmed `gradeMultiplier` = 1/0.9/0.72/0.4 for
+A/B/C/processing.

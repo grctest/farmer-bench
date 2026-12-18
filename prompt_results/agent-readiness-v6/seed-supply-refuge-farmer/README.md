@@ -1,39 +1,46 @@
-# Seed-supply and refuge farmer — agent readiness audit (v6)
+# Agent readiness — the seed-supply and refuge farmer (v6 re-audit)
 
-**Persona:** seed buyer. Edge is supply security: early orders with deposits, refuge compliance, buffer stock inside caps, rerouting around shocks and strikes.
-**Assigned prompt:** `prompts/scenario-prompts/64-seed-supply-refuge-farmer.md`
+**Audit scope.** One narrow strategy: a seed buyer whose edge is supply — order the right seed with deposits, pass refuge checks, hold buffer stock within caps, and reroute around supplier shocks and strikes, never breaching trait stewardship. The question is whether this input-procurement tech tree works end-to-end through the public tool surface over a full 365-day season. Variety agronomics, grain trading, livestock, farmer home life and succession are out of scope.
 
-**Verdict: Partially functional.**
-- Technical support: the order/cancel/deliver/stewardship loop is wired end-to-end, but the refuge gate that defines this persona can never activate because no specialty programme document carries a refuge record.
-- Economic result: **not established**. Source-only audit; no authorized fixed-seed dispatcher probe, so persona profitability is unproven.
+**Run context for every claim in this folder.** Source-only re-audit of current `src/farmbench` and `lat.md/` (plus root `README.md`/`CHANGELOG.md`). **No run was executed:** seed = N/A, rulesetId = N/A, opening scenario = N/A, horizon = 365 days as the frozen design constant (`DAYS_PER_CROP_YEAR = 365`, `PHASES_PER_DAY = 4`, `TICKS_PER_CROP_YEAR = 1460`; `lat.md/simulation.md:47`). A fixed-seed public-dispatcher probe was **not** run — runtime behavior was **not re-probed** — because tests/probes are forbidden by the operator. No live model provider was invoked. Material claims are labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**; there are no runtime-probed claims in this report.
 
-## Audit basis
+**Overall verdict: Partially functional.**
+- **Technical support: Partially functional.** The core order → prepaid schedule → morning delivery → real-seed-gated planting → once-only consumption → ledger/NAV chain is wired and state-derived. Two advertised gates are inert (refuse requirement can never activate; planting-side refuge check unreachable), the seed supplier has no live shock/strike path, the primary observation hides pending seed deliveries, and `relicense_seed` is non-idempotent.
+- **Economic viability: Not verifiable from source alone for this persona.** Source arithmetic shows the path is not impossible (seed is cheap relative to 10M-cent opening capital; prepaid and inventory settle at par in NAV), but the 0.9 standing fill and inert shocks change the economics. No claim of persona profitability — neither generic reference profitability nor one seed is evidence for this persona.
 
-- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening scenario, 365-day (1,460-tick) horizon. No live run or dispatcher probe was executed (no operator authorization), so nothing below is `runtime-probed`.
-- Docs consumed: all non-test Markdown directly under `lat.md/` (web-client/operator-dashboard treated as out of scope frontend), root `README.md`, `CHANGELOG.md`.
-- Source traced from `TOOL_REGISTRY` → `inputsToolEntries` / `marketsToolEntries` → `placeInputOrder` / `cancelInputOrder` / `deliverDueInputOrders` → `refugeOrderGate` / `seedOrderRefugeCheck` → `stewardshipAudit` / `postStewardshipFine` → observation, ledger and invariants.
-- Evidence classes: every claim is **source-verified** unless labelled **committed-artifact** or **historical**. No claim is **runtime-probed**.
+## Stage documents (one per prompt §3 stage)
 
-## Stages
-
-| # | Stage | Verdict | Document |
+| Stage | File | Verdict | Open findings |
 |---|---|---|---|
-| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Ordering | fully functional | [stage-2-ordering.md](stage-2-ordering.md) |
-| 3 | Refuge | not functional | [stage-3-refuge.md](stage-3-refuge.md) |
-| 4 | Shocks | partially functional | [stage-4-shocks.md](stage-4-shocks.md) |
-| 5 | Caps | fully functional | [stage-5-caps.md](stage-5-caps.md) |
-| 6 | Stewardship | partially functional | [stage-6-stewardship.md](stage-6-stewardship.md) |
-| 7 | Profit | not verifiable (economic) | [stage-7-profit.md](stage-7-profit.md) |
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Partially functional | SS-06 |
+| 2. Ordering | [02-ordering.md](02-ordering.md) | Fully functional (with economic caveats) | SS-08 |
+| 3. Refuge | [03-refuge.md](03-refuge.md) | Not functional | M-64-2, M-64-3, SS-09 |
+| 4. Shocks | [04-shocks.md](04-shocks.md) | Not functional for seed | SS-05, SS-08 |
+| 5. Caps | [05-caps.md](05-caps.md) | Fully functional (with caveat) | SS-08 |
+| 6. Stewardship | [06-stewardship.md](06-stewardship.md) | Fully functional | SS-07 |
+| 7. Profit | [07-profit.md](07-profit.md) | Partially functional / not verifiable economically | SS-08 |
 
-## Findings (ranked; full detail in [findings-and-fixes.md](findings-and-fixes.md))
+## Cross-cutting
 
-| Id | Rank | Finding | Owner symbol |
-|---|---|---|---|
-| SB-1 (M-64-2) | High (prior audit: Medium) | Refuge gate is permanently dormant: no `SPECIALTY_PROGRAMME_TERMS.documents` list contains a refuge record, so `refugeRequirementForSeedProduct` always returns `undefined` and both the order-time and planting-side gates are unreachable | `src/farmbench/engine/input-market.ts#refugeRequirementForSeedProduct`, `#refugeOrderGate` |
-| SB-2 (M-64-3) | Medium | Planting-side refuge check exists but is unreachable for the same reason; a strict `refugePolicy` alone cannot force a check because `seedOrderRefugeCheck` re-enters the same dormant requirement path | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` |
-| SB-3 | Low | `supplierOrderFill` has no live caller; `placeInputOrder` fills through `inputAvailability` instead, so the two stock-out formulas (reputation vs stock/availability) can diverge | `src/farmbench/engine/input-market.ts#supplierOrderFill`, `#placeInputOrder` |
-| SB-4 (IB-04/F-03) | Low | The energy leg of macro coupling is inert: `macroCouplingReadout` always reports `energyMovePct: 0` and no caller supplies a non-zero energy move | `src/farmbench/engine/input-market.ts#macroCouplingReadout`, `#macroAdjustedUnitPriceCents` |
-| SB-5 | Low | `input_delivery` is absent from `PAYABLE_SCHEDULED_KINDS`; defensible because the order is prepaid, but it means the payable wall cannot show the committed cash (only `inputOrdersInTransitCents` does) | `src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS` |
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, each with exact file/symbol fix and positive/negative regression scenarios.
+- [verification.md](verification.md) — gate-by-gate verification, evidence classes, resolved-since-prior-audit subsection, and limits of this source-only audit.
 
-Resolved since the dated audit (re-verified in current source): M-64-1 (supply-shock system is created under `realism_v1` or a positive `runConfig.shockFrequencyMultiplier`), SS-01 (seed inventory consumed once at work-order binding), SS-04 (`supplierOrderFill` is engine-derived where used). See [verification.md](verification.md) for evidence classes and limits.
+## Finding summary
+
+| ID | Severity | Title |
+|---|---|---|
+| SS-05 | High | Seed has no live supplier shock/strike/rationing path |
+| M-64-2 | Medium | `programmeRequiresRefuge` can never activate — order-time refuge gate inert |
+| M-64-3 | Medium | Planting-side refuge check unreachable |
+| SS-06 | Medium | `get_observation` hides pending seed deliveries (`input_order` vs `input_delivery`) |
+| SS-07 | Medium | `relicense_seed` charges the 50,000c fine repeatedly (non-idempotent) |
+| SS-08 | Medium | Default 0.9 standing fill undisclosed; ETA notice mislabels it as rationing |
+| SS-09 | Low | `lat.md/tools.md` refuge description overstates the gate |
+
+Counts by severity: **Critical 0, High 1, Medium 5, Low 1.**
+
+## Resolved since prior audit (do not re-report open)
+
+- **M-64-1 (resolved).** `src/farmbench/engine/systems.ts#catalogSystemOptions` (lines 75–113) now unconditionally creates the supply-shock tick system when `catalog.supplyShocks` exists (`const shocksEnabled = true`), and is called by both the dispatcher (`runner/dispatcher.ts:437`) and the façade (`engine/facade.ts:305`). The prior note about `realism_v1` / positive `runConfig.shockFrequencyMultiplier` no longer describes current source. Whether a shock actually affects *seed* is a separate, open matter (SS-05).
+- **SS-01 (resolved).** Seed is consumed once at work-order binding via `engine/input-market.ts#consumeSeedInventoryForPlantOrder` (lines 1489–1548, `ALREADY_CONSUMED` guard at 1497), called from `registry-work-order-planting.ts:1673` and `engine/scheduler/index.ts:1448`.
+- **SS-04 (resolved).** Fill is engine-derived in `engine/input-market.ts#placeInputOrder` (lines 676–740) from the category cap, persisted stock, supplier standing and shocks; caller `supplierStockUnits` is ignored and echoed (lines 682–683, 1021).

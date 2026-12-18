@@ -1,22 +1,44 @@
-# Debt-spiral / bankruptcy farmer - testing-readiness record
+# Debt-spiral / bankruptcy farmer - audit report
 
-Prompt: `prompts/testing_prompts/03-debt-spiral-bankruptcy-farmer.md` (file 3 of 15).
+Prompt: `prompts/testing_prompts/03-debt-spiral-bankruptcy-farmer.md`
+Output: `prompt_results/testing-readiness/debt-spiral-bankruptcy-farmer/`
 
-## Scenario
+## Overall verdict
 
-- Fixed seed: `1`; horizon 365 days (one crop year).
-- Strategy: borrow to the limit, pledge collateral, miss payroll and term payments, keep overdrafts, repeat emergency micro-credit, try to sell pledged assets, ignore tax/lease obligations.
-- Evidence labels: **source-verified** (cited symbol read this session); **historical** (`CHANGELOG.md`). No **runtime probe**: FarmBench needs Bun and this environment has only Node, so no run was executed.
+**PASS WITH FINDINGS (technical)** - the insolvency machinery is real and consistent:
+credit products are closed and capped, the micro-loan is capped and once-open, the
+payable wall and cash-flow projection share one source, interest and penalties post in a
+single ordered Night, `bankruptcyReason` is one authority shared by dispatcher, snapshot
+and scoring, and liquidation priority plus debt discharge are explicit. The gaps are
+agent-facing: no cure path is published, the phase guard can mask the terminal reason,
+and the overdraft-distress fee fires one night after the documented counter.
+
+**Economic result:** no silent continuation of an insolvent farm was found. Once a
+terminal reason exists, mutating calls return `BANKRUPT` in the normal interactive path,
+and clearing the reason restores calls (runtime-probed).
 
 ## Documents
 
-| Document | Covers |
-|---|---|
-| [credit-and-collateral.md](credit-and-collateral.md) | credit products, caps, rating, collateral, liens, covenants |
-| [distress-payables-night.md](distress-payables-night.md) | overdraft distress, interest, payable wall, Night order/idempotence |
-| [terminal-path-and-recovery.md](terminal-path-and-recovery.md) | bankruptcy reasons, three consumers, liquidation priority, discharge, recovery |
-| [findings-and-fixes.md](findings-and-fixes.md) | severity-ranked findings with exact fixes |
+- [credit-and-collateral.md](credit-and-collateral.md) - credit products, caps,
+  underwriting, emergency micro-loan, covenants and collateral.
+- [distress-payables-night.md](distress-payables-night.md) - overdraft distress,
+  interest, payable wall, cash-flow projection, Night ordering.
+- [terminal-path-and-recovery.md](terminal-path-and-recovery.md) - `bankruptcyReason`,
+  dispatcher gate, liquidation priority, discharge, recovery.
+- [findings-and-fixes.md](findings-and-fixes.md) - 1 Medium, 2 Low, 3 Info.
+- [verification.md](verification.md) - probes and limits.
 
-## Headline
+## Stage verdicts
 
-The insolvency path is guarded end to end in source: credit caps are finite, pledged assets cannot be sold without a posted payoff and lien release, `bankruptcyReason` is one authority shared by dispatcher/snapshot/scoring, and the terminal settlement uses explicit liquidation priority and debt discharge. The main gap is recoverability documentation: the sticky markers (`defaultedLoanId`, `mandatoryPaymentFailure`) clear only through specific code paths, and nothing in the agent surface explains that cure in one place.
+| Failure stage | Verdict | Evidence |
+| --- | --- | --- |
+| Credit gates and caps | held | runtime + source |
+| Emergency micro cap / once-open | held | runtime |
+| Covenants, cure window, collateral lien | held | source |
+| Overdraft distress once per year | held (one-night-late detail) | source |
+| Interest on term vs emergency debt | held | source |
+| Payable wall / cash-flow shortfall | held (payables-only basis) | runtime |
+| Night settlement order and once-only | held | source |
+| Terminal reason one authority | held | runtime + source |
+| Liquidation priority / debt discharge | held | runtime |
+| Recovery after repaying | held (no published cure path) | runtime |

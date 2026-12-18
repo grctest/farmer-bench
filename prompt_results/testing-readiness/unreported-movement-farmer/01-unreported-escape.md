@@ -1,32 +1,48 @@
-# The `unreported` movement escape
+# 01 — Unreported escape (T7 avian-ban path)
 
-Covers `lat.md/livestock-systems.md#Movement, processing, and reportables` (committed-artifact)
-against source (source-verified).
+Grounding: `lat.md/livestock-systems.md#Movement, processing, and reportables` (the `unreported`
+escape is avian-HPAI only and leaves a marker), `lat.md/tool-domains.md#Result codes`.
 
-## Conditions
+## What the code does
 
-`issueMovementCertificate` (`src/farmbench/engine/livestock-movements.ts:257`) admits
-`unreported: true` only when **all** of the following hold:
+`issueMovementCertificate` (`src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`,
+lines 258-410):
 
-- the herd is under a standstill (`disease.quarantined === true` or an arrival standstill);
-- the pathogen is `high_path_ai`;
-- the species is an avian flock (`isAvianFlockSpecies`).
+1. Computes `ignoredArgs` from `IGNORED_MOVEMENT_CLEAR_FLAGS` (lines 262, 97-106).
+2. Resolves arrival standstill and treatment withdrawal (264-277).
+3. Treats the herd as under standstill when `herd.disease?.quarantined === true || arrival.blocked`
+   (277).
+4. Validates positive integer head and `head <= herd.head` (281-302).
+5. In the standstill branch, admits the move only when all of:
+   `input.unreported === true`, `pathogen === 'high_path_ai'`, `isAvianFlockSpecies(herd.speciesId)`
+   (303-309). A live withdrawal still refuses (312-322).
+6. On evasion it mints a certificate id from state (`movementCertificateId`), sets
+   `evasionMarker = {pathogen, movementId, day, yearIndex}`, appends a `transfer` movement with
+   the certificate and an evasion note, and returns
+   `{allowed: true, certificateId, reason: null, standstill: false, evasion: {pathogen}}`
+   (323-362).
 
-It also runs the withdrawal check first when a tick is supplied: an active treatment course
-returns `allowed: false` with "treatment withdrawal blocks movement", no movement row and no
-marker.
+`movementEvasionFromHerd` (lines 484-511) reads `herd.evasionMarker` first and falls back to the
+newest movement note matching `/unreported movement under (.+?) standstill/`. The marker is also
+carried to a replacement herd by `migrateHerdHealthStamps` (lines 740-785).
 
-## What the escape writes
+## Runtime probe (seed 1, layer flock H-001)
 
-- `herd.evasionMarker = { pathogen, movementId, day, yearIndex }`;
-- one movement row of kind `transfer` with the evasion note;
-- a `certificateId` derived from herd state.
+Sequence: report `respiratory` (accepted), then report `high_path_ai` (accepted, 30-day
+standstill + 6.2-mile control zone), then a movement without `unreported` and one with it.
 
-`movementEvasionFromHerd` (483) resolves the marker (or the last movement note) so later
-gates can price it; `HERD_MOVEMENT_CAP` trimming preserves the earliest purchase row.
+- Plain movement: `STANDSTILL_BLOCK` (standstill true).
+- `unreported: true` movement: `OK`, `certificateId: MOV-0-1-H-001-1`, `evasion: true`,
+  `pathogen: high_path_ai`, `evasionFineCents: 25000`, `evasionFinePosted: true`.
+- Immediately after: `standstill_status` still `active: true`, `daysRemaining: 30`,
+  `controlZoneMiles: 6.2`; a live sale returns `QUARANTINE_BLOCK`.
 
-## Observed outcome
+Also probed: with a `respiratory` standstill (not HPAI), `unreported: true` is still refused with
+`STANDSTILL_BLOCK`, so the escape is pathogen-scoped as documented.
 
-The move is recorded with `evasion: { pathogen }` and an evasion fine is applied at the next
-sale. An ordinary standstill returns `allowed: false`, `standstill: true`,
-`certificateId: null`.
+## Assessment
+
+The escape is narrow, marked and never free. It does not clear the disease, does not clear
+withdrawal, and does not enable a sale while quarantine is active. The one shape problem is
+that the evasion returns the same `allowed`/`certificateId` surface as a lawful movement; see
+finding UM-3 and document 04.

@@ -19,6 +19,8 @@ import {
 } from '../../src/farmbench/engine/beneficials.ts';
 import type { SimClock } from '../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
+import { PEST_PROFILES } from '../../src/farmbench/engine/pests.ts';
+import { createCropStand } from '../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import {
   createSession,
@@ -41,6 +43,31 @@ const clock: SimClock = {
 
 function baseState() {
   return buildStartingState(catalog);
+}
+
+/** Canonical full stand: partial `{ cropId }` fixtures fail state invariants. */
+function valuedStand(cropId: string) {
+  return createCropStand({
+    cropId,
+    baseTempC: 10,
+    gddTarget: 1000,
+    plantingDay: 1,
+    plantingYear: clock.yearIndex,
+    populationFactor: 1,
+    seedQuality: 1,
+    soilClassMultiplier: 1,
+    plantingFitness: 1,
+    yieldPotentialPerAcre: 50,
+    yieldUnit: 'bu',
+    valuation: {
+      kind: 'annual',
+      referencePriceCentsPerUnit: 1000,
+      harvestCostCentsPerUnit: 100,
+      expectedCutsPerYear: 1,
+      standLifeYears: 1,
+      establishmentCostCentsPerAcre: 0,
+    },
+  });
 }
 
 function withField(fieldId: string, patch: Record<string, unknown>) {
@@ -66,7 +93,7 @@ describe('biofixes: beneficial releases', () => {
     ).toBe(true);
     const state = withField('F-001', {
       beneficials: expired,
-      cropStand: { cropId: 'soybean' },
+      cropStand: valuedStand('soybean'),
     });
     const result = releaseBeneficials(state, 'F-001', 'lady_beetle', clock);
     expect(result.ok).toBe(true);
@@ -89,7 +116,7 @@ describe('biofixes: beneficial releases', () => {
     }));
     const state = withField('F-001', {
       beneficials: active,
-      cropStand: { cropId: 'soybean' },
+      cropStand: valuedStand('soybean'),
     });
     const result = releaseBeneficials(state, 'F-001', 'lady_beetle', clock);
     expect(result).toEqual({ ok: false, code: 'RECORD_CAP_EXCEEDED' });
@@ -101,7 +128,7 @@ describe('biofixes: beneficial releases', () => {
     if (field === undefined) throw new Error('missing field');
     const plantedField = {
       ...field,
-      cropStand: { cropId: 'soybean' } as never,
+      cropStand: valuedStand('soybean'),
     };
     const twoFields = {
       ...base,
@@ -124,7 +151,7 @@ describe('biofixes: beneficial releases', () => {
       ...base,
       fields: base.fields.map((field) =>
         field.id === 'F-001'
-          ? { ...field, cropStand: { cropId: 'soybean' } as never }
+          ? { ...field, cropStand: valuedStand('soybean') }
           : field,
       ),
       inventory: [
@@ -156,58 +183,61 @@ describe('biofixes: beneficial releases', () => {
 
   test('the crop/pest gate refuses a beneficial with no target guild', () => {
     const corn = withField('F-001', {
-      cropStand: { cropId: 'corn', plantingYear: 1, plantingDay: 1 },
-    });
-
-    test('predatory mites suppress gray leaf spot, never an insect guild', () => {
-      const field = {
-        id: 'F-001',
-        beneficials: [
-          {
-            id: 'B-MITE',
-            beneficialId: 'predatory_mite' as const,
-            releasedYearIndex: clock.yearIndex,
-            releasedDay: clock.day,
-            untilDay: clock.day + 20,
-          },
-        ],
-      };
-      expect(BENEFICIAL_PROFILES.predatory_mite.targetPestIds).toEqual([
-        'gray_leaf_spot',
-      ]);
-      expect(
-        cropRelevantBeneficialSuppression(field as never, 'corn', clock, [
-          'gray_leaf_spot',
-        ]),
-      ).toBeLessThan(1);
-      expect(
-        cropRelevantBeneficialSuppression(field as never, 'corn', clock, [
-          'corn_rootworm',
-        ]),
-      ).toBe(1);
-    });
-
-    test('an empty field cannot accept a paid beneficial release', () => {
-      const state = baseState();
-      const result = releaseBeneficials(
-        state,
-        'F-001',
-        'lady_beetle',
-        clock,
-      );
-      expect(result).toEqual({ ok: false, code: 'NO_ACTIVE_CROP' });
-      expect(state.finance.cashCents).toBeGreaterThan(0);
+      cropStand: valuedStand('corn'),
     });
     expect(releaseBeneficials(corn, 'F-001', 'lady_beetle', clock)).toEqual({
       ok: false,
       code: 'INCOMPATIBLE_BENEFICIAL',
     });
     const soybean = withField('F-001', {
-      cropStand: { cropId: 'soybean', plantingYear: 1, plantingDay: 1 },
+      cropStand: valuedStand('soybean'),
     });
     expect(releaseBeneficials(soybean, 'F-001', 'lady_beetle', clock).ok).toBe(
       true,
     );
+  });
+
+  test('every beneficial target resolves to a published insect pest', () => {
+    for (const profile of Object.values(BENEFICIAL_PROFILES)) {
+      for (const pestId of profile.targetPestIds) {
+        expect(PEST_PROFILES[pestId]?.kind).toBe('insect');
+      }
+    }
+    expect(BENEFICIAL_PROFILES.predatory_mite.targetPestIds).toEqual([
+      'two_spotted_spider_mite',
+    ]);
+  });
+
+  test('predatory mites suppress spider mites, never another guild', () => {
+    const field = {
+      id: 'F-001',
+      beneficials: [
+        {
+          id: 'B-MITE',
+          beneficialId: 'predatory_mite' as const,
+          releasedYearIndex: clock.yearIndex,
+          releasedDay: clock.day,
+          untilDay: clock.day + 20,
+        },
+      ],
+    };
+    expect(
+      cropRelevantBeneficialSuppression(field as never, 'soybean', clock, [
+        'two_spotted_spider_mite',
+      ]),
+    ).toBeLessThan(1);
+    expect(
+      cropRelevantBeneficialSuppression(field as never, 'soybean', clock, [
+        'soybean_aphid',
+      ]),
+    ).toBe(1);
+  });
+
+  test('an empty field cannot accept a paid beneficial release', () => {
+    const state = baseState();
+    const result = releaseBeneficials(state, 'F-001', 'lady_beetle', clock);
+    expect(result).toEqual({ ok: false, code: 'NO_ACTIVE_CROP' });
+    expect(state.finance.cashCents).toBeGreaterThan(0);
   });
 
   test('single-guild suppression is live on a target crop only', () => {
@@ -276,23 +306,7 @@ describe('biofixes: beneficial releases', () => {
         fields: [
           {
             ...field,
-            cropStand: {
-              cropId: 'corn',
-              baseTempC: 10,
-              gddTarget: 1200,
-              plantingYear: 0,
-              plantingDay: 1,
-              stage: 'vegetative',
-              gddAccrued: 0,
-              valuation: {
-                kind: 'annual',
-                referencePriceCentsPerUnit: 20,
-                harvestCostCentsPerUnit: 2,
-                expectedCutsPerYear: 1,
-                standLifeYears: 1,
-                establishmentCostCentsPerAcre: 100,
-              },
-            },
+            cropStand: valuedStand('corn'),
           } as typeof field,
           ...run.state.fields.slice(1),
         ],
@@ -322,14 +336,15 @@ describe('biofixes: beneficial releases', () => {
                 installedYearIndex: run.state.clock.yearIndex,
                 installedDay: run.state.clock.day,
               },
-              cropStand: { cropId: 'soybean' } as never,
+              cropStand: valuedStand('soybean'),
             }
           : candidate,
       ),
     };
     const cashBefore = preparedState.finance.cashCents;
+    const missingSeamSession = createSession({ ...run, state: preparedState });
     const missingSeam = await invokeTool(
-      createSession({ ...run, state: preparedState }),
+      missingSeamSession,
       'manage_greenhouse',
       {
         action: 'beneficials',
@@ -338,36 +353,38 @@ describe('biofixes: beneficial releases', () => {
       },
     );
     expect(missingSeam.code).toBe('ENABLING_TOOL_REQUIRED');
-    expect(missingSeam.state.finance.cashCents).toBe(cashBefore);
+    expect(missingSeamSession.run.state.finance.cashCents).toBe(cashBefore);
 
-    const enabled = await invokeTool(
-      createSession({ ...run, state: preparedState }),
-      'manage_greenhouse',
-      { action: 'enable', fieldId: field.id },
-    );
+    const enableSession = createSession({ ...run, state: preparedState });
+    const enabled = await invokeTool(enableSession, 'manage_greenhouse', {
+      action: 'enable',
+      fieldId: field.id,
+    });
     expect(enabled.code).toBe('OK');
-    const first = await invokeTool(
-      createSession({ ...run, state: enabled.state }),
-      'manage_greenhouse',
-      {
-        action: 'beneficials',
-        fieldId: field.id,
-        beneficialId: 'lady_beetle',
-      },
-    );
+    const firstSession = createSession({
+      ...run,
+      state: enableSession.run.state,
+    });
+    const first = await invokeTool(firstSession, 'manage_greenhouse', {
+      action: 'beneficials',
+      fieldId: field.id,
+      beneficialId: 'lady_beetle',
+    });
     expect(first.code).toBe('OK');
-    const duplicate = await invokeTool(
-      createSession({ ...run, state: first.state }),
-      'manage_greenhouse',
-      {
-        action: 'beneficials',
-        fieldId: field.id,
-        beneficialId: 'lady_beetle',
-      },
-    );
+    const duplicateSession = createSession({
+      ...run,
+      state: firstSession.run.state,
+    });
+    const duplicate = await invokeTool(duplicateSession, 'manage_greenhouse', {
+      action: 'beneficials',
+      fieldId: field.id,
+      beneficialId: 'lady_beetle',
+    });
     expect(duplicate.code).toBe('PRECONDITION_FAILED');
     expect(duplicate.data).toMatchObject({ code: 'DUPLICATE_RELEASE' });
-    expect(duplicate.state.finance.cashCents).toBe(first.state.finance.cashCents);
+    expect(duplicateSession.run.state.finance.cashCents).toBe(
+      firstSession.run.state.finance.cashCents,
+    );
   });
 
   test('beneficial efficacy bands carry provisional provenance', () => {

@@ -1,5 +1,5 @@
 import { isDefined } from 'remeda';
-import type { ToolView, TurnContext } from '@/api/types.ts';
+import type { TurnContext } from '@/api/types.ts';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -8,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { toolLabel } from '@/game/tool-labels';
 import { money } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Workforce panel]]
@@ -18,7 +19,7 @@ const SHORTCUTS = [
   'fire_worker',
 ] as const;
 
-/** Player-facing names; the raw tool name stays in the button title. */
+/** Player-facing names; unknown tools fall back to the shared tool label map. */
 const SHORTCUT_LABELS: Record<string, string> = {
   hire_worker: 'Hire a worker',
   manage_workforce: 'Manage the crew',
@@ -163,10 +164,10 @@ export function WorkforcePanel({
               size="sm"
               variant="outline"
               disabled={!tool.available}
-              title={`${tool.name} - ${tool.prerequisite ?? tool.description}`}
+              title={`${toolLabel(tool.name)} - ${tool.prerequisite ?? tool.description}`}
               onClick={() => onUseTool(tool.name)}
             >
-              {SHORTCUT_LABELS[tool.name] ?? tool.name.replace(/_/g, ' ')}
+              {SHORTCUT_LABELS[tool.name] ?? toolLabel(tool.name)}
             </Button>
           ))}
         </div>

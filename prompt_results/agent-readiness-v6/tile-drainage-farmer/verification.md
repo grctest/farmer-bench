@@ -1,29 +1,35 @@
-# Verification - tile-drainage-farmer
+# Verification — tile-drainage farmer (source-only)
+
+Seed `1` / standard ruleset / default 40-acre opening with no drainage seam / 365-day horizon (1,460 ticks). **Runtime behavior was not re-probed** — no fixed-seed dispatcher probe, test command, check chain, lens counterfactual, artifact regeneration, or model provider was invoked. Source-derived arithmetic can prove an impossibility or a reachable defect; it cannot prove a dispatcher path succeeds.
 
 ## Method
 
-- Current source first; design docs as context; prompt notes as leads.
-- Traced registry -> schema -> validation -> dispatcher -> handler -> engine -> Night -> observation -> ledger/NAV -> invariants.
-- Runtime: **not probed** (no dispatcher run, no tests, no check chain, no provider; probe not authorized).
-- Hypothetical run basis: seed `1`, `realism_v1`, default opening scenario, 365 days.
+1. Read all focus design docs (`land-water.md`, `crops.md`, `weather.md`, `finance.md`, `scoring.md`, `scheduler.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `environmental-systems.md`, `lat.md`, `provenance-integrity.md`), the implementation-map docs (`tools.md`, `finance-night.md`, catalog/API docs), root `README.md` and `CHANGELOG.md`. Excluded `lat.md/tests/**` and `lat.md/.cache/**`; did not read `plans/` or `deferred/`.
+2. Formed findings from current `src/` before consulting any prior audit. `prompt_results/agent-environmental-readiness-v2/storm-tile-blowout-farmer/findings-and-fixes.md` was read **after** source analysis, as a historical lead only.
+3. Started at `TOOL_REGISTRY`, followed `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, `invokeTool`, then handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Searched for live callers of every named helper.
 
-## Proved by source
+## Section 4 verification checklist
 
-| Claim | Class |
-|---|---|
-| `install_tile` hardcodes `DEFAULT_TILE_SYSTEM` and ignores caller design keys | source-verified |
-| Tile repair posts to `structures`, not `repairs` | source-verified |
-| Blowouts are rolled at Night and queue an unbound construct order | source-verified |
-| Outlet block/unblock changes effective drainage and trafficability | source-verified |
-| Drainage gain is bounded 0..0.25 by `assertDrainageState` | source-verified |
-| A direct `repair_tile` completes the matching order once | source-verified |
+| Requested check | Current symbol(s) inspected | Result | Evidence class |
+| --- | --- | --- | --- |
+| Registry/dispatch parity for the four entry arrays | `registry.ts#TOOL_REGISTRY` (lines 133–213; spreads at 136/180/205), `#providerVisibleTools` (968–970), `#exportToolSchemas` (1157–1217), `#availableToolsForState` (1054–1069), `input-schema-fallbacks.ts#fallbackArgKeysFor` (1401–1420), `registry-types.ts#normalizeToolArgKeys` (354+), `tool-validation.ts#validateToolArgs` (252–327), `dispatcher.ts#invokeToolCore` (1361–1362) | Pass — one entry per name, schema/handler keys for the drainage tools are admitted by the generated fallback and the closed domain validation schema (`registry.ts#VALIDATION_ARG_KEYS:638–653`) | source-verified |
+| `manage_water_ops` metadata `manage_water`, exact outlet modes, phase locks, aliases, required alternatives | `water-operations.ts#waterOpsToolEntries` (`:85–413`), `WATER_OPS_ACTIONS` (`:34–44`), `waterOpsInputSchema` (`:46–56`), outlet mode check (`:284–290`); no `REQUIRED_TOOL_ARGS` entry for these tools, so empty calls reach the handler and return `VALIDATION_ERROR` with the action — specific, non-destructive | Pass; metadata `manage_water` is intentional. Hints drift is TD-07 | source-verified |
+| Tile engine helpers live callers vs pure helpers | `tile-drainage.ts#installTile` (161–168) ← `field-work.ts:1439` and `coop-system.ts:917`; `#dailyTileDrainageMm` (206–221) ← `#tileDrainageForSoilWater` (230–246) ← `agronomy-field-weather.ts:309–318`; `#effectiveDrainageCoefficientMmPerDay` (185–203) ← status reads and trafficability; `#drainedWaterloggingFactor` (289–331) ← `contractorTileWaterloggingRelief`; `#drainageTrafficabilityGain`/`#tileReopensField` (369–381/388–429) ← `agronomy.ts:1457–1472`; `#drainageNightEffects` (750–790) ← `automation.ts#advanceDrainageNight:357` (TD-03 resolved) | Pass for main path; TD-04/TD-06 affect waterway helpers | source-verified |
+| Per-tick path: `settleFieldWeatherAndSoil`, outlet/block helpers, retention, agronomy, trafficability, work windows | `agronomy-field-weather.ts#settleFieldWeatherAndSoil` (107–407); `water-operations.ts#setDrainageOutlet` (727–764), `#setDrainageBlocked` (767–790), `tile-drainage.ts#setOutletBlocked` (171–177), `#controlledDrainageRetention` (794–807); `agronomy.ts#createAgronomySystem` (call at 1354, persist at 1554–1563); `soil.ts#isTrafficable` (684–686); `work-windows.ts#assessWorkWindow` (via `weather.md` §Work windows + source) | Pass; settings change soil water and schedulable work. Caveats TD-08, TD-12 | source-verified |
+| Failure/recovery | `tile-drainage.ts#stormTileBlowoutProbability` (518–557), `#applyTileBlowout` (573–589), `#tileBlowoutRepairCostCents` (559–570), `#repairTileBlowout` (592–600); auto-queue at `agronomy-field-weather.ts:233–246`; direct tool at `infrastructure.ts:1050–1138`; work-order settlement at `crop-interventions.ts#applyTileRepairCompletion` (178–232) | Pass for one-time repair; defects TD-05, D-08, TD-09, TD-10, D-01 | source-verified + source-derived arithmetic |
+| Infrastructure | `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` (162–176), `#infrastructureBlocksField` (1247–1257), `#advanceInfrastructureNight` (3167–3309), `#assertInfrastructureState` (3021+); `automation.ts#runNightAutomations` (547–557); `scheduler/index.ts#runScheduler` (655+, call at 2309) | Pass; see stage 5 | source-verified |
+| Observation/settlement/durability | `observe.ts#buildObservation`, `observe-views.ts#projectFieldBlocks` (3606–3625, L-63-1 resolved), `#drainageRetentionReadout` (761–775); `ledger.ts#postLedgerEntry`; `scoring.ts#computeDetailedNav` (1922) / `#rawNavSums` (784–796); `state/invariants.ts#assertStateInvariants` (143/210/233), `state/invariants-extra.ts#assertDrainageState` (2250–2308), `state/invariants-sensing-marketing-water.ts#assertSensingMarketingWaterState` (210) | Pass with D-01 accounting caveat | source-verified |
+| Callers of every named helper | grep over `src/farmbench` for `installTile`, `drainageNightEffects`, `tileReopensField`, `controlledDrainageRetention`, `waterwayFraction`, `wetSpotFraction`, `yearsSinceInstall`, `manage_water`, `set_drainage_outlet` | Done; results drive TD-04, TD-05, TD-07, TD-09 | source-verified |
+| Duplicate registrations / schema parity / caller economics / units / id uniqueness / phase boundaries / tick persistence | `TOOL_BY_NAME` duplicate throw (`tools.md` §Tool registry); `validateToolArgs`/`unsupportedToolArgs`; engine-derived cost helpers; `same-mode` notice ids; `PHASE_NOT_ALLOWED` guards; `CANONICAL_SYSTEM_ORDER`; invariant hub | No duplicate registration found for the drainage tools; no caller-controlled economics on cost or repair; phase/horizon guards present | source-verified |
+| Use current owner of split/moved symbols | Read current owners: `agronomy-field-weather.ts#blowoutProbabilityForField`, `soil.ts#slopePctForField`, `automation.ts#advanceDrainageNight`, `observe-views.ts#projectFieldBlocks`, `crop-interventions.ts#applyTileRepairCompletion`, `infrastructure-service.ts#/*` | Done | source-verified |
 
-## Not proved
+## Claims explicitly withheld
 
-- Dispatcher success of install/repair (runtime).
-- Workable-day or yield gain from tiling on a seed.
-- Profitability of drainage within the horizon.
+- No assertion that any dispatcher path *succeeds* at runtime (no probe).
+- No assertion of seed-1 profitability for this persona.
+- No claim that a committed artifact proves current behavior; `lat.md` and `CHANGELOG.md` statements are labeled committed-artifact/historical.
+- No re-reporting of L-63-1, TD-03, or M-63-1 as open (confirmed resolved at current symbols).
 
-## Minimal probe (if later authorized)
+## Reproduction notes for the next operator
 
-Seed 1, realism ruleset: install tile, block the outlet for a wet spell, repair a blowout, and compare workable days and yield against an untiled field. Check the ledger accounts for the install and repair entries.
+To close the runtime gap, run a fixed-seed (`--seed 1`) public-dispatcher season with explicit operator authorization, record opening scenario and 365-day horizon, and compare tiled / left-undrained / blocked-outlet / repaired fields on workable days, yield, repair cash and terminal NAV. Pair it with a lens counterfactual that patches `drainage.tileBlowout`/`tileCondition` (no such lens exists today for this persona; the storm-blowout lens in `runner/lifecycle-drivers-environmental.ts` prices soil N/P/K instead). Regenerate no artifact from this audit.

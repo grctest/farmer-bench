@@ -1,159 +1,136 @@
 # Nitrogen fertilizer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/input-01-nitrogen-fertilizer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/input-01-nitrogen-fertilizer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the dashboard reads nitrogen well (per-field N/P/K gauges, a nutrient check with sufficiency words, an N planner with MRTN band, credits, price per lb and a leaching warning) and the `Fertilize a field` action runs with a dry-run preview and receipt, but the rate field has no recommended default or band, the split-pass comparison exists only in the engine, burn and leaching risk are prose rather than bands, there is no N window countdown, and the review step has no nitrogen-specific deal block.
+Partially supported on the diagnosis side, thin on the decision side. The Crop desk publishes a `Nutrient check` (soil N/P/K in lb/ac, sufficiency status, MRTN band and rotation credits) and a `Nitrogen planner` with soil nitrate/ammonium pools, uptake fraction, daily N flux and a leaching warning (`src/_astro/src/components/game/crop-desk.tsx:856-973`, `:1252-1381`, backed by `src/_astro/src/game/input-plan.ts:527-649`); the `fertilize` chore maps to `fertilise_field` with product/rate inputs (`src/_astro/src/game/action-catalog.ts:225-233`), the Shop `order-input` path has a real deal preview (unit price, on-hand, cost and cash-after) (`src/_astro/src/game/action-summary.ts:78-198`), and the receipt stage names fertilize (`action-dialog.tsx:1033`). What is missing: no retained-N or burn-risk preview, no single-vs-split retention comparison, no window-countdown or `Sidedress N` suggestion (`suggestions.ts` has none), no harvest nutrition line named on the dashboard, and no AI nutrition timeline. The dashboard teaches the soil reading but not the decision the prompt is about.
 
 ## What the prompt asks for
 
-- Shop, store and apply nitrogen as a real input with a real price and real inventory.
-- Show the field's nitrogen need from soil and crop stage, and let the player choose rate, timing and method.
-- Reward good use: right rate in the right window, split across passes, retained by the crop.
-- Punish bad use visibly: over-application burns and leaches, late application wastes money, and the harvest report shows the difference.
+- Shop, store and apply nitrogen with real price and inventory.
+- Show field N need from soil and crop stage; let player choose rate, timing, method.
+- Reward right rate/window/split with crop retention; punish over-application, leaching and late use visibly.
 - Connect every application to a harvest outcome, not just a soil number.
-- Guided Farm: a `Nitrogen` card in Shop > Inputs, a `Nutrient check` chip on the crop card, a `Sidedress N` suggestion with days left, an application card in the plan queue and a harvest `Nutrition` line.
-- Manual: `More tools` -> `Nutrients` -> `Buy fertilizer` / `Apply fertilizer`, a schema form with field, product, rate, method and timing, and a soil panel with available N.
-- AI cockpit: a `Nutrition` timeline of each rate, retention estimate, cost and the model's stated reason.
-- A bounded rate stepper (whole units, `lb/ac` or `kg/ha` chip, default at the recommended band midpoint) that clamps on blur and explains an out-of-band value.
-- Nutrient panel with an N gauge, stage target band and `low / on target / high`; a three-step wizard; a retention preview (`Single pass 55% - Split 71%`) with a leaching bar; an inventory card; history; an empty state.
-- Before-commit cost/retention/burn/leaching/days-left, on-apply journal and plan card, after-pass soil delta, harvest attribution, specific warnings, an in-dialog receipt and the full deal before commitment.
-- Tutorials, later layers (variable rate, saved two-pass template, `Nutrient steward` badge), specific failures that keep the form, crew/automation, and an engine-reported rate/timing choice in the cockpit.
-- Accessibility: unit-following rates, labelled risk bars, keyboard rate input with a reset to band, reduced motion, collapsed history, 360 px stacking, clean axe and a rate field named `Nitrogen rate`.
+- Guided Farm: `Nitrogen` card in Shop > Inputs, `Nutrient check` chip, `Sidedress N` suggestion, plan-queue application card, harvest `Nutrition` line.
+- Manual: `More tools -> Nutrients -> Buy/Apply fertilizer` schema form with field/product/rate/method/timing and soil panel.
+- AI cockpit: `Nutrition` timeline with rate, retention estimate, cost and model reason.
+- Three-step wizard (Field -> Rate & timing -> Review) with recommended band, method explanations and retention preview (`Single: 55%` vs `Split: 71%`).
+- Bounded rate stepper in lb/ac or kg/ha defaulting to band midpoint, clamped on blur with an out-of-band explanation; pickers with human labels.
+- Failure copy: no inventory, window closed, field not planted, product expired, rejected action consumes nothing.
+- Accessibility: unit-labelled rates, word risk labels, keyboard stepper, reduced motion, 360 px, axe-clean.
 
 ## Current UX support
 
+Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buy N | yes | yes | no | Shop Inputs tab includes `fertilizer` (`shop-dialog.tsx:81-100`); `order-input` summary shows unit price, on-farm stock, cost and cash after (`action-summary.ts:75-195`); deliveries are `pendingInputs` (`protocol.ts:4199-4200`) |
-| Apply N | yes | yes | partial | `Fertilize a field` with `product_id` and `rate_lb_ac` (`action-catalog.ts:221-229`); engine requires the product in inventory, defaults acres to the whole field, and prices staged passes (`field-work.ts:588-602`) |
-| Need from soil and stage | partial | partial | no | Nutrient check per field (`crop-desk.tsx:851-967`), N planner (`crop-desk.tsx:1246-1375`), sufficiency views (`input-plan.ts:426-523`, `565-653`); no stage-target band and no days-left countdown |
-| Rate choice with recommended band | partial | partial | no | `rate_lb_ac` is a bare number, min 0, unit `lb/ac` (`action-fields.ts:566-573`); no recommended midpoint, no clamp reason, no band reset |
-| Method and timing | partial | partial | no | `growthStageAtApplication` is a free-text field and `incorporation_planned` a checkbox (`action-fields.ts:568-572`); split stages are `pre_plant` / `side_dress` / `top_dress` (`foundation-seams.ts:26-34`), not offered as options |
-| Split vs single retention | no | no | no | Engine computes 0.67 single, 0.75 same-stage, 1.0 genuine split (`nutrient-timing.ts:238-267`); the UI says split staging is decided in the work order (`input-plan.ts:558-564`) and prints nothing |
-| Burn risk | partial | partial | no | A lesson line warns "over-applying can run off" (`action-fields.ts:1118-1121`); burn is a kernel factor (`crop-nutrients.ts:276-308`); no band in the dialog |
-| Leaching risk | partial | partial | no | Daily flux line turns warning-coloured when leaching > 0 (`crop-desk.tsx:1341-1354`); no forecast-driven risk before the pass |
-| N window | no | no | no | Top-dress cutoffs exist per crop (`nutrient-timing.ts:269-279`); no window date or countdown is shown anywhere |
-| Harvest outcome | partial | partial | no | Season recap nutrition row (soil N, credit, uptake; "yield response and retention are not published per field") (`season-recap.ts:423-464`); field performance attribution card (`crop-desk.tsx:1377-1399`) |
-| Warnings before commit | partial | partial | no | Generic input hints and server field errors (`action-dialog.tsx:169-180`, `1074-1087`); no rate-vs-target or rain warning |
-| In-dialog receipt | partial | partial | no | Generic receipt with money lines and a `fertilize` flavor sentence (`action-dialog.tsx:870-981`); no rate, retained N, inventory left or scheduled day |
-| The deal before commitment | partial | partial | no | `The deal` block lists only the selected target for fertilize (`action-summary.ts:445-488`); product price/stock appear in the picker detail (`action-catalog.ts:1736-1760`, `1900-1917`) |
-| Inventory and cash move once | yes | yes | no | One dispatch per confirm; the preview runs on a copy (`action-dialog.tsx:367-376`); engine validates inventory and cash (`field-work.ts:600-602`) |
-| Empty-inventory recovery keeps the form | partial | partial | no | Server error is shown on the field (`action-dialog.tsx:520-535`, `767-787`); no inline shortfall and no `Buy 500 lb` shortcut |
-| Untested field shows `N not tested` | partial | partial | no | Fields without `nutrientAdvice` are simply skipped (`input-plan.ts:430-433`), and gauges omit undefined values (`crop-desk.tsx:818-838`); no word, no soil-test offer on the gauge |
-| Units consistent | partial | partial | no | Rate `lb/ac` (`action-fields.ts:567`) and MRTN `lb N/ac` (`crop-desk.tsx:1326-1331`) beside `Soil pool kg/ha` (`crop-desk.tsx:1321-1325`) in the same card |
-| 360 px and axe | partial | partial | no | Dialog is `w-full` with a `sm:max-w-2xl` cap (`action-dialog.tsx:258-266`), but the crop inputs grid is `sm:grid-cols-2 xl:grid-cols-3` (`crop-desk.tsx:808`) |
-
-Legend: yes = the mode has a working surface today; partial = reachable but missing the decision-critical piece; no = absent.
+| Soil N / nutrient check chip | yes | partial | no | `crop-desk.tsx:856-973`; `input-plan.ts:527-649` |
+| MRTN band + rotation credits | yes | partial | no | `crop-desk.tsx:941-947`, `:1332-1346` |
+| Leaching warning on N flux | partial | partial | no | `crop-desk.tsx:1347-1359` |
+| Buy nitrogen with price + cash after | yes | yes | no | Shop `orderLines` `action-summary.ts:78-198`; `ShopDialog` `GameScreen.tsx:1260` |
+| Apply nitrogen via field wizard | partial | partial | no | `fertilize` chore `action-catalog.ts:225-233`; generic form `action-dialog.tsx:628-646` |
+| Retained-N / burn-risk preview | no | no | no | no deal lines for fertilize `action-summary.ts:466-483` |
+| Single vs split retention comparison | no | no | no | noted as work-order-only `input-plan.ts:563-565`, `crop-desk.tsx:1369-1374` |
+| Days-left window / sidedress suggestion | no | no | no | generic deadline hint `suggestions.ts:431-441` |
+| Out-of-band rate warning | no | partial | no | schema min/max only `schema-form.tsx:440-452` |
+| Harvest nutrition line | partial | partial | no | generic lot attribution `crop-desk.tsx:1383-1387`; no N line |
+| Inventory card / history | partial | partial | no | on-hand in `orderLines` `action-summary.ts:103-142` |
+| AI nutrition timeline | no | no | no | log stream `log-panel.tsx:239` |
 
 ## Gaps
 
-- **The rate has no band and no default.** `rate_lb_ac` renders as `Number · 0 or more · lb/ac` (`action-inputs.ts:32-47`; `action-fields.ts:567`); the MRTN band is computed in the same session (`input-plan.ts:540-545`, `646-649`) but never becomes the field's suggestion.
-- **Split retention is engine knowledge with no surface.** `splitNitrogenEfficacy` returns 0.67 / 0.75 / 1.0 with warnings (`nutrient-timing.ts:244-267`), and the work-order preview reports the split discount, but the wizard offers no single-vs-split comparison.
-- **No N window.** The engine has per-crop top-dress cutoffs (`nutrient-timing.ts:269-279`), yet no screen prints a close date or days left; the prompt's `Sidedress N` suggestion does not exist in `suggestions.ts:100-451`.
-- **No burn band.** Burn is applied in the kernel (`crop-nutrients.ts:276-308`) and the per-cell thresholds are already on the wire (`protocol.ts:3792-3793`), but the dialog shows no `1.4x the crop target - burn risk` band.
-- **Leaching is a past-tense number, not a forecast.** The planner reads yesterday's flux (`input-plan.ts:597-601`; `crop-desk.tsx:1341-1354`); nothing pairs a rate with coming rain before the pass.
-- **Mixed units in one card.** `lb/ac` for soil N and MRTN beside `kg/ha` for the pool (`crop-desk.tsx:920-929`, `1321-1331`) forces a student to convert in their head.
-- **Untested is invisible, not stated.** An untested field shows no N gauge at all (`crop-desk.tsx:818-838`) rather than `N not tested` plus a soil-test button (`action-catalog.ts:322-330`).
-- **No N-specific review.** For `fertilize`, `actionSummaryLines` returns only the selected target (`action-summary.ts:456-488`); soil N now, retained estimate, risk bands, cost and cash after are not assembled in one block.
-- **The receipt is generic.** `ReceiptStage` prints money lines from details keys and a flavor line (`action-dialog.tsx:902-934`, `875`), not the applied rate, retained N, inventory left or scheduled day.
-- **Empty inventory costs a round trip.** There is no inline stock check for fertilize in `choiceIssues` (`action-catalog.ts:2523-2604`), so the shortfall arrives from the server after Review.
-- **No method honesty.** The method picker is not present at all; `broadcast / incorporated / split` (`action-fields.ts` has only `incorporation_planned`) exist as engine behaviour, so the player cannot see that unincorporated surface urea loses efficacy or that a lone early pass leaches (`field-work.ts:592-593`).
-- **AI cockpit can't show a reason.** Trace rows carry tool names and error codes (`decision-trace.ts:173-248`), and the timeline is log text (`AIScreen.tsx:235-289`); no rate, retention or reason per decision.
+- **No application deal preview.** Opening `fertilize` uses the generic action dialog; optional `product_id`/`rate_lb_ac` (`action-catalog.ts:232`) can collapse into `More options` (`action-dialog.tsx:637-646`), and `actionSummaryLines` has no fertilize case (`action-summary.ts:466-483`), so retained N, burn risk, leaching risk and cash after are not shown before Review.
+- **No split comparison on the dashboard.** The planner explicitly says "Split staging is decided in the fertilize work-order preview" (`input-plan.ts:563-565`, `crop-desk.tsx:1369-1374`), but that preview does not surface in the GameScreen flow.
+- **Leaching is a flux line, not a decision risk.** The warning appears only when `leachingKgHa > 0` (`crop-desk.tsx:1350-1358`) with no coming-rain driver or expected loss band.
+- **No window countdown or suggestion.** `suggestions.ts` offers plant/sprayer-residue/seed-lot/deadline hints only (`:138-144`, `:325-358`, `:431-441`); no `Sidedress N`.
+- **Harvest attribution is generic.** `FieldPerformanceCard` uses `attributeLosses` (`crop-desk.tsx:1383-1387`) but does not name a nitrogen nutrition line reconciling the season.
+- **Rate input has schema bounds only.** `schema-form.tsx:440-452` sets min/max/step from the schema; there is no band midpoint default, `lb/ac` chip on the visible form, or out-of-band explanation ("1.4x crop target - burn risk").
+- **No unit setting on the N view.** `NitrogenPlanner` mixes kg/ha pools with lb/ac advice (`crop-desk.tsx:921-946`, `:1329-1335`); the prompt asks for one setting.
+- **No AI nutrition timeline** (`AIScreen.tsx:432`, `log-panel.tsx:239`).
 
 ## Proposed UX
 
-- **`Nitrogen` card per field (Crop desk, above the planner):** an N gauge with value, target band and the word `low` / `on target` / `high`; a recommendation chip `MRTN 140-170 · apply 155 lb/ac` with `$0.55/lb · ≈$85/ac (estimate)`; credits as chips (`residue 12 · legume 8 · OM 20`); `Window closes day 142 (12 days)` when a stage cutoff applies; and one primary `Plan an N pass`.
-- **Rate & timing step:** a bounded stepper in whole `lb/ac` (or `kg/ha` by setting), defaulted at the band midpoint, with `Reset to recommended`; the band drawn under the input; a clamp message that explains the band instead of silently accepting.
-- **Method cards (three, one-line each):** `Broadcast` (fast, needs rain or incorporation), `Incorporated` (less volatilization, needs a machine), `Split pass` (two dates, higher retention). Unavailable methods stay listed with the reason and the next usable option.
-- **Retention preview:** `Single pass 67% retained · Split pass 100% retained` from the engine's split efficacy, plus a leaching bar with `Low` / `Medium` / `High` words, driven by soil texture and coming rainfall.
-- **Review block:** soil N now, rate, retained estimate, burn band, leaching band, cost, inventory after and cash after in one table; every projected number labelled `estimate until the post-pass soil test`.
-- **Warnings:** `Rate is 1.4x the crop target - burn risk`, `N window closes in 3 days`, `Heavy rain in 2 days - leaching risk high`.
-- **Receipt:** field, product, rate, retained estimate, cost, inventory left, scheduled day, and `Apply another pass` beside `Done`.
-- **Shop row:** `Nitrogen · 24-0-0 · $0.55/lb · 500 lb on farm` with `Buy` and a quantity stepper, so shopping is a shelf, not a search.
-- **Empty states:** `No nitrogen in the shed` with `Buy` on the field card; `N not tested` with `Soil test this field` on an untested field.
-- **Harvest line:** `Nutrition · N: 42% uptake (limiting) · 160 lb N available through the season` in the season report, with `Yield response not published per field` kept honest (`season-recap.ts:460-462`).
-- **AI cockpit:** a `Nutrition` group in the decision trace with each fertilize call, field, rate and timing, the retention the model could see, and the cost, with a `why` column when a reason is recorded.
+- **Nitrogen card** in Shop > Inputs reuses `orderLines` (`action-summary.ts:78-198`) with product name, unit price, units on hand and `Cost for N est.`/`Cash after`; add an inventory card with average cost and expiry.
+- **Nutrient check chip** on the crop/field card reuses `nutrientGauges`/`nutrientAdviceViews` (`crop-desk.tsx:718-719`, `:856-973`) with `low/on target/high` in words and a `?` glossary for N/MRTN.
+- **Application wizard** (Field -> Rate & timing -> Review) reuses the action dialog (`action-dialog.tsx:471-505`): field/product/method/timing pickers by human name, a rate stepper in the player's unit defaulting to the MRTN band midpoint with `Cover the need` and `Reset to recommended`, and a visible `lb/ac` or `kg/ha` chip.
+- **Retention preview** on Review: `Single pass: 55% retained est.` vs `Split pass: 71% retained est.`, burn-risk band above target and leaching-risk band below it with coming rainfall, cost and cash after in one block.
+- **Sidedress suggestion** added to `suggestions.ts` with days left in the window; the plan-queue card reuses `PlanTray` (`GameScreen.tsx:1132`) and names the scheduled day.
+- **Receipt** stays on screen with field, product, rate, retained-N estimate, cost, inventory left and scheduled day, plus `Apply another pass` (reuse `ReceiptStage`, `action-dialog.tsx:1043-1060`).
+- **Harvest nutrition line** reconciles seasonal N available to yield response and labels it an estimate with the actual result.
+- **Guided / Manual / AI**: Manual keeps the schema form in `More tools -> Nutrients`; AI gets a level 0-1 `Nutrition` timeline with rate, retention estimate, cost and the model's reason.
 
 ## Data and server needs
 
-- Project the catalog N reference (`nitrogen_reference_lb_ac`, already returned by `get_nutrient_status`, `observability.ts:2592-2593`) and the MRTN band into the field slice the wizard reads, so `suggestedValues` can fill the rate (`action-catalog.ts:2636`).
-- Publish a stage target band and a window close day per field (from `nutrient-timing.ts:269-279`), or a `daysLeft` the UI can count down.
-- Publish split efficacy (single vs split) and a leaching/burn risk band from `splitNitrogenEfficacy` (`nutrient-timing.ts:244-267`) and `burnFactorsForSoil` (`crop-nutrients.ts:276-308`) in the fertilize preview.
-- Add `acres` (the engine accepts it and defaults to the field, `field-work.ts:593`) and a real `growth_stage_at_application` option list (`pre_plant`, `side_dress`, `top_dress`) to the form (`action-fields.ts:566-573`).
-- Annotate `product_id` options with actual shed inventory lots, not only catalog `stockQuantity` (`action-catalog.ts:1736-1760`).
-- Provide `N not tested` as an explicit observation state rather than an absent row (`input-plan.ts:430-433`).
-- Publish harvest N removal and the season N balance per field if the harvest line is to attribute yield (`season-recap.ts:423-464`; `harvest-attribution.ts`).
-- Add a nitrogen summary to the deal block keyed by `action.id === 'fertilize'` (`action-summary.ts:470-487`) and the receipt details keys the receipt can itemize (`action-dialog.tsx:902-934`).
+- Publish a nitrogen application quote with retained-N estimate, burn risk, leaching risk, coming rainfall, cost and inventory after, so the Review step can show a real deal.
+- Publish a single-vs-split retention comparison with both numbers labelled `estimate`.
+- Publish crop-stage N target and window close day; an untested field must publish `N not tested`, not a numeric default (the planner omits absent values today, `input-plan.ts:605-617`).
+- Publish a harvest nutrition attribution line (N available -> yield response) distinct from generic loss attribution (`crop-desk.tsx:1383-1387`).
+- Publish expiry and average cost per product for the inventory card.
+- Redaction: product/field ids in disclosures; visible copy uses product and field names with their units.
 
 ## Accessibility
 
-- The rate keeps its unit chip (`lb/ac` / `kg/ha`) and a spoken label `Nitrogen rate` matching the visible label; the band is text, not only a shaded track.
-- Risk bars carry words (`Low`, `Medium`, `High`) and are announced by the word, not colour.
-- The rate input is keyboard-friendly with step buttons and `Reset to recommended`; the wizard traps focus and returns it to the field card.
-- Reduced motion: the gauge and retention bar snap to final values; no meaning depends on the animation.
-- History collapses to a per-season summary; long product lists stay searchable (`action-inputs.tsx:249-280`).
-- At 360 px the nutrient panel, the three steps and the retention preview stack in one column without horizontal overflow; steppers keep 44 px targets.
-- Axe clean with the wizard open; the burn and leaching bars expose their values as text.
+- Rates show `lb/ac` or `kg/ha` following the unit setting, always with the unit; the current view mixes kg/ha and lb/ac (`crop-desk.tsx:1329-1335`).
+- Risk bars carry `Low`/`Medium`/`High` words as well as colour; `MetricGauge` (`game-ui.tsx:138-202`) and badges (`crop-desk.tsx:818-820`) are the pattern.
+- Rate input is keyboard-friendly with step buttons and reset to band; schema min/max already exist (`schema-form.tsx:440-452`).
+- Reduced motion replaces gauge animation with instant value updates (`global.css:216`).
+- Histories collapse to per-season summaries; at 360 px the three wizard steps and retention preview stack with 44 px steppers; axe clean with the wizard open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a crop needs nitrogen and that a soil test reports available N; the glossary defines N and the oxide basis (`glossary.ts:730-733`, `762-766`).
-- **Likely misconception:** more nitrogen is always more yield. The preview must show burn above the crop target and leaching below it, and credit retained N - not applied N - to the soil.
-- **First success:** apply one pass at the recommended rate and see `retained 67%` credited, not the full rate.
-- **Teaching order:** read the nutrient panel, choose a rate inside the band, apply one pass, compare split vs single retention, read the harvest nutrition line.
-- **Safe practice:** a low-stakes field early in the season where an over-application warns before it burns.
+- **Prerequisites:** a crop needs nitrogen; a soil test reports available N.
+- **Likely misconception:** more nitrogen is always more yield. The preview must show burn above target and leaching below, with retained - not applied - N rising in the soil.
+- **First success:** apply one pass at the MRTN band midpoint and see retained N credited to the soil, not the full applied amount.
+- **Teaching order:** read nutrient panel, choose in-band rate, apply one pass, compare split vs single retention, read harvest nutrition line.
+- **Safe practice:** a low-stakes field early in the season where over-application warns before it burns; no nitrogen tutorial exists today.
 
 ## Usability risks
 
-- **Applying outside the N window** - prevention: the suggestion shows days left and the wizard shows the close date; recovery: the refusal names the closed window and offers the next open field or crop.
-- **Losing a filled form when inventory is empty** - prevention: the shortfall is checked inline before Review; recovery: `Buy 500 lb` keeps every rate and field value.
-- **Trusting the retention preview as exact** - prevention: it is labelled an estimate with split and single values side by side; recovery: the harvest line reconciles what the season delivered.
-- **A missing soil N reading read as zero** - prevention: `N not tested` plus `Soil test`, never a numeric default; recovery: the gauge fills with a sourced value after the test.
-- **The method picker defaulting to a method that cannot run today** - prevention: unavailable methods stay listed with the reason and the default skips them; recovery: the dialog offers the next usable method or the machine to book.
-- **A rate typed in the wrong unit** - prevention: the unit chip sits on the input and the band is shown in the same unit; recovery: the clamp message states the accepted range and offers the reset.
+- **Applying outside the window** - prevention: suggestion shows days left and wizard shows close date; recovery: refusal names the closed window and offers the next open field/crop.
+- **Losing a filled form when inventory is empty** - prevention: check shortfall inline in `orderLines` (`action-summary.ts:151-162`); recovery: `Buy 500 lb` keeps rate and field.
+- **Trust risk - retention preview read as exact** - prevention: label both values `estimate`; recovery: harvest nutrition line reconciles actual delivery.
+- **Missing soil N read as zero** - prevention: `N not tested` wording and no numeric default (`input-plan.ts:605-617`); recovery: gauge fills with a sourced number after a test.
+- **Method default cannot run today** - prevention: unavailable methods stay listed with reason and default skips them; recovery: offer the next usable method or machine.
 
 ## Emotional experience and pacing
 
 - **Before:** worry at a pale, knee-high crop.
-- **During:** analysis and intent - rate, timing, method, weather.
-- **After:** either the rows go dark green or the report explains why the response was small; both are informative.
-- **Peak and ending:** the harvest nutrition line is the ending; the green-up is the pleasant middle, not the proof.
+- **During:** analysis and intent - rate, timing, method, weather; decisions stay at level 1 (`juice.ts:11-16`).
+- **After:** either rows go dark green or the report explains a small response; both are informative.
+- **Peak and ending:** the harvest nutrition line is the ending; green-up is the pleasant middle, not the proof. Remove the feeling that more is always better.
 
 ## Juice and feedback moments
 
-- **Application queued** (level 1): the plan card appears with the scheduled day and inventory drops; reduced motion: instant card; sound: none.
-- **Crop greens up after the pass** (level 3, milestone): the field tile deepens over a few days; reduced motion: a stage chip change instead of colour; sound: none.
-- **Rate out of band** (level 1): the warning bar names `1.4x the crop target - burn risk`; reduced motion: same; sound: none.
+- **Application queued** (level 1): plan-queue card appears with scheduled day and inventory drops; reduced motion: instant; sound: none.
+- **Crop greens up** (level 3): field tile deepens over a few days; reduced motion: stage chip change; sound: none.
+- **Rate out of band** (level 1): warning names `1.4x crop target - burn risk`; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Should the player see a single N number or a range with the weather-driven uncertainty?
-- Does the split-pass comparison teach retention better as a bar or as dollars?
-- At harvest, how strongly should the report attribute yield to nitrogen without overclaiming?
+- Should the player see one N-need number or a weather-driven range?
+- Does the split comparison teach retention better as a bar or as dollars?
+- How strongly should the harvest report attribute yield to nitrogen without overclaiming?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can buy nitrogen, apply it, and explain why the rate and timing they chose were good or bad.
-- [ ] The preview shows both retention and leaching risk before the pass is queued.
+- [ ] A student can buy, apply and explain why rate/timing were good or bad without reading a tool name or JSON.
+- [ ] The preview shows retention and leaching risk before the pass is queued.
 - [ ] A split application visibly retains more than one large pass in the preview.
 - [ ] Over-application and out-of-window attempts are warned or refused with a specific reason.
-- [ ] The harvest report connects the season's nitrogen to a yield outcome, or says the response is not published.
-- [ ] Inventory and cash move exactly once per purchase or application.
-- [ ] No rejected action consumes inventory or cash.
-- [ ] No raw tool name, JSON or product id appears on the nitrogen surface; products and fields are picked by name with their context.
-- [ ] The rate is bounded, unit-labelled and defaulted to the recommended band, and an out-of-band value is explained rather than silently accepted.
-- [ ] The review step shows soil N now, retained estimate, risk bands, cost and cash after together, and the application ends in a receipt.
-- [ ] An untested field shows `N not tested`, not a numeric default; a test names that behaviour.
-- [ ] At 360 px the wizard has no horizontal overflow and axe reports no serious/critical violations with it open.
+- [ ] The harvest report connects the season's nitrogen to a yield outcome.
+- [ ] Inventory and cash move exactly once per action; no rejection consumes them.
+- [ ] Rate is bounded, unit-labelled, defaults to the band and explains an out-of-band value.
+- [ ] Review shows soil N now, retained estimate, risk bands, cost and cash after together, ending in a receipt.
+- [ ] An untested field shows `N not tested`, not a numeric default.
+- [ ] At 360 px the wizard has no overflow and axe is clean.
+- [ ] A test would fail if a split pass were shown as retaining less than a single pass.
 
 ## Core dependencies (out of scope)
 
-- The uptake curve, retention model, burn and leaching penalties, yield response and expiry rules are engine-owned (`crop-nutrients.ts:192-308`; `nutrient-timing.ts:244-279`).
-- A published maximum application rate does not exist in the core yet; until it does, the UI can warn, not promise a hard limit.
-- Reference crop nitrogen needs and removal rates come from the catalog (`observability.ts:2588-2593`).
-- Whether N windows are stage cutoffs or calendar windows, and how split passes are staged in a work order, are engine rules (`nutrient-timing.ts:269-279`; `field-work.ts:588-602`).
+- Uptake/retention model, burn and leaching penalties, yield response and expiry rules are engine-owned (`input-plan.ts:527-558` reads published pools/flux).
+- No hard maximum application rate exists in core; the UI can only warn until one is published.
+- Reference crop N needs and removal rates come from the catalog (`crop-desk.tsx:941-947` uses advisory MRTN).
+- The fertilize work-order quote with retained/split figures must be published by the server.
+- The harvest nutrition attribution must be projected; only generic loss attribution exists today (`crop-desk.tsx:1383-1387`).

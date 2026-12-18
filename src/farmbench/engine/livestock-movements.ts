@@ -175,9 +175,10 @@ export function appendHerdMovement(
     earliestPurchase !== undefined &&
     !movements.some((row) => row.id === earliestPurchase.id)
   ) {
-    movements = [earliestPurchase, ...movements].slice(
-      -(HERD_MOVEMENT_CAP + 1),
-    );
+    movements = [
+      earliestPurchase,
+      ...movements.slice(-(HERD_MOVEMENT_CAP - 1)),
+    ];
   }
   const purchaseOnFile =
     input.kind === 'purchase' || earliestPurchase !== undefined

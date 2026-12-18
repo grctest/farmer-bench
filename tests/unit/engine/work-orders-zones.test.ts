@@ -135,6 +135,39 @@ describe('work-order zones & coverage (Agent C)', () => {
     expect(isZoneComplete(half, 'Z-2')).toBe(false);
   });
 
+  test('a zoned order with headland completes once every zone is worked', () => {
+    const rate = legacyPlan.areaRateAcH;
+    const headland = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-Z-HEADLAND',
+          operation: 'till',
+          fieldId: 'F-001',
+          acres: 40,
+          plan: legacyPlan,
+          createdTick: 0,
+          zones: [
+            { id: 'Z-1', acres: 18 },
+            { id: 'Z-2', acres: 18 },
+          ],
+          cellM: 10,
+        }),
+        'M-001',
+        'W-001',
+      ),
+      0,
+    );
+    const part = advanceWorkOrder(headland, 18 / rate, 1);
+    expect(part.status).toBe('active');
+    expect(doneAcresOf(part)).toBeCloseTo(18, 9);
+    const done = advanceWorkOrder(part, 18 / rate, 2);
+    expect(done.status).toBe('complete');
+    expect(done.progressPct).toBe(100);
+    expect(doneAcresOf(done)).toBeCloseTo(40, 9);
+    expect(done.zoneProgress).toEqual({ 'Z-1': 100, 'Z-2': 100 });
+    expect(() => assertCoverageInvariants(done)).not.toThrow();
+  });
+
   test('50%-kill resume finishes without redoing done cells', () => {
     const rate = legacyPlan.areaRateAcH;
     let order = zonedOrder('WO-Z-004', [20, 20]);

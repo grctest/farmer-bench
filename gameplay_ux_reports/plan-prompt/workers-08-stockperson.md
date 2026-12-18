@@ -1,10 +1,10 @@
 # Stockperson (stock handling and health specialty) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-08-stockperson.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/workers-08-stockperson.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the specialty exists, herd care publishes disease, quarantine, withdrawal and bedding chips, the sale gate blocks quarantined sales, and health-programme tools are registered with a stockperson skill gate, but there is no herd-health task list, no diagnostics panel with band words, no quarantine pen with release criteria, and no biosecurity checklist.
+**Partially supported** - the specialty exists, herd care publishes disease, quarantine, withdrawal and bedding chips, the sale gate blocks quarantined sales, health-programme and diagnostic tools are now reachable from the action catalog, and a read-only `get_herd_health_status` tool exists, but there is still no herd-health task list, no diagnostics panel with band words, no quarantine pen with release criteria, no biosecurity checklist and no movement board; the status tool has no dashboard surface at all. Compared with the previous report, the programme has a player entry point and a status reader, while the herd page still prints a raw enabling tool as its `Next step`.
 
 ## What the prompt asks for
 
@@ -21,32 +21,34 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Assign the stockperson specialty | partial | partial | no | `workerSpecialty` offers `Stockperson` (`src/_astro/src/game/action-fields.ts:166-172`) via `manage_workforce` (`:649-650`); the worker card prints `specialty stockperson` (`people-desk.tsx:326-329`); no skill-floor explanation |
-| Set a health rotation | partial | partial | no | `manage_workforce` carries `task`, `assignees` and `intervalDays` (`action-fields.ts:649-660`); duty records are flat rows on the People desk (`people-desk.tsx:1738-1760`); no health-specific rotation view |
-| Health task list with due dates | partial | partial | no | `schedule_health_programme` and `run_herd_diagnostic` are registered (`src/farmbench/tools/registry/herd-health.ts:29, 61-120`); `dueHealthTasks` and coverage are returned by a tool (`herd-health.ts:159-160`) but no dashboard component renders them |
-| Stockperson skill gate with a specific reason | partial | partial | no | The diagnostic refuses a named worker without the stockperson specialty (`herd-health.ts:80-100`); the refusal text is a tool error, not a task-row message with `Assign`, `Hire`, `Train` |
-| Condition score reading | partial | partial | no | `track_condition` starts a 14-entry BCS buffer and reports `bcsTrend` (`animal-care.ts:904-958`); the herd page shows only `Body condition score N` as detail (`herd-plan.ts:605-650`); no trend sparkline |
-| Drench / FEC | partial | partial | no | `husbandry_task` supports deworm (`animal-care.ts:344-380`); herd work shows drench resistance (`animals-desk.tsx:140-146`); no FEC reading panel |
-| Footbath or shear | partial | partial | no | `dip_footbath` is registered (`animal-care.ts:1853`); no foot-score readout or shearing card on the herd page |
-| Quarantine with days remaining and release criteria | partial | partial | no | `CareDueCard` shows `quarantine` beside the pathogen and severity (`animals-desk.tsx:2150-2153`); the sale gate blocks a quarantined herd (`herd-plan.ts:853-921`); no pen view, days remaining or release criteria |
-| Movement records with the regulator gate | partial | partial | no | `get_livestock_movements` is a read-only tool (`src/farmbench/tools/registry/foundation.ts:173`); the Records office lists raw records; no pending/submitted/cleared board |
-| Biosecurity checklist | no | no | no | Only a glossary entry (`src/_astro/src/game/glossary.ts:209-215`); no checklist, no pass/gap rows |
-| Diagnostics panel with band words | partial | partial | no | `latestHerdDiagnostics` (kind, value, basis, day) is assembled into `herdCare` (`src/farmbench/engine/observe-views.ts:4797-4807`) but dropped by `herdCareRows` (`herd-plan.ts:99-137`); no sparkline anywhere except the market close chart (`market-desk.tsx:299`) |
-| Deadstock disposal with cost | partial | partial | no | `euthanize_livestock` exists (`animal-care.ts:1581`); no mortality card with method and cost on the herd page |
-| Empty state for a missing stockperson | no | no | no | No stockperson-specific empty state; the generic crew message (`people-desk.tsx:520-521`) is the only text |
-| AI cockpit herd-health job view | no | no | no | `AIScreen` is a job launcher with log and timeline (`src/_astro/src/islands/AIScreen.tsx:1-120`); no tasks, diagnostics or quarantine state |
+| Assign the stockperson specialty | partial | partial | no | `workerSpecialty` offers `Stockperson` (`src/_astro/src/game/action-fields.ts:170-176`) via `manage_workforce` (`:671-676`); the worker card prints `specialty stockperson` (`people-desk.tsx:327-329`); the card shows only the specialty and any published `specialtyNote` (`people-desk.tsx:402-404`) |
+| Set a health rotation | partial | partial | no | `manage_workforce` carries `task`, `assignees`, `intervalDays` (`action-fields.ts:671-686`); duty records are flat rows on the People desk (`people-desk.tsx:1744-1752`); no health-specific rotation view |
+| Health task list with due dates | partial | partial | no | `schedule_health_programme` and `run_herd_diagnostic` are registered (`src/farmbench/tools/registry/herd-health.ts:22-56, 58-123`) and exposed as actions (`action-catalog.ts:636-643, 524-532`); `dueHealthTasks` and coverage exist (`herd-health-programme.ts:447, 486`) but no dashboard component renders them |
+| Stockperson skill gate with a specific reason | partial | partial | no | A named worker without the stockperson specialty or availability is refused with `OPERATOR_NOT_QUALIFIED` and `enablingTool: manage_workforce` (`herd-health.ts:78-98`); the refusal is a tool error, not a task-row message with `Assign`, `Hire`, `Train` |
+| Condition score reading | partial | partial | no | `track_condition` seeds the 14-entry buffer and reports `trend` (`animal-care.ts:924-975`); the herd page prints only `Body condition score N` as band detail (`herd-plan.ts:614-660`, score at `:631`); no sparkline |
+| Drench / FEC | partial | partial | no | `husbandry_task` supports deworm (`animal-care.ts:364`); herd work shows drench resistance (`animals-desk.tsx:158-165`); no FEC reading panel |
+| Footbath or shear | partial | partial | no | `dip_footbath` is registered (`animal-care.ts:1872-1874`); no foot-score readout or shearing card on the herd page |
+| Quarantine with days remaining and release criteria | partial | partial | no | The herd-care chip shows `quarantine` beside the pathogen and severity (`animals-desk.tsx:2258-2260`); standstill/quarantine days are read (`herd-plan.ts:1305-1316`) and the sale gate blocks (`:872-880`); no pen view or release criteria |
+| Movement records with the regulator gate | partial | partial | no | `get_livestock_movements` is a read-only tool (`src/farmbench/tools/registry/foundation.ts:173`) with no dashboard reference; the office's generic record tabs (`office-dialog.tsx:239-240`) are the only place a record could appear |
+| Biosecurity checklist | no | no | no | Only a glossary entry (`src/_astro/src/game/glossary.ts:210`); no checklist and no pass/gap rows |
+| Diagnostics panel with band words | partial | partial | no | `latestHerdDiagnostics` is assembled into `herdCare` (`src/farmbench/engine/observe-views.ts:4774-4781`) but dropped by `herdCareRows` (`src/_astro/src/game/herd-plan.ts:100-147`); no sparkline component exists in the dashboard |
+| Deadstock disposal with cost | partial | partial | no | `euthanize_livestock` exists (`animal-care.ts:1600`); no mortality card with method and cost on the herd page |
+| Empty state for a missing stockperson | no | no | no | No stockperson-specific empty state; the generic crew message (`people-desk.tsx:522`) is the only text |
+| AI cockpit herd-health job view | no | no | no | `AIScreen` is a model/job launcher with a live output stream and run history (`AIScreen.tsx:432-436, 620-732`); no tasks, diagnostics or quarantine state |
 
 Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **Diagnostics exist in the engine and vanish in the UI.** `latestHerdDiagnostics` is mapped into the herd-care observation (`observe-views.ts:4797-4807`) and `herdCareRows` reads only due, bedding, disease, withdrawal and headroom (`herd-plan.ts:99-137`).
-- **No BCS trend.** The history buffer and trend are produced (`animal-care.ts:904-958`) but the herd page prints one score (`herd-plan.ts:605-650`).
-- **Quarantine is a word, not a pen.** No animals inside, entry reason, days remaining or release criteria; the sale gate blocks but does not explain release (`herd-plan.ts:853-921`).
-- **No biosecurity checklist.** There is no pass/gap/not-checked row for visitors, equipment cleaning or isolation (`glossary.ts:209-215` is the only trace).
-- **No movement board.** The read tool returns records; there is no pending/submitted/cleared lane with the regulator gate (`foundation.ts:173`).
-- **The health programme has no player surface.** Both tools are registered (`herd-health.ts:29, 61-120`) but nothing lists due tasks or coverage.
-- **Untested reading risk.** The herd condition band falls back to welfare or `Unknown` (`herd-plan.ts:614-650`) and the milk SCC prints `Not reported` (`dairy-desk.tsx:209-214`); neither carries a `Not tested` band with the last sample date.
+- **Diagnostics exist in the engine and vanish in the UI.** `latestHerdDiagnostics` is mapped into the herd-care observation (`observe-views.ts:4774-4781`) and `herdCareRows` reads only due, bedding, disease, withdrawal and headroom (`herd-plan.ts:100-147`).
+- **No BCS trend.** The history buffer and trend are produced (`animal-care.ts:924-975`) but the herd page prints one score (`herd-plan.ts:631`).
+- **Quarantine is a word, not a pen.** No animals inside, entry reason, days remaining or release criteria; the sale gate blocks (`herd-plan.ts:872-880`) but does not explain release.
+- **No biosecurity checklist.** There is no pass/gap/not-checked row for visitors, equipment cleaning or isolation (`glossary.ts:210` is the only trace).
+- **No movement board.** The read tool returns records (`foundation.ts:173`); there is no pending/submitted/cleared lane with the regulator gate.
+- **The health programme has no player surface (partly fixed).** Scheduling and diagnostics are action-catalog entries (`action-catalog.ts:636-643, 524-532`) and a status reader exists (`herd-health.ts:125-166`), but nothing lists due tasks or coverage for the player.
+- **Untested reading risk.** The herd condition band falls back to welfare or `Unknown` (`herd-plan.ts:614-660`) and the milk SCC prints `Not reported` (`dairy-desk.tsx:210-214`); neither carries a `Not tested` band with the last sample date.
+- **(new) The health status tool is registered and unreachable.** `get_herd_health_status` (`herd-health.ts:125-166`) has no reference anywhere in `src/_astro/src`, so its tasks, overdue work and coverage are published only to a tool index the player never sees.
+- **(new) A raw tool name is printed as the next step.** The herd work card prints `Next step: {work.enablingTool}` (`animals-desk.tsx:168-170`) - values such as `run_herd_diagnostic` - where the lens requires a player-facing verb.
 
 ## Proposed UX
 
@@ -61,13 +63,13 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Data and server needs
 
-- Project the diagnostics already present in `herdCare` into `HerdCareRow`, with kind, value, basis, day and band word (`observe-views.ts:4797-4807`; `herd-plan.ts:99-137`).
-- Project BCS history and trend from `conditionScoreHistory` and `bcsTrend` (`animal-care.ts:904-958`).
-- Project due health tasks and programme coverage from the engine functions the tool already calls (`herd-health-programme.ts:449-495`; `herd-health.ts:159-160`).
-- Publish quarantine release criteria and days remaining beside `disease.quarantined` (`observe-views.ts` herd-care row; `animals-desk.tsx:2150-2153`).
+- Project the diagnostics already present in `herdCare` into `HerdCareRow`, with kind, value, basis, day and band word (`observe-views.ts:4774-4781`; `herd-plan.ts:100-147`).
+- Project BCS history and trend from `conditionScoreHistory` and the `track_condition` trend (`animal-care.ts:924-975`).
+- Project due health tasks and programme coverage from the engine functions the tools already call (`herd-health-programme.ts:447, 486`; `herd-health.ts:125-166`).
+- Publish quarantine release criteria and days remaining beside `disease.quarantined` (`observe-views.ts` herd-care row; `herd-plan.ts:1305-1316`).
 - Publish a biosecurity state (visitor log, equipment cleaning, isolation) so the checklist has rows to show; none exists today.
 - Add a movement-record projection with status and gate (`foundation.ts:173` only reads them).
-- Add `CODE_CODE` text for the health-gate refusals (`language.ts:3-30`, e.g. `CERTIFICATE_REQUIRED` at `:67`).
+- Add plain-language text for the health-gate refusals (`language.ts` tool-code copy; `herd-health.ts:78-98` returns the code).
 
 ## Accessibility
 
@@ -78,11 +80,12 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Dates are full (`Tue, Mar 12`) with a relative hint (`in 3 days`).
 - Warning text is plain language and explains unfamiliar terms inline.
 - At 360 px movement and animal tables become per-animal cards with no horizontal overflow, and task-row buttons keep 44 px targets.
+- The sparkline's accessible name is its latest value and band word, and the band word is part of each reading's name.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows animals need health checks and can read a diagnostic band.
-- **Likely misconception:** health work only treats sick animals. Routine checks find issues before loss, and quarantine and biosecurity protect the whole herd (`herd-plan.ts:853-921`; `glossary.ts:209-215`).
+- **Likely misconception:** health work only treats sick animals. Routine checks find issues before loss, and quarantine and biosecurity protect the whole herd (`herd-plan.ts:851-921`; `glossary.ts:210`).
 - **First success:** run a body condition score with the stockperson and see the reading recorded on the herd card.
 - **Teaching order:** the herd health task list, one diagnostic, quarantine, then movement records.
 - **Safe practice:** the first herd starts with basic chores and BCS, and an overdue check is recoverable with `Run now`.
@@ -126,11 +129,12 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - [ ] An untested diagnostic reads `Not tested`, never 0 or a flat line at zero, and every reading carries its band word and unit.
 - [ ] Running a check ends in a receipt with the reading, supplies used and money line; a missed check keeps its overdue row and consequence.
 - [ ] Quarantine and movement actions name days remaining, release criteria or destination before confirm.
+- [ ] The health status reader is reachable from a player surface, not only the tool index.
 - [ ] Herd card and dialogs are axe clean, keyboard complete (Enter to run, Escape to close) and overflow-free at 360 px.
 - [ ] A test names the behaviour: quarantine release is gated, a biosecurity gap blocks the next arrival, and a diagnostic is never shown as a diagnosis.
 
 ## Core dependencies (out of scope)
 
-- Exact diagnostic models, parasite dynamics, disease transmission, the skill floor and treatment effects are engine rules; the UX presents the readings and consequences (`care.ts:270-340`; `herd-health-programme.ts:449-495`).
+- Exact diagnostic models, parasite dynamics, disease transmission, the skill floor and treatment effects are engine rules; the UX presents the readings and consequences (`care.ts:260-313`; `herd-health-programme.ts:447-486`).
 - Off-duty life is absent by design; there is no housing or family dimension to the stockperson.
 - Regulatory movement rules and their penalties are engine/catalog behaviour; the UX shows the gate and the remedy.

@@ -1103,14 +1103,17 @@ export function mastitisRiskFromBedding(
 export const MASTITIS_TREATMENT_BASELINE_SCC = 80;
 
 /**
- * True when the cow should be dried off: the default keeps the day-305 parity
- * threshold, and a managed dry period is passed explicitly.
+ * True when the cow should be dried off: the default dry period is the
+ * calibrated one, so this agrees with `dairyDryOffDue` at day 245.
  */
-export function shouldDryOff(daysInMilk: number, dryPeriodDays = 0): boolean {
+export function shouldDryOff(
+  daysInMilk: number,
+  dryPeriodDays: number = CALIBRATED_DAIRY.dryPeriodDays,
+): boolean {
   if (!Number.isFinite(daysInMilk) || daysInMilk < 0) {
     throw new RangeError('days in milk must be finite and non-negative');
   }
-  return daysInMilk >= 305 - dryPeriodDays;
+  return daysInMilk >= CALIBRATED_DAIRY.lactationDays - dryPeriodDays;
 }
 
 /** Rejects dairy records with impossible lactation or SCC values. */

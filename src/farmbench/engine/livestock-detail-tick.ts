@@ -24,6 +24,7 @@ import {
   ensureIndividuals,
   FULL_INDIVIDUAL_TABLE_CAP,
   headDraw,
+  highestAnimalSequence,
   isFullTableSpecies,
   type LivestockDetail,
   nextStableAnimalId,
@@ -200,6 +201,14 @@ function appendDeltaGenetics(
   return next;
 }
 
+/** True while a per-head row still represents a live animal. */
+function isTrackedAnimal(animal: AnimalState): boolean {
+  return (
+    (animal.status === undefined || animal.status === 'active') &&
+    animal.healthStatus !== 'dead'
+  );
+}
+
 // @lat: [[livestock#Livestock and apiary#Detail levels]]
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Reserves and mortality]]
 /**
@@ -232,10 +241,11 @@ export function advanceHerdDetail(
   const fullCap = isFullTableSpecies(herd.speciesId)
     ? Math.max(FULL_INDIVIDUAL_TABLE_CAP, herd.head)
     : FULL_INDIVIDUAL_TABLE_CAP;
-  const existing = herd.individuals;
+  const priorIndividuals = herd.individuals ?? [];
+  const existing = priorIndividuals.filter(isTrackedAnimal);
   let animals: AnimalState[];
   let sentinel: boolean;
-  if (existing !== undefined && existing.length > 0) {
+  if (existing.length > 0) {
     animals = [...existing].sort((firstAnimal, secondAnimal) =>
       compareCodeUnits(firstAnimal.id, secondAnimal.id),
     );
@@ -248,8 +258,9 @@ export function advanceHerdDetail(
         herd.avgWeightKg ??
         weightAtAgeKg(herd.speciesId, herd.daysSinceBirth ?? 30);
       const baseAge = Math.max(0, Math.round(herd.daysSinceBirth ?? 30));
+      const sequenceBase = highestAnimalSequence(herd.id, priorIndividuals);
       for (let gapIndex = 0; gapIndex < gap; gapIndex += 1) {
-        const headIdx = animals.length;
+        const headIdx = sequenceBase + gapIndex;
         const sexDraw = headDraw(
           input.seed,
           'herd.individual',
@@ -285,8 +296,15 @@ export function advanceHerdDetail(
     animals = [...table.animals];
     sentinel = table.sentinel;
   } else {
+    const retainedIndividuals = priorIndividuals.filter(isTrackedAnimal);
     return {
-      herd: { ...herd, cohorts: priorCohorts },
+      herd: {
+        ...herd,
+        cohorts: priorCohorts,
+        ...(herd.individuals === undefined
+          ? {}
+          : { individuals: retainedIndividuals }),
+      },
       genetics: appendDeltaGenetics(
         genetics,
         herd,
@@ -582,6 +600,7 @@ export function advanceHerdDetail(
   // Roll cohorts up from the per-head table; reconcile any residual (e.g.,
   // purchases without individual records) onto the first cohort so the
   // weighted roll-up stays consistent with the legacy herd head.
+  animals = animals.filter(isTrackedAnimal);
   const byCohort = new Map<string, AnimalState[]>();
   for (const animal of animals) {
     const key = animal.cohortId ?? priorCohorts[0]?.id ?? 'C1';
@@ -591,7 +610,9 @@ export function advanceHerdDetail(
   }
   let cohorts: readonly CohortState[] = priorCohorts.map((cohort) => {
     const rows = byCohort.get(cohort.id) ?? [];
-    if (rows.length === 0) return cohort;
+    if (rows.length === 0) {
+      return sentinel ? cohort : { ...cohort, head: 0, animalIds: [] };
+    }
     const roll = cohortHealth(rows);
     return {
       ...cohort,

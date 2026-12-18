@@ -1,4 +1,4 @@
-# Stage 2 - Reachable
+# Gate 2 — Reachable (refreshed)
 
 **Gate:** `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
 
@@ -6,18 +6,18 @@
 
 | Check | Evidence | Class |
 |---|---|---|
-| Skill floor for haul | `HAUL_MIN_SKILL = 0.5` (`src/farmbench/engine/scheduler/index.ts:200`) | source-verified |
-| CDL or exemption gate | `cdlGateForHaul` with `FARM_CDL_EXEMPT_MILES = 150` (`src/farmbench/engine/task-assignments.ts:210`, `:312`; `scheduler/index.ts:374-385`) | source-verified |
-| Truck payload | `TRUCK_PAYLOAD_SHORT_TONS` and catalog `payload_tons` in `haulLoadGate` (`src/farmbench/engine/crop-haul.ts:400-415`) | source-verified |
+| HAUL_MIN_SKILL = 0.5 | `scheduler/index.ts:200,374`; activation `registry-work-order-activation.ts:404-415` | source-verified |
+| CDL/exemption gate engine-side | `cdlGateForHaul` (`task-assignments.ts:311-342`), `FARM_CDL_EXEMPT_MILES = 150` (`:210`) | source-verified |
+| Driver cannot forge distance/CDL | caller `distanceKm` ignored (`registry-work-order-activation.ts:541-575`); certs earned only (`labor.ts:499-515`, `workforce.ts:1032`) | source-verified |
+| Payload/GVW/frost gates | `haulLoadGate` (`crop-haul.ts:387-455`), `axleLimitLb` (`calibrated-livestock.ts:699-713`) | source-verified |
+| CDL unreachable in normal play | max distance 42 km ≪ 150 mi → LOG-02 | source-verified |
+| Real gate is 0.6 machine_operator specialty | `SPECIALTY_FOR_OPERATION.haul`, `WORKER_SPECIALTIES` 0.6 → LOG-04 | source-verified |
+| 56 lb/bu for all crops | `DEFAULT_BUSHEL_WEIGHT_LB` → LOG-01 | source-verified |
 
 ## Trace
 
-- Tool: `create_work_order` (haul), `haul_load`
-- Handler: scheduler qualification + `haulLoadGate`
-- Mutation: haul order, inventory move
-- Symbols: `operatorQualifiedForOperation`, `cdlGateForHaul`, `haulLoadGate`
-- Class: source-verified
+- Tool: `create_work_order`/`haul_load`, `activate_work_order`; Handler: `operatorQualifiedForOperation`, `cdlGateForHaul`, `haulLoadGate`; Mutation: bound haul order; Symbols: `HAUL_MIN_SKILL`, `cdlGateForHaul`, `FARM_CDL_EXEMPT_MILES`, `TRUCK_PAYLOAD_SHORT_TONS`; Class: source-verified.
 
 ## Assessment
 
-Pass: distance, skill and CDL gates are engine-side.
+**Partial.** LOG-01, LOG-02, LOG-04 remain open. See [stage-02](stage-02-assignment-and-conditions.md) and [stage-03](stage-03-skills-certifications-training.md).

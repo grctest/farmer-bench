@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { Type } from '@sinclair/typebox';
 import { ApiError } from '../src/errors.ts';
 import { parseHostHeader, validateOrigin } from '../src/plugins/security.ts';
-import { readJsonBody } from '../src/request.ts';
+import { jsonBodyTransform } from '../src/request.ts';
 
 // @lat: [[unit-dashboard-server#Server dashboard tests#security]]
 const options = { host: '127.0.0.1', port: 4310, dev: false };
@@ -94,21 +95,34 @@ describe('origin validation', () => {
       validateOrigin(devRequest, { ...options, dev: true }),
     ).not.toThrow();
   });
+
+  test('rejects a loopback origin without the configured port', () => {
+    const portless = request({ headers: { origin: 'http://localhost' } });
+    expect(() => validateOrigin(portless, options)).toThrow();
+    expect(() =>
+      validateOrigin(portless, { ...options, dev: true }),
+    ).not.toThrow();
+  });
 });
 
 describe('request body limits', () => {
-  test('rejects a non-JSON content type', async () => {
+  const transform = jsonBodyTransform(
+    Type.Object({ kind: Type.String() }),
+    'body',
+  );
+
+  test('rejects a non-JSON content type', () => {
     const target = request({
       method: 'POST',
       headers: { 'content-type': 'text/plain' },
       body: 'hello',
     });
-    await expect(readJsonBody(target)).rejects.toMatchObject({
-      code: 'UNSUPPORTED_MEDIA_TYPE',
-    });
+    expect(codeOf(() => transform({ request: target, body: {} }))).toBe(
+      'UNSUPPORTED_MEDIA_TYPE',
+    );
   });
 
-  test('rejects a declared oversized body', async () => {
+  test('rejects a declared oversized body', () => {
     const target = request({
       method: 'POST',
       headers: {
@@ -117,29 +131,31 @@ describe('request body limits', () => {
       },
       body: '{}',
     });
-    await expect(readJsonBody(target)).rejects.toMatchObject({
-      code: 'PAYLOAD_TOO_LARGE',
-    });
+    expect(codeOf(() => transform({ request: target, body: {} }))).toBe(
+      'PAYLOAD_TOO_LARGE',
+    );
   });
 
-  test('parses valid JSON', async () => {
+  test('accepts a valid body', () => {
     const target = request({
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{"kind":"season"}',
     });
-    await expect(readJsonBody(target)).resolves.toEqual({ kind: 'season' });
+    expect(() =>
+      transform({ request: target, body: { kind: 'season' } }),
+    ).not.toThrow();
   });
 
-  test('rejects malformed JSON', async () => {
+  test('rejects a body that does not match the schema', () => {
     const target = request({
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: '{',
+      body: '{"kind":1}',
     });
-    await expect(readJsonBody(target)).rejects.toMatchObject({
-      code: 'BAD_REQUEST',
-    });
+    expect(
+      codeOf(() => transform({ request: target, body: { kind: 1 } })),
+    ).toBe('BAD_REQUEST');
   });
 
   test('maps origin failures to a non-empty error code', () => {

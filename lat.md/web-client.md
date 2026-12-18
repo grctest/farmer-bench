@@ -5,7 +5,7 @@ The Astro web client is the browser half of the dashboard, and every source modu
 
 Astro owns file routing under [[src/_astro/src/pages]], and each page mounts one React island. The shell provides one primary sidebar navigation covering Farm, Manual, AI, Runs, Compare, and Settings, with a brand-only header and no second navbar.
 
-Shared loading states use skeletons, and shared game UI primitives live in [[src/_astro/src/components/common/game-ui.tsx]] (mode and risk badges, metric gauge, estimate-aware money value, receipt, stat strip, status card, date window, timeline, ledger table, queue board, calendar strip, entity picker) and [[src/_astro/src/components/common/game-flows.tsx]] (preview panel, settlement ticket, market board, action wizard). Desk layout shells live in [[src/_astro/src/components/game/domain-desk.tsx]] and [[src/_astro/src/components/game/record-page.tsx]], the wizard step model is [[src/_astro/src/game/wizard.ts]], and feedback intensity is governed by the juice policy in [[src/_astro/src/game/juice.ts]]. Component tests run through the `web:test` script with happy-dom. Every mounted island is wrapped by a React error boundary from [[src/_astro/src/components/common/error-boundary.tsx]], and shared loading, empty, and error views live in [[src/_astro/src/components/common/states.tsx]] with a shared [[src/_astro/src/components/common/session-list.tsx]]. [[src/_astro/src/layouts/AppShell.astro]] provides the header and navigation shell. Dynamic identities travel in query parameters parsed by [[src/_astro/src/lib/route-query.ts]].
+Shared loading states use skeletons, and shared game UI primitives live in [[src/_astro/src/components/common/game-ui.tsx]] (mode and risk badges, metric gauge, estimate-aware money value, published value, tool receipt, countdown clock, stat strip, status card, date window, timeline, ledger table, queue board, calendar strip, entity picker) and [[src/_astro/src/components/common/game-flows.tsx]] (preview panel, settlement ticket, market board, action wizard). Desk layout shells live in [[src/_astro/src/components/game/domain-desk.tsx]] and [[src/_astro/src/components/game/record-page.tsx]], the wizard step model is [[src/_astro/src/game/wizard.ts]], and feedback intensity is governed by the juice policy in [[src/_astro/src/game/juice.ts]]. Component tests run through the `web:test` script with happy-dom. Every mounted island is wrapped by a React error boundary from [[src/_astro/src/components/common/error-boundary.tsx]], and shared loading, empty, and error views live in [[src/_astro/src/components/common/states.tsx]] with a shared [[src/_astro/src/components/common/session-list.tsx]]. [[src/_astro/src/layouts/AppShell.astro]] provides the header and navigation shell. Dynamic identities travel in query parameters parsed by [[src/_astro/src/lib/route-query.ts]].
 
 The launch page at `/` uses [[src/_astro/src/layouts/LaunchLayout.astro]] with the SVG [[src/_astro/src/components/brand/FieldDiorama.astro]] scene and the [[src/_astro/src/islands/ModeChooser.tsx]] island, which remembers the last choice and links to Guided Farm, manual human play, or the AI cockpit. The AI cockpit at `/ai` combines season-only model configuration (provider, model, session span, runs defaulting to 1, days defaulting to 365), a strategy brief, live job output with a log/timeline switch, cancellation, and recent AI run decisions; the provider picker offers only live providers and links to Settings to manage keys. Run detail groups the transcript into a per-domain decision trace. The primary navigation is the three modes plus Runs, Compare, and Settings, and the former Overview, Seasons, and standalone Jobs pages are gone. The brand mark is [[src/_astro/src/components/brand/BrandMark.astro]]. The farming palette, furrow textures, and motion utilities live in [[src/_astro/src/styles/global.css]] and all motion respects `prefers-reduced-motion`.
 
@@ -415,6 +415,8 @@ Defined in [[src/_astro/src/game/phase-style.ts#DAY_PHASES]].
 
 The batch plan model: entries of calls capped at 12, with deterministic call ids so a retried submission reuses its id and replays instead of posting twice. A phase-ending call must be last; one submitted plan is one round.
 
+[[src/_astro/src/game/plan.ts#planFromCalls]] wraps a loose staging list as one-call entries so it passes the same cap and phase-ending rules.
+
 Defined in [[src/_astro/src/game/plan.ts#MAX_PLAN_CALLS]].
 
 ### Power plan
@@ -469,6 +471,8 @@ Defined in [[src/_astro/src/game/season-plan.ts#cropPlan]].
 
 Builds the end-of-season recap: summary, settled versus estimated money, score, decisions, weather, input and spatial evidence, each row marked reported, estimated or not reported. Only a completed session warrants it.
 
+Enterprise sections (crops, animals, apiary, equipment, finance, land, people) add engine activation, money, decisions and bounded evidence from the served turn context: [[src/_astro/src/game/season-recap.ts#enterpriseRecaps]] fills the `enterprises` field with [[src/_astro/src/game/season-recap.ts#EnterpriseRecap]] entries, and [[src/_astro/src/components/game/season-recap.tsx#SeasonRecap]] renders each as a card with an engine active/inactive badge, evidence rows capped at six, separate settled and estimated money lists capped at eight rows each, and the enterprise's decisions row.
+
 Defined in [[src/_astro/src/game/season-recap.ts#NOT_REPORTED]].
 
 ### Sensor plan
@@ -486,6 +490,8 @@ Defined in [[src/_astro/src/game/settlement-plan.ts#priorityStack]].
 ### Settlement preview
 
 Turns settlement details into an itemised ticket (base, adjustments, premiums, memos, fees, net) while keeping memo lines out of cash. Also offers a signed waterfall, a net check and plain explanations of ticket keys.
+
+[[src/_astro/src/game/settlement-preview.ts#receiptLinesFromDetails]] turns every settlement-shaped detail into a receipt line even without a published net, dropping only absent keys (a zero stays a value) and keeping the engine's estimate label or the caller's settled/estimate basis.
 
 Defined in [[src/_astro/src/game/settlement-preview.ts#settlementPreview]].
 
@@ -517,7 +523,9 @@ Defined in [[src/_astro/src/game/ticket-reconcile.ts#reconcileTicket]].
 
 Player-facing names for tools: catalog label first, then a verb-aware humanisation (get_elevator_slots becomes Check elevator slots), plus domain words. Unknown shapes keep their words and only lose underscores.
 
-Defined in [[src/_astro/src/game/tool-labels.ts#humanToolName]].
+[[src/_astro/src/game/tool-labels.ts#toolLabel]] is the shared map player surfaces use: a curated whole-name label when one exists (euthanize becomes Put down), otherwise the verb-aware humanisation; [[src/_astro/src/game/tool-labels.ts#toolDisplayName]] applies the catalog label first, so a raw engine id never reaches the player.
+
+Defined in [[src/_astro/src/game/tool-labels.ts#toolLabel]].
 
 ### Tray tabs
 
@@ -1129,7 +1137,9 @@ Defined in [[src/_astro/src/components/game/season-journey.tsx#SeasonJourney]].
 
 ### Season recap dialog
 
-End-of-season modal summarizing settled cash, engine marks, weather, inputs, spatial evidence, score with components and gates, decision categories and next steps, plus a cosmetic rank and new-season button.
+End-of-season modal summarizing settled cash, engine marks, weather, inputs, spatial evidence, enterprises, score with components and gates, decision categories and next steps, plus a cosmetic rank and new-season button.
+
+Each enterprise card shows its label, an engine active/inactive badge when activation was published, up to six evidence rows, a Money · settled list and a Money · estimated list (up to eight rows each, so settled cash is never mixed with projections) and its decisions row; a value the engine did not publish reads not reported. The dialog re-applies the builder's caps so a hand-built recap can never turn the modal into an endless list.
 
 Defined in [[src/_astro/src/components/game/season-recap.tsx#SeasonRecap]].
 
@@ -1303,7 +1313,9 @@ Defined in [[src/_astro/src/components/common/game-flows.tsx#PreviewPanel]].
 
 ### Game UI Primitives
 
-Shared play-view primitives: mode, risk and basis badges, alert rows, gauges, receipts, ledgers, queues, calendar strip, entity picker and desk KPI header. Not-published is a first-class state; a figure never appears without its basis.
+Shared play-view primitives: mode, risk and basis badges, alert rows, gauges, published values, tool receipts, clocks, ledgers, queues, calendar strip, entity picker and desk KPI header. Not-published is first-class; no figure lacks its basis.
+
+[[src/_astro/src/components/common/game-ui.tsx#PublishedValue]] renders a number only when the engine published it, so an absent or non-finite value becomes an explicit not-published state and a published zero still reads as zero. [[src/_astro/src/components/common/game-ui.tsx#ToolReceipt]] is the one engine receipt shared by every surface: itemised base, adjustment, premium, memo, fee and net lines with settled-or-estimate basis and unit, each call's fate (done, queued, partial, held, rejected, error, cached replay or rolled-back row), and before-to-after cash. [[src/_astro/src/components/common/game-ui.tsx#Clock]] renders one countdown (PHI, REI, plant-back, withdrawal, margin call or insurance window) from engine-published remaining and interval values, with the enabling action beside it and Not published rather than zero when the countdown is absent.
 
 Defined in [[src/_astro/src/components/common/game-ui.tsx#ModeBadge]].
 

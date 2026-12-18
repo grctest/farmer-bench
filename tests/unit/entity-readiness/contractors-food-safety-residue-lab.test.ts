@@ -193,17 +193,122 @@ describe('FSL-01 residue-lab service', () => {
     expect(run.state.ledger.postings.length).toBe(state.ledger.postings.length);
   });
 
+  test('negative: active withdrawal names the cause, enabling tool and days remaining', async () => {
+    const state = withHerd(
+      withLots(await base(), [milkLot('M-05', 10, undefined, 'H-DAIRY')]),
+      dairyHerd(100),
+    );
+    const run = invoke('run_residue_test', state, {
+      lotId: 'M-05',
+      testKind: 'antibiotic-screen',
+    });
+    expect(run.code).toBe('WITHDRAWAL_ACTIVE');
+    expect(dataOf(run)['herdId']).toBe('H-DAIRY');
+    expect(dataOf(run)['enablingTool']).toBe('manage_livestock action:inspect');
+    expect(dataOf(run)['daysRemaining']).toBe(25);
+    expect(dataOf(run)['withdrawalTicksRemaining']).toBe(100);
+    expect(dataOf(run)['treatmentProduct']).toBe('antibiotic');
+    expect(
+      (dataOf(run)['withdrawalCause'] as Record<string, unknown>)['product'],
+    ).toBe('antibiotic');
+    expect(run.state.inventory).toEqual(state.inventory);
+    expect(run.state.ledger.postings.length).toBe(state.ledger.postings.length);
+  });
+
+  test('positive: a lapsed withdrawal lets the lab charge and record a result', async () => {
+    const state = withHerd(
+      withLots(await base(), [milkLot('M-06', 10, undefined, 'H-DAIRY')]),
+      dairyHerd(4),
+    );
+    const lapsed: FarmState = {
+      ...state,
+      clock: { ...state.clock, ticks: 4 },
+    };
+    const run = invoke('run_residue_test', lapsed, {
+      lotId: 'M-06',
+      testKind: 'antibiotic-screen',
+    });
+    expect(run.code).toBe('OK');
+    expect(dataOf(run)['feePosted']).toBe(true);
+    expect(dataOf(run)['feeCents']).toBe(RESIDUE_TEST_FEE_CENTS);
+    const persisted = (
+      run.state.inventory.find((lot) => lot.id === 'M-06') as {
+        residueTestResult?: ResidueTestResult;
+      }
+    ).residueTestResult;
+    expect(persisted?.tested).toBe(true);
+  });
+
+  test('negative: a quarantined source herd refuses the screen before any fee', async () => {
+    const state = withHerd(
+      withLots(await base(), [milkLot('M-07', 10, undefined, 'H-DAIRY')]),
+      {
+        ...dairyHerd(),
+        disease: {
+          pathogen: 'brucellosis',
+          severity: 0.2,
+          daysRemaining: 5,
+          quarantined: true,
+        },
+      },
+    );
+    const run = invoke('run_residue_test', state, {
+      lotId: 'M-07',
+      testKind: 'antibiotic-screen',
+    });
+    expect(run.code).toBe('QUARANTINE_BLOCK');
+    expect(dataOf(run)['enablingTool']).toBe(
+      'manage_livestock action:standstill_status',
+    );
+    expect(run.state.ledger.postings.length).toBe(state.ledger.postings.length);
+  });
+
   test('negative: caller-supplied result and fee arguments are ignored', async () => {
     const state = withLots(await base(), [milkLot('M-03', 10)]);
     const run = invoke('run_residue_test', state, {
       lotId: 'M-03',
       testKind: 'foreign-matter',
       passed: true,
+      result: 'OK',
+      outcome: 'passed',
       feeCents: 0,
+      fineCents: 0,
     });
     expect(run.code).toBe('OK');
-    expect(dataOf(run)['ignoredArgs']).toContain('passed');
+    expect(dataOf(run)['ignoredArgs']).toEqual(
+      expect.arrayContaining([
+        'passed',
+        'result',
+        'outcome',
+        'feeCents',
+        'fineCents',
+      ]),
+    );
     expect(dataOf(run)['feeCents']).toBe(RESIDUE_TEST_FEE_CENTS);
+    expect(dataOf(run)['feePosted']).toBe(true);
+    expect(dataOf(run)['fineCents']).toBe(
+      (dataOf(run)['result'] as ResidueTestResult).fineCents,
+    );
+  });
+
+  test('negative: a persisted positive screen is replayed, never cleared by a fresh test', async () => {
+    const positive = result(false);
+    const state = withLots(await base(), [milkLot('M-08', 10, positive)]);
+    const run = invoke('run_residue_test', state, {
+      lotId: 'M-08',
+      testKind: 'foreign-matter',
+    });
+    expect(run.code).toBe('OK');
+    expect(dataOf(run)['alreadyTested']).toBe(true);
+    expect(dataOf(run)['feePosted']).toBe(false);
+    expect((dataOf(run)['result'] as ResidueTestResult).passed).toBe(false);
+    expect(run.state).toBe(state);
+    const persisted = (
+      state.inventory.find((lot) => lot.id === 'M-08') as {
+        residueTestResult?: ResidueTestResult;
+      }
+    ).residueTestResult;
+    expect(persisted).toEqual(positive);
   });
 
   test('negative: cancel is non-destructive with UNKNOWN_LOT / ALREADY_TESTED', async () => {
@@ -419,12 +524,34 @@ describe('FSL-06 apiary residue block and clearance', () => {
     expect(cleared.code).toBe('VALIDATION_ERROR');
   });
 
-  test('positive: a verified re-sample clears the block across outlets', async () => {
+  test('positive: a persisted passing re-sample clears the block across outlets', async () => {
     const state: FarmState = {
       ...(await base()),
       apiary: [colony('C-03', true)],
     };
-    const cleared = invoke('clear_honey_residue', state, {
+    const unverified = invoke('clear_honey_residue', state, {
+      colonyId: 'C-03',
+      verified: true,
+    });
+    expect(unverified.code).toBe('VALIDATION_ERROR');
+    expect(
+      honeyTradeBlocked(unverified.state, 'honey_extracted'),
+    ).not.toBeNull();
+    const resampled: FarmState = {
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'H-03',
+          productId: 'honey_extracted',
+          quantity: 1,
+          unit: 'lb',
+          valueCents: 100,
+          residueTestResult: result(true),
+        },
+      ],
+    };
+    const cleared = invoke('clear_honey_residue', resampled, {
       colonyId: 'C-03',
       verified: true,
     });

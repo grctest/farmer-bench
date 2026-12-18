@@ -1,10 +1,10 @@
 # Subsoiler - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-19-subsoiler.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/equipment-19-subsoiler.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the engine has a real deep-rip seam (depth must reach below 25 cm, shank spacing changes relief, deep passes raise draft fuel), but the dashboard hides it: the deep arguments sit under "More options", there is no compaction profile, no moisture-window verdict and no shallow-pass fuel compare, so the expensive, high-stakes pass is the least explained one.
+**Partially supported** - the engine has a real deep-rip seam (depth must reach past 25 cm, shank spacing changes relief, deep passes raise draft fuel, a worn implement relieves less), and the field observation now publishes deep compaction and rooting depth (`observe-views.ts:3420-3425`), but the dashboard hides it: the deep arguments are not first-class form inputs, there is no compaction profile, no moisture-window verdict and no shallow-pass fuel compare, so the expensive, high-stakes pass is the least explained one. The only compaction readout is a warning string in the shared condition card.
 
 ## What the prompt asks for
 
@@ -24,31 +24,33 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Subsoiler as a distinct machine with power, width and lead | partial | partial | no | Catalog row: 150 hp, 3 m, 5 km/h, $9,000 new, 7-day lead (`equipment.json:358-384`); dealer list and buy buttons (`shop-dialog.tsx:245-311,400-423`); power check inside the machine desk only (`machine-dossier.ts:1163-1222`) |
-| Deep-till settings (depth, shank spacing) on the form | partial | partial | no | Not in the action's `extraInputs` (`action-catalog.ts:165-175`); only reachable as schema fields under "More options" (`action-dialog.tsx:180-215`), though the engine validates them (`registry-work-orders.ts:792-860`) |
-| Relief math that rewards reaching the layer | partial | partial | no | `deepReach = (depth-25)/20`, spacing factor, `deepRelief`, compaction and rooting depth updates (`crop-operations.ts:1903-1948`); invisible in the UI |
-| Fuel uplift shown for a deep pass | partial | partial | no | Deep draft uplift capped at 15% (`machinery-system.ts:975-1005`); the preview shows the engine cost but no shallow-pass compare (`action-dialog.tsx:427-530`) |
-| Moisture window and wet-soil warning | partial | partial | no | Soil-water gauge with field capacity and wilting point, trafficability reason on the environment board (`field-desk.tsx:1204-1317`); moisture warning in `fieldConditions` (`machine-dossier.ts:1260-1285`) |
-| Compaction profile before/after | no | no | no | Only a compaction warning string in `fieldConditions` (`machine-dossier.ts:1300-1310`); no vertical profile or layer view |
-| No-till / policy refusal | no | partial | no | `TILLAGE_SYSTEM_CONFLICT` from the engine (`registry-work-orders.ts:531-545`); policy table (`tillage-policy.ts:74-110`); shown after the fact in the banner (`outcome-banner.tsx:487-511`) |
-| Calibration with consequence | partial | partial | no | Depth gauge is `cultivator_depth` with a stale-depth consequence (`machine-dossier.ts:442-443,795-873`; `equipment-desk.tsx:1662-1745`) |
-| Wear, service, repair, lay-up, auction | partial | partial | no | Dossier, repair quote, resume plan, service marker, auction impact (`equipment-desk.tsx:560-760,1755-1830`); condition warnings in the machine plan (`machine-plan.ts:76-112`) |
-| Deep-tillage log per field | no | no | no | Work orders listed generically (`work-orders-desk.tsx:240-360`); no log with depth, spacing, fuel and relief |
-| Retry guard (no double fuel or relief) | no | partial | no | Engine settles once; the plan tray shows the staged entry but no retry state (`plan-tray.tsx:22-127`) |
+| Subsoiler as a distinct machine with power, width and lead | partial | partial | no | Catalog row: 150 hp, 3 m, 5 km/h, $9,000 new, 7-day lead (`equipment.json:357-384`); dealer list and buy buttons (`shop-dialog.tsx:139-174`, `:543-573`); power check inside the machine dossier only (`equipment-desk.tsx:1486-1525`) |
+| Deep-till settings (depth, shank spacing) on the form | partial | partial | no | Not in the action's `extraInputs` (`action-catalog.ts:168-178`); only reachable as free-text arguments under More arguments (`action-dialog.tsx:672-679`), though the engine validates aliases in mm/in/cm and spacing bounds (`registry-work-orders.ts:471-547`) |
+| Relief math that rewards reaching the layer | partial | partial | no | `deepReach = (workingDepthCm - 25) / 20`, spacing factor, `deepRelief`, deep-compaction and rooting-depth updates (`crop-operations.ts:1914-1951`); invisible in the UI |
+| Fuel uplift shown for a deep pass | partial | partial | no | Deep draft uplift capped at 15% (`machinery-system.ts:949-976`, applied at `:1015`); the preview shows the engine cost but no shallow-pass compare (`action-dialog.tsx:506-588`) |
+| Moisture window and wet-soil warning | partial | partial | no | Soil-water gauge with field capacity and wilting point, trafficability reason on the environment board (`field-desk.tsx:1233-1256`, `:1296-1300`); moisture warning in the machine condition card (`machine-dossier.ts:1250-1274`) |
+| Compaction profile before/after | partial | no | no | Deep compaction and rooting depth are published (`observe-views.ts:3420-3425`) and a compaction warning string exists (`machine-dossier.ts:1295-1305`); no vertical profile, layer list or before/after outline in any desk |
+| No-till / policy refusal | no | partial | no | `TILLAGE_SYSTEM_CONFLICT` from the engine (`registry-work-orders.ts:967-977`); policy table (`tillage-policy.ts:19-110`); shown after the fact in the banner (`outcome-banner.tsx:492-511`) |
+| Calibration with consequence | partial | partial | no | Depth gauge is `cultivator_depth` with a stale-depth consequence (`machine-dossier.ts:442-443`, `:783-858`; `equipment-desk.tsx:1656-1748`) |
+| Wear, service, repair, lay-up, auction | partial | partial | no | Dossier, power check, delivery, service, calibration, repair quote, resume, parts, bookings and auction (`equipment-desk.tsx:1420-1970`, `:1990-2031`); deep-shank wear and break logic (`machinery-system.ts:440-480`, `:1728-1740`) |
+| Deep-tillage log per field | no | no | no | Work orders listed generically (`work-orders-desk.tsx:226-320`); no log with depth, spacing, fuel and relief |
+| Retry guard (no double fuel or relief) | no | partial | no | Engine settles once; the plan tray shows the staged entry but no retry state (`plan-tray.tsx:36-127`) |
 
 Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The deep-rip controls are hidden. `deepDepthCm`, `shankSpacingCm` and their aliases are validated and priced (`registry-work-orders.ts:792-860`) but are not first-class inputs of the `till` action (`action-catalog.ts:165-175`), so a student would have to open "More options" and type raw argument names to use the subsoiler as intended.
-- No compaction diagnosis. The engine keeps `deepCompaction` and a rooting depth (`crop-operations.ts:1930-1948`) and `fieldConditions` can warn "Compaction recorded" (`machine-dossier.ts:1300-1310`), but the field desk shows water and microclimate only (`field-desk.tsx:1204-1317`) - there is no layer strip, hardpan depth or "roots restricted" line.
-- The too-shallow case is silent in the UI. At a depth that stops above the layer the engine simply gets small `deepReach` (`crop-operations.ts:1907-1916`); nothing says "no relief" before commit.
-- No fuel compare. The deep pass costs more draft fuel (`machinery-system.ts:975-1005`) and the preview shows the dry-run cost, but there is no "this pass 84 L vs 22 L shallow, but shallow would not reach the layer" line (`action-dialog.tsx:427-530`).
-- Moisture is shown as a soil-water gauge, not as a deep-work window. There is no "Wet soil smears - wait" verdict tied to the till action, and the trafficability reason only appears on the environment board (`field-desk.tsx:1204-1317`).
-- Shank spacing has no visible source. The engine accepts a spacing with bounds (`registry-work-orders.ts:830-850`), but there is no catalog-backed select or recommendation in the UI.
-- The field picker has no reason on disabled rows (`entity-options.ts:141-157,175-180`), so no-till and wet fields are refused after submit.
-- No deep-tillage log or next-season rooting note; the crop response is not carried anywhere the player can compare it.
-- The subsoiler's wear and structural-break risk are engine-side (`machinery-system.ts:440-520`) but no surface connects a low-condition subsoiler to less relief in the preview.
+- The deep-rip controls are hidden. `deepDepthCm`, `shankSpacingCm` and their aliases are validated and priced (`registry-work-orders.ts:471-547`) but are not first-class inputs of the `till` action (`action-catalog.ts:168-178`), so a student would have to open More arguments and type raw argument names to use the subsoiler as intended.
+- No compaction diagnosis surface. The engine keeps deep compaction and rooting depth (`crop-operations.ts:1940-1951`) and the observation now publishes both (`observe-views.ts:3420-3425`), but the field desk shows water, microclimate, trafficability and spray stop only (`field-desk.tsx:1198-1327`) - there is no layer strip, hardpan depth or "roots restricted" line.
+- The too-shallow case is silent in the UI. At a depth that stops above the layer the engine simply gets small `deepReach` (`crop-operations.ts:1931-1939`); nothing says "no relief" before commit.
+- No fuel compare. The deep pass costs more draft fuel (`machinery-system.ts:949-976`) and the preview shows the dry-run cost, but there is no "this pass 84 L vs 22 L shallow, but shallow would not reach the layer" line (`action-dialog.tsx:506-588`).
+- Moisture is shown as a soil-water gauge, not as a deep-work window. There is no "Wet soil smears - wait" verdict tied to the till action, and the trafficability reason only appears on the environment board (`field-desk.tsx:1296-1300`).
+- Shank spacing has no visible source. The engine accepts a spacing with bounds (`registry-work-orders.ts:491-544`), but there is no catalog-backed select or recommendation in the UI.
+- The field picker has no reason on disabled rows (`entity-options.ts:141-157`, `:171-196`), so no-till and wet fields are refused after submit.
+- No deep-tillage log or next-season rooting note; the rooting depth is published but not carried into a history or comparison.
+- The subsoiler's wear and structural-break risk are engine-side (`machinery-system.ts:440-480`) but no surface connects a low-condition subsoiler to less relief in the preview.
+- (new) The deep arguments accept several unit aliases (`deepDepthMm`, `deepDepthIn`, `deepDepthCm`; `registry-work-orders.ts:476-490`) with no labelled control, so the player can never see which unit was used.
+- (new) The catalog publishes the subsoiler's 5 km/h working speed (`equipment.json:366`) but neither the dealer row nor the dossier shows it, so the slow-pass time cost is invisible beside the fuel cost.
 
 ## Proposed UX
 
@@ -67,7 +69,7 @@ Legend: yes = the mode exposes the task end to end; partial = an action or reado
 
 ## Data and server needs
 
-- Project `deepCompaction`, `compaction` by layer (or a bounded layer list), `rootingDepthCm` and the survey state into `TurnContext.fields`; the profile cannot be drawn from a warning string.
+- Deep compaction and rooting depth are now published (`observe-views.ts:3420-3425`); add a bounded layer list (or a survey-state flag) so the profile can be drawn from more than one scalar.
 - Expose `deepDepthCm` and `shankSpacingCm` as first-class inputs with engine bounds, defaults and the catalog spacing list.
 - Add a typed till preview payload: deep relief estimate, fuel litres, hours, cost, shallow-pass compare, moisture verdict and no-till verdict.
 - Return moisture/no-till refusals as structured dry-run data with the next window and the alternative.

@@ -1,39 +1,27 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
-
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `get_records_status`, `get_observation`, `get_upcoming_obligations` registered |
-| Reachable | Pass - phase `*` |
-| Executed | Pass (source) - reads project the log and obligations |
-| Effective | Pass (source) |
-| Observable/recoverable | Pass - due entries name actions |
-| Settled/durable | n/a |
-| Repeatable/economical | Not established |
+**Stage verdict: fully functional (source-verified).** Coverage, retained entries, due work, filing deadlines, verification readiness and enabling tools are all readable before an audit samples them, through exactly one registry entry per tool and with the correct phase/domain predicates.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Records status is a registered read | `src/farmbench/tools/registry/records.ts#recordsToolEntries` | SV |
-| Coverage is a bounded share of recordable work | `src/farmbench/engine/operations-log.ts#operationsLogCoverage` | SV |
-| Due alerts are emitted to observation | `#operationsLogAlerts`; `src/farmbench/engine/observe.ts#buildObservation` | SV |
-| Payable wall is shared with the observation | `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | SV |
+| Claim | Public tool / action + schema | Registration & availability | Handler / engine mutation | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|
+| Coverage + retained entries + due work readable | `get_records_status` (action `get_records_status`), read-only, phase `*`; generated schema admits `limit` (default 12, clamped 0..50) | `records.ts#recordsToolEntries` order 99.2 → `registry.ts#TOOL_REGISTRY` (one entry; `TOOL_BY_NAME` throws on duplicate) → `providerVisibleTools` (no `placeholder`/`agentSafe:false`) → `availableToolsForState` (phase `*`, domain `documents`, no prerequisite) | pure read: `operationsLogCoverage(state)`, `recordsDue(state).slice(...)`, last 20 entries | reads `extendedSystems.operationsLog`; `assertOperationsLogState` enforces ≤120, unique ids, day 1..365, action 1..64, note ≤200, boolean `filedByAgent` (`invariants.ts:159`) | `operationsLogAlerts` is fanned into observation alerts (`observe-views.ts:5046`) | none (read-only) | `tools/registry/records.ts#recordsToolEntries`; `engine/operations-log.ts#operationsLogCoverage`, `#recordsDue`, `#operationsLogAlerts`; `engine/state/invariants-extra.ts#assertOperationsLogState` | source-verified |
+| Farm state / notices / deadlines readable | `get_observation`, phase `*`, read-only | `registry/observe.ts#observeToolEntries` order 0 → registry (above) | `buildObservation` via `observe-views.ts` | reads canonical envelopes only | primary grounding view; trims to context window | projects NAV, not posts | `engine/observe.ts#buildObservation`; `engine/observe-views.ts#alertFanIn` | source-verified |
+| Payable wall + enabling tool readable | `get_upcoming_obligations`, phase `*` | `registry/finance.ts#financeToolEntries` order see line 1131 → registry | `upcomingObligationItems` + `deadlines` | read-only over `programsState.applications`, loans, options | payable wall mirrored into `Observation.cashFlow`; high-severity finance alert when payables exceed cash (doc) | none (projection) | `tools/registry/finance.ts#deadlinesFromState` (line ~258); `engine/finance/obligations-night.ts#upcomingObligationItems` | source-verified |
+| Compliance filing deadlines readable with enabling tool | `get_nmp_status` (order 40, phase `*`) `requirements`; observation deadlines | `registry/compliance.ts#complianceToolEntries` → registry | `complianceRequirements(state)` | reads `programsState.applications` markers, violations, certifications, MMP plan, labour obligations, lot/hold state | `observe-alerts.ts:857-876` pushes `filing:<id>` → `compliance_filing`, enabling tool `file_report` | none | `engine/compliance.ts#complianceRequirements`; `engine/observe-alerts.ts` | source-verified |
+| Verification readiness + unmet prerequisites readable | `get_verification_status` (order 99.3, phase `*`, read-only) | `records.ts#recordsToolEntries` → registry | `verificationFieldsFor(state)` + `cleanAuditCreditCents(state)` | reads `extendedSystems.verification.outcomes`, operations log, chain audit; `assertVerificationState` validates bounded outcomes | `unmetPrerequisites`: `no_verification`, `outstanding_issues`, `missing_records`, `operations_log_coverage`, `chain_duties` | reports `cleanAuditCreditCents` but posts nothing | `tools/registry/records.ts#get_verification_status`; `engine/verification.ts#verificationFieldsFor`, `#cleanAuditCreditCents` | source-verified |
+| Chain duties + operator minutes readable | `get_chain_audit` (order 134); `get_lifecycle_duties` via w3-read | `foundation.ts#foundationToolEntries`; `w3-read-tools.ts#w3ReadToolEntries` | `chainAuditReport`, `chainTimeCostMinutes(chain)` | reads `state.chainAudit.records` | rows with status `complete/missing/waived` | none | `engine/chain-audit.ts#chainAuditReport`; `engine/lifecycle-chains.ts#chainTimeCostMinutes` (live callers `foundation.ts:1298`, `w3-read-tools.ts:638`) | source-verified |
 
-## Trace
+## Complete trace
 
-- Tools: read-only.
-- Availability: none.
-- Mutation: none.
-- Night: due notices.
-- Persisted state: operations log, scheduled items.
-- Observation: records status.
-- Ledger/NAV: none.
-- Rejection: unknown ids.
+- **Exposed:** each of the five tools has exactly one `TOOL_REGISTRY` name; `findTool` resolves through a frozen `TOOL_BY_NAME` that throws on duplicates (`registry.ts:907-917`). No placeholder/shadow entry for any of them.
+- **Reachable:** `get_records_status`, `get_verification_status`, `get_nmp_status`, `get_upcoming_obligations`, `get_observation` all declare phase `*`; `get_chain_audit` is a foundation read available in every phase. No domain prerequisite, cash or inventory gate. Dispatcher applies round budget, phase gate, closed-schema validation, then handler (`dispatcher.ts#invokeToolCore`).
+- **Executed / effective:** all are reads; `buildObservation` and `complianceRequirements` derive from persisted state, not caller labels. `complianceRequirements` names its source record in each row and drops it when completed.
+- **Observable and recoverable:** due records are also emitted as observation alerts (`operationsLogAlerts`, id `records:<workOrderId>`, severity medium), so a gap is visible without an explicit tool call. Filing deadlines carry `enablingTool: 'file_report'`.
+- **Settled and durable:** `assertOperationsLogState` and `assertVerificationState` run inside `assertStateInvariants` (`invariants.ts:159-160`); `providerVisibleTools` names are installed for enabling-tool validation (`registry.ts:973-975`).
+- **Repeatable:** reads are idempotent; dispatcher content-addressed idempotency (`dispatcher.ts#idempotencyKey`) applies to calls generally.
 
-## Notes
+## Finding arising at this stage
 
-The status read is the only view of the retained log window.
+None. The orientation loop is source-verified complete. The one material caveat is cross-stage: `get_records_status.coveragePct` can read 100% via the unbound-entry shortcut (M-38-1), so the readout is truthful arithmetic over a permissive predicate rather than proof that each work order has its own entry. See [Stage 3](03-gap-closure.md) and `findings-and-fixes.md`.

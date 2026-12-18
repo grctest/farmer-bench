@@ -191,7 +191,7 @@ export function applyObservability(
 
   const seed = options.seed ?? 'observability';
   const baseKey = `${observationKey(observation, level)}:${seed}`;
-  const reportKey = canonicalHash(observabilityReportKey({ level, seed }));
+  const reportKey = observabilityReportKey({ level, seed });
 
   if (level === 'noisy') {
     return {
@@ -274,9 +274,18 @@ export function applyObservability(
   };
 }
 
-/** Builds a deterministic report key for grouping results by observability. */
+const OBSERVABILITY_REPORT_KEY_DOMAIN = 'farmbench-observability-report-v1';
+
+/**
+ * Builds a deterministic, one-way report key for grouping results by
+ * observability. The fixed domain salt keeps the run seed out of the key.
+ */
 export function observabilityReportKey(config: ObservabilityConfig): string {
-  return `${config.level}:${config.seed ?? 'default'}`;
+  return canonicalHash({
+    domain: OBSERVABILITY_REPORT_KEY_DOMAIN,
+    level: config.level,
+    seed: config.seed ?? 'default',
+  });
 }
 
 /** Keys whose current-day records are withheld by the delayed level. */

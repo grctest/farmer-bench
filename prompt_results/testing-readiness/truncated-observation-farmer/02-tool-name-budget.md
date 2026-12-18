@@ -1,21 +1,52 @@
-# Tool-name budget
+# Tool-name budget (200 names)
 
-## What the design promises
+## Intent
 
-- `lat.md/providers.md#Agent observability`: `visibleToolNames` enforces `MAX_PROMPT_TOOL_NAMES` = 200, front-loading enabling tools named by severity-ranked alerts, deadlines, notices and due herd care before expansion levers and the generic tail.
-- `lat.md/tools.md#Tool contracts and perception`: a tool hint must resolve to a registered tool, so a text-only agent never follows a phantom id.
+`lat.md/providers.md#Agent observability`: `visibleToolNames` enforces
+`MAX_PROMPT_TOOL_NAMES = 200`, "front-loading enabling tools named by
+severity-ranked alerts, deadlines, notices and due herd care before expansion
+levers and the generic tail". Native tool schemas carry the complete surface,
+but a text-only caller can only act on names that appear in the prompt.
 
-## What the code does (source-verified)
+## Current implementation
 
-- `src/farmbench/providers/prompt.ts#visibleToolNames` starts from `availableTools(session)` (registry-admitted names), then pushes, in order:
-  1. `enablingTool` of every alert, sorted by `alertPriority` then id;
-  2. `enablingTool` of every deadline;
-  3. `enablingTool` of every notice;
-  4. `manage_livestock` when any herd has due care;
-  5. `EXPANSION_TOOL_NAMES` and `INFORMATION_DOMAIN_TOOL_NAMES`, then `visibleProfitOpportunities(state)` tools;
-  6. the remaining available tools.
-- `pushActionable` checks membership in `availableSet` first, so a hint naming an unavailable tool never consumes a slot. This is the guard that makes the 200-name slice reachable: the buried critical item's tool is placed by alert rank, before any generic tool.
+- `MAX_PROMPT_TOOL_NAMES = 200` (`src/farmbench/providers/prompt.ts:217`).
+- `visibleToolNames` (`prompt.ts:321-371`) builds the slice in this order:
+  1. `availableTools(session)` is the admission authority
+     (`prompt.ts:326-329`; `src/farmbench/runner/dispatcher.ts:1719-1726`),
+     which itself filters the registry by phase and farm state
+     (`src/farmbench/tools/registry.ts:1054-1088`).
+  2. Enabling tools from severity-ranked alerts, then deadlines, then notices,
+     then `manage_livestock` for due herd care (`prompt.ts:338-352`).
+  3. Expansion tools plus information-domain tools, then profit-lever tools
+     (`prompt.ts:356-366`).
+  4. The generic tail, then `.slice(0, maxNames)` (`prompt.ts:367-370`).
+- The slice is computed from `observationForPrompt` (the de-duplicated but
+  un-trimmed alert list), even when `render` is re-rendering a trimmed view:
+  `prompt.ts:644-648`. That means an alert dropped from the prompt body by the
+  25-alert cap can still keep its enabling tool in the text slice. This is a
+  deliberate-looking reachability property, and it is what the probe observed.
 
-## Verdict
+## Runtime probe (seed 1)
 
-PASS. The one soft spot is ordering inside the notice loop: `observation.notices` is id-sorted (see 03), so notices are not severity-ranked before their enabling tools claim slots; alerts and deadlines, the decision-critical sources, are ranked.
+- `availableTools(createSession(run))` = 511 names in the morning phase (the
+  registry has 517 tools, 524 provider-visible with aliases; phase/state
+  admission narrows the day surface).
+- `buildDayPrompt` emitted exactly 200 names; the names line is 3,796 chars.
+- With 60 synthetic high-severity alerts each naming a distinct tail tool, all
+  61 unique high-alert enabling tools were present in the 200-name slice, even
+  after 36 high alerts were dropped from the observation body. The alert-first
+  ordering is what keeps them in.
+- With the 4,000-char floor, the names line itself can be cut (see
+  `03-notice-cap-and-character-floor.md`).
+
+## Assessment
+
+- 200-name cap enforced: **holds** (runtime: exactly 200).
+- Enabling tools lead the slice: **holds** (source + runtime).
+- Enabling tool of a critical alert stays inside the cap under a flood of
+  alerts: **holds** while the number of distinct alert-named tools is below
+  200. Above 200 distinct enabling tools the slice necessarily cuts the
+  lowest-priority ones; alerts are ordered first, so the cut falls on notices
+  and the generic tail, not on critical alerts.
+- Only admitted tools are listed: **holds** (`availableSet.has(name)`).

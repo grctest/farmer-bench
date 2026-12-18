@@ -137,9 +137,37 @@ export interface LandEnrollment {
   readonly duties: readonly LandEnterpriseDuty[];
 }
 
+/** One completed enroll/terminate cycle on a field-year, for replay guards. */
+export interface LandEnterpriseCycle {
+  readonly enrollmentId: string;
+  readonly fieldId: string;
+  readonly kind: LandEnterpriseId;
+  readonly yearIndex: number;
+  readonly paidCents: number;
+  readonly clawedBackCents: number;
+}
+
 /** Optional farm-level land-enterprise state. */
 export interface LandEnterpriseState {
   readonly enrollments: readonly LandEnrollment[];
+  readonly cycles?: readonly LandEnterpriseCycle[];
+}
+
+function landEnterpriseCycles(
+  state: FarmState,
+): readonly LandEnterpriseCycle[] {
+  const cycles = state.extendedSystems?.landEnterprises?.cycles;
+  return Array.isArray(cycles) ? cycles : [];
+}
+
+function withLandEnterpriseCycles(
+  enrollments: readonly LandEnrollment[],
+  cycles: readonly LandEnterpriseCycle[],
+): LandEnterpriseState {
+  return {
+    enrollments,
+    ...(cycles.length === 0 ? {} : { cycles }),
+  };
 }
 
 /** Augmentation: land enterprises are optional and canonically omitted. */
@@ -183,6 +211,7 @@ export function enrollLandEnterprise(
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
   const enrollments = swept.extendedSystems?.landEnterprises?.enrollments ?? [];
+  const cycles = landEnterpriseCycles(swept);
   if (enrollments.length >= FOUNDATION_BOUNDS.maxLandEnrollments) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -190,6 +219,10 @@ export function enrollLandEnterprise(
     enrollments.some(
       (entry) =>
         entry.fieldId === fieldId && entry.expiresYearIndex >= clock.yearIndex,
+    ) ||
+    cycles.some(
+      (cycle) =>
+        cycle.fieldId === fieldId && cycle.yearIndex === clock.yearIndex,
     )
   ) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
@@ -287,7 +320,10 @@ export function enrollLandEnterprise(
       ],
       extendedSystems: {
         ...swept.extendedSystems,
-        landEnterprises: { enrollments: [...enrollments, enrollment] },
+        landEnterprises: withLandEnterpriseCycles(
+          [...enrollments, enrollment],
+          cycles,
+        ),
       },
     },
     data: { enrollment, amountCents: annualPaymentCents },
@@ -300,6 +336,7 @@ export function sweepExpiredLandEnterprises(
   clock: SimClock,
 ): FarmState {
   const enrollments = state.extendedSystems?.landEnterprises?.enrollments ?? [];
+  const cycles = landEnterpriseCycles(state);
   const active = enrollments.filter(
     (entry) => entry.expiresYearIndex >= clock.yearIndex,
   );
@@ -328,7 +365,7 @@ export function sweepExpiredLandEnterprises(
     }),
     extendedSystems: {
       ...state.extendedSystems,
-      landEnterprises: { enrollments: active },
+      landEnterprises: withLandEnterpriseCycles(active, cycles),
     },
   };
 }
@@ -345,6 +382,7 @@ export function terminateLandEnterprise(
   clock: SimClock,
 ): LandEnterpriseResult {
   const enrollments = state.extendedSystems?.landEnterprises?.enrollments ?? [];
+  const cycles = landEnterpriseCycles(state);
   const enrollment = enrollments.find((entry) => entry.id === enrollmentId);
   if (enrollment === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (enrollment.expiresYearIndex < clock.yearIndex) {
@@ -354,6 +392,14 @@ export function terminateLandEnterprise(
   const clawbackCents = Math.round(
     enrollment.annualPaymentCents * EARLY_EXIT_CLAWBACK_SHARE,
   );
+  const cycle: LandEnterpriseCycle = {
+    enrollmentId: enrollment.id,
+    fieldId: enrollment.fieldId,
+    kind: enrollment.kind,
+    yearIndex: enrollment.enrolledYearIndex,
+    paidCents: enrollment.annualPaymentCents,
+    clawedBackCents: clawbackCents,
+  };
   const paidCents = Math.min(
     Math.max(0, state.finance.cashCents),
     clawbackCents,
@@ -417,7 +463,10 @@ export function terminateLandEnterprise(
       },
       extendedSystems: {
         ...state.extendedSystems,
-        landEnterprises: { enrollments: remaining },
+        landEnterprises: withLandEnterpriseCycles(remaining, [
+          ...cycles,
+          cycle,
+        ]),
       },
     },
     data: { enrollment, amountCents: -clawbackCents },
@@ -464,11 +513,12 @@ export function honourLandEnterpriseDuty(
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
-        landEnterprises: {
-          enrollments: enrollments.map((entry) =>
+        landEnterprises: withLandEnterpriseCycles(
+          enrollments.map((entry) =>
             entry.id === enrollmentId ? updated : entry,
           ),
-        },
+          landEnterpriseCycles(state),
+        ),
       },
       notices: [
         ...state.notices,
@@ -595,7 +645,10 @@ export function advanceLandEnterpriseNight(
     ...next,
     extendedSystems: {
       ...next.extendedSystems,
-      landEnterprises: { enrollments: updated },
+      landEnterprises: withLandEnterpriseCycles(
+        updated,
+        next.extendedSystems?.landEnterprises?.cycles ?? [],
+      ),
     },
   };
 }
@@ -649,6 +702,7 @@ export interface LandEnterpriseClawbackPreview {
 /** Status-facing land-enterprise view consumed by readouts and tool payloads. */
 export interface LandEnterpriseStatusView {
   readonly enrollments: readonly LandEnrollment[];
+  readonly cycles: readonly LandEnterpriseCycle[];
   readonly alerts: ReturnType<typeof landEnterpriseAlerts>;
   readonly bands: ReturnType<typeof publishedLandEnterpriseBands>;
   readonly validKinds: readonly LandEnterpriseId[];
@@ -694,6 +748,7 @@ export function landEnterpriseStatusView(
   const enrollments = state.extendedSystems?.landEnterprises?.enrollments ?? [];
   return {
     enrollments,
+    cycles: landEnterpriseCycles(state),
     alerts: landEnterpriseAlerts(state),
     bands: publishedLandEnterpriseBands(),
     validKinds: landEnterpriseValidKinds(),

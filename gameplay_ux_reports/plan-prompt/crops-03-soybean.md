@@ -1,10 +1,10 @@
 # Soybeans - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/crops-03-soybean.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/crops-03-soybean.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the engine really banks a 40 lb/ac legume credit at soybean harvest and the Crop desk shows a rotation verdict with a soybean-specific note, but the credit is never presented as next-season value, and the flowering pollination note, shatter warning and 60 lb/bu lot identity that make soybean feel different from corn are scattered details rather than a soybean experience.
+Partially supported, with no old gap closed: the engine really banks a 40 lb/ac legume credit at soybean harvest (`crop-completion-harvest.ts:837-863`), the Crop desk shows a rotation verdict with reasons and an advice line (`crop-desk.tsx:1925-2031`), and the nutrient check prints `legume 40` beside residue and organic matter (`crop-desk.tsx:892-895`) - but the credit is still a present-tense number, never next-season value, and the tool itself says the legume N ledger is not published (`crop-desk.tsx:2027-2031`). The flowering pollination note, shatter warning before harvest and 60 lb/bu lot identity that make soybean feel different from corn remain scattered record details: pollination is a chip only once a factor or hive hazard exists (`crop-plan.ts:286-299`), the shatter curve is calibrated (`calibrated-weather.ts:505-509`, `:562-571`) but the readiness card never shows it (`crop-plan.ts:780-934`), and the sale wizard's lot list shows only grade and net quote (`grain-sale-wizard.tsx:188-210`). The empty state is still the catalog message (`crop-desk.tsx:1673`), and the AI cockpit is still a generic job launcher plus log/timeline (`AIScreen.tsx:626-644`, `live-output.tsx:72-170`).
 
 ## What the prompt asks for
 
@@ -23,33 +23,35 @@ Partially supported - the engine really banks a 40 lb/ac legume credit at soybea
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Soybean guide with a legume explainer | partial | partial | no | The crop guide prints name, category, maturity, seed rate and stand life only (`crop-desk.tsx:1698-1739`, `crop-plan.ts:546-584`); the glossary defines rotation and legume N in one sentence (`glossary.ts:58-63`) |
-| Rotation planner and memory panel | partial | partial | no | Rotation hint with "soybean banked legume N" (`crop-plan.ts:491-532`); rotation verdict, consecutive years and reasons (`crop-desk.tsx:1889-1908`, `:1917-2031`); the guided season repeats the verdict (`season-plan.ts:163-175`); no before/after credit card |
-| Low starter N marked intentional at planting | no | no | no | The plant action is generic (`action-catalog.ts:159-171`); there is no plant case in the deal block (`action-summary.ts:445-489`) |
-| N credit carried to next season's plan | partial | partial | no | The engine banks the credit at harvest (`crop-completion-harvest.ts:840-863`) and publishes it in details (`:1562-1566`); nutrient credits print legume lb/ac (`crop-desk.tsx:882-895`); the rotation timeline explicitly says the legume N credit ledger is not published (`crop-desk.tsx:2023-2027`); the season recap repeats the credit in its nutrition row (`season-recap.ts:426-460`) |
-| Pollination note at flowering | partial | partial | no | The pollination risk chip appears only when a factor or hive hazard exists (`crop-plan.ts:266-287`); soybean sensitivity is 0.25 at 0.25 hives/ac (`bees.ts:608-687`, `soybean.json`); the stage bar has a flowering band (`growth-stage.ts:36-40`); no flowering copy or hive advisory |
-| Bee-hazard spray warning | partial | partial | no | `bloomSprayHiveHazard` is modeled (`bees.ts:670-690`) and surfaces as a chip (`crop-plan.ts:268-287`); the spray form is generic, so no warning precedes confirmation |
-| Shatter, moisture and cracked seed at harvest | partial | partial | no | The calibrated soybean shatter curve exists (`calibrated-weather.ts:497-513`, `:557-566`) and the factor is applied (`crop-completion-harvest.ts:355-378`), with details after harvest (`:1553-1556`); the readiness card shows moisture bands but no shatter risk (`crop-plan.ts:758-914`) |
-| 60 lb/bu lot identity, grade and protein/oil | partial | partial | no | Bushel weights are canonical (`units.ts:29-37`); the lot passport prints test weight, protein, cracked grain and dockage (`lot-quality.ts:117-145`, `storage-desk.tsx:168-235`); the sale wizard's lot list shows only grade and net quote (`grain-sale-wizard.tsx:168-234`) |
-| Specialty channels beside commodity | partial | partial | no | Market outlets are projected per crop (`observation.ts:4830-4848`) but only the produce card renders outlets (`crop-desk.tsx:347-353`); contract book and buyer board exist (`market-desk.tsx:998-1020`) |
-| Soybean-after-soybean pressure with a cause | partial | partial | no | Generic rotation reasons (`crop-desk.tsx:2009-2020`); no break-crop suggestion in the plant flow |
-| Season review of the rotation payoff | no | no | no | The recap reports nutrition credit but not where it landed (`season-recap.ts:426-460`); variety performance is not reported (`season-recap.ts:527-533`) |
-| AI job card with rotation reasoning | no | no | partial | The cockpit is a generic launcher plus log/timeline (`AIScreen.tsx:780-895`, `live-output.tsx:145-190`) |
-| Accessible rotation text | partial | partial | no | The verdict is a sentence with reasons (`crop-desk.tsx:1986-2027`); history tables have captions (`crop-desk.tsx:1934-1937`); no diagram exists to describe |
+| Soybean guide with a legume explainer | partial | partial | no | The crop guide prints name, category, maturity, seed rate and stand life only (`crop-desk.tsx:1698-1733`, `crop-plan.ts:572-608`); the glossary defines rotation and legume N in one sentence (`glossary.ts:59-63`) |
+| Rotation planner and memory panel | partial | partial | no | Rotation hint with "soybean banked legume N in the soil" (`crop-plan.ts:516-557`, note `:550-552`); rotation verdict, consecutive years and reasons (`crop-desk.tsx:1894-1911`, `:1925-2031`); the guided season repeats the verdict (`season-plan.ts:163-183`); no before/after credit card |
+| Low starter N marked intentional at planting | no | no | no | The plant action is generic (`action-catalog.ts:159-171`); there is no plant case in the deal block (`action-summary.ts:445-484`) |
+| N credit carried to next season's plan | partial | partial | no | The engine banks the credit at harvest (`crop-completion-harvest.ts:837-863`) and publishes it in details (`:1546-1549`); nutrient credits print legume lb/ac (`crop-desk.tsx:892-895`); the rotation timeline explicitly says the legume N credit ledger is not published (`crop-desk.tsx:2027-2031`); the season recap repeats nutrition evidence in its input rows (`season-recap.ts:456-500`) |
+| Pollination note at flowering | partial | partial | no | The pollination risk chip appears only when a factor or hive hazard exists (`crop-plan.ts:286-299`); soybean sensitivity is in the effect map (`bees.ts:608-645`, soybean `:622`) and required hives come from `:642-645`; the stage bar has a flowering band (`growth-stage.ts:36-40`); no flowering copy or hive advisory |
+| Bee-hazard spray warning | partial | partial | no | `bloomSprayHiveRisk` is modeled (`bees.ts:657-668`) and surfaces as a chip (`crop-plan.ts:288-298`); the spray form is generic, so no warning precedes confirmation |
+| Shatter, moisture and cracked seed at harvest | partial | partial | no | The calibrated soybean shatter curve exists (`calibrated-weather.ts:505-509`, `:562-571`) and the factor is applied (`crop-completion-harvest.ts:355-378`), with details after harvest (`:1537-1540`); the readiness card shows moisture bands but no shatter risk (`crop-plan.ts:780-934`) |
+| 60 lb/bu lot identity, grade and protein/oil | partial | partial | no | Bushel weights are canonical (`units.ts:22-37`, soybeans 60 at `:32`); the lot passport prints test weight, protein, cracked grain and dockage (`lot-quality.ts:121-147`, `storage-desk.tsx:167-220`); the sale wizard's lot list shows only grade and net quote (`grain-sale-wizard.tsx:188-210`) |
+| Specialty channels beside commodity | partial | partial | no | Market outlets are projected per crop (`observation.ts:5897`) but only the produce card renders outlets (`crop-desk.tsx:286-355`, outlets `:307-355`); the buyer board and terms exist (`market-desk.tsx:1245-1303`) |
+| Soybean-after-soybean pressure with a cause | partial | partial | no | Rotation reasons and advice are shown in the timeline (`crop-desk.tsx:2009-2023`); no break-crop suggestion in the plant flow |
+| Season review of the rotation payoff | no | no | no | The recap reports nutrition credit but not where it landed (`season-recap.ts:456-500`); variety performance is not reported (`season-recap.ts:562-567`) |
+| AI job card with rotation reasoning | no | no | partial | The cockpit is a generic launcher plus log/timeline (`AIScreen.tsx:626-644`, `live-output.tsx:72-170`) |
+| Accessible rotation text | partial | partial | no | The verdict is a sentence with reasons (`crop-desk.tsx:1985-2031`); the history table has an `sr-only` caption (`crop-desk.tsx:1939-1942`); no diagram exists to describe |
 
 Legend: yes = the surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists; every evidence cell names the component, module or tool.
 
 ## Gaps
 
-- The credit is a present-tense number, not a next-season value: the nutrient check prints `legume 40 lb/ac` (`crop-desk.tsx:882-895`) while the rotation timeline refuses the ledger (`crop-desk.tsx:2023-2027`). Nothing says what next spring's corn will need less of.
-- The harvest lot does not carry its credit: details include `nitrogenCreditKgHa` and `nitrogenCreditSource` (`crop-completion-harvest.ts:1562-1566`), but receipt rows print raw keys (and kg/ha, not lb/ac) (`outcome-banner.tsx:217-235`, `:595-608`), and no lot card shows it.
-- Pollination is post-hoc: the chip appears only after a factor or hazard exists (`crop-plan.ts:266-287`), so flowering arrives with no note, no hive decision and no expected seed-set band.
-- Shatter is invisible before harvest: the engine curve exists (`calibrated-weather.ts:497-513`) and details appear only afterwards (`crop-completion-harvest.ts:1553-1556`); the readiness card never warns that late harvest costs 0.5 bu/ac per moisture point below 11%.
-- Low starter N has no player-facing intent: the plant form cannot say "this is low on purpose"; it just looks under-filled compared with corn (`action-catalog.ts:159-171`, `action-summary.ts:445-489`).
-- Continuous soybean pressure is a rotation reason in a desk panel (`crop-desk.tsx:2009-2020`), not a cause-and-suggestion in the flow where the player chooses the crop.
-- The 60 lb/bu, protein and oil identity lives only in storage and market record details (`lot-quality.ts:117-145`), not in the soybean guide or the lot picker.
-- The empty state is a catalog message (`crop-desk.tsx:1666-1669`), not the "why rotate?" lesson.
-- The season review cannot close the loop because it has no next-season field plan and no per-variety performance (`season-recap.ts:527-533`).
+All gaps from the previous report remain open; none has been fixed this run.
+
+- The credit is a present-tense number, not a next-season value: the nutrient check prints `legume 40 lb/ac` (`crop-desk.tsx:892-895`) while the rotation timeline refuses the ledger (`crop-desk.tsx:2027-2031`). Nothing says what next spring's corn will need less of.
+- The harvest lot does not carry its credit: details include `nitrogenCreditKgHa` and `nitrogenCreditSource` (`crop-completion-harvest.ts:1546-1549`), but receipt rows print raw keys (and kg/ha, not lb/ac) (`outcome-banner.tsx:218-259`, `:597-608`), and no lot card shows it.
+- Pollination is post-hoc: the chip appears only after a factor or hazard exists (`crop-plan.ts:286-299`), so flowering arrives with no note, no hive decision and no expected seed-set band.
+- Shatter is invisible before harvest: the engine curve exists (`calibrated-weather.ts:505-509`, `:562-571`) and details appear only afterwards (`crop-completion-harvest.ts:1537-1540`); the readiness card never warns that late harvest costs 0.5 bu/ac per moisture point below 11%.
+- Low starter N has no player-facing intent: the plant form cannot say "this is low on purpose"; it just looks under-filled compared with corn (`action-catalog.ts:159-171`, `action-summary.ts:445-484`).
+- Continuous soybean pressure is a rotation reason in a desk panel (`crop-desk.tsx:2009-2023`), not a cause-and-suggestion in the flow where the player chooses the crop.
+- The 60 lb/bu, protein and oil identity lives only in storage and market record details (`lot-quality.ts:121-147`, `storage-desk.tsx:167-220`), not in the soybean guide or the lot picker.
+- The empty state is a catalog message (`crop-desk.tsx:1673`), not the "why rotate?" lesson.
+- The season review cannot close the loop because it has no next-season field plan and no per-variety performance (`season-recap.ts:562-567`).
 
 ## Proposed UX
 
@@ -65,11 +67,11 @@ Legend: yes = the surface exists and shows the required information; partial = s
 
 ## Data and server needs
 
-- Project the banked legume credit as a carried balance per field into the next season's `TurnContext` (the engine already applies it in `crop-completion-harvest.ts:840-863`; the dashboard needs a named ledger line rather than a soil residual).
-- Publish the rotation quality bonus and pathogen pressure per field with a cause string (the quality credit is computed in `crop-quality.ts:1768-1779`; `rotationAcceptance` supplies the verdict).
-- Publish a pre-harvest shatter projection per field from the calibrated curve (`calibrated-weather.ts:557-566`) with its basis labeled.
-- Add a field pollination block (sensitivity, required hives/acre, expected seed-set band, bloom state) from `bees.ts:608-687`.
-- Surface `marketOutlets` (`observation.ts:4830-4848`) and specialty terms in the soybean guide, not only the produce card.
+- Project the banked legume credit as a carried balance per field into the next season's `TurnContext` (the engine already applies it in `crop-completion-harvest.ts:837-863`; the dashboard needs a named ledger line rather than a soil residual).
+- Publish the rotation quality bonus and pathogen pressure per field with a cause string (`crop-quality.ts:642-676` computes the rotation memory and pathogen-pressure legs; `rotationAcceptance` supplies the verdict).
+- Publish a pre-harvest shatter projection per field from the calibrated curve (`calibrated-weather.ts:562-571`) with its basis labeled.
+- Add a field pollination block (sensitivity, required hives/acre, expected seed-set band, bloom state) from `bees.ts:608-665`.
+- Surface `marketOutlets` (`observation.ts:5897`) and specialty terms in the soybean guide, not only the produce card.
 - Add plant-action metadata for starter-N intent and inoculant so the form can label them.
 
 ## Accessibility

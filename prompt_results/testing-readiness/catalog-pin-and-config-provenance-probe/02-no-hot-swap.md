@@ -1,18 +1,34 @@
-# No hot swap
+# 02 - No hot swap
 
-## What the design promises
+Prompt criterion 2: replacing the catalog file mid-season cannot silently
+reprice the live run.
 
-- `lat.md/catalog.md#Catalog cache`: a fingerprint including per-file content digest invalidates the cache; a fresh rebuild still produces the same canonical content hash.
-- `lat.md/state-seams.md#Catalog references`: state is forbidden from embedding catalog objects, so a catalog edit cannot silently change a stored run.
+## Source path
 
-## What the code does (source-verified)
+- `src/farmbench/catalog/loader.ts#loadCatalogBundle` (209-...) reuses its
+  process cache only while `catalogFingerprint()` matches and the cached bundle
+  still hashes to its recorded hash. `#catalogFingerprint` (170-183) hashes
+  sorted `path:mtimeMs:size:sha256(content)` triples, so a same-size edit is
+  still detected. Returned bundles are deep-frozen (`freezeCatalogBundle`,
+  185-200), so a caller cannot mutate catalog data in place.
+- A live `FarmRun` keeps its own `catalog` object and `catalogHash`; the engine
+  never re-reads the catalog mid-run.
+- State is forbidden from embedding catalog objects:
+  `engine/state/catalog-reference.ts#assertNoCatalogReferences` runs at
+  `createRun`, `restoreRun`, every facade transition and every dispatch. A
+  catalog reload or edit therefore cannot rewrite the meaning of a stored run.
+- Any reopen path compares the stored hash with the currently loaded bundle:
+  `facade.ts#restoreRun` (262-266) and
+  `dispatcher.ts#assertCatalogHashMatches` (394-405). If the file changed, the
+  reopen fails instead of repricing.
+- `cli/commands/replay.ts` loads whatever catalog is on disk but passes the
+  persisted `run.meta.catalogHash` into the session, so a changed catalog is a
+  refusal, not a silent reprice.
 
-- `catalogFingerprint` hashes `path:mtimeMs:size` plus content per `.json` file under `data/`, so a same-size, same-mtime edit still invalidates.
-- A live `FarmRun` holds the loaded `catalog` object; rewriting the JSON on disk does not mutate it. A subsequent `loadCatalogBundle()` returns a new bundle with a new hash, but the running session keeps its own reference.
-- `assertNoCatalogReferences` runs at dispatch and commit boundaries, and `detachCatalogReferences` clones any catalog leaf that a productive system (notably events) embedded, preserving canonical bytes.
-- `verifyRunManifest` and `restoreRun` compare the stored hash against the currently loaded catalog, so a swapped file is detected before a replay/verification can trust it.
-- The replay CLI (`src/farmbench/cli/commands/replay.ts`) reads persisted snapshots through the run store and does not re-price from the catalog; `verify-run` loads the catalog and checks the manifest hash, which is where a swap becomes visible.
+## Why no runtime probe
 
-## Verdict
-
-PASS. Mid-season swap cannot reprice the live run, and replay/verification detects the mismatch.
+Editing the shipped catalog data would violate the prompt's guardrail ("do not
+... regenerate a fixture to hide a divergence" / no catalog modification), and
+the loader's data directory is a module constant. The pin was still probed by
+passing a wrong hash to `restoreRun` and `createSession` (see 01); the hot-swap
+protection follows from the hash comparison plus frozen in-memory bundles.

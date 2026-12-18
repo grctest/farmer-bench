@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isDefined } from 'remeda';
 import type { EntityRecordView, TurnContext } from '@/api/types.ts';
-import { MetricGauge } from '@/components/common/game-ui';
+import { Clock, MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -1201,15 +1201,15 @@ function CropInputsCard({
                 const entries = [
                   [
                     'PHI',
-                    check.phiDays === undefined
-                      ? undefined
-                      : `${check.phiDays} d`,
+                    check.phiDays === undefined ? undefined : (
+                      <Clock kind="phi" interval={check.phiDays} />
+                    ),
                   ],
                   [
                     'REI',
-                    check.reiHours === undefined
-                      ? undefined
-                      : `${check.reiHours} h`,
+                    check.reiHours === undefined ? undefined : (
+                      <Clock kind="rei" unit="hour" interval={check.reiHours} />
+                    ),
                   ],
                   [
                     'Buffer',

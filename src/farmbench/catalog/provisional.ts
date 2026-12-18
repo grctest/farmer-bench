@@ -959,7 +959,11 @@ export function untaggedProvisional(
 ): ProvisionalGap {
   const tagged = new Set(records.map((record) => record.constantId));
   const untagged = requiredConstantIds.filter((id) => !tagged.has(id));
-  return { total: requiredConstantIds.length, tagged: tagged.size, untagged };
+  return {
+    total: requiredConstantIds.length,
+    tagged: requiredConstantIds.filter((id) => tagged.has(id)).length,
+    untagged,
+  };
 }
 
 /** Ensures every low-confidence source row has a provisional inventory entry. */

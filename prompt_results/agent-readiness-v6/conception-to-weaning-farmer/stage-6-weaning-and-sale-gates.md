@@ -1,27 +1,23 @@
 # Stage 6 — Weaning and sale gates
 
-**Verdict: fully functional.** Weaning is state-derived and every livestock outlet routes through the authoritative gate with catalog prices.
+**Verdict:** **Partially functional.** Weaning eligibility and premium are state-derived, and every live-animal/product/processing outlet funnels through the authoritative `livestockSaleGate`, which enforces standstill, quarantine, withdrawal, movement certificate, deadstock, clinical-sickness and price authority before cash posts. Remaining issues are discoverability (`wean` not advertised) and settlement hardening (no once-key on product sale, silent head cap).
 
-## Evidence matrix
+**Evidence frame:** seed `1`; `realism_v1`; `individual`; calf born early enough to reach 180 days (beef/dairy) or 90 days (sheep) inside the 365-day horizon; no runtime probe.
 
-| Gate | Result | Evidence | Class |
+## Complete trace
+
+| Gate | Detail | Source symbol | Evidence class |
 |---|---|---|---|
-| Exposed | pass | `manage_livestock wean`/`wean_calves`, `manage_livestock sell`, `sell_product`, `send_to_processing` | source-verified |
-| Reachable | pass | wean needs eligible young head; sale needs a saleable herd/lot | source-verified |
-| Executed | pass | `weanFollowup` (`registry-livestock-followups.ts:1476`), `sellLivestock`, `sellLivestockProduct`, processing handler | source-verified |
-| Effective | pass | `weanEligibility` from persisted age/weight; caller wean age/weight ignored and echoed; `livestockSaleGate` enforces standstill, quarantine, withdrawal, certificate, deadstock, clinical sickness, head count and price authority | source-verified |
-| Observable | pass | gate code/reason/enabling tool returned; alerts for blocked sales | source-verified |
-| Settled/durable | pass | herd value removed once, balanced cash posting, weaned premium carried on lots | source-verified |
+| Exposed | `manage_livestock action=wean|wean_calves` dispatch to `weanFollowup` but are **absent** from `MANAGE_LIVESTOCK_ACTIONS` and the description (**CW-L5**); `sell_product`, `send_to_processing`, `manage_livestock action=sell`, `cull_livestock` are registered in their groups. `send_to_processing` is in `LIVESTOCK_ONLY_TOOLS`; `sell_product` also appears when processed inventory/value-added seams exist. | `registry-livestock-followups.ts#FOLLOWUP_HANDLERS` (1625–1626); `registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` (3597–3629); `registry.ts#availableToolsForState` (1041–1078) | source-verified |
+| Reachable | Wean: species must be in `WEAN_MIN_AGE_DAYS` (beef_cow_calf/dairy_cow 180, sheep 90, swine 21), feedlot excluded; age from `herd.daysSinceBirth`, weight from `avgWeightKg` or `weightAtAgeKg` curve, `WEAN_MIN_WEIGHT_SHARE=0.35`. Sale: ownership + phase + cash/withdrawal/quarantine/certificate gates. | `registry-livestock-followups.ts#weanFollowup` (1493–1590); `livestock-growth.ts#weanEligibility` (287–350) | source-verified |
+| Executed | `weanFollowup` ignores caller `daysSinceBirth`/`weightKg`, caps `weanedHead` to live head not already weaned, records `weanedHead` and `weanedHeadPremiumCents`. All outlets call `livestock-sale-gate.ts#livestockSaleGate` before cash: `registry-livestock.ts:2648`, `animal-care.ts:1283`, `registry-livestock-sales.ts:419/1392`, `registry/markets.ts:1533`, `registry-livestock-depth.ts:285/528`. | `livestock-growth.ts#weanedHeadPremiumCents` (356–366); `engine/livestock-sale-gate.ts#livestockSaleGate` (471) | source-verified |
+| Effective | Weaned premium transferred into processed lots by `animal-care.ts#removeHead` → `InventoryLotState.weanedPremiumCents` and consumed proportionally by `sellLivestockProduct` via `weanedPremiumCentsFromLot`. `sellLivestock` validates safe-integer head, rejects caller prices/cull-class upgrades, uses `cullQuoteForHerd` + welfare/procedure multipliers, and rejects deadstock with `DEADSTOCK_NOT_SALEABLE`. Product sale rejects all eight caller price keys. Sale gate removes head/value once via `livestock-value.ts#removeHeadAndValue`. | `tools/registry/animal-care.ts` (1470–1500); `registry-livestock-sales.ts#sellLivestockProduct` (476–545); `registry-livestock.ts#sellLivestock` (2720–2872); `livestock-value.ts#removeHeadAndValue` | source-verified |
+| Scheduler/Night | Scheduled pickups carry crop-year index across day-365 rollover (`processorPickupFromSale`); Night `settleDueProcessing`/market settlement consume the same due date. | `livestock-processing.ts#processorPickupFromSale`; `market-system.ts#settleDueProcessing` | source-verified |
+| Persisted/invariants | `weanedHead`, inventory lots with `weanedPremiumCents`, movement rows, scheduled orders, ledger; `invariants-foundation.ts#assertInventorySeams` rejects invalid stored premium; `assertLivestock` caps head/reserves. | `state/invariants-foundation.ts`, `state/invariants-livestock.ts` | source-verified |
+| Observation/alert | `get_herd_status` publishes `weanedHead`, sale gate readout, withdrawal countdown with `withdrawalCauseView`; notices name enabling tools; `liveHeadSaleGateBlock` publishes the same countdown as the product-sale path. | `foundation.ts#herdStatus`; `observe-views.ts#herdWithdrawalClocks`; `registry-livestock.ts#liveHeadSaleGateBlock` (2640) | source-verified |
+| Ledger/NAV | Product sale posts with plain `postLedgerEntry` — **no once-key (CW-M5)**; requested head silently capped to lot quantity (**CW-L6**); weaned premium counted once by `livestock-value.ts#totalWeanedHeadPremiumCents` and `weanedHerdNavCents` (capped at live head). | `registry-livestock-sales.ts` (1372–1380, 1487–1497); `livestock-value.ts` | source-verified |
+| Repeatable/economical | Retrying wean refuses when all eligible head already recorded; retired animal ids cannot be resold via scoped sales; product sale replay against original state is not once-keyed. | `weanFollowup` (1552–1567); `livestock-cohorts.ts#saleGateForHerd` | source-verified |
 
-## Trace
+## Gate result
 
-- Engine: `weanEligibility` (`livestock-growth.ts:255`), `weanedSaleProductId` (240), `weanedHeadPremiumCents` (324), `weanedHerdNavCents`/`liveWeanedHead` (`livestock-value.ts:276-292`), `livestockSaleGate` (`livestock-sale-gate.ts:471`).
-- Outlets: `registry-livestock.ts#sellLivestock` (2636), `registry-livestock-sales.ts` (404, 1377), `registry-livestock-depth.ts` (285, 529), `markets.ts#sell_product`/`send_to_processing` (imports the gate at line 66).
-- Persisted state: `weanedHead`, `weanedPremiumCents`, herd movements, inventory lots.
-- Observation: sale block alerts.
-- Ledger/NAV: cash once, herd value once.
-- Symbols: `CLINICAL_SICK_CODE`, `STANDSTILL_BLOCK`, `weanedHeadPremiumCents`.
-
-## Notes
-
-Caller-declared wean age/weight cannot mint weaned head or premium. Newborn ageing and the growth curve are state-derived. Price authority is catalog-driven; caller prices are ignored.
+Exposed **PARTIAL** (`wean` unadvertised) · Reachable **PASS** · Executed **PASS** · Effective **PASS** · Observable **PASS** · Settled **PARTIAL** (once-key + cap) · Repeatable **PARTIAL**.

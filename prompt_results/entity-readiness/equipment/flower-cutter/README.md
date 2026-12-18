@@ -1,36 +1,46 @@
-# The flower cutter (flower_cutter) - entity readiness audit
+# The flower cutter (`flower_cutter`) — individual-entity readiness audit
 
 **Overall verdict: Partially functional**
 
 | Result | Summary |
 |---|---|
-| Technical support | The catalog entry, exact `[cut_flowers, sunflower_flowers]` scope, crew/per-cut labour posting, wear, repair, lay-up, resale and recovery are source-wired; the advertised `cut_flowers` work-order operation has no crop-scope gate or settlement and cooler capacity is advisory. |
-| Economic viability | Not established: a used cutter mints NAV about 59% below its 450,000c price, per-cut wages versus grade-protected bunch revenue were not measured, and no fixed-seed season ran. |
+| Technical support | The catalog identity and exact `[cut_flowers, sunflower_flowers]` scope, the 7-day buy/lease path, the qualified-crew per-cut labour posting, the flower-cut settlement through the `harvest` work order, wear/service/breakdown, repair, lay-up/cold-start, resale/auction/NAV and the rejection/recovery codes are all source-wired. The advertised `cut_flowers` work-order operation is dead (no crop-scope gate, no settlement), cooler capacity is advisory at cut time, the crew specialty is not required on the settled path, and the flower-cut observation omits bloom-window/rain/per-cut-labour detail. |
+| Economic viability | Not established. No fixed-seed 365-day run was performed. Source arithmetic shows a used unit is minted at roughly 41% of the 450,000c cash paid, and no paired wage-vs-bunch-revenue measurement was made. |
 
-One machine entity: `flower_cutter`, T1 tractor-drawn mower, capabilities `harvest` and `cut_flowers`, crop scope `[cut_flowers, sunflower_flowers]`, 55 hp required, 2.4 m, 2.5 ac/h, 7-day lead. The cutting crew, cooler and florist buyer are in scope only as cutting depends on them. The prompt's 14 stages map onto this pack's 12-stage skeleton with acquisition folded into stage 1 and failure/profit split at the end. No runtime probe was performed.
+## Scope and audit frame
 
-No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: High 1, Medium 3.
+One machine entity: `flower_cutter`, catalog display name "Flower cutting bar and bunching wagon", a T1 tractor-mounted mower needing 55 hp, 2.4 m working width, 2.5 ac/h published capacity, 850,000c new / 450,000c used / 19,000c per month lease, 7-day lead, capabilities `["harvest", "cut_flowers"]`, `crop_scope = ["cut_flowers", "sunflower_flowers"]` (source-verified: `src/farmbench/catalog/data/equipment.json#flower_cutter`).
+
+Audit persona frame (declared, **not executed** — no runtime probe was authorized): fixed seed `3`, ruleset `standard`, opening scenario = the committed starting farm (75 hp and 150 hp tractors in the opening fleet, two annual repeat-cut flower crops), horizon 365 days / 1,460 ticks, four phases per day. This frame is used only to read source arithmetic; it does not claim any dispatcher path succeeds. Seed-1 or generic reference profitability is not assumed to prove this machine works.
+
+No `bun test`, full check chain, live model provider or fixed-seed dispatcher probe was run. Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
 ## Stage index
 
-| # | Stage document | Stage verdict |
+| # | Stage document | Verdict |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
-| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+| 1 | [Identity, catalog and discovery](01-identity-catalog-discovery.md) | Fully functional |
+| 2 | [Acquisition: cash, lease, lead time and used condition](02-acquisition-cash-lease-lead.md) | Partially functional |
+| 3 | [Crop scope and the no-combine-fallback rule](03-crop-scope-no-combine-fallback.md) | Partially functional |
+| 4 | [Crew operability, qualification and per-cut labour](04-crew-qualification-per-cut-labour.md) | Partially functional |
+| 5 | [Best and worst field conditions](05-field-conditions.md) | Fully functional |
+| 6 | [Settings and calibration](06-settings-calibration.md) | Partially functional |
+| 7 | [Operation, capacity, buffers and refuelling](07-operation-capacity-refuel.md) | Partially functional |
+| 8 | [Wear, service and breakdown](08-wear-service-breakdown.md) | Fully functional |
+| 9 | [Repair and parts](09-repair-parts.md) | Fully functional |
+| 10 | [Winter lay-up and cold start](10-winter-layup-cold-start.md) | Fully functional |
+| 11 | [Interaction with the crop and enterprise served](11-crop-enterprise-interaction.md) | Partially functional |
+| 12 | [Resale, auction and NAV](12-resale-auction-nav.md) | Partially functional |
+| 13 | [Failure modes and recovery](13-failure-modes-recovery.md) | Fully functional |
+| 14 | [Profit, invariants and repeatability](14-profit-invariants-repeatability.md) | Not verifiable |
+
+## Findings at a glance
+
+High 1 · Medium 3 · Low 2 — see [findings-and-fixes.md](findings-and-fixes.md).
+
+Top findings: **FC-H1** (the advertised `cut_flowers` work-order operation has no crop-scope gate and no settlement), **FC-USED-NAV** (a used cutter mints NAV at ~41% of cash paid), **FC-M1** (cooler capacity is advisory at cut time).
 
 ## Companion documents
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
-- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
-
-
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and "Resolved since prior audit" items.
+- [verification.md](verification.md) — evidence classes, inspected sources, probes and limits.

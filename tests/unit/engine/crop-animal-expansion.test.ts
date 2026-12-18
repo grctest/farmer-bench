@@ -24,6 +24,7 @@ import {
 import { runNightAutomations } from '../../../src/farmbench/engine/automation.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
+import { COLLATERAL_PLEDGE_PREFIX } from '../../../src/farmbench/engine/lender.ts';
 import {
   buildPostharvestLine,
   processHarvestLot,
@@ -461,6 +462,32 @@ describe('crop and animal expansion', () => {
     expect(sold.ok).toBe(true);
     if (!sold.ok) throw new TypeError('sale failed');
     expect(sold.revenueCents).toBeGreaterThan(0);
+  });
+
+  test('a pledged fish lot is refused by the engine sale itself', () => {
+    const base = buildStartingState(catalog);
+    const lot = {
+      id: 'L-FISH-PLEDGED',
+      productId: 'fish',
+      quantity: 10,
+      unit: 'lb',
+      valueCents: 5_000,
+      grade: 'A',
+    };
+    const pledged: FarmState = {
+      ...base,
+      inventory: [lot],
+      programsState: {
+        applications: [`${COLLATERAL_PLEDGE_PREFIX}${lot.id}`],
+        funds: {},
+      },
+    };
+    const refused = sellFish(pledged, 10, pledged.clock);
+    expect(refused.ok).toBe(false);
+    if (refused.ok) throw new TypeError('pledged sale accepted');
+    expect(refused.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
+    expect(refused.enablingTool).toBe('pay_off_lien');
+    expect(pledged.inventory).toHaveLength(1);
   });
 
   test('a pond build holds capital at cost instead of a 50% haircut', () => {

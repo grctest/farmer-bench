@@ -122,6 +122,44 @@ describe('state invariants', () => {
       /waste spill record SP-0001 is invalid/,
     );
   });
+
+  test('violating fixture: duplicate supply-shock ids', () => {
+    const state = buildStartingState(catalog);
+    const record = {
+      id: 'SS-DUP',
+      shockId: 'shock-fuel-rationing',
+      category: 'fuel' as const,
+      status: 'expired' as const,
+      startedYearIndex: 0,
+      startedDay: 1,
+      expiresYearIndex: 0,
+      expiresDay: 2,
+      severity: 0.5,
+    };
+    const bad = {
+      ...state,
+      supplyShocks: { records: [record, { ...record }] },
+    };
+    expect(() => assertStateInvariants(bad)).toThrow(
+      /supply-shock record SS-DUP is invalid/,
+    );
+  });
+
+  test('violating fixture: unbounded extended scalar seams', () => {
+    const state = buildStartingState(catalog);
+    expect(() =>
+      assertStateInvariants({
+        ...state,
+        forceMajeure: { filed: true, zeroTicks: -1, windowTicks: 2 },
+      }),
+    ).toThrow(/force majeure/);
+    expect(() =>
+      assertStateInvariants({ ...state, safety: { incidents: -1 } }),
+    ).toThrow(/safety incident/);
+    expect(() =>
+      assertStateInvariants({ ...state, contractorCapacityPct: 101 }),
+    ).toThrow(/contractor capacity/);
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

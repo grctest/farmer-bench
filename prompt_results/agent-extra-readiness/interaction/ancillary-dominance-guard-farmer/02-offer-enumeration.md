@@ -1,31 +1,52 @@
-# Stage 2 - Offer enumeration
+# Stage 2 — Offer enumeration
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none.
+**Question.** Can the agent enumerate ancillary offers and invoke them
+repeatedly through the public tool surface?
+
+## Source evidence (source-verified)
+
+| Offer set | Producer (file/symbol) | Enumeration / invocation surface |
+|-----------|------------------------|----------------------------------|
+| Legacy ancillary offers | `src/farmbench/engine/finance.ts#publishedCustomWorkOffers` (~52–74) reads `programsState.applications` `custom_offer:` rows | `observation.customHire.offers` (`observe-views.ts` 1833–1853); `post_custom_offer` (`tools/registry/finance.ts` 2702–2754) writes the rows; `record_ancillary_income` (2755+) settles them |
+| Neighbour / posted custom jobs | `src/farmbench/engine/custom-job-market.ts#publishedCustomJobOffers` (~218–272) derives neighbour offers (`4000 + (index%4)*500` cents, `2+(index%3)` units) **and** reads the same `custom_offer:` rows | `quote_custom_job` with no `offerId` lists all offers (`market-channels.ts` 1387–1401); `accept_custom_job` (1403–1427) settles one, idempotent by `acceptedOfferIds` |
+
+Both `quote_custom_job` and `accept_custom_job` and both `post_custom_offer`
+and `record_ancillary_income` are ordinary registered tools (no `placeholder`
+flag — `PLACEHOLDER_TOOL_NAMES` is derived from `tool.placeholder === true` at
+`tools/registry.ts` 1135–1140), so they are provider-visible.
 
 ## What works
 
-- Custom-work offers are read from the applications seam:
-  `state.programsState.applications` entries shaped
-  `custom_offer:<key>:<rate>:<units>:<licence>` (finance.ts:2765-2810), matching
-  `lat.md/enterprise-economics.md#Ancillary income`.
-- Rate and units are validated as positive safe integers before use
-  (finance.ts:2799-2804); the caller cannot supply them (they are echoed in
-  `ignoredArgs`, finance.ts:2844-2846).
-- A licence-gated offer refuses without the `custom_work_licence` flag
-  (finance.ts:2830-2842).
+- Enumeration is real: `quote_custom_job()` with no `offerId` returns the full
+  `offers` array plus total owner hours (`custom-job-market.ts` 308–317);
+  observation also publishes the legacy offer list.
+- Invocation is repeatable: `record_ancillary_income` is callable once per
+  phase/round with per-offer idempotency keys (finance.ts 2950–2987), and
+  `accept_custom_job` refuses a second accept of the same `offerId` while
+  allowing different offers.
+- Wage-only enumeration path exists: `record_ancillary_income` accepts
+  `offFarmHours` + `wageCentsPerHour` with no offer (finance.ts 2766–2770, 2881).
 
-## What is broken or missing
+## What is broken / missing for an AI agent
 
-- The agent cannot enumerate offers by reading them: no observation or read tool
-  lists posted `custom_offer:` entries. It must guess an `offerId` or learn it
-  from a prior error (`NO_OFFER` echoes no list).
-- When no offers exist the call returns `NO_OFFER` with "no ancillary income
-  offers are currently modeled" (finance.ts:2859-2868) - a dead end with no
-  enabling tool.
+- **Caller-authored rates laundered into "published" offers.**
+  `post_custom_offer` accepts `offerId`, `rateCents`, `units` from the agent
+  with only positive-safe-integer validation (finance.ts 2713–2733) and writes
+  `custom_offer:<id>:<rate>:<units>:<licence>` at zero cost. Both
+  `publishedCustomWorkOffers` and `publishedCustomJobOffers` treat that row as
+  an engine-published offer, so `record_ancillary_income` and
+  `accept_custom_job` settle at a caller-chosen rate. This contradicts
+  `enterprise-economics#Ancillary income` ("caller never supplies a rate, unit
+  count or client") and `custom-job-market.ts` module docstring (lines 1–4).
+- `NO_OFFER` on the legacy path carries no `enablingTool` (finance.ts
+  2859–2867), even though `post_custom_offer` is the remedy.
 
-## Fix
+## How to fix
 
-- Publish posted offers in the observation (or a `get_ancillary_status` read)
-  with id, rate, units and licence requirement, and add `enablingTool` to the
-  `NO_OFFER` refusal.
+Derive rate/units from persisted neighbour or catalog truth in both consumers
+and reject `custom_offer:` rows whose terms are not engine-authored; or make
+`post_custom_offer` operator-only / provider-hidden. Add
+`enablingTool: 'post_custom_offer'` to the `NO_OFFER` result data.
+
+**Runtime note.** No fixed-seed probe was run; the fixed-seed `--seed 1`
+dispatcher probe called for by the prompt was skipped per operator instruction.

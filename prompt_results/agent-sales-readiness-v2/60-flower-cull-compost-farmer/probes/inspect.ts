@@ -1,0 +1,20 @@
+import { createRun } from '../../../../src/farmbench/engine/facade.ts';
+import { createSession, invokeTool } from '../../../../src/farmbench/runner/dispatcher.ts';
+import { marketPrice } from '../../../../src/farmbench/engine/markets.ts';
+import { availableToolsForState } from '../../../../src/farmbench/tools/registry.ts';
+
+const loaded = await createRun({ seed: '1' });
+const state = loaded.state;
+console.log('clock', JSON.stringify(state.clock));
+console.log('cash', state.finance.cashCents);
+console.log('neighbours', JSON.stringify(state.neighbours?.map((n) => ({ id: n.id, kind: n.kind, standing: n.standing }))));
+console.log('structures', JSON.stringify(state.structures.map((s) => ({ id: s.id, kind: s.kind, capacity: s.capacity }))));
+console.log('inventory', JSON.stringify(state.inventory.slice(0, 12).map((l) => ({ id: l.id, product: l.productId, qty: l.quantity, unit: l.unit, grade: l.grade }))));
+console.log('livestock', JSON.stringify(state.livestock.map((h) => ({ id: h.id, species: h.speciesId, head: h.head, manureKg: h.manureKg }))));
+const market = state.market;
+console.log('cut_flowers price', market === undefined ? 'no market' : marketPrice(market, 'cut_flowers'));
+console.log('sunflower_flowers price', market === undefined ? 'no market' : marketPrice(market, 'sunflower_flowers'));
+const session = createSession(loaded);
+const names = availableToolsForState(session.run.state, 'morning').map((t) => t.name);
+console.log('tool count', names.length);
+console.log('flower tools', JSON.stringify(names.filter((n) => /flower|florist|manure|waste|donate|sell_direct|hold_produce|compost|dispose/i.test(n))));

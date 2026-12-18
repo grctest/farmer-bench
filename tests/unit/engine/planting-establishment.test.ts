@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { runDayFromJanDayOfYear } from '../../../src/farmbench/core/calendar.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   applyCropWorkOrderCompletion,
   seedLotEstablishmentFactor,
@@ -184,6 +185,15 @@ async function orderedSeedLot(
   return { state: delivered, lot, ordered };
 }
 
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
+
 // @lat: [[unit-engine#Engine unit tests#seed-lot identity at order time]]
 describe('seed-lot identity at order time', () => {
   test('order_input mints a named certified lot carried through delivery', async () => {
@@ -252,7 +262,7 @@ describe('seed-lot identity at order time', () => {
       'plant_field',
       withPlanter({
         ...state,
-        clock: { ...state.clock, day: 121 },
+        clock: clockOn(state.clock.yearIndex, 121, state.clock.phase),
       }),
       {
         fieldId: base.id,
@@ -280,7 +290,7 @@ describe('farm-saved seed and trait licence', () => {
     const run = await createRun({ seed: 'chunk-a-germ' });
     const base = run.state.fields[0];
     if (base === undefined) throw new Error('missing field');
-    const clock = { ...run.state.clock, day: 121 };
+    const clock = clockOn(run.state.clock.yearIndex, 121, run.state.clock.phase);
     const binFactor = seedLotEstablishmentFactor(
       {
         lotKey: 'bin-run',

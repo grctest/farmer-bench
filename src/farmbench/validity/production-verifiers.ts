@@ -18,7 +18,10 @@ import {
   collectVerifiedNightlyEvidence,
   fairnessRecomputationFromAttempts,
 } from './evidence.ts';
-import { collectDominanceEvidence, collectExploitSuiteEvidence } from './exploits.ts';
+import {
+  collectDominanceEvidence,
+  collectExploitSuiteEvidence,
+} from './exploits.ts';
 import type {
   CoverageEvidence,
   DominanceEvidence,
@@ -31,6 +34,16 @@ import type {
 } from './gates.ts';
 
 // @lat: [[validity#Validity#Publication and validity]]
+/** Injectable long-running harness collectors used by production verifiers. */
+export interface ProductionHarnessCollectors {
+  /** Executed exploit/metamorphic/engine coverage; defaults to the real suite. */
+  readonly executedCoverage?: () => Promise<ExecutedCoverageEvidence | null>;
+  /** Nightly harness evidence; defaults to the verified release nightly sweep. */
+  readonly nightly?: () => Promise<NonNullable<
+    ValidityEvidence['nightly']
+  > | null>;
+}
+
 /** Operator inputs needed to recompute published seed and archive commitments. */
 export interface ProductionVerifierInput {
   /** Operator-held season seed; never written to published evidence. */
@@ -46,10 +59,13 @@ export interface ProductionVerifierInput {
   readonly attempts?: readonly FairnessAttemptInput[];
   /**
    * Collect the long-running harness evidence (executed coverage and the
-   * nightly sweep). Default true; when false those hooks return null so the
-   * dependent gates fail closed instead of passing on trust.
+   * nightly sweep). Defaults to false: callers opt in explicitly. When false
+   * those hooks return null so the dependent gates fail closed instead of
+   * passing on trust.
    */
   readonly collectHarnessEvidence?: boolean;
+  /** Harness collectors, injectable so tests can run a lightweight harness. */
+  readonly harness?: ProductionHarnessCollectors;
 }
 
 /** Observable results of the independent recomputation (never trusted claims). */
@@ -106,12 +122,17 @@ export async function createProductionVerifiers(
   const exploits = collectExploitSuiteEvidence();
   const fairness = fairnessRecomputationFromAttempts(input.attempts ?? []);
   const dominance = collectDominanceEvidence(4);
-  const collectHarness = input.collectHarnessEvidence ?? true;
+  const collectHarness = input.collectHarnessEvidence ?? false;
   const executedCoverage = collectHarness
-    ? await collectExecutedCoverageEvidence()
+    ? await (
+        input.harness?.executedCoverage ?? collectExecutedCoverageEvidence
+      )()
     : null;
   const nightly = collectHarness
-    ? await collectVerifiedNightlyEvidence({ engineSampleDays: 7 })
+    ? await (
+        input.harness?.nightly ??
+        (() => collectVerifiedNightlyEvidence({ engineSampleDays: 7 }))
+      )()
     : null;
   return {
     verifiers: {

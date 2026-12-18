@@ -1,143 +1,147 @@
 # Label-compliant applicator farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/84-label-compliant-applicator-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/84-label-compliant-applicator-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the Pest and Crop desks publish a real label catalog, the Crop desk lists PHI/REI/buffer/resistance per label record, the Sprayer care card shows a label pre-flight for the first field, and the spray tool enforces hard gates; but there is no Spray desk, no gate summary with Blocked/Warned/Priced/Not-enforced words, no buffer map with required versus actual distance, and no consequence panel or started-clock view.
+**Partially supported.** The Pests desk is the strongest current evidence for this prompt: a Crop Protection drawer compares treatment options with a disabled reason, a Label catalog panel prints max rate, wind cap, PHI, REI, rainfast, buffer, plant-back, stage window and flags in real text, and a Stage Window strip plus resistance history give the clocks and mode-of-action context. The decisive gap is the Gate summary: there is no row per check with a Blocked / Warned / Priced / Not enforced word, no buffer map with required vs actual distance, and no zone picker, so the player cannot tell which rule actually bites before clicking Spray. Product names in the catalog are derived from product ids and magnitudes are labelled provisional.
 
 ## What the prompt asks for
 
-- Read before booking: crop and stage, product inventory, rate units, wind, buffer distance, bloom and pollinators, PHI/REI/plant-back clocks and resistance history.
-- Consult the label: crops, stages, rates, buffers, pollinator notes, re-entry, plant-back and resistance group, coherent and visible.
-- Understand the gate: whether each condition blocks, prices, warns or is not enforced at all.
-- Handle zones and whole fields with the same legal checks.
-- Live the consequences: re-entry closure, a safety block, drift complaints, efficacy loss, resistance and the PHI at harvest.
-- Close the season: yield, cost, standing and penalties reconciled.
-- A Spray desk with Label card, Field conditions, Buffer map, Gate summary and Consequence panel.
+- Read before booking: crop/stage, inventory, rate units, wind, buffer, bloom/pollinators, PHI/REI/plant-back and resistance history.
+- A Label card where every product's rules are coherent, visible, real text.
+- A Gate summary with a status word and one-line reason per check: Blocked, Warned, Priced, Not enforced.
+- A Buffer map with required and actual distance and a list view.
+- The same checks at creation and activation, per zone.
+- Consequences: re-entry closure, safety block, complaint risk, efficacy, resistance and harvest PHI.
+- A spray form with field/zone pickers, inventory-only product picker, bounded rate with unit, and a boom width that updates the buffer live.
+- An in-dialog receipt with field, zone, product, rate, acres, cost, REI start and PHI date; a refusal names one blocking rule and keeps typed values.
+- No raw product or field id as a primary label; missing measurements say "not measured".
+- A season summary reconciling yield, cost, standing and penalties.
 
 ## Current UX support
 
+Legend: yes = named surface; partial = generic/flat; no = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Label card with rules | partial | partial | partial | `ProtectionLabelCatalogPanel` `pest-desk.tsx:1948-2066`; catalog `pest-plan.ts:499-560` |
-| Crops, stages, buffer, resistance on the label | partial | partial | partial | label entries `pest-desk.tsx:1970-2010`; stage ladder `:2049-2052` |
-| Field conditions (wind, stage, buffer) | partial | partial | partial | spray-stop line `field-desk.tsx:1300-1316`; environment board `:1197-1326`; wind in triage `pest-triage-wizard.tsx:127-135` |
-| Buffer map, required versus actual | no | no | no | label buffer `pest-desk.tsx:1979`; actual distance in the pre-flight `sprayer-hygiene-card.tsx:182-190`; no map |
-| Gate summary with status words | no | no | no | refusals are codes explained by `language.ts:154-158`; no pre-flight list |
-| Re-entry, PHI and plant-back clocks | partial | partial | partial | PHI/REI static rows `crop-desk.tsx:1194-1213`; plant-back in pre-flight `sprayer-hygiene-card.tsx:203-210`; gates `application-constraints.ts:305-335` |
-| Resistance history and warning | partial | partial | partial | resistance row `crop-desk.tsx:1204`; `resistancePenaltyPct` `application-constraints.ts:500-519` |
-| Zone versus whole-field parity | partial | partial | partial | zone board `field-desk.tsx:510-610`; `ZONE_WORK_HINT` on spray `field-work.ts:375` |
-| Strict versus standard label mode explained | no | no | no | strict flag shown in pre-flight `sprayer-hygiene-card.tsx:215-218`; the policy split `application-constraints.ts:181-206` is not explained |
-| Spray triage before the form | yes | n/a | n/a | `pest-triage-wizard.tsx:238-299` |
-| Re-entry consequence after the pass | no | partial | partial | REI is engine state (`application-constraints.ts:325-334`); no started-clock panel |
-| Season reconciliation of spray outcomes | no | no | no | no spray rows in `season-recap.ts` |
-
-Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic form, a flat fact or a raw slice; no = nothing in the dashboard.
+| Field card: crop, stage, GDD, wind, moisture, bloom | partial | partial | partial | `src/_astro/src/components/game/pest-desk.tsx:1484` FieldConditionCard; facts at `:236-249` |
+| Scout / record observations | yes | partial | partial | `scout_field` `src/_astro/src/game/action-catalog.ts:245-249` |
+| Label card: rates, buffers, REI/PHI/plant-back, resistance | partial | partial | no | `src/_astro/src/components/game/pest-desk.tsx:1968-2042` label catalog panel |
+| Label as real text with a source chip | partial | no | no | catalog rows `:1979-2035`; "provisional magnitudes" badge `:2040-2042` |
+| Gate summary with Blocked/Warned/Priced/Not enforced | no | no | no | no such component in `src/_astro/src/components/game/pest-desk.tsx` |
+| Buffer required vs actual + map/list | no | partial | no | only a label buffer number `:1999`; no map |
+| Rate bounded to label maximum with unit | partial | partial | partial | `spray_field` rate hint `src/_astro/src/game/action-fields.ts:565-577`; no label max applied in UI |
+| Zone picker disabled until a zoned field is chosen | no | partial | no | no zone control in the crop-protection drawer |
+| Boom width changes buffer live | no | no | no | no boom control in the drawer |
+| Spray booking with refusal reason | partial | partial | partial | `spray_field` `src/_astro/src/game/action-catalog.ts:235-239`; disabledReason `:1471-1480` |
+| PHI enforced at harvest | partial | partial | no | Stage Window strip `src/_astro/src/components/game/pest-desk.tsx:1865-1868`; plantBackGate `:209` |
+| Resistance group history and alternative | partial | partial | no | `src/_astro/src/components/game/pest-desk.tsx:1134-1146, 1766-1838` |
+| Re-entry clock shown as a closure | no | no | no | REI is a label number only (`:1997`) |
+| In-dialog receipt with REI + PHI | no | partial | no | generic receipt `src/_astro/src/components/game/action-dialog.tsx:1043-1133` |
+| Product and field named, not raw ids | partial | no | no | catalog buttons use `titleCase(productId.replace(/-/g,' '))` `:2054` |
+| Season summary yield/cost/standing/penalties | no | no | no | no spray section in `src/_astro/src/components/game/season-recap.tsx` |
 
 ## Gaps
 
-- There is no Spray desk. The label catalog sits on the Pest desk (`pest-desk.tsx:1948-2066`) and the spray pre-flight sits on the Equipment desk's Sprayer care card (`equipment-desk.tsx:838-842`), far from the spray form (`action-catalog.ts:231-238`); the player reads the label in one place and books in another.
-- The label panel and the spray tool tell different stories about how much the label bites: the panel presents magnitudes as reference while the tool treats PHI/REI/plant-back/buffer as hard gates (`field-work.ts:374`); nothing player-facing explains the split between standard and strict mode (`application-constraints.ts:181-206`).
-- No gate summary exists. A refusal returns a code (`LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, drift codes at `field-work.ts:402-459`) and a plain-language explanation (`language.ts:154-158`), but there is no pre-flight list of every check with Blocked / Warned / Priced / Not enforced.
-- There is no buffer map and no required-versus-actual distance view, though both values exist (`pest-desk.tsx:1979`; `sprayer-hygiene-card.tsx:182-190`; `application-constraints.ts:335-349`).
-- The pre-flight covers only the first field (`protocol.ts:4007-4020` comment; `observation.ts:2551`), so a multi-field farm sees one field's label state.
-- No re-entry clock panel: hours since application is printed (`sprayer-hygiene-card.tsx:199-202`) but there is no closure with the crew blocked until it ends.
-- PHI appears as a static day count per label record (`crop-desk.tsx:1197-1200`); there is no remaining-days clock tied to the harvest card.
-- No per-zone annual rate used, though zones are accepted (`field-work.ts:376-380`).
-- Resistance warning exists only as a row (`crop-desk.tsx:1204`); the rotation alternative is not named.
-- No spray consequence panel and no season reconciliation of spray cost, efficacy, standing and resistance.
-- The spray form exposes only machine, operator, product and rate (`action-catalog.ts:231-238`); boom width, zone and setup inputs are buried as optional raw arguments (`action-fields.ts:552-564`; `action-dialog.tsx:623-692`).
+- There is no Gate summary component anywhere in `src/_astro/src/components/game/pest-desk.tsx`; the closest is a single `disabledReason` string for the spray option (`:1471-1480`), which cannot express four distinct statuses per check.
+- No buffer map exists. The only buffer value is a label number (`src/_astro/src/components/game/pest-desk.tsx:1999`), so "15 m available vs 30 m required" cannot be shown.
+- No zone picker in the crop-protection drawer; zone tools appear elsewhere (`src/_astro/src/components/game/field-desk.tsx:726-870`) but are not joined to the spray decision.
+- The label catalog's product selector renders ids as pseudo-names (`src/_astro/src/components/game/pest-desk.tsx:2054`) and carries a "provisional magnitudes" badge (`:2040-2042`); the prompt requires plain product names and a "source: label" chip.
+- Rate is bounded at `min: 0` with `L/ac` (`src/_astro/src/game/action-fields.ts:565-577`) but is not clamped to the label maximum shown in the catalog.
+- No boom-width control exists in the drawer, so the buffer figure cannot update live.
+- REI is a static number (`:1997`), not a closure with a crew blocked until it ends; PHI appears in the Stage Window strip (`:1865-1868`) but is not enforced in a harvest card here.
+- The receipt is generic (`src/_astro/src/components/game/action-dialog.tsx:984-1007, 1043-1133`): no REI start, PHI date, zone or acres treated line, and no refusal card preserving typed values.
+- Missing measurements are not consistently worded: `residualCm === null ? 'not published'` is handled on the pasture board (`src/_astro/src/components/game/animals-desk.tsx:2458-2462`), but the pest desk has no equivalent for buffer distance.
+- No season yield/cost/standing/penalty reconciliation for spraying.
 
 ## Proposed UX
 
-- **Spray desk (one card reached from the field card):** Label card, Field conditions, Gate summary and Consequence panel in a single column; the Book button sits at the bottom of the gate summary.
-- **Label card:** product name and a source chip, crops, stage window, rate range with units, buffer, pollinator note, PHI/REI/plant-back, resistance group; long sections collapse and the stage ladder is a ribbon.
-- **Field conditions:** crop and stage on the ladder, GDD, wind speed and direction arrow, buffer distance to the nearest sensitive area, bloom status, soil moisture and trafficability.
-- **Gate summary:** one row per check with a status word and a one-line reason - Blocked (re-entry active), Warned (bloom and pollinators), Priced (over-rate), Not enforced (a rule this run does not check). Every row cites its label line.
-- **Buffer map:** the field, the sensitive neighbour, the required ring and the actual distance, plus a text list; a shorter boom or another zone is offered inline.
-- **Zone picker:** whole field or named zone with the annual rate used so far.
-- **Consequence panel:** re-entry hours, safety block, complaint risk, efficacy and resistance after the pass, and the PHI date.
-- **Primary flow:** field card -> pest triage -> spray form -> gate summary -> book -> consequence panel -> journal.
-- **Progressive disclosure:** the label card collapses to its product header; the gate summary is the only always-open list.
+- **Label card** on the Pests desk: keep the rule table from `ProtectionLabelCatalogPanel`, add a "source: label" chip and a plain product name (not the id-derived title). Long sections collapse behind "More"; every rule stays real text.
+- **Field conditions card** gains wind speed/direction, buffer distance, bloom status, stage and trafficability with a status word beside each value.
+- **Gate summary** as a table above Spray: one row per check with a status word and icon (Blocked, Warned, Priced, Not enforced) and a one-line reason; this is the deal the player checks before booking. It is the same table the receipt quotes, so a warned row cannot become a pass later.
+- **Buffer map** as a small inset over the existing farm map with required ring and actual distance, plus a text list view at 360 px; a missing distance says "distance not measured".
+- **Spray form** reuses `ActionDialog`: field and zone pickers (zone disabled with a written reason while no zoned field is chosen), product picker limited to inventory on hand, bounded rate with the product's unit and a label-midpoint default, and a boom select that recomputes the buffer figure in the preview.
+- **Consequence panel** after booking: re-entry hours as a closure (crew blocked), safety block, complaint risk, efficacy band and resistance group.
+- **Harvest card** carries the PHI clock; an early harvest is refused with days remaining.
+- **Receipt**: field, zone, product, rate + unit, acres, cost, REI start and PHI date, with `Do another`; a refusal names the single blocking rule, its label line and the fix, preserving values.
+- **Reused building blocks**: Office dialog, Shop, Records, More Tools, plan queue, suggestions, inbox, farm map, holdings, crew panel, weather, action dialog, schema-driven forms, entity pickers, AI cockpit.
 
 ## Data and server needs
 
-- `SprayLabelCheckView` already publishes stage, product, rate, annual applied, distance to sensitive, buffer, harvest day, hours since application, plant-back elapsed/required, mode of action and strict flag (`protocol.ts:4007-4020`); render it as the gate summary and extend it per field rather than only the first field.
-- `get_spray_stop_status` returns the work-window verdict and stop-rule breach (`observability.ts:2821-2860`); surface it beside the gate.
-- The label catalog is already a desk projection (`pest-plan.ts:499-560`).
-- Per-zone annual applied rate needs a projection from the zone commit records; if absent, show an honest unavailable state.
-- The spray tool's data payload should name each gate it passed or priced so the consequence panel is not guessed.
+- Publish a per-check gate array in `PestDeskView` (`src/_elysia/app/src/protocol.ts:3333`) with check name, status, reason and the label line it cites; today only flat facts and a label catalog exist.
+- Publish required and actual buffer distance, boom options, wind, bloom and trafficability, or mark each "Not published".
+- Publish product names and inventory quantities keyed by product id; the UI should not derive names from ids.
+- Publish REI/plant-back clocks with crew-blocked state and PHI days, and resistance group with annual use count and an alternative suggestion.
+- Keep the four statuses engine-authored; the UI must never invent enforcement where the engine says "not enforced in this run".
+- Server projections are redacted through `src/_elysia/app/src/redact.ts:47-95`; supplier product data is published catalog content, not private data.
 
 ## Accessibility
 
-- The label is readable text with a rules table, not a scanned image; long sections collapse (`pest-desk.tsx:2011-2066` is already structured).
-- Rates show both units where the product uses them, with tabular figures.
-- Status words accompany every colour: Blocked, Warned, Priced, Not enforced.
-- The buffer map has a text list of distances; the wind arrow carries direction and speed.
-- Reduced motion removes map transitions while distances and gates remain.
-- 360 px: the label card, gate summary and buffer list fit one column, the label table scrolling inside itself; 44 px targets on Book and each gate detail toggle; axe has no serious/critical violations on the desk and with the form open; each gate row's accessible name includes the status word it visibly shows.
+- Label is readable text with a table of rules; long sections collapse; no scanned image.
+- Rates show both units (L/ac and lb/ac) where used, tabular figures.
+- Every gate row carries a status word plus icon, never colour alone.
+- Buffer map has a text list of distances; wind arrow has direction and speed.
+- Reduced motion removes map transitions (`src/_astro/src/styles/global.css:216`); distances and gates remain.
+- 360 px: label card, gate summary and buffer list stack to one column; the label table scrolls inside itself; 44 px targets on Book and each gate detail; names match visible status words; axe clean.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** products have rules and crops have stages.
-- **Likely misconception:** that a checker's first refusal equals the tool's behaviour, or that a warning is a block. The gate summary separates blocked, warned, priced and unenforced.
-- **First success:** booking a fully compliant pass that works without a complaint.
-- **Teaching order:** read the label -> check conditions -> book -> handle a refusal -> harvest after PHI.
-- **Safe practice:** practice mode; the first passes are on a forgiving field, and a refusal never destroys the crop.
+- **Likely misconception:** a first refusal equals the tool's behaviour, or a warning is a block. The Gate summary must separate Blocked, Warned, Priced and Not enforced.
+- **First success:** book a fully compliant pass and see it work without a complaint.
+- **Teaching order:** read label → check conditions → book → handle a refusal → harvest after PHI.
+- **Safe practice:** practice mode; forgiving first field; a refusal never destroys the crop.
 
 ## Usability risks
 
-- **A warning is read as a block, or a block as a warning** - prevention: an explicit status word and icon per row; recovery: the reason detail and the next valid action.
-- **The buffer is guessed** - prevention: the map shows required and actual; recovery: a smaller boom or another zone.
-- **The PHI is forgotten at harvest** - prevention: the harvest card carries the PHI clock; recovery: the gate refuses early harvest and says how long remains.
-- **A rule is assumed enforced when it is not** - prevention: "not enforced in this run" is stated; recovery: no false confidence.
+- **A warning is read as a block, or a block as a warning** - prevention: explicit status word and icon per row; recovery: the reason detail.
+- **The buffer is guessed** - prevention: the map shows required and actual; recovery: a smaller boom or different zone.
+- **The PHI is forgotten at harvest** - prevention: the harvest card carries the PHI clock; recovery: the gate refuses early harvest.
+- **Trust risk: a rule is assumed enforced when it isn't** - prevention: "not enforced in this run" is stated per row; recovery: no false confidence.
 - **A refusal is read as a product ban** - prevention: the refusal names the single condition; recovery: fix it and rebook.
-- **The Book button is disabled with no visible reason** - prevention: the blocking gate row is named beside the button; recovery: the row links to the field or clock that fixes it.
-- **A missing buffer distance reads as zero metres** - prevention: the map says "distance not measured", never 0 m; recovery: the buffer check recomputes from field geometry.
-- **The re-entry clock is read as a suggestion** - prevention: it is shown as a closure with the crew blocked until it ends; recovery: the gate links the clock and the crew schedule.
+- **Book is disabled with no visible reason** - prevention: the blocking gate row is named beside the button; recovery: the row links to the field or clock.
+- **A missing buffer distance reads as 0 m** - prevention: "distance not measured" in text; recovery: recompute from field geometry.
 
 ## Emotional experience and pacing
 
 - **Before:** focus - the label is in front of you.
-- **During:** careful reading and a satisfying checklist of green statuses.
-- **After:** confidence when the pass is clean; a lesson when it is refused.
+- **During:** careful reading and a satisfying checklist of statuses; decision surfaces at level 1.
+- **After:** confidence on a clean pass; a lesson when refused.
 - **Peak and ending:** the peak is a legal pass that visibly works; the ending is the resistance and season summary. Remove arbitrary rules: every gate cites its label line.
 
 ## Juice and feedback moments
 
-- **Gate passes** (level 1): each check row settles to Pass in order and the Book button enables; reduced motion: static rows; sound: none.
-- **Pass completes** (level 2): coverage fills to the settled value and the re-entry clock starts; reduced motion: final values; sound: a soft sprayer hiss, opt-in.
+- **Gate passes** (level 1): each check row settles to "pass" in order and Book enables; reduced motion: static rows; sound: none.
+- **Pass completes** (level 2): coverage fills to the settled value and the REI clock starts; reduced motion: final values; sound: soft sprayer hiss, opt-in.
 - **Resistance warning** (level 2): a calm amber card names the mode of action and an alternative; reduced motion: static card; sound: one low note, opt-in.
 
 ## Open questions
 
 - How much label text should be shown before the student tunes out?
 - Should warnings ever be hard blocks, or is the current split right?
-- How do we teach the difference between a legal rule and an advisory without a lecture?
+- How do we teach legal versus advisory without a lecture?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every gate row states whether it is blocked, warned, priced or not enforced.
-- [ ] The buffer requirement and the actual distance are both shown before booking.
-- [ ] The re-entry, PHI and plant-back clocks are visible and enforced at the right places.
-- [ ] A zone pass and a whole-field pass receive the same legal checks.
-- [ ] Harvest refuses inside the PHI and says how long remains.
-- [ ] A resistance warning names the mode of action and an alternative.
-- [ ] No raw tool name, JSON, product id or field id appears on the Spray desk or in the gate summary; the label reads as rules with their label lines.
-- [ ] Rate is bounded by the label maximum with its unit and a default; zone is a picker; the boom width change updates the buffer figure live.
-- [ ] The gate summary shows every check's status and current value (wind, buffer, stage, clocks) beside the choice, and the deal - cost, re-entry, PHI - before booking.
-- [ ] Booking ends in a receipt with the re-entry clock and PHI date; a refusal keeps the typed values and names one rule to fix.
-- [ ] A missing measurement is worded as "not measured", never shown as 0.
-- [ ] The desk and form render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
-- [ ] A test names the behaviour: a short buffer blocks the booking with the required and actual distance shown, and a warned bloom gate is still recorded as warned on the receipt.
+- [ ] Every gate row states blocked, warned, priced or not enforced.
+- [ ] Buffer requirement and actual distance are both shown before booking.
+- [ ] REI, PHI and plant-back clocks are visible and enforced at the right places.
+- [ ] A zone pass and whole-field pass receive the same checks.
+- [ ] Harvest refuses inside PHI and says how long remains.
+- [ ] No raw tool name, JSON, product id or field id is a primary label.
+- [ ] Rate is bounded by the label maximum with its unit and default; boom changes buffer live.
+- [ ] The gate summary shows every check and current value beside the choice before booking.
+- [ ] Booking ends in a receipt with REI clock and PHI date; a refusal keeps values and names one rule.
+- [ ] A missing measurement is worded "not measured", never 0.
+- [ ] The desk and form render at 360 px without horizontal overflow and pass axe clean.
 
 ## Core dependencies (out of scope)
 
-- The label table, stage ladder, buffer geometry and REI/PHI/plant-back clocks are engine authority (`application-constraints.ts`).
-- Drift deposition, resistance accumulation and complaint risk are engine/weather models (`application-constraints.ts:43-103, 463-484`).
+- The label table, stage ladder, buffer geometry and REI/PHI/plant-back clocks are engine authority.
+- Drift deposition, resistance accumulation and complaint risk are engine/weather models.
 - Spray efficacy, coverage and over-application pricing are engine rules.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- Exposing a typed gate array and product names in the projection is a server/frontend change; the engine checks already exist.

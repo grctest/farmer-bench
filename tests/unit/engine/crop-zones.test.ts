@@ -25,6 +25,7 @@ import {
   validateZonePlant,
 } from '../../../src/farmbench/engine/crop-zones.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import { soilClassYieldMultiplier } from '../../../src/farmbench/engine/soil-grading.ts';
 
 // @lat: [[unit-engine#Engine unit tests#strip builder + companion metadata]]
 describe('strip builder + companion metadata', () => {
@@ -87,6 +88,35 @@ describe('corn+soy strip lifecycle', () => {
     expect(advanced[0]?.cropStand?.gddAccrued).toBeGreaterThan(0);
     expect(advanced[0]?.cropStand?.gddAccrued).not.toBe(
       advanced[1]?.cropStand?.gddAccrued,
+    );
+  });
+
+  test('zone planting carries the soil-class yield ceiling', () => {
+    const { zones } = buildStripField({
+      fieldId: 'F-001',
+      fieldAcres: 100,
+      strips: [{ acres: 50 }, { acres: 50 }],
+    });
+    const plantInput = {
+      fieldId: 'F-001',
+      zoneId: 'Z-01',
+      cropId: 'corn',
+      day: 121,
+      yearIndex: 0,
+      zoneAcres: 50,
+      soilTempC: 12,
+      catalogMaxYield: 220,
+    };
+    const fromZone = plantZone(
+      zones.map((zone) => ({ ...zone, soilClass: 'C' })),
+      plantInput,
+    );
+    expect(fromZone[0]?.cropStand?.soilClassMultiplier).toBe(
+      soilClassYieldMultiplier('C'),
+    );
+    const fromField = plantZone(zones, { ...plantInput, soilClass: 'B' });
+    expect(fromField[0]?.cropStand?.soilClassMultiplier).toBe(
+      soilClassYieldMultiplier('B'),
     );
   });
 

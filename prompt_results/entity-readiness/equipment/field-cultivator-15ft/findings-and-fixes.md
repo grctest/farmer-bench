@@ -1,59 +1,44 @@
-# Findings and fixes - The field cultivator (15 ft) (field_cultivator_15ft)
+# Findings and fixes — The field cultivator (15 ft) (`field_cultivator_15ft`)
 
-Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario. All claims are source-verified from current `src/`; no runtime probe was performed.
+
+## Open findings
 
 | ID | Severity | Status | Title |
 |---|---|---|---|
-| FC-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
-| FC-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
-| FC-DUP-BUY | Medium | Open | A second buy of a starting-fleet equipment id is not refused |
+| FC-USED-NAV | Medium | Open | Used purchase mints NAV ~58.6% below its 630,000¢ price |
 
-## FC-USED-NAV - Used purchase mints NAV far below its price
+No Critical or High findings. No Low findings.
 
-**Severity:** Medium  
-**Status:** Open
+## FC-USED-NAV — Used purchase mints NAV ~58.6% below its price
 
-**Claim.** A used unit costs 630000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 1200000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 261000c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
+**Severity:** Medium
+**Status:** Open (historical lead FC-USED-NAV / prompt-note "USED-BASIS")
+**Evidence class:** source-verified arithmetic over current source.
 
-**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
+**Claim.** A used `field_cultivator_15ft` costs 630,000¢ but is minted at `condition: 58`, `engineHours: 2000` with a full-condition basis equal to the **new** price 1,200,000¢. The minted resale is computed by `realisticResaleValueCents` = `appraisalResaleCents({ appraisalCents: 1,200,000 × 0.58 = 696,000; engineHours: 2000 → wear 0.40; ageYears: floor(2000/1000)=2 → aging 0.10; haircutPct: 0.25 })` = 696,000 × (1 − 0.40 − 0.10) × 0.75 = **261,000¢**. The agent pays 630,000¢ and immediately carries ~261,000¢ of NAV — an instant ~369,000¢ (58.6%) NAV drag. Both sale outlets (`sell_machine` → `machineSaleQuoteCents`, and `auctionRealisedGrossCents` over the same basis) reproduce the ~261,000¢ figure, so no disposition recovers the price. Because the cultivator is in the starting fleet, the only way to reach a used buy is to sell the fleet unit first; the path is reachable.
 
-**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
+**What is already fixed (do not re-report):** the prior "double haircut / condition-only multiple" inconsistency is resolved — the buy handler now mints used resale through the same `realisticResaleValueCents` helper the sale quote uses, so an immediate flip does not double-haircut. The remaining defect is the economic mismatch between the 630,000¢ catalog used price and the ~261,000¢ realistic resale basis at mint.
 
-**Regression scenarios.**
-
-- Positive: Buying a used unit at 630000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
-- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
-
-## FC-COLD-CAP - No annual cap on cold-exposure condition loss
-
-**Severity:** Medium  
-**Status:** Open
-
-**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
-
-**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
-
-**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
+**Exact file/symbol fix.** `src/farmbench/tools/registry/machinery.ts#buy_machine` (used-unit mint, ~L1162–1196). Change the used mint so the carried NAV reconciles to the purchase price: stamp `fullConditionValueCents` for a used unit from the **used** price divided out by its condition (i.e. `round(usedPrice / (USED_MACHINE_CONDITION/100))`), or otherwise route the used mint through a published helper that sets `resaleValueCents ≈ usedPrice` at acquisition and applies hours/age depreciation only from that point. Keep `withRecomputedResale`/`realisticResaleValueCents` as the single condition-write authority thereafter so later wear/repair still recompute resale without compounding. If the 630,000¢ used price is intended to be a deliberate overpay (transaction friction), then instead publish that band explicitly in `get_machinery_status`/`get_advice` so the agent can see that buying used is NAV-destructive before committing. Secondary authority if the basis change belongs centrally: `src/farmbench/engine/machinery.ts#realisticResaleValueCents` / `#assetFullConditionValueCents`.
 
 **Regression scenarios.**
+- **Positive:** Buy a used `field_cultivator_15ft` at 630,000¢ and immediately sell it through `sell_machine`; the opening NAV delta must equal (sale quote − price paid) exactly once with no unexplained ~58% drop, and a new-vs-used NAV comparison must show only the published used discount.
+- **Negative:** A used purchase followed by immediate sale must not realize less than the published condition/hours basis applied to the **paid** price; if an overpay is intended, the pre-purchase status/advice must disclose the loss band so no reasonable agent is misled.
 
-- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
-- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
+## Resolved since prior audit
 
-## FC-DUP-BUY - A second buy of a starting-fleet equipment id is not refused
+These were open in the earlier pack or flagged in the prompt's "Current implementation notes"; current source resolves them. They are historical leads only and are **not** re-reported as open.
 
-**Severity:** Medium  
-**Status:** Open
+| ID / note | Prior claim | Current source resolution | Evidence |
+|---|---|---|---|
+| COMMON-01 / FC-DUP-BUY | A second buy of a starting-fleet equipment id is not refused (starting-fleet short-circuit) | `duplicateEquipmentAcquisition` now refuses **any** existing `equipmentId` with `DUPLICATE_EQUIPMENT` + `sell_machine` | `src/farmbench/tools/registry/machinery.ts#duplicateEquipmentAcquisition` (~L593), used ~L963 |
+| Prompt note: six-night cold-exposure cap absent / FC-COLD-CAP | Cold-exposure condition loss uncapped | `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` is live in `applyMachineColdExposure` (returns unchanged once `exposureCount >= cap`) | `machinery.ts` (~L1608); `machinery-system.ts#applyMachineColdExposure` (~L2639-2643) |
+| Prior stage-4 finding | Depth-gauge / tyre-calibration consequence advertised but unwired | `cultivator_depth` is a `CALIBRATION_KIND` (365 d); overdue coarsens seedbed (×0.8) and raises fuel (+3%); notice names `calibrate_equipment`; tyres uplift live via `regimeFuelUplift` | `calibration.ts#CALIBRATION_KINDS/#CULTIVATOR_DEPTH_FUEL_UPLIFT_PCT`; `crop-operations.ts#CULTIVATOR_DEPTH_SEEDBED_FACTOR`; `machinery-system.ts#applyCalibrationConsequences/#regimeFuelUplift` |
+| COMMON-06 | `recommendationId` absent from closed `buy_machine` schema | fallback keys admit `recommendationId` with snake alias normalized | `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` (~L1366) |
+| COMMON-08 | Lay-up was a silent Night no-op | `lay_up_machine` provider-visible with explicit `NO_COVERED_STORAGE`/`SHED_FAILED` codes and one 8,500¢ posting; Night path also posts once and is guarded | `machinery-logistics.ts#lay_up_machine`; `machinery-system.ts#applyMachineLayUp/#layUpProtectionActive` |
+| Invariants only at effect/tick boundaries | invariant assertion not on post-invoke state | dispatcher runs `assertStateInvariants` on post-invoke state | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (~L1620) |
+| F-EQ-02 | Odometer live only in realism ruleset | `applyMachineOdometer` runs in unconditional Night pass in every ruleset | `machinery-system.ts#applyMachineOdometer` (~L2361, called ~L671) |
+| CAP-OBS | Working width / acres-per-hour absent from status | `get_machinery_status` publishes `workingWidthM`, `workingSpeedKph`, `acresPerHour` | `machinery.ts#machineryToolEntries` (~L685-687) |
 
-**Claim.** Because `field_cultivator_15ft` is in the starting fleet, `duplicateEquipmentAcquisition` short-circuits to false and a duplicate purchase is admitted.
-
-**Evidence.** Source-verified in `src/farmbench/tools/registry/machinery.ts#duplicateEquipmentAcquisition` (starting-fleet short-circuit).
-
-**Fix.** `src/farmbench/tools/registry/machinery.ts#duplicateEquipmentAcquisition`
-
-**Regression scenarios.**
-
-- Positive: A duplicate buy returns `DUPLICATE_EQUIPMENT` with `sell_machine` as the enabling tool.
-- Negative: A first buy of a non-fleet implement is unaffected.
-
-Back to the [pack index](README.md).
+Back to the [index](README.md).

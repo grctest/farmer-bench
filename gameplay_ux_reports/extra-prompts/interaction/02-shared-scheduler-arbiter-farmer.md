@@ -1,142 +1,145 @@
-# Fair queue across enterprises - gameplay UX analysis
+# Shared scheduler arbiter - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/interaction/02-shared-scheduler-arbiter-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/interaction/02-shared-scheduler-arbiter-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Work orders desk already shows the queue with enterprise tags, priority and fairness ages and names the starvation threshold, but there is no dispatch ticker, preemption receipt, priority preview, plan-to-queue split or per-enterprise fairness verdict.
+Partially supported. The Work Orders desk is the closest the dashboard comes to a real shared queue: it ranks queued orders by the engine's priority value, shows an enterprise badge and a fairness wait per order, and publishes a "Fairness by enterprise" strip that states the starvation threshold in words (`src/_astro/src/components/game/work-orders-desk.tsx:73-85, 291-379`). The wire view carries `enterpriseId`, `createdTick` and a scheduler-derived `fairness` block (`src/_elysia/app/src/protocol.ts:4623-4673`). What is missing is preemption as an observable event: no dispatch ticker, no displaced-order row with its preserved age, no priority preview naming who moves and who is preempted, no plan-to-queue split and no receipt linking a dispatch to its settlement. The player can see the queue is fair; they cannot see the moment a harvest takes the crew from a smaller enterprise.
 
 ## What the prompt asks for
 
-- **One queue, many owners:** every work order carries the enterprise that asked for it, so the player can tell who is waiting.
-- **Priority with fairness:** urgent work goes first, but low-priority enterprise orders still make progress.
-- **Visible preemption:** when a higher-priority order takes the crew, the displaced order is shown, not silently dropped.
-- **Plan to queue:** the whole-farm plan's intentions become real queued orders the player can inspect.
-- **Honest starvation signal:** if an enterprise has had nothing dispatched for a long time, the player is told, with the reason.
-- **Reconciled completions:** each finished order posts to the ledger and is credited back to its enterprise.
-- **Where it appears:** the Work queue board grouped by enterprise and sortable by priority, the dispatch ticker, enterprise waiting badges, the plan panel, and a journal line per dispatch or preemption; Manual's scheduler group (submit, reorder, pause, resume) and a queue table with enterprise, priority, age and state; the AI cockpit's per-order outcome including preemption.
-- **Screens:** three lanes (In progress, Queued, Waiting long), a priority preview of the top five with a "what moves" arrow, a last-ten dispatch ticker, a fairness readout per enterprise, a plan panel with queued/not-yet-queued split, and an empty state.
-- **Never hide:** a paused order's reason, a cancelled order's sunk cost, or an order queued with no qualified operator.
-- **Estimates vs settled:** projected completion is labeled "estimate"; dispatch and settlement come from the engine.
+- **One queue, many owners:** every order carries the enterprise that asked for it.
+- **Priority with fairness:** urgent work first, low-priority orders still progress.
+- **Visible preemption:** the displaced order is shown with its age kept, not silently dropped.
+- **Plan to queue:** plan intentions become inspectable queued orders.
+- **Honest starvation signal:** a long-waiting enterprise is named with the reason.
+- **Reconciled completions:** each finished order posts to the ledger and is credited to its enterprise.
+- **Surfaces:** Work queue board with lanes, dispatch ticker, priority preview, fairness readout, plan panel, journal line.
+- **Feedback:** the preview names displaced work and wasted crew time before the change; each dispatch keeps a receipt in the ticker.
+- **Accessibility:** priority as number + word, ages in days, keyboard row actions with move up/down, stacked lanes at 360 px, 44 px targets.
+- **Progression:** one enterprise -> second -> a storm-week preemption lesson -> multi-enterprise comparison.
 
 ## Current UX support
 
+Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw data exists; **no** = absent. "AI cockpit" = what the agent can call or read through tools and `TurnContext`.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Queue with enterprise attribution | partial | partial | partial | Every order line and queue row shows `enterpriseId` when the engine attributed one (`work-orders-desk.tsx:121-123`, `311-313`; `protocol.ts:4086-4087`); rows are grouped by status, not enterprise (`work-orders-desk.tsx:59-70`, `280-290`) |
-| Priority shown and explainable | partial | partial | partial | Priority chip on each order (`work-orders-desk.tsx:126`, `314`); "Why this order?" explains priority, due day, id and that the comparator is not published (`work-orders-desk.tsx:330-351`) |
-| Fairness / aging visible | partial | no | partial | Queue wait in ticks and longest-waiting badge (`work-orders-desk.tsx:320-329`); fairness-by-enterprise counts and max wait (`358-382`); engine publishes `fairness` with the 40-tick starvation threshold (`observe-views.ts:4857-4865`, `scheduler/work-orders.ts:1719-1765`) |
-| Starvation verdict per enterprise | no | no | no | Only counts and max wait are listed (`work-orders-desk.tsx:368-380`); no "hasn't run in N days" sentence and no last-dispatch time |
-| Dispatch ticker / preemption receipt | partial | partial | partial | Paused orders carry the engine note "preempted by higher-priority order ..." (`scheduler/work-orders.ts:1695-1706`) in the paused rail (`work-orders-desk.tsx:384-456`); no dispatch history exists on the wire |
-| Preserved age/progress after preemption | no | no | no | The note does not keep the displaced order's age as a displayed value, and no ticker expands a preemption |
-| Priority change with preview | no | partial | no | `reorder_work_order` sets an integer priority with no bound (`scheduler.ts:548-620`); it is reachable only as a generic specialist action if available (`action-catalog.ts:2637-2680`) |
-| Pause / resume with reason | partial | partial | partial | `pause_work_order` takes a reason (`scheduler.ts:448-497`), `resume_work_order` exists (`scheduler.ts:1311`); the paused rail shows status and days but not the pause reason itself (`work-orders-desk.tsx:13-23`, `384-456`) |
-| Plan to queue split | partial | no | no | The Plan tray batches calls into one round (`plan-tray.tsx:35-127`, `plan.ts:128-131`); `farmPlanDesk` is defined but unused (`desk-views.ts:146-150`) |
-| Reconciled completions to ledger | partial | partial | partial | Coverage receipt (`work-orders-desk.tsx:458`), settlement receipts (`protocol.ts:1406-1417`) and the inbox exist; no dispatch-to-settlement link |
-| Age in days, not ticks | no | no | no | Ages print as "waited N ticks" (`work-orders-desk.tsx:323`, `377`) |
-| Waiting-long lane | no | no | no | Only paused/overdue orders have a rail (`work-orders-desk.tsx:384-456`) |
-| Fairness readout reconciles submitted/dispatched/waiting | partial | no | partial | Counts come only from the current queue (`work-orders-desk.tsx:235-250`); no submitted or dispatched totals |
-| Estimates labelled | partial | partial | partial | Due day is exact, progress is a percent bar (`work-orders-desk.tsx:92-108`); no projected completion estimate |
-| Empty state | yes | yes | partial | "No open work orders" (`work-orders-desk.tsx:274-277`) |
-
-Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw field exists; **no** = absent.
+| Every order shows its enterprise | partial | partial | partial | `WorkOrderView.enterpriseId` is published when the engine attributes one (`src/_elysia/app/src/protocol.ts:4638-4641`); a badge renders when present (`src/_astro/src/components/game/work-orders-desk.tsx:309-312`) |
+| Queue ranked by engine priority | partial | partial | partial | `queueRows` sorts by priority, due day then id (`src/_astro/src/components/game/work-orders-desk.tsx:73-85`); the desk explains that the internal comparator is not published (`:333-338`) |
+| Priority as number plus word | partial | no | no | The badge prints "priority N" only (`src/_astro/src/components/game/work-orders-desk.tsx:312`); no Urgent/High/Normal/Low word exists |
+| Order age in days | partial | no | partial | The wire carries `createdTick` and `fairness.waitTicks` in ticks (`src/_elysia/app/src/protocol.ts:4640-4650`); the UI prints "waited N ticks" (`src/_astro/src/components/game/work-orders-desk.tsx:318-322`) |
+| Fairness by enterprise with wait and verdict | partial | no | partial | A per-enterprise count and longest wait is rendered with the threshold sentence (`src/_astro/src/components/game/work-orders-desk.tsx:356-379`) |
+| Low-priority order eventually dispatches | partial | no | partial | The UI states the starvation rule - a wait at or above the threshold dispatches ahead of priority (`src/_astro/src/components/game/work-orders-desk.tsx:340-346`) |
+| Preemption shown with displaced order and kept age | no | no | no | No preemption field is published; the desk says only that "the scheduler's preemption reason is only the queue note, not a separate field" (`src/_astro/src/components/game/work-orders-desk.tsx:345-346`) |
+| Dispatch ticker with last ten dispatches | no | no | no | No ticker component exists; the decision trace lists tool calls by domain (`src/_astro/src/components/game/decision-trace-panel.tsx:78-150, 350-410`) |
+| Priority preview naming movers and preempted work | no | no | no | The ActionDialog preview shows tool inputs and a digest (`src/_astro/src/components/game/action-dialog.tsx:474-506, 516-556`), no queue outcome |
+| Plan intentions vs queued orders split | no | no | no | The farm plan panel records intentions and filed day (`src/_astro/src/components/game/finance-desk.tsx:698-828`); no join to `context.workOrders` exists |
+| Paused order shows reason and Resume | partial | partial | partial | `pausedReason`, `pausedDay` and `status` are published (`src/_elysia/app/src/protocol.ts:4633-4634`); the desk lists paused orders (`src/_astro/src/components/game/work-orders-desk.tsx:382-`) |
+| Dispatch links to settlement receipt | partial | no | partial | Settlement receipts are published per ticket (`src/_elysia/app/src/protocol.ts:1456-1474`); no per-dispatch link is drawn in the queue |
+| Capacity shown alongside the queue | partial | no | partial | Crew/machine/truck slots and active/queued/paused counts are rendered, with a note that the crew-hour bar and overhead reserve are unpublished (`src/_astro/src/components/game/work-orders-desk.tsx:180-206`) |
+| Keyboard reorder and 360 px lanes | no | no | no | The queue is a `ul` with `<details>` explanation, not a row-action table or lane board (`src/_astro/src/components/game/work-orders-desk.tsx:296-352`) |
 
 ## Gaps
 
-- **No dispatch history.** The protocol publishes no dispatch or preemption log (`grep dispatch protocol.ts` finds only the session status word, `protocol.ts:975`), so the ticker of the last ten dispatches cannot be built from current data.
-- **Per-enterprise fairness is a partial view.** The desk aggregates only queued orders that already carry a `fairness` slice (`work-orders-desk.tsx:235-250`); it has no submitted/dispatched totals, no last-dispatch day and no verdict, so "Bees have not run in 9 days" cannot appear.
-- **Preemption is a pause note, not a receipt.** The note is written by the engine (`scheduler/work-orders.ts:1701`) and shown in the paused rail, but no entry names who displaced whom, keeps the displaced order's age visible, or links a resume action on the same row.
-- **The queue order is re-derived locally.** `queueRows` sorts by priority, due day and id on the client (`work-orders-desk.tsx:72-90`) while the engine's comparator is separate (`scheduler/work-orders.ts:1745-1765`); the copy admits this, but two different orders are possible and there is no "engine order" toggle.
-- **No priority preview.** A priority change is a bare integer field in a generic form; nothing shows which order would be overtaken or whether work in progress would be preempted.
-- **Plan is not queue.** The Plan tray is a call batch, and the whole-farm plan view is unused (`desk-views.ts:146-150`); there is no queued/not-yet-queued split.
-- **Ages are ticks.** The player reads "waited 40 ticks" instead of "6 days" (`work-orders-desk.tsx:323`).
-- **No waiting-long lane and no bump action.** A starved enterprise gets no amber card, no bump, and no "why" explanation beyond a static threshold sentence (`work-orders-desk.tsx:363-367`).
-- **Pause reason is not on the row.** `pausedOrderRows` reads status, paused days, overdue days and TTL but not the paused reason (`work-orders-desk.tsx:13-23`, `26-57`), even though `order.pausedReason` is published (`protocol.ts:4081`).
+- **[Critical] Preemption is invisible.** The fairness explanation literally says the preemption reason exists only as a queue note and not as a separate field (`work-orders-desk.tsx:345-346`). There is no displaced-order row, no preserved age and no "progress kept" receipt - the prompt's central trust moment cannot be shown.
+- **[Critical] No dispatch ticker.** The decision trace groups tool calls by domain and counts errors (`decision-trace-panel.tsx:350-410`); it does not show an order moving from Queued to In progress with an enterprise tag and crew name.
+- **[High] Ages are ticks, not days.** `waitTicks` and `createdTick` are engine ticks (`protocol.ts:4640-4650`), and the UI prints "waited N ticks" (`work-orders-desk.tsx:318-322`). A student cannot map that to "Livestock has waited 6 days".
+- **[High] Priority lacks its word.** The badge is number-only (`work-orders-desk.tsx:312`); colour or number alone violates the icon + word standard.
+- **[High] No priority preview or reorder control.** The desk ranks locally with `queueRows` (`work-orders-desk.tsx:73-85`) but offers no Raise priority action, no preview of displaced work and no keyboard move up/down. The comparator is engine-owned, so any local re-rank would be a dishonest simulation.
+- **[Medium] Plan-to-queue is missing.** The plan panel keeps intentions and acreage (`finance-desk.tsx:698-828`); nothing marks an intention as queued or offers "Send to queue" with a preview.
+- **[Medium] Fairness readout is a count strip, not a reconciliation.** It shows queued count and longest wait per enterprise (`work-orders-desk.tsx:366-377`) but not submitted, dispatched and still-waiting totals, so "dispatch counts look larger than settled work" cannot be checked.
+- **[Medium] Paused orders lack a visible reason on the same row.** The desk has a separate paused list (`work-orders-desk.tsx:382-`); there is no Resume control or reason in the queue row menu.
+- **[Medium] The queue does not meet 360 px / keyboard standards.** It is a plain list with `<details>` (`work-orders-desk.tsx:296-352`), no sticky lane headings, no 44 px row actions and no move-up/down equivalents.
 
 ## Proposed UX
 
-- **Work queue board (Crew tray, replacing the current status block):** three lanes - In progress, Queued, Waiting long - with a group-by toggle (enterprise / status). Each card shows an enterprise icon and name, the order operation, a priority word plus number (Urgent, High, Normal, Low), age in days, assigned crew or machine, and a one-word state.
-- **Order row actions:** Raise priority, Pause (with a reason picker), Resume, Cancel, each inline and 44 px; a paused row keeps its reason and a Resume on the same row.
-- **Priority preview:** after a change, a mini-list of the top five orders with an arrow from the old position to the new, the displaced order named with its enterprise, and a warning when the change would starve another enterprise. Confirm applies it.
-- **Dispatch ticker:** the last ten dispatches with enterprise tags and phase; a preemption entry expands to show the displaced order, its kept age and progress, and a Resume now link.
-- **Fairness readout:** one row per enterprise - submitted, dispatched, still waiting, longest wait in days, last dispatch day - with a plain verdict ("Bees have not run in 9 days") and a Bump it or Why? action.
-- **Plan panel:** the plan's intentions split into Queued and Not yet queued, with a Send to queue action that previews the orders it will create.
-- **Empty state:** "No work queued. Send a plan or submit a single order."
-- **Primary flow:** read the queue and fairness -> change a priority with preview -> confirm -> read the dispatch ticker entry -> inspect the settlement receipt.
+- **Work queue board from the existing list.** Reuse `queueRows` ordering (`work-orders-desk.tsx:73-85`) but render three lanes - In progress, Queued, Waiting long - with sticky headings that stack into one column at 360 px. Cards keep enterprise icon + name, priority number + word, age in days and assigned crew/machine.
+- **Dispatch ticker.** Add a compact ticker beside the board: last ten dispatches with order, enterprise, phase and crew. A preemption entry expands into "Combine harvest (Crops) took the crew; Livestock feed preempted, 2 days of progress kept" with a link to the preserved order. This is new data, not a local reconstruction.
+- **Priority preview.** Reuse the ActionDialog Review stage (`action-dialog.tsx:474-506`): a mini-list of the top five orders after the change, a "what moves" arrow, and an explicit warning if the change would starve an enterprise. Confirmation applies only what the engine accepts.
+- **Fairness readout.** Extend the current strip (`work-orders-desk.tsx:356-379`) to one row per enterprise with submitted, dispatched, still-waiting and longest wait, all from engine values, plus a "bump it" action and a "why?" disclosure. Ages are written as "6 days" with the tick count as a secondary detail.
+- **Plan panel split.** In the existing plan card (`finance-desk.tsx:698-828`), mark each intention "queued / not yet queued" using a server-published join, with a "Send to queue" action that opens the priority preview.
+- **Receipts.** Each dispatch and preemption keeps a receipt in the ticker with the order, enterprise, crew, displaced order and kept age; a "reconcile" view links dispatched count to its settlement ticket (`protocol.ts:1456-1474`).
+- **Empty and paused states.** "No work queued. Send a plan or submit a single order."; a paused row shows its reason and a Resume action in the same row menu, with the reason retained in the journal.
 
 ## Data and server needs
 
-- Publish a bounded dispatch ledger slice: the last N dispatches with order id, enterprise id, phase, crew/machine, timestamp, and for a preemption the displaced order id, its age at displacement and any preserved progress.
-- Extend `WorkOrderView` (`protocol.ts:4072-4121`) or a fairness view with per-enterprise `submitted`, `dispatched`, `waiting`, `longestWaitTicks` and `lastDispatchDay`.
-- Expose the pause reason on the carryover row (`work-orders-desk.tsx:13-23`) and a resume action id.
-- Expose the engine's queue order or a "sorted by the engine" stamp so the local sort (`work-orders-desk.tsx:72-90`) can never disagree silently.
-- Link each dispatch/preemption entry to its settlement receipt id (`protocol.ts:1406-1417`).
-- Publish the priority band (the prompt says 1-5) so the form can bound the integer (`scheduler.ts:548-620` currently accepts any integer).
+- Keep `enterpriseId`, `createdTick` and `fairness` from `WorkOrderView` (`protocol.ts:4623-4651`) as the truth; the client must not re-rank or recompute fairness.
+- A `dispatch`/`preemption` event view is needed: `orderId`, `enterpriseId`, `displacedOrderId`, `displacedAgeTicks`, `progressKeptPct`, `crewTimeCostCents`, `phase` and `settlementTicketId`. The current protocol says there is no separate preemption field (`work-orders-desk.tsx:345-346`).
+- Ages in days need a published ticks-per-day conversion or a day value from the engine; the UI must not guess a divisor.
+- The priority preview needs an engine dry run over a proposed priority change; the ActionDialog's generic dry run (`action-dialog.tsx:516-556`) previews tool effects, not queue outcomes.
+- Plan-to-queue needs a join from plan intentions to `context.workOrders`; neither the plan panel (`finance-desk.tsx:698-828`) nor `TurnContext` carries it (`protocol.ts:4723-4788`).
+- Redaction: enterprise ids and order ids are internal; show the enterprise name and a short order reference, never raw ids as the accessible name.
 
 ## Accessibility
 
-- Priority is a number plus a word (Urgent, High, Normal, Low), never colour alone; enterprise tags carry an icon and a name.
-- The queue is keyboard navigable with row actions in a menu; drag-to-reorder, if added, has move-up/move-down equivalents.
-- Ages read as "6 days"; wait bars always include the number in text.
-- Reduced motion: no reorder animation; the list settles and the changed row is outlined.
-- Plain copy: "starvation" is shown as "hasn't run in a while".
-- 360 px: the three lanes stack with sticky headings and no horizontal scroll; priority and pause actions are 44 px targets.
-- Names match visible content: an order's accessible name includes its enterprise and priority word, and a preemption entry reads both orders' names rather than an arrow alone.
+- Priority is a number plus a word (Urgent, High, Normal, Low) with an icon; enterprise tags carry icon + name. Today the badge is number-only (`work-orders-desk.tsx:312`).
+- The queue is keyboard navigable with row actions in a context menu, and drag-to-reorder has move up/down equivalents. Today it is a list with `<details>` (`work-orders-desk.tsx:296-352`), so there is no row action path.
+- Ages read as "6 days", not raw ticks; wait bars include the number in text. `fairness.waitTicks` is currently printed as ticks (`work-orders-desk.tsx:318-322`).
+- Reduced motion: no reorder animation; the changed row is outlined. The juice policy caps decision surfaces at level 1 (`src/_astro/src/game/juice.ts:6-16`).
+- Names match visible content: an order's accessible name includes enterprise and priority word, and a preemption entry reads both order names, not an arrow alone.
+- At 360 px lanes stack with sticky headings and no horizontal scroll; priority and pause actions are 44 px targets. The current list has no explicit targets. Axe cleanliness is `unverified static` until run.
+- Live results are announced politely; the toaster is the existing channel (`src/_astro/src/components/common/toaster.tsx`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows what a work order is and that one crew can do one job at a time.
-- **Likely misconception:** a high-priority enterprise always wins, so the other can never run; the fairness readout must show low-priority orders still progressing.
-- **First success:** raising a small enterprise's order and seeing it dispatched without breaking the harvest.
-- **Teaching order:** queue -> priority -> preemption -> fairness -> plan-to-queue.
-- **Safe practice:** Practice mode with two small enterprises and no weather pressure, so priorities can be tried without a loss.
+- **Prerequisites:** the student knows a work order is and that one crew does one job at a time; the capacity pips teach the second (`work-orders-desk.tsx:180-206`).
+- **Likely misconception:** a high-priority enterprise always wins, so the other never runs. The fairness readout's threshold sentence is the correction (`work-orders-desk.tsx:340-346, 361-364`).
+- **First success:** raising a small enterprise's order and seeing it dispatched without breaking the harvest - currently impossible without a reorder control.
+- **Teaching order:** queue -> priority word -> preemption -> fairness -> plan-to-queue.
+- **Safe practice:** the session-start practice flag (`src/_astro/src/islands/PlayScreen.tsx:501-507`) can host a two-enterprise, no-weather-pressure seed; no such scenario exists today.
 
 ## Usability risks
 
-- **A low-priority enterprise is silently starved** - prevention: the fairness readout and Waiting long lane; recovery: a Bump action and an explanation of what was blocking it.
-- **Preemption looks like a lost order** - prevention: the displaced order appears in the ticker with its kept age; recovery: a Resume action and a journal link.
-- **The plan is assumed to be the queue** - prevention: the plan panel separates intentions from queued orders; recovery: a Send to queue action with a preview.
-- **Dispatch counts look larger than settled work** - prevention: every dispatch links to its settlement receipt; recovery: a reconcile view of dispatched vs settled.
-- **A paused order is a dead row with no reason** - prevention: the pause reason on the row and in its menu; recovery: Resume with the reason kept in the journal.
-- **A wait bar without a number is read as zero** - prevention: every bar carries its day count in text; recovery: the fairness readout gives the exact value.
+- **A low-priority enterprise is silently starved** - prevention: Waiting-long lane and fairness row; recovery: bump action and an explanation of the blocker. Today the count strip exists but no bump action (`work-orders-desk.tsx:356-379`).
+- **Preemption looks like a lost order** - prevention: displaced order in the ticker with preserved age; recovery: Resume and a journal link. Today there is no ticker.
+- **The plan is assumed to be the queue** - prevention: plan panel splits intentions from queued orders; recovery: Send to queue with preview. No split exists (`finance-desk.tsx:698-828`).
+- **Trust risk: dispatch counts look larger than settled work** - prevention: a reconcile view linking each dispatch to its ticket (`protocol.ts:1456-1474`); recovery: open the settlement.
+- **A paused order is a dead row with no reason** - prevention: reason on the row and in its menu; recovery: Resume with the reason kept in the journal. The desk has a separate paused list only (`work-orders-desk.tsx:382-`).
+- **A wait bar without a number reads as zero** - prevention: every bar carries its day count in text; recovery: the fairness readout gives the exact value. Today waits are tick counts in small text (`work-orders-desk.tsx:318-322`).
+- **Local reorder implies control the engine does not give** - prevention: the preview is an engine dry run, not a local sort; recovery: a clear "engine kept your order" line. The current `queueRows` is explicitly a local mirror (`work-orders-desk.tsx:73-77`).
 
 ## Emotional experience and pacing
 
-- **Before:** managerial eagerness, with a worry that one enterprise will eat everything.
-- **During:** the pleasure of tuning priorities and watching the queue respond.
-- **After:** confidence in the crew and the plan; the suspicion that the game is unfair is gone.
-- **Peak and ending:** the peak is a preemption that saves a harvest while the small enterprise still gets served that week; the ending is a fairness readout with no red row. Remove the feeling of being second-guessed by a hidden queue.
+- **Before:** managerial eagerness with a worry that one enterprise will eat everything.
+- **During:** the pleasure of tuning priorities and watching the queue respond; decision surfaces stay at level 1 (`juice.ts:6-16`).
+- **After:** confidence in the crew and the plan; the suspicion of a hidden queue is gone.
+- **Peak and ending:** the peak is a preemption that saves a harvest while the small enterprise still runs that week; the ending is a fairness readout with no red row. Remove the feeling of being second-guessed by a hidden queue.
+- **Today:** the desk's own copy ("internal comparator is not published", "preemption reason is only the queue note") produces the opposite feeling - legible but invisible causality.
 
 ## Juice and feedback moments
 
-- **Order dispatched** (level 2): the card slides from Queued to In progress with the crew name attached and the enterprise tag staying visible; reduced motion: instant move with a 120 ms outline; sound: short dispatch click, opt-in.
+- **Order dispatched** (level 2): a card slides from Queued to In progress with the crew name attached and the enterprise tag visible; reduced motion: instant move with a 120 ms outline; sound: short dispatch click, opt-in.
 - **Preemption explained** (level 2): the ticker entry expands with an arrow from the urgent order to the displaced one and the words "progress kept"; reduced motion: static arrow and text; sound: none.
-- **Fair week** (level 3, earned): at week's end the fairness readout stamps "Every enterprise ran" with each enterprise's settled orders; reduced motion: static stamp; sound: quiet chime, opt-in.
+- **Fair week** (level 3): at week's end the fairness readout stamps "Every enterprise ran" with each enterprise's settled orders; reduced motion: static stamp; sound: quiet chime, opt-in. Manual and AI cap this at 1-0 (`juice.ts:6-16`).
 
 ## Open questions
 
-- Is strict priority ever correct, or should the default be fair-share with urgency as a boost?
-- How long should an enterprise wait before the game calls it out - one week, two, or by enterprise size?
-- Should the player be allowed to pin one order as "never preempt", and what does that do to fairness?
+- Is strict priority ever correct, or should the default be fair-share with urgency as a boost? The current desk mirrors the engine's priority value (`work-orders-desk.tsx:73-85`).
+- How long should an enterprise wait before the UI calls it out? The engine publishes a starvation threshold in ticks (`protocol.ts:4649`).
+- Should the player be allowed to pin a "never preempt" order, and what does that do to fairness? No pin field exists.
+- Does showing the starvation threshold in ticks help or hurt a student who thinks in days (`work-orders-desk.tsx:318-322`)?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Every queued order shows its originating enterprise, priority and age before dispatch.
-- [ ] A low-priority enterprise order eventually dispatches under a fixed seed, or the UI explains exactly why it cannot.
-- [ ] A preemption returns the displaced order to the queue with its age and any progress preserved and visible.
-- [ ] The fairness readout per enterprise reconciles submitted, dispatched and still-waiting orders.
-- [ ] The priority preview names every order that moves and every order that would be preempted before the change is applied.
-- [ ] A paused order shows its reason and a resume action on the same row.
-- [ ] Each dispatch and preemption entry links to its settlement receipt.
-- [ ] The queue at 360 px has no horizontal overflow and keeps lane headings visible.
-- [ ] A test would fail if a low-priority enterprise starved under a fixed seed.
+- [ ] A student can complete the core task without reading JSON or a tool name. **Partial** - labels are humanised, but no reorder task exists.
+- [ ] Every expensive or irreversible action has a preview and confirmation. **Unmet** - no priority preview (`action-dialog.tsx:474-506` is generic).
+- [ ] The result is visible in the journal/inbox and inspectable. **Partial** - paused reasons exist, no dispatch/preemption receipt.
+- [ ] Every queued order shows enterprise, priority and age before dispatch. **Partial** - enterprise and number exist, age is in ticks (`work-orders-desk.tsx:309-322`).
+- [ ] A low-priority order eventually dispatches under a fixed seed, or the UI explains why not. **Partial** - the threshold rule is explained (`work-orders-desk.tsx:340-346`), no per-order proof.
+- [ ] A preemption returns the displaced order with age and progress preserved and visible. **Unmet** - no preemption field (`work-orders-desk.tsx:345-346`).
+- [ ] The fairness readout reconciles submitted, dispatched and still-waiting orders. **Unmet** - only count and longest wait (`work-orders-desk.tsx:366-377`).
+- [ ] The priority preview names every mover and preempted order before the change. **Unmet**.
+- [ ] A paused order shows its reason and Resume on the same row. **Unmet** - separate paused list (`work-orders-desk.tsx:382-`).
+- [ ] Each dispatch and preemption links to its settlement receipt. **Unmet** - receipts exist but are unlinked (`protocol.ts:1456-1474`).
+- [ ] Priority is number + word and ages are in days. **Unmet** - number-only and ticks.
+- [ ] At 360 px lanes stack with sticky headings, targets are 44 px and axe is clean. **Unmet** - plain list, no targets.
+- [ ] A test would fail if a low-priority enterprise starved under a fixed seed. **Unmet on the client** - no assertion against a published fairness outcome.
 
 ## Core dependencies (out of scope)
 
-- The scheduler's comparator, preemption rules and aging policy are engine-owned (`scheduler/work-orders.ts:1662-1765`); the UI displays their decisions and never re-ranks locally.
-- Per-enterprise attribution already exists on orders (`protocol.ts:4086-4087`); submitted/dispatched totals and a dispatch ledger slice are engine work.
-- Real dispatch and settlement counts are engine values; the UI shows them verbatim and marks projections as estimates.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- The scheduler's comparator, preemption rules and aging policy are engine-owned; the UI displays decisions and never re-ranks locally (`work-orders-desk.tsx:73-77, 333-338`).
+- Per-enterprise attribution must be carried in engine state; the view already has `enterpriseId` when available (`protocol.ts:4638-4639`).
+- Real dispatch and settlement counts are engine values; projections are labelled estimates.
+- A priority-change dry run, a dispatch event stream and plan-to-queue join are server capabilities not present today (`action-dialog.tsx:516-556` is a generic tool dry run).
+- Any value the engine does not publish keeps an honest "not published" state instead of a UI estimate (`work-orders-desk.tsx:203-205`).

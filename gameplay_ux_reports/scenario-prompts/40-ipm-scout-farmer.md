@@ -1,146 +1,134 @@
-# IPM threshold scouting - gameplay UX analysis
+# IPM threshold-scout farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/40-ipm-scout-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/40-ipm-scout-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Pest desk already renders a pressure-versus-threshold meter with a labelled notch, degree-day and leaf-wetness advisory lines, resistance history plus persisted field resistance, a weed screen, beneficial planning, a protection-label catalogue and a guided triage wizard over the server preview; but there is no field pest card with scouting age and author, no scouting walk sheet with zone counts and a noise range, no threshold drawer separating the drivers, no spray dialog with PHI/REI, WPS and the resistance increment, and no season comparison of threshold, calendar and no-treatment programmes.
+**Partially supported — a capable Pest desk, but not a scouting-and-threshold story.** The Pest desk already reads pressure against a threshold with words ("at or above"/"below"), shows a ThresholdMeter and ResistanceSegments, carries degree-day and leaf-wetness profile facts labelled "advisory forecast, not a loss estimate", publishes beneficial releases and wildlife scouting with a confidence percentage and stale flags, and a three-step triage wizard compares Spray / Beneficial / Wait with cost/ac, efficacy, max loss, resistance and weather (`src/_astro/src/components/game/pest-desk.tsx:140-153`, `445-450`, `1043-1066`, `1558-1563`; `src/_astro/src/components/game/pest-triage-wizard.tsx:136-170`, `277-291`). What is missing is the specific teaching loop: no scouting walk sheet with zone counts and a noise range, no threshold drawer with the three drivers as separate rows, no visible "you saved $X by not spraying" correction, and no season comparison of threshold/calendar/no-treatment programmes. The player can see pressure; they cannot yet feel vindicated for restraint.
 
 ## What the prompt asks for
 
-- Scout on a rhythm: walk fields yourself or pay for a focused visit, and see how fresh, noisy and zone-scoped each record is.
-- Read the threshold honestly: combine degree-days, leaf-wetness infection pressure, crop stage and crop value into a treat-or-wait call you can inspect.
-- Spend only when it pays: compare spray cost and expected loss avoided with the resistance cost of the pass.
-- Keep chemistry working: rotate modes of action, avoid under-dosing, and watch resistance build across the season.
-- Use living and mechanical alternatives: release beneficials against matched pests and run a weeder or hoe pass where the seedbank justifies it.
-- Learn from the season: compare threshold discipline with calendar spraying and no treatment, in money and in resistance.
-- Read the result: settled pressure, an appended scouting row, posted cash, a work-order state and a plain journal line.
-- Warn before harm: stale scouting, rising pressure with no fresh count, a spray that would expire a beneficial release, a same-mode streak, a label or WPS block.
-- Never hide that a scout count is a noisy estimate, that a threshold is advice rather than a guarantee, any product or rate refusal, or the resistance cost of a pass.
-- Keep it accessible: full keyboard path, pressure never color-only, units with tabular figures, chart text summaries, reduced motion and 8th-grade explanations of degree-day, leaf-wetness, mode of action and PHI.
+- A Pest desk with field pest card, scouting walk sheet, threshold detail drawer, spray decision dialog, resistance strip, beneficials card, mechanical weed card and season comparison.
+- Scout on a rhythm: walk fields or pay for a focused visit, seeing freshness, noise and zone scope of each record.
+- Read the threshold honestly from degree-days, leaf-wetness infection pressure, crop stage and crop value — advice, not a guarantee.
+- Spend only when it pays: spray cost vs expected loss avoided vs resistance cost of the pass.
+- Rotate modes, avoid under-dosing, watch resistance build; release beneficials and run weeder/hoe passes.
+- Season comparison: threshold discipline vs calendar spraying vs no treatment, in money and resistance.
+- Pickers with context; rate bounded by label; zone counts whole numbers; pest/weed focus segmented control defaulting to the open field.
+- In-dialog receipt with settled pressure, cost, resistance strip change and work-order state, plus "Scout again".
+- Keyboard field card → threshold drawer or spray dialog, non-colour pressure bands, chart text summaries, tabular units, reduced motion, 360 px and axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = the surface exists and is named for this feature; **partial** = reachable only through a generic form or a flat fact; **no** = nothing in the dashboard; **n/a** = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field pest card always visible with stage, pressure, age, resistance, enabling verb | partial | partial | no | `PestDesk` (`pest-desk.tsx:155`) lists records; `CropProtectionDrawer` (`pest-desk.tsx:1380`) shows pressure and threshold for one selected field/profile but no scouting age or author |
-| Pressure band against a threshold line | yes | yes | no | `ThresholdMeter` (`pest-desk.tsx:1649`) with a labelled notch and `aria-valuetext`; `thresholdStatus` (`pest-plan.ts:145`) |
-| Scouting record with age, author and noise range | partial | partial | no | `scout_field` action (`action-catalog.ts:241`); records show raw fields only; `wildlifeFieldChips` is the only stale-marked chip (`pest-desk.tsx:1039-1051`) |
-| Paid focused visit with a stated fee | no | no | no | No focused pest visit tool exists; the only paid scout is `scout_wildlife` (`action-catalog.ts:1073`) |
-| Threshold drawer with degree-day, leaf-wetness, crop-value drivers | partial | partial | no | Degree-day and leaf-wetness lines (`pest-desk.tsx:1549-1556`); GDD is a hint group (`pest-desk.tsx:68`); crop value and stage susceptibility are not separate driver rows |
-| Spray dialog with product, rate, PHI/REI, WPS, label and resistance increment | partial | partial | no | `spray` action (`action-catalog.ts:231`) opens the generic dialog; `StageWindowStrip` (`pest-desk.tsx:1848`) shows PHI/REI facts when the record publishes them; `ProtectionLabelCatalogPanel` (`:1948`); `protectionCompare` (`pest-plan.ts:1378`); no WPS row and no resistance increment |
-| Guided triage wizard | yes | no | partial | `PestTriageWizard` (`pest-triage-wizard.tsx:67`) with the server preview (`:302`) over spray/release/scout actions (`:24`) |
-| Resistance strip per field and product, observed versus projection | partial | partial | no | `ResistanceSegments` (`pest-desk.tsx:1822`), `ResistanceHistory` (`:1749`), `resistanceHistory` (`pest-plan.ts:337`); `ResistancePrograms` (`:1868`) states the engine gate is not published |
-| Beneficials release card | partial | partial | no | `beneficialRelease` (`pest-plan.ts:632`), `beneficialPlanner` (`:893`), `beneficialComparison` (`:940`); release action (`action-catalog.ts:1012`) |
-| Mechanical weed card | partial | partial | no | `WeedScreen` (`pest-desk.tsx:1165`); the weed-window planner is on the Crop desk (`field-pass-planner.tsx:202`) |
-| Season comparison: threshold, calendar, no treatment | no | no | no | Nothing in `pest-plan.ts` or `pest-desk.tsx` compares programmes; `resistancePrograms` (`pest-plan.ts:431`) is persisted field resistance only |
-| Suggestion and journal lines | partial | partial | partial | `pest-scout` suggestion (`suggestions.ts:168`), `sprayer-residue` (`:327`); no threshold or resistance-streak suggestion |
-
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+| Pest desk / field pest card | yes | yes | no | Desk with records, selected detail and pressure/treatment section `src/_astro/src/components/game/pest-desk.tsx:307-446`. |
+| Pressure vs threshold with bands | yes | partial | no | `pressureOutlook` "at or above/below the threshold" `pest-desk.tsx:140-153`; `ThresholdMeter` `445`; `thresholdStatus` `src/_astro/src/game/pest-plan.ts:147`. |
+| Scouting walk sheet / zone counts / noise range | partial | partial | no | `scout_field` `src/_astro/src/game/action-catalog.ts:245-249`; wildlife confidence `pest-desk.tsx:1064-1066`; no zone/noise walk sheet. |
+| Paid focused visit | partial | partial | no | `scout_wildlife` "Pay for a vertebrate-pest scouting visit" `src/_astro/src/game/action-catalog.ts:1077-1082`. |
+| Threshold drivers (GDD / wetness / value / stage) separate | partial | partial | no | Profile tooltip with degree-day, share and leaf-wetness "advisory, not a loss estimate" `pest-desk.tsx:1558-1563`; break-even from crop value `1541`. |
+| Spray dialog with label, PHI/REI, WPS, resistance, net benefit | partial | partial | no | Triage wizard review with cost/efficacy/max loss/resistance/weather `pest-triage-wizard.tsx:136-170`, `247-273`; `spray_field` `action-catalog.ts:239`. |
+| Resistance strip / history / advice | yes | partial | no | `resistanceRisk`, `resistanceHistory`, `resistanceAdvice` `src/_astro/src/game/pest-plan.ts:230`, `338`, `404`; `ResistanceSegments` `pest-desk.tsx:446`. |
+| Beneficials: guild, persistence, expiry, ending sprays | partial | partial | no | `beneficialRelease`, `beneficialPlanner`, `beneficialComparison` `src/_astro/src/game/pest-plan.ts:632`, `892`, `928`; `release_beneficials` `action-catalog.ts:1021`. |
+| Mechanical weed/weede passes | yes | partial | no | `weed-weeder`/`weed-hoe` `src/_astro/src/game/action-catalog.ts:203-221`; `weedPassPlan` `src/_astro/src/game/field-ops-plan.ts:105`. |
+| Season comparison of three programmes | no | no | no | No threshold/calendar/no-treatment comparison; `beneficialComparison` compares beneficials only. |
+| In-dialog receipt with "Scout again" | partial | partial | no | Shared receipt `src/_astro/src/components/game/action-dialog.tsx:492-506`, `1129`; no pest-specific settled pressure line. |
+| AI pest view with pressure deltas and codes | no | no | partial | Decision trace `src/_astro/src/components/game/decision-trace-panel.tsx:122-160`. |
+| Keyboard / non-colour / tabular / 360 px | partial | partial | n/a | Native controls, `ThresholdMeter`/`ResistanceSegments` with words, chart text summaries; reduced motion `src/_astro/src/styles/global.css:216`. |
 
 ## Gaps
 
-- No scouting walk sheet: `scout_field` accepts a field (and optional zone per the tool schema), but the UI has no zone rows, count entry, noise range or "record" action; scouting is a one-shot tool form.
-- No scouting age or author chip on any pest surface. The record list prints raw day fields, so "is this count fresh?" is a reading exercise, not a glance.
-- `thresholdStatus` (`pest-plan.ts:145`) collapses every driver into one pressure number and one threshold number; degree-days, leaf-wetness pressure, crop stage and crop value are never shown as separate rows with their own weights.
-- Resistance is a record-based proxy: `ResistancePrograms` says the engine's spray gate is not published (`pest-desk.tsx:1935-1938`), and `resistanceHistory` counts modes from records rather than the persisted factor.
-- No season comparison card; `beneficialComparison` (`pest-plan.ts:940`) compares two beneficials, not three pest programmes.
-- No paid focused visit exists, so the "walk versus pay" choice cannot be made.
-- `buildSuggestions` (`suggestions.ts:100`) raises a pest-scout card only from a generic alert; it never names a stale record, a mode streak or a beneficial that a spray would end.
-- The triage wizard chooses the best action (`pest-triage-wizard.tsx:24`) but the threshold drivers and resistance increment arrive only as flattened preview details.
-- Empty states are per-card ("No weed pressure or carryover reported...", `pest-desk.tsx:1187-1191`); there is no single "No scouting records yet" first-run state that teaches walk or book.
+- **No scouting walk sheet.** `scout_field` is a generic action (`action-catalog.ts:245-249`); there is no zone-row sheet with counts, a noise range and a "record" action, so the prompt's first success (a fresh, noisy count) has no surface.
+- **Noise is barely visible.** Only wildlife chips carry `confidencePct` (`pest-desk.tsx:1064-1066`); a pest count itself is presented as a flat fact via `pressureOutlook`, which a student could read as exact.
+- **No threshold drawer with three drivers.** Degree-day, leaf-wetness and crop-value facts exist (`pest-desk.tsx:1541`, `1558-1563`) but live in a profile tooltip/advisory line, not as separate inspectable rows beside a treat-or-wait verdict.
+- **No "money saved by restraint" surface.** The triage wizard lists a Wait option (`pest-triage-wizard.tsx:279`) but never converts "below threshold" into a visible saved-cost figure, so restraint is not vindicated.
+- **No season programme comparison.** Nothing lays threshold/calendar/no-treatment on the same axes; the closest comparison is among beneficials (`pest-plan.ts:928`).
+- **Beneficial/pest confusion has no correction.** Releases are listed (`pest-desk.tsx:165-168`) but the scouting sheet has no icon-and-name labelling of beneficials beside counts.
+- **IDs in the UI.** Pest/problem ids appear as raw text in the wizard (`pest-triage-wizard.tsx:244`).
 
 ## Proposed UX
 
-- **Pest desk header:** one line per field with crop and stage, a pressure band and threshold line, a scouting age chip ("scouted day 84 · 6 d ago"), resistance chips, an active-beneficial badge and the one enabling verb.
-- **Scouting walk sheet:** a dialog with zone rows (zone id, count, size, notes), a noise range per row and a "Record scout" action; a paid-visit button states its fee and what it sharpens, and the free walk is always beside it.
-- **Threshold drawer:** three driver rows - degree-days, leaf-wetness pressure, crop value and stage susceptibility - each with value, unit and a short explanation, then one plain sentence: "Treat: expected loss $420 exceeds spray $180, and resistance cost is low."
-- **Spray decision dialog:** product picker with labelled crops, rate against the label range, PHI/REI chips, WPS and applicator state, expected suppression, resistance warning and a net-benefit line; the confirm button names the cost and the resistance increment.
-- **Resistance strip:** one row per mode with sprays used, under-dose marks, tank-mix marks and a projected trajectory labelled as a projection, separated from observed history.
-- **Beneficials card:** target guild, efficacy, persistence remaining, cost and "which sprays would end this release".
-- **Season comparison:** three columns - threshold discipline, calendar spray, no treatment - with cost, grade, cash and resistance on the same axes, plus a one-line "what this teaches".
-- **Primary flow:** scout a field -> read the threshold -> decide wait -> scout again -> make one justified spray -> rotate a mode -> release a beneficial -> compare the season.
-- **Empty state:** "No scouting records yet. Walk this field or book a focused visit - the threshold needs a fresh count."
+Reuse the Pest desk, triage wizard, spray action and crop/weed context; add a **field pest card** workflow inside the desk, not a new desk.
+
+- **Field pest card (always visible):** crop/stage, pressure band with word + number + threshold line, scouting age and author, resistance chips, active-beneficial badge and one enabling verb — reusing `pest-desk.tsx:307-446`.
+- **Scouting walk sheet:** a new step before the wizard with zone rows (count, noise range, confidence word, notes) and a Record action; the paid-visit button states its fee and what it sharpens (`scout_wildlife` context). Stale records are labelled "stale — may have moved" beside the band.
+- **Threshold drawer:** promote the advisory facts into three separate rows — degree-days (with accrued share), leaf-wetness infection-pressure hours, crop value/stage susceptibility — plus a plain treat-or-wait sentence labelled "advice from current counts, not a forecast" (`pest-desk.tsx:1558-1563`).
+- **Spray decision dialog:** reuse the triage wizard's review (`pest-triage-wizard.tsx:277-291`) but show label limits, rate against range, PHI/REI, WPS/applicator state, coverage expectation and the resistance increment; a "net benefit" line shows spray cost vs expected loss avoided, and a below-threshold pass displays a **negative** net-benefit before confirm.
+- **Resistance strip:** keep history/advice (`pest-plan.ts:338`, `404`) but distinguish observed streak from a labelled projection and name a rotation option on a same-mode warning.
+- **Beneficials card:** target guild, efficacy, persistence remaining, cost and which sprays end the release (`pest-plan.ts:632`, `892`).
+- **Season comparison:** add a three-column card — threshold discipline, calendar, no treatment — with cost, grade, cash and resistance on the same axes; a short "what this teaches" line.
+- **Receipt:** reuse the shared receipt (`action-dialog.tsx:492-506`, `1129`) with settled pressure, cost, resistance change and work-order state, "Scout again".
+- **Mode fit:** Guided Farm at juice 2 (saved crop at harvest at 3); Manual at level 1; AI cockpit at 0–1 with scouting call, pressure delta and rejection code.
 
 ## Data and server needs
 
-- Project scouting age and author with each pest record (day, actor, zone scope) so the card can show freshness without parsing raw fields.
-- Add a threshold driver slice (degreeDays, leafWetnessPressure, cropValueCents, stageSusceptibility) from the engine's threshold computation; the UI must not invent weights.
-- Return a noise range or confidence interval with each scout count; if the engine does not publish one, show "noise range unavailable" rather than a fake band.
-- Project the persisted resistance factor and the spray gate per field and product, replacing the record-based proxy (`pest-plan.ts:431`).
-- Add a paid focused-visit tool with a fee and an owner-hours alternative, or record the decision as unavailable.
-- Return season comparison rows for threshold, calendar and no-treatment programmes from the season summary; do not recompute them in the UI.
-- Extend `PreviewResult.details` for `spray_field` with the resistance increment, PHI/REI and WPS state so the dialog can show them before commit.
+- Publish zone counts with a noise range/confidence word and scouting age/author; keep the current "advisory, not a loss estimate" marker on degree-day facts.
+- Publish the three threshold drivers separately with a treat-or-wait verdict; publish expected loss avoided and spray cost so net benefit can be shown honestly.
+- Publish beneficial target guild, persistence and which sprays end a release; publish resistance history vs projection.
+- Publish season programme outcomes for threshold/calendar/no-treatment from engine records, never recomputed.
+- `redactSeeds` (`src/_elysia/app/src/sessions/observation.ts:269`) protects seeds; counts, pressure and costs survive redaction.
 
 ## Accessibility
 
-- Full keyboard path: map -> Pest desk -> field card -> threshold drawer or spray dialog -> confirm; focus is trapped in dialogs and restored on close.
-- Pressure never relies on color: the band name, a number and an icon travel together, and the threshold notch is labelled.
-- Units everywhere with tabular figures: counts per zone, degree-days, %, $/acre.
-- Charts have a text summary and a data-table toggle; the resistance projection is text first.
-- Reduced motion removes the meter transition; the settled number is unchanged. Sound is opt-in.
-- At 360 px the field card, threshold drawer and spray dialog stack in one column with no horizontal overflow; zone rows and dialog buttons are 44 px targets; axe is clean (no serious/critical) on the spray dialog and threshold drawer.
-- The pressure marker's accessible name matches its visible band and number, treat/wait is a word not a colour, and copy is 8th-grade with degree-day, leaf-wetness, mode of action and PHI explained on first use.
+Full keyboard path: map → Pest desk → field card → threshold drawer or spray dialog → confirm, focus trapped and restored (`action-dialog.tsx:166`); zone rows focusable in order. Pressure never relies on colour: band name, number and icon travel together (the desk already words pressure at `pest-desk.tsx:140-153`). Units counts/zone, degree-days, %, $/acre with tabular figures; charts have a text summary and data-table toggle. Reduced motion removes the meter transition; settled number unchanged (`global.css:216`). At 360 px card, drawer and dialog stack with no overflow, zone rows and buttons are 44 px targets, axe-clean on the spray dialog and threshold drawer, and the pressure marker's accessible name matches its visible band and number.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows insects feed on plants, that some insects help, and that a spray costs money and carries a label.
-- **Likely misconception:** any bug justifies a spray and a treated field is safe. The threshold meter and the resistance strip must show that treating below the line costs money without saving yield, and that repeated passes make chemistry weaker.
-- **First success:** scouting a field and getting "below threshold - no spray needed", with the money saved shown on the card.
-- **Teaching order:** scout -> read the threshold -> make one justified spray -> rotate a mode -> release a beneficial -> compare the season.
-- **Safe practice:** practice mode with a forgiving field; the first spray is previewed with cost and residue; a paid visit can be compared against a free walk before spending.
+- **Prerequisites:** insects feed on plants, some insects help, a spray costs money and carries a label.
+- **Likely misconception:** any bug justifies a spray, and a treated field is safe. The threshold meter and resistance strip must show that treating below the line costs money without saving yield.
+- **First success:** scouting a field and getting "below threshold — no spray needed", with money saved shown.
+- **Teaching order:** scout → read threshold → one justified spray → rotate a mode → release a beneficial → compare the season.
+- **Safe practice:** practice mode with a forgiving field; first spray previewed; paid visit comparable against a free walk.
 
 ## Usability risks
 
-- **A noisy count is read as exact pressure** - prevention: every scouting row shows a noise range and a confidence word, and the band says where it sits relative to the threshold; recovery: a fresh visit narrows the range.
-- **The threshold meter is trusted as a promise** - prevention: label it "advice from current counts", not a forecast, and show the drivers; recovery: the season comparison shows cases where treating still lost.
-- **A beneficial is mistaken for a pest** - prevention: the scouting sheet labels beneficials with an icon and a name; recovery: the pest desk lists active releases beside the count.
-- **Resistance is ignored because the spray worked** - prevention: the strip updates after every pass and warns on a same-mode streak; recovery: the warning names a rotation option.
-- **A stale count is read as current pressure** - prevention: the age chip and author sit on the card, and an old record is labelled "stale - may have moved"; recovery: walk the field or book a visit.
-- **Trust risk: the threshold is read as a guarantee of no loss** - prevention: the drivers and the advice label; recovery: the harvest attribution names causes rather than a final loss.
-- **A control is disabled with no visible reason** - prevention: a blocked spray stays visible with the blocking row named under it (label, WPS or rate); recovery: the fix path is linked (labelled product, certification, rate reset).
+- **Noisy count read as exact pressure** - prevention: every row shows a range and confidence word; recovery: a fresh visit narrows it.
+- **Threshold meter trusted as a promise** - prevention: "advice from current counts", show drivers; recovery: season comparison shows cases where treating still lost.
+- **Beneficial mistaken for pest** - prevention: label beneficials with icon and name on the sheet; recovery: list active releases beside counts.
+- **Resistance ignored because the spray worked** - prevention: strip updates after every pass and warns on same-mode streak; recovery: warning names a rotation.
+- **Stale count read as current** - prevention: age chip and author on the card, "stale — may have moved"; recovery: walk or book a visit.
+- **Control disabled with no reason** - prevention: blocked spray stays visible with label/WPS/rate row named; recovery: fix path linked.
 
 ## Emotional experience and pacing
 
 - **Before:** alert, curious, slightly anxious after a windy week.
-- **During:** the focus of a diagnosis - counting, comparing, deciding.
-- **After:** quiet pride when restraint is vindicated; resolve when a treatment was justified.
-- **Peak and ending:** the peak is the saved crop at harvest after a season of restraint; the ending is the comparison card with a low resistance profile. Remove the feeling that a bug count is a verdict: the player should feel informed, not scolded.
+- **During:** the focus of diagnosis — counting, comparing, deciding.
+- **After:** quiet pride when restraint is vindicated; resolve when treatment was justified.
+- **Peak and ending:** saved crop at harvest is the peak; comparison card with a low resistance profile is the ending. Remove the feeling that a bug count is a verdict: the player should feel informed, not scolded.
 
 ## Juice and feedback moments
 
-- **Threshold band settles** (level 1): the pressure marker steps to its band with the band name and a short reason; reduced motion: static marker; sound: none.
-- **Scouting record saved** (level 1): the history row slides in and the age chip resets; reduced motion: row appears; sound: a soft pencil tick, opt-in.
-- **Justified spray completes** (level 2): pressure falls to the settled value while the cost posts and the resistance chip advances; reduced motion: final values; sound: a short spray hiss, opt-in.
-- **Season comparison opens** (level 3): the three programme columns settle in order and the resistance profile draws; reduced motion: final columns; sound: a quiet harvest swell, opt-in.
+- **Threshold band settles** (level 1): marker steps to its band with band name and reason; reduced motion: static marker; sound: none.
+- **Scouting record saved** (level 1): history row slides in, age chip resets; reduced motion: row appears; sound: soft pencil tick, opt-in.
+- **Justified spray completes** (level 2): pressure falls to settled value, cost posts, resistance chip advances; reduced motion: final values; sound: short spray hiss, opt-in.
+- **Season comparison opens** (level 3): three columns settle, resistance profile draws; reduced motion: final columns; sound: quiet harvest swell, opt-in.
 
 ## Open questions
 
-- Does the student need raw counts, or is a band plus a noise word enough to teach thresholds?
-- Is a paid focused visit a meaningful choice, or will players always walk for free?
-- How early should resistance appear - within one season or across several - before it feels like a slow lesson?
-- Should the threshold advice ever recommend treating when the drivers conflict (high pressure, low crop value), or always defer to the player?
+- Does the student need raw counts, or is a band plus a noise word enough — when only wildlife chips currently carry confidence?
+- Is a paid focused visit a meaningful choice when `scout_wildlife` is the only explicit paid visit?
+- How early should resistance appear before it feels like a slow lesson, given the strip currently only describes history?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Each scouting record shows its age, author and noise range, and stale records are marked.
-- [ ] The threshold drawer shows degree-day, leaf-wetness and crop-value drivers separately.
-- [ ] A spray preview shows label limits, rate, PHI/REI, WPS state and the resistance increment.
-- [ ] A beneficial release shows its target guild, persistence remaining and which sprays end it.
-- [ ] The resistance strip distinguishes observed history from a projection.
-- [ ] The season comparison shows threshold, calendar and no-treatment outcomes on the same axes.
-- [ ] Pressure, threshold and resistance are read from engine values; any unpublished value shows an honest unavailable state.
-- [ ] No raw tool name, engine id or JSON appears on the pest card or spray dialog; fields, products and beneficials are named as the player knows them.
-- [ ] Rate and zone counts are bounded, unit-labelled and defaulted; an out-of-label rate explains itself at the field.
-- [ ] The threshold line, scouting age and resistance streak sit beside every choice, and the projection is visually distinct from observed history.
-- [ ] A spray ends in an in-dialog receipt, and a test names it: spraying below the threshold shows a negative net-benefit line before the pass can be confirmed.
+- [ ] A student completes the core task without JSON or a tool name.
+- [ ] Expensive actions have preview and confirmation; result in journal/inbox.
+- [ ] Each scouting record shows age, author and noise range; stale records marked.
+- [ ] Threshold drawer shows degree-day, leaf-wetness and crop-value drivers separately.
+- [ ] A spray preview shows label limits, rate, PHI/REI, WPS state and resistance increment.
+- [ ] A beneficial release shows target guild, persistence and ending sprays.
+- [ ] Resistance strip distinguishes observed history from projection.
+- [ ] Season comparison shows all three programmes on the same axes.
+- [ ] Pressure/threshold/resistance come from engine values; unpublished values show unavailable.
+- [ ] No raw tool name, engine id or JSON on card or dialog; entities are named.
+- [ ] Rate and zone counts bounded, unit-labelled and defaulted; out-of-label rate explained at the field.
+- [ ] A spray ends in an in-dialog receipt; a test names it: below-threshold spray shows a negative net-benefit line before confirm.
 
 ## Core dependencies (out of scope)
 
-- Degree-day accumulation, infection pressure, economic-threshold arithmetic, pest damage and resistance modelling are engine models; the UI displays their outputs.
+- Degree-day accumulation, infection pressure, economic-threshold arithmetic, pest damage and resistance modelling are engine models; the UI displays outputs.
 - Label constraints, WPS rules, coverage efficacy and product economics are engine rule sets.
-- Beneficial suppression, weed seedbank effects, yield and grade loss, and cash settlement are engine authority.
-- If the engine does not publish a value - a confidence interval, a per-zone loss estimate, a resistance projection - the UI says it is unavailable rather than computing one.
+- Beneficial suppression, weed seedbank effects, yield/grade loss and cash settlement are engine authority.
+- Values the engine does not publish keep an honest unavailable state instead of a computed estimate.

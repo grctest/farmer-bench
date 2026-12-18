@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { PHASES_PER_DAY } from '../../../src/farmbench/core/calendar.ts';
 import {
   CALIBRATED_DAIRY,
   CALIBRATED_DISEASE_RESPONSE,
@@ -10,12 +11,12 @@ import {
   CARE_TASK_SPECS,
 } from '../../../src/farmbench/engine/care.ts';
 import { milkComponentPricing } from '../../../src/farmbench/engine/dairy-operations.ts';
+import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import { divergentHerdCapacitySpecies } from '../../../src/farmbench/engine/livestock-constants.ts';
 import {
   dairyMilkEpdReferenceLb,
   dairyPeakYieldKgForHerd,
 } from '../../../src/farmbench/engine/livestock-genetics.ts';
-import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import {
   applyDairyHpaiMilkHold,
@@ -252,8 +253,19 @@ describe('DC-03 positive antibiotic screen rejects milk', () => {
       { catalog },
     );
     expect(screened.code).toBe('OK');
+    expect((screened.data as { ignoredArgs?: string[] }).ignoredArgs).toContain(
+      'result',
+    );
+    const held: FarmState = {
+      ...screened.state,
+      livestock: screened.state.livestock.map((herd) =>
+        herd.id === 'H-D01'
+          ? { ...herd, antibioticScreenPositive: true }
+          : herd,
+      ),
+    };
     const blockedCollect = manageLivestock(
-      screened.state,
+      held,
       {
         action: 'collect',
         product: 'milk',
@@ -263,9 +275,9 @@ describe('DC-03 positive antibiotic screen rejects milk', () => {
       { catalog },
     );
     expect(blockedCollect.code).toBe('ANTIBIOTIC_SCREEN_POSITIVE');
-    expect(blockedCollect.state).toBe(screened.state);
+    expect(blockedCollect.state).toBe(held);
     const blockedSale = sellLivestockProduct(
-      screened.state,
+      held,
       { product: 'milk', quantity: 1, antibioticScreenPositive: false },
       { catalog },
     );
@@ -305,14 +317,14 @@ describe('DC-03 positive antibiotic screen rejects milk', () => {
 });
 
 describe('DC-04 dairy HPAI milk hold is wired', () => {
-  test('positive: 14-tick hold gates milk but not the cow standstill, then clears', () => {
+  test('positive: 56-tick hold gates milk but not the cow standstill, then clears', () => {
     expect(dairyHpaiMilkHoldTicks()).toBe(
-      CALIBRATED_DISEASE_RESPONSE.dairyHpai.milkHoldDays,
+      CALIBRATED_DISEASE_RESPONSE.dairyHpai.milkHoldDays * PHASES_PER_DAY,
     );
     const held = applyDairyHpaiMilkHold(dairyHerd(), 100);
-    expect(held.milkHoldUntilTick).toBe(114);
+    expect(held.milkHoldUntilTick).toBe(156);
     expect(milkHoldStatus(held, 100).active).toBe(true);
-    expect(milkHoldStatus(held, 114).active).toBe(false);
+    expect(milkHoldStatus(held, 156).active).toBe(false);
 
     const collected = manageLivestock(
       withDairy(),
@@ -346,7 +358,7 @@ describe('DC-04 dairy HPAI milk hold is wired', () => {
     );
     expect(blocked.code).toBe('MILK_HOLD');
     expect((blocked.data as { remainingTicks: number }).remainingTicks).toBe(
-      14,
+      56,
     );
     const blockedSale = sellLivestockProduct(
       heldState,
@@ -576,8 +588,7 @@ describe('DC-04 / DC-05 dairy cull integrity', () => {
     expect(second.code).toBe('OK');
     const ids = (second.state.genetics?.records ?? [])
       .filter(
-        (record) =>
-          record.herdId === 'H-D01' && record.status === 'culled',
+        (record) => record.herdId === 'H-D01' && record.status === 'culled',
       )
       .map((record) => record.id);
     expect(ids).toHaveLength(2);

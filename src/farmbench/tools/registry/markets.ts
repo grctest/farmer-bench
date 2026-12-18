@@ -18,10 +18,6 @@ import {
   type ContractorService,
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
-import {
-  COVENANT_COLLATERAL_SALE_MARKER,
-  withCovenantMarker,
-} from '../../engine/credit.ts';
 import { effectiveGradeForLot } from '../../engine/drying.ts';
 import { isFlowerLot } from '../../engine/flower-contract.ts';
 import {
@@ -118,6 +114,7 @@ import {
 import {
   finishedGoodPriceCentsPerKg,
   finishedGoodSaleGate,
+  gradedLotSaleGate,
 } from '../../engine/value-added-processing.ts';
 import {
   cullQuoteForHerd,
@@ -180,9 +177,18 @@ function sellFinishedGoodLot(
   if (standingBlock !== null) return { ok: false, code: standingBlock.code };
   const reviewBlock = contractReviewBlock(state);
   if (reviewBlock !== null) return { ok: false, code: reviewBlock.code };
-  const lot = state.inventory.find(
+  const lots = state.inventory.filter(
     (candidate) => candidate.productId === product && candidate.quantity > 0,
   );
+  const saleableLots = lots.filter(
+    (candidate) =>
+      finishedGoodSaleGate(state, candidate, state.clock) === null &&
+      gradedLotSaleGate(state, candidate, state.clock) === null,
+  );
+  const lot =
+    saleableLots.find((candidate) => candidate.quantity >= quantity - 1e-9) ??
+    saleableLots[0] ??
+    lots[0];
   if (lot === undefined || lot.quantity < quantity - 1e-9) {
     return { ok: false, code: 'INSUFFICIENT_INVENTORY' };
   }
@@ -202,6 +208,10 @@ function sellFinishedGoodLot(
   const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
   if (!lien.allowed) {
     return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
+  }
+  const gradedBlock = gradedLotSaleGate(state, lot, state.clock);
+  if (gradedBlock !== null) {
+    return { ok: false, code: gradedBlock };
   }
   const batches = state.extendedSystems?.valueAdded?.batches ?? [];
   const isProcessed = product.startsWith('processed_');
@@ -757,7 +767,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (!lien.allowed) {
           return {
-            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            state,
             code: 'SALE_REQUIRES_LIEN_RELEASE',
             data: { product, lotId: lot.id, reason: lien.reason },
           };
@@ -988,15 +998,37 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const lien = lienSaleGuard(
-          state.programsState?.applications ?? [],
-          product,
+        const saleLots = state.inventory.filter(
+          (candidate) =>
+            candidate.productId === product && candidate.quantity > 0,
         );
-        if (!lien.allowed) {
+        for (const saleLot of saleLots) {
+          const lien = lienSaleGuard(
+            state.programsState?.applications ?? [],
+            saleLot.id,
+          );
+          if (!lien.allowed) {
+            return {
+              state,
+              code: 'SALE_REQUIRES_LIEN_RELEASE',
+              data: { product, lotId: saleLot.id, reason: lien.reason },
+            };
+          }
+        }
+        for (const saleLot of saleLots) {
+          const gradedBlock = gradedLotSaleGate(state, saleLot, state.clock);
+          if (gradedBlock === null) continue;
           return {
             state,
-            code: 'SALE_REQUIRES_LIEN_RELEASE',
-            data: { product, reason: lien.reason },
+            code: gradedBlock,
+            data: {
+              product,
+              lotId: saleLot.id,
+              reason: `graded-lot sale blocked: ${gradedBlock.toLowerCase().replaceAll('_', ' ')}`,
+              ...(gradedBlock === 'WITHDRAWAL_ACTIVE'
+                ? { enablingTool: 'get_food_safety_status' }
+                : { enablingTool: 'process_harvest_lot' }),
+            },
           };
         }
         const reviewBlock = contractReviewBlock(state);
@@ -1013,10 +1045,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         }
         // Persist the seeded outcome once on the saleable lots so a replayed
         // gate reads the same result instead of re-rolling the draw.
-        const residueLots = state.inventory.filter(
-          (candidate) =>
-            candidate.productId === product && candidate.quantity > 0,
-        );
+        const residueLots = saleLots;
         const aggregateWithdrawal = matchingWithdrawalActive(
           state.livestock,
           product,
@@ -1870,15 +1899,6 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           quantity: headCount,
           unit: 'head',
         };
-        // One entry per account: the ledger rejects a posting that repeats an
-        // account, so the payout credit and the book-value debit on
-        // `livestock_sales` net into a single side (the account's net movement
-        // is unchanged).
-        const bookValueEntries = livestockSaleBookValueEntries(
-          removal.valueRemovedCents,
-        );
-        const netLivestockSalesCents =
-          certifiedPayoutCents - removal.valueRemovedCents;
         const ledger = postLedgerEntry(
           // Base on the settled state: an unreported-movement evasion fine and
           // any certification audit fine are posted there, and dropping either
@@ -1886,33 +1906,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           settledState.ledger,
           state.clock,
           `Processor delivery: ${species} x${headCount}`,
-          [
-            {
-              accountId: 'receivables',
-              direction: 'debit',
-              amountCents: certifiedPayoutCents,
-            },
-            ...bookValueEntries.filter(
-              (entry) => entry.accountId !== 'livestock_sales',
-            ),
-            ...(netLivestockSalesCents > 0
-              ? [
-                  {
-                    accountId: 'livestock_sales' as const,
-                    direction: 'credit' as const,
-                    amountCents: netLivestockSalesCents,
-                  },
-                ]
-              : netLivestockSalesCents < 0
-                ? [
-                    {
-                      accountId: 'livestock_sales' as const,
-                      direction: 'debit' as const,
-                      amountCents: -netLivestockSalesCents,
-                    },
-                  ]
-                : []),
-          ],
+          livestockSaleBookValueEntries(removal.valueRemovedCents, {
+            proceedsCents: certifiedPayoutCents,
+            proceedsAccountId: 'receivables',
+          }),
         );
         const processorStandingBefore = processorStanding.score;
         const standingState = recordWelfareReputation(

@@ -1,40 +1,63 @@
 # Findings and fixes - determinism and ruleset-equivalence auditor
 
-## 1. LOW - Version constants in the docs are stale
+Ranked by severity. Resolved prior leads are noted once and not re-reported.
 
-- Evidence: `src/farmbench/version.ts` holds `VERSION = '0.1.1'` and `ENGINE_VERSION = '0.1.1'` (SCHEMA_VERSION 1), while `lat.md/public-api.md#Versioning` states both are `0.1.0`.
-- Impact: provenance documentation misstates the engine build identity readers compare against `engineBuildHash`.
-- Fix: update `lat.md/public-api.md#Versioning` to 0.1.1 (or make the doc derive the value at build time).
+## 1. LOW - Two orderings use locale-sensitive `localeCompare` instead of the canonical code-unit comparator
 
-## 2. LOW - Operator telemetry sorts locks with `localeCompare`
+- Evidence: `src/farmbench/runner/dispatcher.ts:640`
+  (`phaseLocks.sort((left, right) => left.tool.localeCompare(right.tool))`) and
+  `src/farmbench/engine/finance-system.ts:71`
+  (`state.inventory` lots sorted by `left.id.localeCompare(right.id)` before
+  summing the inventory carry charge).
+- Why it matters: neither reaches `FarmState` today - the dispatcher list is
+  telemetry, and the carry total is an order-independent integer sum - but
+  `compareCodeUnits` exists precisely so no ordered surface depends on host
+  locale. A future change that hashes or short-circuits on these orders would
+  inherit a locale dependency silently.
+- Fix: replace both with `compareCodeUnits` from `src/farmbench/core/canonical.ts`.
+- Positive regression: set `LC_ALL=tr_TR.UTF-8`, sort ids containing `I`/`i`,
+  and assert the same order as under `C`.
+- Negative regression: a genuinely locale-collated display list is unaffected
+  because it stays outside hashed paths.
 
-- Evidence: `src/farmbench/runner/dispatcher.ts:640`.
-- Impact: no state/hash effect (telemetry is excluded), but the printed order can vary by host locale, which is exactly what `compareCodeUnits` exists to prevent on every other ordered surface.
-- Fix: use `compareCodeUnits` for `phaseLocks` ordering.
+## 2. INFO - Session entry stamps `marketRhythm`, so raw and session state hashes differ
 
-## 3. INFO - Session entry stamps `marketRhythm` and changes state identity
+- Evidence: `src/farmbench/runner/dispatcher.ts:418-423` (`createSession` calls
+  `enableMarketRhythm` when absent and records `marketRhythmEnabledBy`), and
+  runtime probe: raw 4-phase state `a7083315...70df94d` vs session 4-phase state
+  `de4976ff...e9e792`; after removing `extendedSystems.marketRhythm` both hash
+  to `a7083315...70df94d`.
+- Why it matters: an auditor comparing a raw `createRun` replay with a
+  session-driven replay would report a false divergence. It is intentional and
+  documented (`lat.md/design-decisions.md#Immutable state`).
+- Fix: none in code. Compare like entry paths, or strip the disclosed stamp
+  before comparing.
 
-- Evidence: `src/farmbench/runner/dispatcher.ts#createSession` adds `marketRhythm: { appliedReports: [] }` to a fresh copy of the opening state when absent; `marketRhythmEnabledBy` records `preexisting` or `createSession`. Documented in `lat.md/design-decisions.md#Immutable state`.
-- Impact: a raw `createRun` replay and a session-driven replay of the same seed/calls do not share one state hash. This is intentional and disclosed, but an auditor must not compare them as identical.
-- Fix: none; keep the metadata disclosure, and state the rule in the determinism docs (it is already noted).
+## 3. INFO - Base weather is year-blind, so day N of every crop year draws identical weather
 
-## 4. INFO - Base weather repeats each crop year
+- Evidence: `src/farmbench/engine/weather.ts#dailyWeather` (line 419) takes
+  `(seed, day, regime)` with no `yearIndex`; draws are
+  `uniform(seed,'weather',day,'day',k)`. Only regime shifts
+  (`climateRegimeForYear`, line 1034) differ by year.
+- Why it matters: a multi-year run replays the same within-year weather pattern
+  every year for a seed. Within-year determinism is unaffected, but multi-year
+  strategy comparisons are more correlated than they appear.
+- Fix: thread `yearIndex` into the weather coordinate (e.g.
+  `day + yearIndex * 365`) when multi-year weather independence is wanted; this
+  is a deliberate hash-changing decision, so it needs a golden review.
 
-- Evidence: `src/farmbench/engine/weather.ts#dailyWeather` draws by day only; no year coordinate (see prompt 05 findings).
-- Impact: cross-year weather identity for a seed except for regime shifts; matters to multi-year comparability, not to within-year determinism.
+## 4. INFO - Golden canary covers 24 ticks, not a full year
 
-## 5. INFO - Golden canary is 24 ticks
+- Evidence: `lat.md/testing.md#Golden runs` records that full-year shards were
+  removed for runtime cost; long-horizon drift rests on nightly double-runs,
+  property suites and the reference-year artifact.
+- Why it matters: a determinism regression after tick 24 is not caught by the
+  golden canary alone.
+- Fix: none required; keep the reference-year check in the release chain and do
+  not treat the 24-tick canary as full-year coverage.
 
-- Evidence: `lat.md/testing.md#Golden runs`; full-year shards were removed for runtime cost.
-- Impact: early-run drift is pinned; later drift relies on nightly/property/reference checks.
+## Resolved prior lead
 
-## Checks that held (runtime-probed where marked)
-
-- Stream isolation and stateless reproducibility (probed).
-- Canonical hash is key-order and locale independent (probed under C and tr_TR).
-- Exact money allocation and ties-to-even rounding (probed).
-- Code-unit ordering is locale independent (probed).
-- One ruleset; config always stamped; legacy records remain physics-identical.
-- System set/order is asserted before every tick.
-- Season seed sets are committed and cannot be reseeded/reordered.
-- Metamorphic coverage fails closed; nightly artifact is hash-addressed; V1/V3 require independent verifiers.
+- `lat.md/public-api.md#Versioning` now states `0.1.1` for `VERSION` and
+  `ENGINE_VERSION`, matching `src/farmbench/version.ts` - resolved, no longer a
+  finding.

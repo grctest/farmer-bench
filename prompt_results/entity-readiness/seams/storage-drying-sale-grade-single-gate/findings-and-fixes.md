@@ -1,19 +1,31 @@
 # Findings and fixes: storage → drying → sale-grade single gate
 
-Evidence: source-verified. No runtime probe was run.
+Evidence: **source-verified** static audit of current source. No `bun test`, no check chain, no live provider, no dispatcher probe. No runtime success is claimed. Ranking: Critical / High / Medium / Low.
 
-## F-01 (High) Specialty settlement bypasses the shared grade and hold gate
+## F-01 (High, OPEN on re-verification) — `settle_specialty_contract` bypasses the shared sale-grade and hold/quarantine gate
 
-- Where: `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract` (`:811-1153`); the shared gate `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` and `src/farmbench/engine/drying.ts#effectiveGradeForLot` (`:1379`).
-- Why it matters: a `sample`-grade, held or unsound lot can settle at the specialty outlet for cash when every other outlet refuses or discounts it. Flower grade is read from raw `lot.grade` (`:1123-1145`) instead of the effective grade.
-- Fix: call `lotGradeHoldQuarantineBlock(lot, ...)` and price with `effectiveGradeForLot(lot)` before any cash posting; keep the flower programme-unit check after that gate.
-- Positive regression: a clean florist-grade bunch lot settles normally.
-- Negative regression: a held or sample lot returns the shared refusal code with its enabling tool and posts nothing.
+- **Where:** `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract` (handler registered at `:807`; gate call at `:928`; flower grade read at `:1124-1140`; pricing grade at `:1255-1299`). The shared gates it skips: `src/farmbench/engine/drying.ts#effectiveGradeForLot` (`:1382`) and `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` (`:590`), reached via `lotConsumptionBlock` (`:892`) at every other cash outlet.
+- **Why it matters (source-verified):** this is the exact "relabel a wet/heating lot at one outlet" case the seam exists to prevent. The handler imports only `assertLotSaleable` from elevator (`:14`), which checks ornamental bushel-only, unit and severe moisture (`src/farmbench/engine/elevator.ts#assertLotSaleable:446-504`) — **not** active residue holds, quarantine, egg contamination, unsound-grade labels, co-storage contagion or chilling. It deliberately lets flower lots past the ornamental flag (`:935-946`) and reads raw `lot.grade` for florist acceptance (`:1124-1140`) and for pricing (`:1255-1262`). It prices with `settledLotPriceCents` (`:1266`), which re-derives DON/germination/bruise/severe-moisture/refusalReason but does not apply the co-storage/chilling cap or the hold/quarantine gate (`market-sale-paths.ts:476-587`). Result: a lot that is `sample` via a heating bin mate, chilled, on a residue hold, quarantined or carrying an unsound grade can settle for cash here while every other outlet refuses or discounts it.
+- **Exact fix:** in `src/farmbench/tools/registry/markets-specialty.ts`, import `effectiveGradeForLot` from `../../engine/drying.ts` and `lotGradeHoldQuarantineBlock` from `../../engine/food-safety.ts`. Immediately after the `assertLotSaleable` block (`:939-946`), call `const holdBlock = lotGradeHoldQuarantineBlock(lot, state.clock); if (holdBlock !== null) return { state, code: holdBlock.code, data: { lotId, ...holdBlock, settlementCents: 0 } };`. Replace the raw grade at `:1255-1262` with `const grade = contaminationDowngrade(effectiveGradeForLot(lot), input['contaminated'] === true);` and use that `grade` in the `settledLotPriceCents` call at `:1266-1299` and the florist acceptance check at `:1119-1141`. Keep the programme-unit / identity / lien gates in place.
+- **Positive regression scenario:** a clean, graded, non-held florist-bunch lot (or a conforming specialty grain lot with a signed programme) settles normally at the specialty outlet with the same net as the shared gate would allow.
+- **Negative regression scenario:** (a) a lot on an active residue hold or `quarantined: true`, and (b) a lot whose persisted refusalReason or co-storage contagion makes `effectiveGradeForLot` return `sample`, both return the shared refusal code with its `enablingTool`, post zero cash and leave the lot intact at `settle_specialty_contract`.
 
-## F-02 (Medium) Drying-fee credit exists at one outlet only
+## F-02 (Medium, OPEN on re-verification) — already-paid drying fee is credited only at the elevator outlet
 
-- Where: elevator settlement path (`src/farmbench/engine/elevator.ts`) versus the other sale outlets.
-- Why it matters: the same dried lot prices differently depending on the channel, so the outlet choice changes cash for a reason unrelated to the grain.
-- Fix: move the on-farm drying credit into the shared lot pricing helper (`market-sale-paths.ts#settledLotPriceCents`) so every outlet applies it once.
-- Positive regression: spot and elevator pay the same drying credit for one lot.
-- Negative regression: a lot dried off-farm receives no credit.
+- **Where:** `src/farmbench/tools/registry/logistics.ts:1643-1663` computes `dryingFeeAlreadyPaidCents` from `lot.dryingFeePaidCents` and subtracts it from the moisture-based elevator fee. No other outlet reads that field: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:531-556` charges the moisture drying fee without any credit, and `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` has no `dryingFeePaidCents` input. The field is written by the single drying authority `src/farmbench/engine/drying.ts#dryGrainLot` (`:818-823`, `:866`).
+- **Why it matters (source-verified):** a lot dried on-farm that still sits above the elevator drying gate paid its drying cash once at `dry_batch`; `settle_elevator` credits it, but `sell_spot` (and any other moisture-docking outlet) charges it again. Outlet choice alone changes net cash for an otherwise identical lot, violating the "repeatable and economical / one persisted truth" property of this seam. Repository-wide search confirms the credit string exists only in `logistics.ts`.
+- **Exact fix:** move the credit into the shared pricing authority. Add `readonly dryingFeePaidCents?: number | null` to `SettledLotPricingInput` in `src/farmbench/engine/market-sale-paths.ts` (`:407-451`), extend `lotQualityPricingInputs` (`:185-232`) to carry `lot.dryingFeePaidCents`, and in `settledLotPriceCents` subtract the already-paid amount from the raw moisture drying dock (clamped at zero, rounded once). Then in `src/farmbench/tools/registry/logistics.ts:1643-1663` remove the local `dryingFeeAlreadyPaidCents` subtraction (pass the field through `lotQualityPricingInputs` instead), and in `src/farmbench/tools/registry/markets-tool-sell-spot.ts:543-556` pass the same field so spot/other outlets credit it identically.
+- **Positive regression scenario:** one on-farm-dried lot presented at both `sell_spot` and `settle_elevator` receives the same drying-fee credit and the same net (modulo the outlets' own published handling/freight).
+- **Negative regression scenario:** an undried wet lot with no `dryingFeePaidCents` pays the full moisture drying fee at every outlet; a second dry pass on the same batch does not create a second credit or a second charge (the `dryerBatchOnceKey` once-guard stays intact).
+
+## Resolved since prior audit (do not re-report as open)
+
+Re-derived from current source; these were listed as resolved in the prompt's post-remediation notes and are confirmed fixed:
+
+- `src/farmbench/engine/lender.ts#recordWarehouseReceipt` (`:178`) and `#warehouseReceiptKey` (`:164`) stamp one gate-bound, idempotent warehouse receipt for a real stored lot (`:164-199`). Confirmed.
+- `src/farmbench/engine/storage-logistics.ts#binMixingDecision` (`:1168`) derives spread from persisted resident/incoming lot moisture, and its live caller at `src/farmbench/tools/registry/storage.ts:2680-2686` passes no caller moisture. Confirmed.
+- `src/farmbench/engine/drying.ts#dryGrainLot` (`:788`) charges once per batch behind `dryerBatchOnceKey` (`:93`) and writes a bounded moisture reduction. Confirmed.
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (`:1264`) regrades stored lots on the Night cadence via `src/farmbench/engine/agronomy.ts:2196`. Confirmed.
+- `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop` (`:2669`) is the catalog-derived test-weight authority used by `#harvestGradeForCrop` (`:2738`). Confirmed.
+
+Neither F-01 nor F-02 was resolved: both were re-verified as still present in current source and are reported open above. The prompt's note that F1 was High/OPEN and F2 open in the matching audit is consistent with this re-run.

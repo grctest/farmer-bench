@@ -1,33 +1,94 @@
 # Capacity, reputation, work-order settlement, dead ends
 
-Docs: `lat.md/scheduler.md#Capacity`, `#Scheduling loop`; `lat.md/community-welfare.md#Counterparty reputation`; `lat.md/machinery-labor.md#Contractor capacity`.
-Source: `src/farmbench/engine/scheduler/capacity.ts`, `contractor-capacity.ts`, `reputation.ts`, `tools/registry/machinery/hire-contractor.ts`, `engine/state/invariants.ts#assertWorkOrders`.
+Docs: `lat.md/scheduler.md#Capacity`, `#Work orders`;
+`lat.md/community-welfare.md#Counterparty reputation`;
+`lat.md/machinery-labor.md#Contractor capacity`, `#Crew capacity caveat`.
+Source: `src/farmbench/engine/scheduler/capacity.ts`,
+`src/farmbench/engine/contractor-capacity.ts`,
+`src/farmbench/engine/reputation.ts`, `src/farmbench/engine/community.ts`,
+`src/farmbench/tools/registry/machinery/hire-contractor.ts`,
+`src/farmbench/tools/registry-work-order-planting.ts`,
+`src/farmbench/engine/crop-completion.ts`,
+`src/farmbench/engine/crop-operations.ts`.
 
-## Observed (source-verified)
+## Scheduler capacity does not include contractor crew-days - source-verified + runtime-probed
 
-### Scheduler capacity does not include contractor crew-days
+`capacityResourcesForState` (`capacity.ts:343`) derives crew from
+`1 + employed hands` (`:389`), machines from the serviceable delivered fleet
+(`:372-394`) and trucks from serviceable trucks only (`:398`). A grep of
+`capacity.ts` for "contractor" returns nothing: contractor crew-days are never
+folded into `CapacityResources`, and `phaseCapacity` (`:457`),
+`availableCrewHours` (`:598`), `schedulableCrewSlots` (`:766`) and
+`overheadReserveHoursForState` (`:514`) all read that same structure.
 
-`capacityResourcesForState` (scheduler/capacity.ts) derives crew from `1 + employed hands`, machines from the serviceable delivered fleet and trucks from serviceable grain trucks. Contractor crew-days live only in `contractor-capacity.ts` and are not converted into `schedulableCrewSlots`. Contractor work therefore does **not** flow through the scheduler as machine capacity; `hire_contractor` executes the field effect immediately in the handler and records a completed order.
+Runtime: `get_action_capacity` on seed 1 before and after a 4-crew-day booked
+spraying hire was identical (`crew: 1`, `machines: 10`, `trucks: 1`,
+`schedulableCrew: 1`). The booking consumed a contractor pool, not a scheduler
+slot.
 
-### Reputation
+`lat.md/machinery-labor.md:87` says "See [[scheduler#Capacity]] for how the
+resulting crew days are consumed", but no such consumption exists - contractor
+work is executed inside the `hire_contractor` handler, not dispatched by the
+scheduler.
 
-`adjustReputation(state, COUNTERPARTY.contractor, +2, 'contractor job honoured')` runs after a successful hire. `reputationAdjustedContractorCapacityPct` (contractor-capacity.ts:535) applies `0.8 + score/250` to the remaining pool, capped at the physically free crew-days. `get_reputation` exposes the score. Standing can raise or lower the usable share but cannot exceed the physical pool.
+## Truck-slot bounds - source-verified
 
-### Work-order settlement and the sentinel-id dead end
+Truck slots follow the serviceable truck fleet only (`capacity.ts:395-398`), and
+`truckDoubleBookingRefusal` (`:268`) refuses binding one truck to a second live
+haul order with `TRUCK_DOUBLE_BOOKING_CODE`. Contractor trucking is
+recorded-only and does not add a truck slot, so the owned-fleet bound still
+applies to hauling.
 
-`hire_contractor` appends a synthetic **completed** work order with `machineId: 'CONTRACTOR'` and `operatorId: 'CONTRACTOR'` (hire-contractor.ts:1110-1157; same sentinel in `coop-system.ts#contractorBookingWorkOrder`).
+## Reputation - source-verified + runtime-probed
 
-`assertWorkOrders` (engine/state/invariants.ts:823-880) walks every work order and throws when:
+`adjustReputation` (`reputation.ts:196`) moves the per-counterparty score
+(bounded 0..100), and `reputationPriceMultiplier` (`:103`) /
+`reputationTermsMultiplier` (`:109`) price trust. Contractor capacity uses
+`contractorAllocationFactor` = `0.8 + score/250` (`contractor-capacity.ts:522`)
+inside `reputationAdjustedContractorCapacityPct` (`:535`), and
+`contractorAvailableCrewDays` (`:464`) caps the result at the physically free
+crew-days - standing changes allocation, never headcount.
+`get_reputation {counterpartyId:'contractor'}` returned score 50 (neutral) at
+opening and 49 after one honoured hire (+2) and one cancellation (-3).
+`adjustNeighbourStanding` (`community.ts:550`) is the parallel neighbour store.
 
-- `order.machineId !== null` and no machine in `state.machinery.machines` has that id;
-- `order.operatorId !== null`, is not `'W-owner'`, and no employed worker has that id.
+## Work-order settlement - runtime-probed
 
-There is no exemption for the `'CONTRACTOR'` sentinel in the invariant (grep confirms it appears only in `hire-contractor.ts`, `coop-system.ts`, `scheduler/index.ts`, `labor-system.ts`, `workforce.ts`, `labor-payroll.ts`). The dispatcher runs `assertStateInvariants(nextState)` after every mutation (dispatcher.ts:1618-1625), so an immediate contractor field job that returns this order should be rejected as `VALIDATION_ERROR`/`INVARIANT_VIOLATION` and the whole result (including the ledger posting) discarded.
+- Immediate contractor till on F-001 returned `OK` with `machineId: null`,
+  `wearHours: 0`, `fuelCents: 0` and cost 103,600c (2,590c/acre x 40 acres).
+- `get_work_orders` then showed `WO-001-C`, operation `till`, status
+  `complete`, `machineId: null`, `operatorId: null`.
+- Harvest/spray ride the same completion handlers as owned work:
+  `applyCropWorkOrderCompletion` (`crop-completion.ts:1738`) and
+  `applySprayWorkOrder` (`crop-operations.ts:1339`); till/tiling use
+  `applyFieldOperationCompletion` (`crop-operations.ts:1596`).
 
-No regression test exercises this at the session level: `tests/contractor-quote.test.ts` calls the handler directly (`invoke`), and `tests/unit/engine/implementation-gaps-closure.test.ts:270` uses `hire_contractor` through a session but only accepts `OK | CONTRACTOR_UNAVAILABLE` for `baling`, so the `OK` branch is the only one that would expose it. This must be confirmed by running that test under Bun before it is called a confirmed defect; source reading says the invariant rejects the sentinel.
+The prior report's HIGH lead - synthetic orders with `machineId: 'CONTRACTOR'`
+rejected by `assertWorkOrders` - is **resolved**: the synthetic completion
+orders are local inputs and are not persisted, and the persisted completed order
+uses null ids, which the invariant accepts.
+
+## Dead end: contractor-only planting cannot run - source-verified (runtime not fully re-probed)
+
+`plant_field` creates an operation work order through
+`createOperationWorkOrder` (`registry-work-order-planting.ts:2157`), and a
+`contractorBookingId` is only written into `effectData.bookingId`
+(`:2110-2143`). The scheduler never reads `bookingId` (grep: only type
+declarations in `scheduler/work-orders.ts:202,246`), and the tool description
+states "Hiring crew does not remove the operator requirement"
+(`field-work.ts:296`). With no owned machine/operator, the order stays queued -
+contractor crew-days cannot dispatch it.
+
+Runtime path checked: a booked plant hire is real (4 crew days, 3,270c/acre,
+130,800c locked, week 0 at 88.46% remaining), and `plant_field` with that
+booking id was reachable but refused first by `BOOKING_WINDOW_CLOSED` and then
+by `COLD_SEEDBED_ZERO_YIELD`; a zero-machine farm would still need a runnable
+machine/operator pair afterwards. The dead end itself is therefore established
+from source, not from a completed runtime season.
 
 ## Verdict
 
-- capacity guard: **guarded** (physical pool, capped by standing)
-- scheduler substitution: **not implemented** (contractor work is handler-executed, not a scheduler resource)
-- work-order settlement: **likely unguarded due to sentinel ids** (source-verified inconsistency, runtime unconfirmed)
+- quote/book/cancel/reputation: **guarded**
+- contractor crew-days as scheduler capacity: **not implemented**
+- work-order settlement: **guarded** (null-id completed order passes invariants)
+- contractor-only planting: **dead end** (needs owned machine + operator)

@@ -1,6 +1,8 @@
 /** Acceptance tests for regime-aligned weather, annual settlement horizon and site readouts. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { PHASES_PER_DAY } from '../../src/farmbench/core/calendar.ts';
+import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import {
   convertFieldToEnergy,
   ENERGY_CONTRACTED_FLOOR_SHARE,
@@ -27,7 +29,7 @@ function withSolarSite(day = 100): FarmState {
   const base = buildStartingState(catalog);
   const rich: FarmState = {
     ...base,
-    clock: { ...base.clock, day },
+    clock: clockAtTick((day - 1) * PHASES_PER_DAY),
     finance: { ...base.finance, cashCents: 500_000_000 },
     runConfig: { ...base.runConfig, weatherSeed: 'energy-weather-seed' },
     fields: base.fields.map(({ cropStand: _cropStand, ...field }) => field),
@@ -108,19 +110,22 @@ describe('energy fixes: weather regime and annual horizon', () => {
     const early = withWetRegime(withSolarSite(100));
     const late = {
       ...early,
-      clock: { ...early.clock, day: ENERGY_SETTLEMENT_DAYS },
+      clock: clockAtTick((ENERGY_SETTLEMENT_DAYS - 1) * PHASES_PER_DAY),
     };
     const run = await createRun({ seed: 'energy-horizon' });
     const earlySession = createSession({ ...run, state: early });
     const lateSession = createSession({ ...run, state: late });
     const first = await toolCall(earlySession, 'settle_energy_contracts', {});
     const second = await toolCall(lateSession, 'settle_energy_contracts', {});
-    expect(first.code).toBe('OK');
+    // Settlement is day-gated to the annual horizon: an early call prices
+    // nothing rather than a partial season.
+    expect(first.code).toBe('NOT_DUE');
+    expect(first.data?.['settlementDueDay']).toBe(ENERGY_SETTLEMENT_DAYS);
     expect(second.code).toBe('OK');
-    expect(first.data?.['solarMjSeasonTotal']).toBe(
-      second.data?.['solarMjSeasonTotal'],
-    );
-    expect(first.data?.['revenueCents']).toBe(second.data?.['revenueCents']);
+    expect(first.data?.['solarMjSeasonTotal']).toBeUndefined();
+    expect(second.data?.['solarMjSeasonTotal']).toBeGreaterThan(0);
+    expect(first.data?.['revenueCents']).toBeUndefined();
+    expect(second.data?.['revenueCents']).toBeGreaterThan(0);
   });
 
   test('F-09 site status publishes condition, shares and the settlement due day', async () => {

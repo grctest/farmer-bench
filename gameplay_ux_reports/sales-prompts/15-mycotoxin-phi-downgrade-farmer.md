@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - PHI, wet holding, mycotoxin risk, sample-grade suspicion and a sale gate are all published and the residue lab is a real tool, but there is no PHI countdown on the field, harvest or calendar, no wet-bin risk card with a time component and two costed actions, no traceability document checklist, and no rejection or appeal letter; the compliance story stops at a red flag.
+**Partially supported** - PHI, wet holding, mycotoxin risk, sample-grade suspicion and an ordered sale gate are published, the residue lab and inspection quote are real tools, and engine storage alerts now carry a next-step action, but there is no PHI clock on the field, harvest dialog or calendar, no wet-bin card with a time-to-risk sentence and two costed actions, no traceability document checklist, and no rejection or appeal letter; a failed residue test even returns an OK outcome the receipt never calls a failure.
 
 ## What the prompt asks for
 
@@ -15,7 +15,7 @@
 - Traceability as a checklist that matters at the buyer gate, with missing documents named.
 - A recovery route: retest, clean, appeal, insurance claim or a different buyer.
 - Guided Farm: a Compliance card in the Field drawer and harvest banner, a PHI countdown chip, a wet-bin risk card and rejection notices in the Inbox.
-- Manual: the spray log, the harvest form's PHI warning, the residue test request, the traceability checklist and Records → Compliance.
+- Manual: the spray log, the harvest form's PHI warning, the residue test request, the traceability checklist and Records -> Compliance.
 - AI cockpit: a decision card showing the model check PHI, delay harvest or divert, and the buyer outcome in replay.
 - A wait dialog with a field picker, the earliest harvest date, and a day stepper bounded to the remaining interval and defaulted to all of it.
 - A residue test request with the lab, cost and lead time on each option; an appeal with evidence from a document picker.
@@ -29,34 +29,35 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| PHI clock on field, harvest or calendar | partial | partial | no | PHI days appear only in the spray label check (`crop-desk.tsx:1197-1199`; `pest-plan.ts:485-564`; `protocol.ts:2801-2823` at `phiDays` 2811); the field desk has no PHI and the harvest form is generic. |
-| PHI warning before spraying | partial | partial | no | Label table and stage window (`pest-desk.tsx:1976`; `pest-desk.tsx:1851`); no harvest-window collision warning. |
-| PHI warning before harvesting | no | no | no | The engine enforces it at harvest and stamps grade `sample` (`crop-completion-harvest.ts:866-887`, `crop-completion-harvest.ts:1462`), but no frontend dialog warns or offers Wait. |
-| Wet-bin risk card with mold meter and two actions | partial | partial | no | Mycotoxin index gauge (`lot-quality.ts:313-322`), wet holding hours (`lot-quality.ts:157-171`), heating flags (`storage-desk.tsx:296-305`); no time-to-risk sentence and no side-by-side sell/divert. |
-| Per-lot compliance checklist | partial | partial | no | Sale gate rows for PHI, traceability, moisture, sample grade, buyer test (`sale-estimate.ts:188-299`; `sale-gate-banner.tsx:35-98`); not a per-lot compliance panel. |
-| Residue test request with cost, wait, result | partial | partial | no | `run_residue_test` action (`action-catalog.ts:904-909`; `food-safety-residue-lab.ts:48-140`); a generic form, and no result card with measured value against limit. |
-| Traceability document checklist | no | no | no | Only a `traceable` boolean (`protocol.ts:1088`; `sale-estimate.ts:214-234`); no documents or where to file them. |
-| Rejection letter with next steps | no | no | no | No rejection-letter surface; refusals come back as action outcome codes in the generic receipt (`action-dialog.tsx:883-1005`). |
-| Recovery routes (retest, clean, appeal, insurance, alternate buyer) | partial | partial | no | Retest is possible by rerunning the tool; the crop-insurance claim path exists (`action-catalog.ts:1343-1361`) but is not wired to a buyer rejection, and there is no appeal or feed-diversion tool. |
+| PHI clock on field, harvest or calendar | partial | partial | no | PHI appears only as a label interval in spray checks (`crop-desk.tsx:1195-1207`, `pest-desk.tsx:1996`) and the catalog view (`protocol.ts:3310-3336` at `phiDays` 3319); the sprayer pre-flight shows a pending harvest day and hours since application (`sprayer-hygiene-card.tsx:164-215`) but no interval remaining; the field desk and harvest form have no PHI read. |
+| PHI warning before spraying | partial | partial | no | Label table and stage window (`pest-desk.tsx:1975-2010`); no harvest-window collision warning. |
+| PHI warning before harvesting | no | no | no | The engine checks the interval at harvest and stamps grade `sample` (`crop-completion-harvest.ts:861-887`, `crop-completion-harvest.ts:1446-1448`), but no frontend dialog warns or offers Wait. |
+| Wet-bin risk card with mold meter and two actions | partial | partial | no | Mycotoxin index gauge (`lot-quality.ts:316-325`), wet holding hours/limit (`lot-quality.ts:159-173`), heating flags (`storage-desk.tsx:297-306`); no time-to-risk sentence and no side-by-side sell/divert. |
+| Per-lot compliance checklist | partial | partial | no | Sale-gate rows for PHI, traceability, moisture, sample grade, buyer test (`sale-estimate.ts:189-300`; `sale-gate-banner.tsx:48-140`); storage alerts render with a next-step action (`storage-desk.tsx:777-810`); no per-lot compliance panel. |
+| Residue test request with cost, wait, result | partial | partial | no | `run_residue_test` action (`action-catalog.ts:907-912`; `food-safety-residue-lab.ts:236-390`); a generic form, and the result carries pass/fail, reason, risk % and fine - never a measured value against a limit (`food-safety.ts:252-312`). |
+| Traceability document checklist | no | no | no | Only a `traceable` boolean (`protocol.ts:1192`; `sale-estimate.ts:215-235`); no documents or where to file them. |
+| Rejection letter with next steps | no | no | no | No rejection-letter surface; refusals come back as outcome codes in the shared receipt (`action-dialog.tsx:985-1108`). |
+| Recovery routes (retest, clean, appeal, insurance, alternate buyer) | partial | partial | no | Retest is rerunning the tool; insurance claims exist for non-crop and prevented planting (`action-catalog.ts:1344-1360`), a contract-default appeal exists (`action-catalog.ts:1172-1178`), but no buyer-rejection appeal and no feed diversion. |
 | PHI chip on the field map | no | no | no | No PHI marker in the field desk or map. |
-| Downgrade attributed on the ticket | partial | partial | no | `settlementPreview` labels damage/discount lines (`settlement-preview.ts:62-92`, `settlement-preview.ts:349-398`); the PHI cause is not carried to the ticket. |
-| Receipts for test, rejection, appeal | partial | partial | no | The generic receipt keeps cents lines (`action-dialog.tsx:904-912`); no value-versus-limit receipt and no appeal surface. |
-| Moldy-bin cost comparison | partial | partial | no | Storage guidance gives risks and a text action hint (`lot-quality.ts:785-831`); no costed dry/divert/discard comparison. |
+| Downgrade attributed on the ticket | partial | partial | no | The engine ticket has named grade and mycotoxin lines (`elevator.ts:936-960`) and the preview keeps settlement keys (`settlement-preview.ts:63-118`); the PHI cause is not carried to the ticket. |
+| Receipts for test, rejection, appeal | partial | partial | no | The shared receipt itemizes details (`action-dialog.tsx:985-1008`); a failed residue test returns code `OK`, and its nested `result.passed` is dropped by the flat-key reader (`food-safety-residue-lab.ts:360-390`; `settlement-preview.ts:143-164`; `outcome-banner.tsx:121-135`). |
+| Moldy-bin cost comparison | partial | partial | no | Storage guidance lists risks and a text action hint (`lot-quality.ts:796-842`); no costed dry/divert/discard comparison. |
 | Empty state | no | no | no | No compliance empty state; the gate only appears inside a sale dialog. |
 
 ## Gaps
 
-- The PHI is a catalog number, not a clock: the field card, harvest form and calendar never show `opens in 3 days` or the earliest harvest date (`protocol.ts:2811`; `field-desk.tsx` has no PHI read).
-- The harvest dialog has no PHI consequence and no Wait option, although the engine already knows how to test `harvestAllowed` and compute `phiUntilDay` (`application-constraints.ts:305-321`, `application-constraints.ts:632-636`).
-- The sale gate says `the pre-harvest interval is still running` but gives no days remaining, no product and no next step (`sale-estimate.ts:201-213`).
-- Wet holding is a number, not a risk story: no time-to-mold sentence, no temperature, no two costed actions (`lot-quality.ts:157-171`; `storage-desk.tsx:296-305`).
-- Mycotoxin is an index on a 0-100 display scale with no words and no link to sample grade (`lot-quality.ts:149-156`, `lot-quality.ts:313-322`).
-- Traceability is one boolean; the sale gate cannot name a missing document, and there is no checklist or filing path (`sale-estimate.ts:214-234`).
-- The residue lab is one action among hundreds in the tool index, with no risk preview before it and no structured result after it (`action-catalog.ts:904-909`).
-- No rejection-letter surface and no recovery routes for a rejected load: crop-insurance claims exist for crop loss (`action-catalog.ts:1343-1361`) but an appeal or feed-diversion tool does not.
+- The PHI is a catalog interval, not a clock: the field card, harvest form and calendar never show `opens in 3 days` or the earliest harvest date (`protocol.ts:3319`; no PHI read in `field-desk.tsx`); the sprayer pre-flight shows the pending harvest day and hours since application but never the interval remaining (`sprayer-hygiene-card.tsx:164-215`).
+- The harvest dialog has no PHI consequence and no Wait option, although the engine already tests `harvestAllowed` and computes `phiUntilDay` (`application-constraints.ts:302-318`, `application-constraints.ts:630-636`).
+- The sale gate says `the pre-harvest interval is still running` but gives no days remaining, no product and no next step (`sale-estimate.ts:202-209`); the `Clock` beside it renders `Not published` because no remaining days are supplied (`sale-gate-banner.tsx:17-21`, `sale-gate-banner.tsx:73-96`).
+- Wet holding is a number, not a risk story: no time-to-mold sentence, no temperature, no two costed actions (`lot-quality.ts:159-173`; `storage-desk.tsx:297-306`).
+- Mycotoxin is an index on a 0-100 display scale with no words and no visible link to sample grade, even though the engine grades `sample` at the threshold (`lot-quality.ts:316-325`; `drying.ts:1238`, `drying.ts:1472`; `observe-views.ts:1342-1343`).
+- The lot-row mycotoxin index and the settlement mycotoxin dock use different temperature inputs: the observation passes a provisional temperature (`observe-views.ts:1297-1307`) while settlement reads the lot's bin temperature (`logistics.ts:1712-1730`), so the shown risk can differ from the dock applied.
+- Traceability is one boolean; the sale gate cannot name a missing document, and there is no checklist or filing path (`sale-estimate.ts:215-235`).
+- The residue lab is one action among hundreds in the tool index, with no risk preview before it and no clear failure state after it: the tool returns `OK`, and the receipt shows a fine line but never `failed` (`food-safety-residue-lab.ts:360-390`; `action-dialog.tsx:985-1008`).
+- There is no rejection-letter surface and no recovery routes for a rejected load: the contract-default appeal and the crop-insurance claims are not wired to a buyer rejection, and there is no feed-diversion action (`action-catalog.ts:1172-1178`, `action-catalog.ts:1344-1360`).
 - No compliance empty state or per-lot compliance card; the information is scattered across the sale dialog, the storage passport and the sprayer card (`sprayer-hygiene-card.tsx:161-225`).
-- PHI is only visible where a spray is being planned, not where the harvest decision happens (`crop-desk.tsx:1197-1199`).
-- The AI trace shows the tool name and error code, never the PHI check or the buyer outcome (`decision-trace-panel.tsx:134-147`, `decision-trace-panel.tsx:277-285`).
+- The PHI is only visible where a spray is being planned, not where the harvest decision happens (`crop-desk.tsx:1195-1207`).
+- The AI trace shows the tool name and error code, never the PHI check or the buyer outcome (`decision-trace-panel.tsx:142-170`, `decision-trace.ts:175-246`).
 
 ## Proposed UX
 
@@ -68,16 +69,16 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Residue test** in the same drawer: lab picker with cost and lead time, a risk line before the test, then a receipt with measured value, limit, pass/fail, lab and date. A failure names the likely cause and offers retest, alternate buyer or feed diversion where the engine allows it.
 - **Rejection letter** as one Inbox template: buyer, lot, reason, the four next steps, and the date; each step opens the relevant action.
 - **PHI chip on the map** is a small tag, not a new layer.
-- **Primary flow:** field card → PHI chip → harvest block → wait or harvest → lot compliance → wet-bin card → test → receipt → rejection letter (if any) → recovery.
+- **Primary flow:** field card -> PHI chip -> harvest block -> wait or harvest -> lot compliance -> wet-bin card -> test -> receipt -> rejection letter (if any) -> recovery.
 
 ## Data and server needs
 
-- Project per-field PHI remaining and earliest harvest day (`phiUntilDay`, `application-constraints.ts:305-321`) into the field and harvest views, not just the label catalog.
+- Project per-field PHI remaining and earliest harvest day (`phiUntilDay`, `application-constraints.ts:302-318`) into the field and harvest views, not just the label catalog.
 - Project the applied spray (product, day, interval) behind a lot's PHI flag, so the chip and gate can name it.
-- Publish traceability documents and their status from the engine's `traceabilityComplete` source instead of one boolean (`observe-views.ts:1347`).
-- Project residue test results (measured value, limit, pass/fail, lab, day) on the lot and into the receipt.
+- Publish traceability documents and their status from the engine's `traceabilityComplete` source instead of one boolean (`observe-views.ts:1360`).
+- Project residue test results (measured value, limit, pass/fail, lab, day) on the lot and into the receipt; the current result has no measured value or limit (`food-safety.ts:252-312`).
 - Publish the buyer's acceptance rule and the penalty on failure, so the sale dialog can show them before the rejection.
-- Project mold risk with its time basis (mycotoxin index already computed at `observe-views.ts:1286-1297`), plus the spoilage/price consequence.
+- Project mold risk with its time basis (mycotoxin index already computed at `observe-views.ts:1297-1307`), plus the spoilage/price consequence, and use the same temperature input as settlement.
 - Recovery tools (appeal, feed diversion, insurance claim) or explicit unavailable reasons.
 
 ## Accessibility
@@ -87,7 +88,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Document checklists are keyboard navigable with status as text, and each item's fix is reachable from the item.
 - Rejection letters are prose with headings and an ordered next-action list, not a table of codes.
 - Reduced motion disables the meter pulse; the numbers stay.
-- Keyboard path: field → PHI → Wait/Test → Review → receipt; the checklist is reachable item by item and Escape returns focus to the compliance card.
+- Keyboard path: field -> PHI -> Wait/Test -> Review -> receipt; the checklist is reachable item by item and Escape returns focus to the compliance card.
 - At 360 px the checklist and letter wrap with no horizontal overflow, checkboxes and next-step buttons are 44 px, and axe is clean with the sale dialog open.
 
 ## Player mental model and learnability
@@ -103,8 +104,9 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Harvesting inside the PHI window** - prevention: the harvest dialog states the remaining interval and the consequence; recovery: Wait keeps the field standing with the risk note.
 - **Selling without traceability complete** - prevention: the checklist names each missing document and where to file it; recovery: the buyer gate lists what is missing before the sale.
 - **Treating a failed test as the end** - prevention: the rejection letter lists retest, clean, appeal, alternate buyer and insurance; recovery: each route starts from the letter.
-- **A disabled Sell with an invisible reason** - prevention: the buyer gate lists each missing item by name (`sale-gate-banner.tsx:57-90`); recovery: every item links to its fix and the test request sits in the same gate.
+- **A disabled Sell with an invisible reason** - prevention: the buyer gate lists each missing item by name (`sale-gate-banner.tsx:66-140`); recovery: every item links to its fix and the test request sits in the same gate.
 - **A missing date read as no restriction** - prevention: an unpublished interval or test date reads `not published`, never `clear`; recovery: the PHI clock says what is known and offers the consultant service.
+- **A failed residue test read as a pass** - prevention: the receipt derives pass/fail from the result, not from the tool code; recovery: the receipt offers retest and the fine is attributed to the test.
 
 ## Emotional experience and pacing
 
@@ -132,7 +134,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The PHI clock is visible before spraying and before harvesting, as text and a date.
 - [ ] A wet-held lot shows a mold-risk estimate and two concrete, costed next actions.
-- [ ] A residue failure or grade downgrade changes the buyer's response and the settlement visibly.
+- [ ] A residue failure or grade downgrade changes the buyer's response and the settlement visibly, and the receipt says it failed.
 - [ ] Traceability gaps are named individually with a fix for each.
 - [ ] No raw tool name, JSON or lot id appears on the PHI clock, checklist or rejection letter; the product is named as the label reads.
 - [ ] The wait control is bounded by the remaining interval and shows the earliest harvest date before commitment.
@@ -142,7 +144,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Core dependencies (out of scope)
 
-- The mold and mycotoxin risk model, and whether it changes grade or payment (`drying.ts:1238-1274`; `observe-views.ts:1286-1297`).
-- PHI enforcement at harvest and the residue-test outcome model (`crop-completion-harvest.ts:866-887`; `food-safety-residue-lab.ts:48-140`).
-- Whether traceability completeness gates buyer acceptance or is advisory (`observe-views.ts:1347`).
-- Grade discount tables and buyer acceptance rules (`grade-discounts.ts:21-73`).
+- The mold and mycotoxin risk model, and whether it changes grade or payment (`drying.ts:1238-1274`; `observe-views.ts:1297-1307`).
+- PHI enforcement at harvest and the residue-test outcome model (`crop-completion-harvest.ts:861-887`; `food-safety.ts:252-312`).
+- Whether traceability completeness gates buyer acceptance or is advisory (`observe-views.ts:1360`).
+- Grade discount tables and buyer acceptance rules (`grade-discounts.ts:15-67`).

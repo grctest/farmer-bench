@@ -54,6 +54,35 @@ describe('catalog bundle loader', () => {
     expect(hashCatalogBundle(reordered)).toBe(loaded.hash);
   });
 
+  test('hashes a partial legacy bundle without optional tables', () => {
+    const partial: CatalogBundle = {
+      calendar: loaded.calendar,
+      crops: loaded.crops,
+      products: loaded.products,
+      equipment: loaded.equipment,
+      parcels: loaded.parcels,
+      animals: loaded.animals,
+      markets: loaded.markets,
+      certifications: loaded.certifications,
+      community: loaded.community,
+      labour: loaded.labour,
+      apiary: loaded.apiary,
+      finance: loaded.finance,
+      lender: loaded.lender,
+      grainHandling: loaded.grainHandling,
+      events: loaded.events,
+      documents: loaded.documents,
+      realism: loaded.realism,
+      sensors: loaded.sensors,
+      varieties: loaded.varieties,
+      water: loaded.water,
+      landAuctions: loaded.landAuctions,
+    };
+    const hash = hashCatalogBundle(partial);
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(hash).not.toBe(loaded.hash);
+  });
+
   test('rejects unknown, duplicate and missing canonical crop IDs', () => {
     const unknown = structuredClone(loaded);
     firstCrop(unknown).id = 'wheat' as never;

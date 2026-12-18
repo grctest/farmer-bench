@@ -19,9 +19,12 @@ import {
   factoryOptionsAdjustments,
   fuelBulkDiscountRate,
   fuelDeliveryCostCents,
+  isPeakRepairSeason,
   machineDelivered,
   machineFuelBurnL,
+  machineRepairQuote,
   machineWeightFuelUpliftPct,
+  readyTickAfterDays,
   repairDowntimeDays,
   rollBreakdown,
 } from '../../../src/farmbench/engine/machinery.ts';
@@ -264,6 +267,10 @@ describe('option flags gate work orders: refuse, never silently degrade', () => 
 describe('lead times: queue position, activation gate, Night-tick arrival', () => {
   test('a class-7 combine is queued, gated, and arrives on the Night tick', async () => {
     const session = await newSession('chunk-d-eng-lead-1');
+    const divested = await invokeTool(session, 'sell_machine', {
+      machineId: 'combine_class7',
+    });
+    expect(divested.code).toBe('OK');
     const bought = await invokeTool(session, 'buy_machine', {
       equipmentId: 'combine_class7',
     });
@@ -335,7 +342,7 @@ describe('lead times: queue position, activation gate, Night-tick arrival', () =
   test('used kit is yard-immediate at a worn condition', async () => {
     const session = await newSession('chunk-d-eng-lead-2');
     const bought = await invokeTool(session, 'buy_machine', {
-      equipmentId: 'planter_8row',
+      equipmentId: 'subsoiler',
       used: true,
     });
     expect(bought.code).toBe('OK');
@@ -395,6 +402,7 @@ describe('repair as time: downtime blocks dependent work, yard-vs-dealer split',
             acres: field.acres,
             plan,
             createdTick: session.run.state.clock.ticks,
+            effectData: { kind: 'harvest_crop', cropId: 'soybean' },
           }),
         ],
       },
@@ -418,6 +426,12 @@ describe('repair as time: downtime blocks dependent work, yard-vs-dealer split',
       returned.notices.some((notice) => notice.code === 'REPAIR_COMPLETED'),
     ).toBe(true);
     session.run = { ...session.run, state: returned };
+    const configured = await invokeTool(session, 'configure_machine', {
+      machineId: 'combine_class7',
+      headerId: 'grain_header_20ft',
+      cropId: 'soybean',
+    });
+    expect(configured.code).toBe('OK');
     const bound = await invokeTool(session, 'activate_work_order', {
       id: 'WO-HARVEST-DOWN',
       machineId: 'combine_class7',
@@ -592,6 +606,27 @@ describe('harvest-day breakdown delays harvest, not just cash', () => {
     const machine = result.machinery.machines[0];
     expect(machine?.outOfService).toBe(true);
     expect(machine?.readyTick).toBeGreaterThan(state.clock.ticks + 1);
+    const quote = machineRepairQuote({
+      machine: {
+        machineId: forcedId,
+        condition: 50,
+        engineHours: 100,
+        lastServiceEngineHours: 100,
+        resaleValueCents: 1_000_000,
+      },
+      conditionGain: 20,
+      express: false,
+      partsInStock: state.inventory.some(
+        (lot) => lot.productId === 'spare-parts' && lot.quantity >= 1,
+      ),
+      peakSeason: isPeakRepairSeason(280),
+      vendor: 'dealer',
+    });
+    expect(machine?.repairTimeDays).toBe(quote.days);
+    expect(machine?.repairVendor).toBe(quote.vendor);
+    expect(machine?.readyTick).toBe(
+      readyTickAfterDays(state.clock.ticks + 1, quote.days),
+    );
     // The delay is time, not a cash debit: no posting rides the breakdown.
     expect(result.finance.cashCents).toBe(cashBefore);
   });
@@ -796,7 +831,7 @@ describe('run-dry idles diesel work until delivery', () => {
       },
     };
     const bought = await invokeTool(session, 'buy_machine', {
-      equipmentId: 'row_crop_tractor_150',
+      equipmentId: 'row_crop_tractor_300',
       used: true,
     });
     expect(bought.code).toBe('OK');
@@ -827,6 +862,22 @@ describe('run-dry idles diesel work until delivery', () => {
       operatorId: 'W-owner',
     });
     expect(activated.code).toBe('OK');
+    // The purchased unit arrives with a full tank; the scenario under test is
+    // a dry tank, so drain it before the first litre is added.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          machines: session.run.state.machinery.machines.map((machine) =>
+            machine.machineId === machineId
+              ? { ...machine, fuelTankL: 0 }
+              : machine,
+          ),
+        },
+      },
+    };
     const fuelled = await invokeTool(session, 'refuel', {
       machineId,
       litres: 1,
@@ -878,6 +929,24 @@ describe('run-dry idles diesel work until delivery', () => {
         extendedSystems: {
           ...session.run.state.extendedSystems,
           workWindow: { today: { ...today, smokeIndex: 0 } },
+        },
+      },
+    };
+    // The day advance rolls into the winter lay-up window; clear the stamps so
+    // this fuel test resumes the order instead of tripping the lay-up gate.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        machinery: {
+          ...session.run.state.machinery,
+          machines: session.run.state.machinery.machines.map(
+            ({
+              laidUp: _laidUp,
+              layUpYearIndex: _layUpYearIndex,
+              ...machine
+            }) => machine,
+          ),
         },
       },
     };
@@ -944,7 +1013,7 @@ describe('auction economics: below-book hammer plus reserve failures', () => {
   test('a reserve failure holds the machine; relist plus sale settles net', async () => {
     const session = await newSession('chunk-d-eng-auction-1');
     const bought = await invokeTool(session, 'buy_machine', {
-      equipmentId: 'planter_8row',
+      equipmentId: 'subsoiler',
       used: true,
     });
     expect(bought.code).toBe('OK');
@@ -964,8 +1033,8 @@ describe('auction economics: below-book hammer plus reserve failures', () => {
       sold: false,
       reason: 'reserve_not_met',
     });
-    // The failed reserve holds the machine; the flat relist fee is posted
-    // now, and relisting itself costs nothing extra.
+    // The failed reserve holds the machine and owns the flat fee: settlement
+    // posts it once, and relisting itself costs nothing extra.
     expect(machineById(session, machineId)).toBeDefined();
     expect(session.run.state.finance.cashCents).toBe(
       cashBefore - AUCTION_RELIST_COST_CENTS,
@@ -975,12 +1044,15 @@ describe('auction economics: below-book hammer plus reserve failures', () => {
       listingId,
     });
     expect(again.code).toBe('NEEDS_RELIST');
-    // Relist for a fee, then the sale settles net of commission + transport.
+    // Relisting is free, then the sale settles net of commission + transport.
     const relisted = await invokeTool(session, 'relist_machine_auction', {
       listingId,
       reservePriceCents: 1,
     });
     expect(relisted.code).toBe('OK');
+    expect((relisted.data as { relistFeeCents: number }).relistFeeCents).toBe(
+      0,
+    );
     expect(session.run.state.finance.cashCents).toBe(
       cashBefore - AUCTION_RELIST_COST_CENTS,
     );

@@ -1,29 +1,42 @@
-# Crew-development farmer - FarmBench agentic readiness audit
+# Agent-readiness audit — The crew-development farmer
 
-Prompt: `prompts/scenario-prompts/55-crew-development-farmer.md` (v6 contract).
-Opening scenario: default starting farm, ruleset `realism_v1`, fixed seed (e.g. `--seed 1`), 365-day / 1,460-tick horizon. No runtime run was executed; runtime behavior is **not re-probed** (probe not authorized).
+**Overall verdict: Partially functional.** Technical support for the worker-record loop (hire → specialty → certify → spend limit → roster → score → settle) is present in current source, but several advertised worker-record controls are not reachable through the provider-facing schema, one safety credential is a dead gate, and the newly added over-authority rejection code is not registered and therefore becomes a dispatcher `HARNESS_ERROR`. Economic viability is **Not verifiable** from source alone; no runtime season was re-probed.
 
-## Overall verdict
+## Evidence basis (recorded before findings)
 
-**Partially functional.**
+| Item | Value | Source |
+|---|---|---|
+| Fixed seed | `1` (operator-specified probe seed; not executed) | prompt §2; `src/farmbench/runner/scripted.ts#scriptedRun` default seed `'1'` |
+| Ruleset | `realism_v1` (default) | `src/farmbench/engine/run-config.ts:233`; `src/farmbench/runner/run-provenance.ts:69` |
+| Opening scenario/state | `farm-year-1y` baseline opening (365-day) built by `src/farmbench/engine/scenario.ts#buildStartingState`; opening seed `farmbench` | `src/farmbench/runner/scenario-library.ts:78-84`; `src/farmbench/engine/scenario.ts:313` |
+| Active domains | derived at runtime from state by `src/farmbench/engine/active-domains.ts#activeDomains` (`farm`, `machinery`, `storage`, plus `livestock`/`apiary` if present); `manage_workforce` itself has no domain prerequisite | source-verified |
+| Horizon | 365 crop-year days / 4 phases / 1,460 ticks | `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#PHASES_PER_DAY`, `#TICKS_PER_CROP_YEAR`; `lat.md/simulation.md` |
+| Runtime probe | **Not re-probed.** No dispatcher, model provider, test suite, check chain or simulator run was executed. All findings are source-derived or read from committed artifacts. | operator constraint |
 
-- Technical support: specialties, certification, training, spend limits, duties, rosters and performance reviews are registered and Night-wired; a matching specialty satisfies dangerous operations without a named safety certificate except for spray.
-- Economic viability: **not established**. Wages and training are real costs; no fixed-seed crew-development lane measures output gains.
+Claim labels used below: **source-verified** (derived from current source), **committed-artifact** (committed JSON is dated evidence, not proof of today's runtime), **historical** (prior audit lead only), **runtime-probed** (none in this audit).
 
 ## Stage documents
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 Specialties | [stage-2-specialties.md](stage-2-specialties.md) | Fully functional |
-| 3 Certification and training | [stage-3-certification-training.md](stage-3-certification-training.md) | Fully functional |
-| 4 Spend authority | [stage-4-spend-authority.md](stage-4-spend-authority.md) | Fully functional |
-| 5 Rosters | [stage-5-rosters.md](stage-5-rosters.md) | Fully functional |
-| 6 Scores | [stage-6-scores.md](stage-6-scores.md) | Partially functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+1. [01-orientation.md](01-orientation.md) — `get_hire_market`, `get_worker_performance`, `manage_workforce action=gaps`, observation `readiness`.
+2. [02-specialties.md](02-specialties.md) — `manage_workforce action=specialty`, skill floors, recovery via `train_worker`, qualification and harvest effect.
+3. [03-certification-training.md](03-certification-training.md) — `train_worker` vs `manage_workforce action=certify`, named safety certificates, certification gates, ledger.
+4. [04-spend-authority.md](04-spend-authority.md) — `manage_workforce action=spend_limit`, `delegate_work_order`, `APPROVAL_REQUIRED`, units and recovery.
+5. [05-rosters.md](05-rosters.md) — `manage_workforce` roster/`spray_duty`/`run_round`/`gaps`, `advanceStandingDuties`, attendance, owner-only, overdue, duplicate retry.
+6. [06-scores.md](06-scores.md) — quality/reliability/review-discipline separation, Night folds, conduct, withholding.
+7. [07-profit.md](07-profit.md) — hiring/training/cert/wages/incidents/work-quality vs output and terminal NAV.
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Reproducibility: [verification.md](verification.md).
+## Findings summary
 
-## Evidence labels
+See [findings-and-fixes.md](findings-and-fixes.md). Counts: **2 High, 7 Medium, 4 Low** (0 Critical). Top findings:
 
-**source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. This folder contains no runtime-probed claims.
+- **CD-01 (High)** — `AUTHORITY_EXCEEDED`, the new `setSpendLimit` guard path, is an unregistered tool code and is converted by the dispatcher into a `HARNESS_ERROR` recorded in `session.harnessErrors`.
+- **CD-02 (High)** — a matching production specialty satisfies `operatorQualifiedForOperation` for every operation except spray without any named safety certificate; `evaluateWorkSafety`'s `equipment_operation → equipment_training` gate has no live caller. (Prior `CW-02` / `F-CW-01`, still open.)
+- **CD-03 (Medium)** — `verify_task` cannot express `outcome`/`reviewerId` and `set_autonomy_policy` cannot express `autoVerify` through the provider-facing schema, so the agent can only approve work and cannot grant foreman self-review.
+
+## Resolved since prior audit
+
+The prompt's "Current implementation notes (post-remediation)" name `CW-01`, `CW-03` as resolved and `CW-02` as still open. Current source confirms the first two are resolved and the third remains open; see the dedicated "Resolved since prior audit" subsection in [findings-and-fixes.md](findings-and-fixes.md). The named matching report `prompt_results/agent-readiness-v6/crew-development-farmer/findings-and-fixes.md` did not exist at audit start (the target folder was created by this run), so no prior report text was consulted; only the prompt's inline notes and a sibling audit were treated as historical leads.
+
+## Verification
+
+See [verification.md](verification.md) for what was checked, how, and what remains unverifiable without a runtime probe.

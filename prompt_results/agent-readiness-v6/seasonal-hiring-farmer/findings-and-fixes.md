@@ -1,53 +1,125 @@
-# Findings and fixes
+# Findings and fixes — seasonal-hiring farmer
 
-## SH-1 (High) — Caller-authored reliability/no-show without a market candidate (prior H-02)
+All findings are **source-verified** against the current tree unless labelled otherwise. No tests, dispatcher probe, check chain, or model provider was run; the proposed regression scenarios are **designs, not results**. Claim labels: **source-verified**, **committed-artifact** (dated committed JSON/provider schema, not proof of today's runtime), **historical** (prior-report lead only), **runtime-probed** (none).
 
-- **Where:** `src/farmbench/tools/registry/labor.ts#laborToolEntries` (hire handler: reliability at 530-570, no-show at 550-568); `src/farmbench/engine/labour-management.ts#hireMarketCandidate` (711).
-- **Why:** the market caps reliability and floors no-show only when `marketCandidate !== undefined`. Without an index, the caller's 0.6-0.98 reliability and 0-0.4 no-show are accepted independently.
-- **Effect:** an agent can hire a perfect hand with no market draw, defeating peak-market scarcity and the reliability upcharge.
-- **Fix:** when no index is supplied, derive the candidate from a seeded default slot (or clamp the caller values to that week's pool distribution).
-- **Positive regression:** hiring without an index yields the seeded candidate's reliability/no-show, with caller values echoed as ignored.
-- **Negative regression:** naming an index still binds that candidate's values.
+Severity: **Critical** (core-loop blocker, state corruption, harness crash, money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
 
-## SH-2 (High) — Night emergency caller settles nothing beyond the bond
+Summary: **0 Critical, 4 High, 4 Medium, 3 Low**.
 
-- **Where:** `src/farmbench/engine/labor-system.ts#resolvePersistedNightEmergencies` (464-522); compare `src/farmbench/tools/registry/labor.ts#laborToolEntries` (1650-1770).
-- **Why:** the Night path calls `resolveNightEmergency` and writes `bondCents`/notice, but never posts the covered overtime to `labor`/cash and never applies uncovered stock, product or repair losses.
-- **Effect:** covered emergencies reduce the bond without an expense; uncovered ones cost nothing. The advertised Night consequence is cosmetic while the public tool is real.
-- **Fix:** reuse the public resolver's settlement (same helper) inside the Night path, posting once per notice id and applying losses through the existing stock/write-off helpers.
-- **Positive regression:** a covered burst pipe posts overtime and lowers cash; an uncovered cooler failure dumps product.
-- **Negative regression:** a second Night with the same notice id posts nothing.
+Per prompt H-02, the no-index reliability/no-show defect is reported at its current symbol owner and is **not** accompanied by a re-report of the resolved H-01/H-03 (see "Resolved since prior audit" at the end).
 
-## SH-3 (High) — Caller `seasonPhase` selects surge pricing and pool depth
+---
 
-- **Where:** `src/farmbench/tools/registry/labor.ts#laborToolEntries` (360-380); `src/farmbench/engine/labour-management.ts#hireSurgeMultiplier` (608), `#hireMarketPoolSize` (613), `#hiringCostCents` (671).
-- **Why:** `seasonPhase = requestedSeasonPhase || clockDerivedSeasonPhase`, and the requested value drives the pool, surge and wage ask. It is later listed in `ignoredHireArgs` when it differs from the clock phase, so the result says it was ignored after using it.
-- **Effect:** in a harvest crunch an agent can pass an off-peak phase for the 1× price and the off-peak pool.
-- **Fix:** use the clock-derived phase for economics and treat the caller value as display-only, or remove the argument.
-- **Positive regression:** a harvest-week hire costs the surge price even if the caller passes `winter`.
-- **Negative regression:** off-peak weeks still cost the base price.
+## High
 
-## SH-4 (Medium) — Public resolver trusts caller wage/hours
+### SH-01 — No-index hire still accepts caller reliability and no-show inside the published bands (prompt H-02, still open)
 
-- **Where:** `src/farmbench/tools/registry/labor.ts#laborToolEntries` (1608-1631).
-- **Why:** `wageCentsPerHour` and `hoursNeeded` are caller arguments priced into the overtime cost; the Night path uses defaults.
-- **Effect:** an agent can cheaply clear an emergency or overspend the bond, and the number is not state-derived.
-- **Fix:** derive hours from the emergency kind and wage from the on-call worker's wage.
-- **Positive regression:** the cost matches the roster's wage.
-- **Negative regression:** an unknown kind still refuses.
+- **Evidence (source-verified):** `src/farmbench/tools/registry/labor.ts:518-569` reads `reliabilityScore`/`reliability_score` and `noShowProb`/`no_show_prob`. With a named candidate, reliability is capped (`Math.min(requestedReliability, marketCandidate.reliabilityScore)`, `:543-546`) and no-show floored (`Math.max(requestedNoShow, 1 - marketCandidate.reliabilityScore)`, `:547-569`). With **no index** (`marketCandidate === undefined`), both are taken verbatim from the caller after only band checks (0.6–0.98; 0–0.4), and the default no-show is `1 - reliabilityScore` (`:552-554`). The values are written to the worker seam via `upsertWorkerSeam` (`:647-658`), so `reliabilityScore` directly selects the cheaper hiring band through `hiringCostCents(seasonPhase, reliabilityScore)` (`:588-591`; `engine/labour-management.ts:671-684`), while `src/farmbench/engine/task-assignments.ts#noShowProbFor:432-438` consumes the stored `noShowProb` directly for seeded attendance (`#rollTaskAttendance:525-562`). The committed provider schema `docs/reference/tools/labor.json` does not list `reliabilityScore`/`noShowProb` on `hire_worker` (committed-artifact), so this path is reachable by a caller that guesses undeclared keys — `validationSchemaFor('labor', true)` accepts them at dispatch — not by a strictly schema-following provider. The named-candidate cap/floor added in remediation does not cover the no-index path.
+- **Impact:** an agent can declare reliability `0.98` (cheapest peak band, best reliability readout) with `noShowProb: 0`, buying the quality and cost benefits of a dependable hand with zero attendance risk before any duty runs. Seeded reliability and attendance become decoupled caller inputs, which is the opposite of the market-timing contract this persona is meant to exercise. `rollWorkerReliabilityNight` (`task-assignments.ts:483-519`) only re-derives `noShowProb = 1 - score` after the first standing-duty attendance, so the advantage persists through the ramp.
+- **Fix (exact):** in `hire_worker` (`tools/registry/labor.ts:518-569`), after clamping reliability, compute `noShowProb = 1 - reliabilityScore` **unconditionally** for the no-index path and store that; if a caller supplied `noShowProb`/`no_show_prob`, add it to `ignoredHireArgs` (`:660-683`) instead of writing it. In `engine/task-assignments.ts#noShowProbFor`, prefer `1 - reliabilityScoreFor(state, workerId)` unless a migration seam explicitly marks an independent probability. Keep the named-candidate floor; register/echo `noShowProb` only as an echoed argument in `handlerArgSurfaceFor`.
+- **Positive regression:** hiring reliability `0.7` with `noShowProb: 0` (no index) stores `reliabilityScore = 0.7`, `noShowProb = 0.3`, and echoes the discarded `noShowProb: 0` in `ignoredArgs`; `hiringCostCents` charges the 0.7 band.
+- **Negative regression:** an indexed candidate's published reliability and no-show always agree (`noShowProb = 1 - reliability`); declared reliability above the market ceiling or no-show outside 0..0.4 still returns `VALIDATION_ERROR` with no seam write.
 
-## SH-5 (Medium) — Reserve bond is an earmark, not funded cash
+### SH-02 — A bare hire bypasses the seeded market skill ceiling and the onboarding ramp
 
-- **Where:** `src/farmbench/engine/labour-management.ts#setLabourReserve` (198), `#resolveNightEmergency` (267).
-- **Why:** `set_labour_reserve` checks cash but does not move it; the Night draw lowers the bond without a cash posting.
-- **Effect:** the bond can exceed the cash actually left after other spending, and the overtime never hits cash at Night.
-- **Fix:** post bond funding to a reserved account and settle draws from it.
-- **Positive regression:** bond funding reduces spendable cash; a draw transfers from the bond.
-- **Negative regression:** an unfunded reserve refuses.
+- **Evidence (source-verified; historical matches CD-05 / LCF-08):** `tools/registry/labor.ts:400-424`: `marketSkillCeiling` is computed **only when** `declaredSkillRaw !== undefined` (`:401-403`); `requestedSkill = numberArg(input, 'skill', 1)` (`:418`); with no indexed candidate and no declared skill, `skill = requestedSkill = 1` (`:422-424`) even when every seeded candidate is weaker. `get_hire_market` publishes the actual lower candidate skills (`registry/labor.ts:919-922`), so the readout and the default hire disagree. Skill `>= 0.8` ends the ramp (`engine/labour-ramp.ts#onboardingRampDays:55-65`), so the default hire also skips the 14-day (+2 peak) onboarding slowdown and starts eligible for the 0.6 field-work/skill specialties.
+- **Impact:** the simplest call — precisely the one a timing-focused agent makes under deadline — silently gets a perfect hand, no ramp, and no market-quality cost. The seeded depth/quality trade-off that the persona depends on is bypassed, and the `rampDaysRemaining` readout (H-03, resolved) reports zero for these hires.
+- **Fix (exact):** in `hire_worker` (`tools/registry/labor.ts:400-424`), compute `marketSkillCeiling` whenever `marketCandidate === undefined` (from the seeded pool as at `:406-417`), and apply it to the default: `skill = marketCandidate !== undefined && declaredSkillRaw === undefined ? marketCandidate.skill : Math.min(requestedSkill, marketSkillCeiling ?? 2)`. Echo a discarded declared skill in `ignoredHireArgs` (`:669-672`).
+- **Positive regression:** for a seeded week whose pool max skill is 0.7, a default `hire_worker` yields skill 0.7, `onboardingDays > 0`, `rampDaysRemaining > 0`, and 1.25× chore hours on the first day.
+- **Negative regression:** omitting `skill` never yields a higher skill than declaring the same value in the same week; with `index`, the candidate's skill binds and a higher declared skill is clamped and echoed.
 
-## SH-6 (Low) — Payroll cash mirror
+### SH-03 — Caller-chosen `seasonPhase` prices hiring while being echoed as ignored
 
-- **Where:** `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` (203-206).
-- **Fix:** set `cashCents` from `accountBalanceCents(ledger, 'cash')`.
-- **Positive regression:** cash equals the ledger balance after payment.
-- **Negative regression:** a refused payment changes nothing.
+- **Evidence (source-verified; historical matches CD-06 / LCF-07):** `tools/registry/labor.ts:360-380` takes `seasonPhase`/`season_phase` from the caller and uses it for `hireMarketPoolSize`, the market candidate draw, `hireSurgeMultiplier` and `hiringCostCents`; `:587-591` prices the hire from that same value. When the requested phase differs from `clockDerivedSeasonPhase = onboardingPhaseForDay(state.clock.day)`, `:660-664` lists it under `ignoredArgs`. `get_hire_market` (`registry/labor.ts:902-933`) repeats the pattern. The provider schema for `get_hire_market` does expose `season_phase` (`docs/reference/tools/labor.json`, committed-artifact; honoured audited key in `input-schema-fallbacks.ts:450-456`), so an agent can explicitly request a phase on the read; `hire_worker`'s generated schema does not advertise it (see SH-08), but dispatch accepts it.
+- **Impact:** on a planting/harvest/calving day a caller can request `seasonPhase: 'field'` to get the larger off-peak pool (12–16 instead of 6–9), the base $50 cost instead of a 1.25–1.4× surge, and better candidates, while the response claims the value was discarded. Phase-derived market timing is the persona's entire edge, so this is a direct economic exploit and a materially misleading rejection/echo.
+- **Fix (exact):** in both `hire_worker` (`registry/labor.ts:360-380,587-591`) and `get_hire_market` (`:902-933`), draw and price exclusively from `onboardingPhaseForDay(state.clock.day)`; keep any requested phase only as an advisory `ignoredArgs.seasonPhase`, never as an input to `hireMarketPoolSize`, `hireMarketCandidate`, `hireSurgeMultiplier`, `hiringCostCents` or `hireMarketWageAskCents`.
+- **Positive regression:** on a harvest day, `seasonPhase:'field'` still produces the harvest pool size (6–9) and the 1.4× surge and echoes the request as ignored.
+- **Negative regression:** on a field day, `seasonPhase:'harvest'` does not change pool size, hire cost or wage ask; no surplus cost is charged and no surplus candidate quality appears.
+
+### SH-04 — `resolve_night_emergency` accepts caller wage and hours; cover can be bought for 0 cents
+
+- **Evidence (source-verified):** `tools/registry/labor.ts:1608-1631` reads `wageCentsPerHour`/`wage_cents_per_hour` (default 2000) and `hoursNeeded`/`hours_needed` (default `NIGHT_EMERGENCY_HOURS[kind]` = 2/3/4), validates only `safe integer > 0` and finite `> 0`, and passes both to `engine/labour-management.ts#resolveNightEmergency:267-320`. That helper computes `costCents = reserveDrawCostCents(hours, wage)` = `round(hours * wage * 1.5)` (`:223-236,277`) and returns `covered: true` whenever `onCallHead >= 1 && bondCents >= costCents` (`:298-308`). A wage of `1` cent with `hoursNeeded` of `0.0001` rounds to 0c, so a caller with any rostered head and any bond can mark a night calving / burst pipe / cooler failure covered with `costCents: 0`, an unchanged bond, and a `labor`/`cash` ledger posting of 0 (the covered branch posts unconditionally at `registry/labor.ts:1650-1667`). The Night resolver (`labor-system.ts#resolvePersistedNightEmergencies:487-491`) is safe because it supplies neither wage nor hours (engine defaults apply); the defect is confined to the public action.
+- **Impact:** advertised emergency cover is economically fake on the caller-invoked path: the emergency loss is avoided with no wage charge and no bond draw. This is a materially misleading, economically exploitable capability on the persona's after-hours levers.
+- **Fix (exact):** in `resolve_night_emergency` (`tools/registry/labor.ts:1608-1631`), stop accepting caller wage/hours: derive `wageCentsPerHour` from the employing worker's `hourlyWageCents` (or the published 2000c default) and `hoursNeeded` strictly from `NIGHT_EMERGENCY_HOURS[emergency]`; if a caller supplies `wageCentsPerHour`/`hoursNeeded`, echo them in `data.ignoredArgs`. Alternatively, keep them as hand-written schema fields bounded to `NIGHT_EMERGENCY_HOURS[kind]` and the catalog wage band. In `resolveNightEmergency` (`engine/labour-management.ts:267-320`), floor `costCents` at the engine default unless an explicit engine-owned `loss`/`hours` input is provided.
+- **Positive regression:** a burst pipe with one on-call head and a 20,000c bond draws exactly `4 h × 2000c × 1.5 = 12,000c`, leaves an 8,000c bond, and posts one balanced `labor`/`cash` entry.
+- **Negative regression:** `wageCentsPerHour: 1, hoursNeeded: 0.0001` cannot produce a 0c covered draw (either rejected with `VALIDATION_ERROR` or echoed as ignored while the published hours/wage are charged); no employed hand means `covered: false` and the stock/product/repair loss applies.
+
+---
+
+## Medium
+
+### SH-05 — Reserve bond is not escrowed and `onCallHead` is not checked against employed hands
+
+- **Evidence (source-verified; historical match LCF-11):** `engine/labour-management.ts#setLabourReserve:198-220` validates only `0 <= onCallHead <= 10` (`MAX_RESERVE_ON_CALL_HEAD`) and a non-negative integer `bondCents`; it posts nothing. `tools/registry/labor.ts:1556-1584` checks the bond against cash but then only stores `labourReserve` — no ledger reservation, no spend lock. The covered branch (`:1650-1676`) decrements `bondCents` and posts a `labor`/`cash` debit; the Night resolver (`labor-system.ts:492-499`) similarly decrements the stored bond. `onCallHead` is accepted from a solo/no-labour opening farm (opening state has no `state.labour`, source-verified) and `resolveNightEmergency` treats `onCallHead >= 1` as covered (`:298`) regardless of actual employment.
+- **Impact:** the "funded bond" can be spent on other expenses and still cover an emergency (driving cash negative), and a farm with zero hired hands can roster a fictional on-call head. Hidden state and a partial reserve mechanic on the persona's emergency-cover path.
+- **Fix (exact):** either post the bond to a restricted reserve account on `set_labour_reserve` and release it on each draw, or rename/document `bondCents` as a credit ceiling and enforce `cashCents + bondAlreadyDrawn >= bond` at draw time. In the `set_labour_reserve` handler (`registry/labor.ts:1530-1568`), refuse when `onCallHead > (state.labour?.workers ?? []).filter(w => w.employed).length` with code `VALIDATION_ERROR` and `enablingTool: 'hire_worker'`.
+- **Positive regression:** setting a 20,000c bond on a farm with 2 employed hands reduces spendable cash by 20,000c (or is labelled a ceiling); a covered 12,000c draw leaves 8,000c with a single ledger pair.
+- **Negative regression:** a no-labour farm requesting `onCallHead: 1` is refused and `labourReserve` is unchanged; requesting a bond above cash returns `INSUFFICIENT_FUNDS`.
+
+### SH-06 — `set_worker_schedule` provider schema omits `timeOffDays`, `housing` and `shiftHours`
+
+- **Evidence (source-verified + committed-artifact; historical match LCF-22):** the handler reads `timeOffDays`, `housing`, `shiftHours`, `escalationContact` (`tools/registry/labor.ts:952-1010`) and writes them to the worker (`:1010-1021`). The generated provider surface is filtered by `registry.ts#mutationToolArgKeys:392-413` against description words; the description names only "escalationContact" (`:950-951`), so the committed `docs/reference/tools/labor.json` for `set_worker_schedule` exposes only `worker_id`, `escalation_contact`, `action`/`verb` and generic keys — no `timeOffDays`, `housing`, `shiftHours`. Dispatch would accept them through the broad labour validation schema, but a schema-following agent cannot send them. `noticeEnablingTool` maps `MANAGER_EXHAUSTED`-style blocks to `set_worker_schedule`, which therefore cannot restore availability through the advertised surface.
+- **Impact:** the morale/retention persona cannot place a hand on approved leave, change shift length, or set housing through the tool it is told to use; it can only set a night-stock contact. Recovery and fatigue management are materially frictioned.
+- **Fix (exact):** give `set_worker_schedule` in `tools/registry/labor.ts:946-1043` a hand-written closed `inputSchema` declaring `workerId`/`worker_id`, `timeOffDays` (integer 0..60), `housing` (enum `['provided','none']`), `shiftHours` (0..12), `escalationContact`/`escalation_contact`, `action`/`verb` and `dry_run`, with `additionalProperties: false`; keep the existing handler bounds. Mirror the keys in `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`.
+- **Positive regression:** `set_worker_schedule {worker_id:'W-003', timeOffDays:1, shiftHours:6, housing:'provided'}` is admitted and the seam changes; the worker is unavailable to dispatch the next day and recovers at Night.
+- **Negative regression:** `timeOffDays: 61` or `housing: 'luxury'` returns `VALIDATION_ERROR` before any worker write; an unknown `worker_id` returns `UNKNOWN_WORKER`.
+
+### SH-07 — Capacity readout overstates bindable crew
+
+- **Evidence (source-verified; historical matches CD-11 / LCF-12):** `engine/scheduler/capacity.ts#capacityResourcesForState:343-397` sets `crew = 1 + employed` using only `worker.employed` (`:348-389`), without `workerAvailable` (`engine/labor.ts:499-510`, which excludes injury, illness, `timeOffDays`, fatigue ≥ 90 and over-cap hours). `crewSlotsAfterReserves:751-759` returns `slots = effectiveCrew` whenever productive crew hours remain, and `tools/registry/scheduler.ts#get_action_capacity:288-297` publishes that as `schedulableCrew`; dispatch's `operatorQualifiedForOperation` refuses the same hands.
+- **Impact:** a thin-crew planner over-books work, sees capacity that cannot bind, and discovers the gap only at activation; injuries, illness and leave (which this persona must react to) make the readout diverge from reality.
+- **Fix (exact):** in `capacityResourcesForState`, add a second field `bindableCrew` derived from hands passing `workerAvailable(worker, worker.shiftHours)` (owner counted separately), keep `crew` as the hours-basis count, and have `crewSlotsAfterReserves`/`get_action_capacity` publish both `crew` and `bindableCrew` slots. Do not change `phaseCapacity` arithmetic without a golden review.
+- **Positive regression:** with 5 hired and 2 injured, the readout reports `crew: 6` (hours basis) and `bindableCrew: 4`.
+- **Negative regression:** an all-injured hired crew reports 0 bindable hired slots while owner capacity (`crew = 1`) remains available.
+
+### SH-08 — `hire_worker` provider schema omits handler arguments required by the market-timing gate
+
+- **Evidence (source-verified + committed-artifact):** `hire_worker` has no hand-written `inputSchema` (`tools/registry/labor.ts:313-321`), so `registry.ts#fallbackInputSchema:435-465` narrows its keys via `mutationToolArgKeys:392-413` to words appearing in the description (`:319-320`). The committed `docs/reference/tools/labor.json` shows the resulting properties: `role`, `skill`, `index`, `candidateIndex`, `hourly_wage_cents`, `certifications`, `worker_id`, `workersCompCovered`/`workers_comp`, `action`/`verb`, `dry_run` — but **not** `seasonPhase`/`season_phase`, `shiftHours`/`shift_hours`, `reliabilityScore`/`reliability_score`, `noShowProb`/`no_show_prob`, `escalationContact`/`escalation_contact`, or `compCovered`. All are read by the handler (SH-01/02/03). Dispatch still accepts them via `validationSchemaFor('labor', true)`, so the omission is a provider-surface gap, not a rejection.
+- **Impact:** prompt §3 requires the hire action to expose role, index, season phase, skill, wage, shift, reliability, certifications and comp aliases. A schema-following agent cannot drive the ramp/shift/reliability/emergency-contact levers, and cannot honestly select a market phase on the hire call even when the engine supports it; the reachable exploits (SH-01–03) rely on keys outside the advertised surface.
+- **Fix (exact):** add a hand-written closed `inputSchema` to the `hire_worker` entry (`tools/registry/labor.ts:314`) declaring every handler key with its alias pair and bounds: `action`/`verb`, `role` (enum), `index`/`candidateIndex` (integer ≥ 0), `seasonPhase`/`season_phase` (≤ 32 chars), `skill` (0.3–2), `hourlyWageCents`/`hourly_wage_cents` (integer, band-checked by handler), `shiftHours`/`shift_hours` (0..12), `reliabilityScore`/`reliability_score` (0.6–0.98), `noShowProb`/`no_show_prob` (0..0.4), `certifications`/`certs` (empty array only), `workersComp`/`workers_comp`/`compCovered`/`workersCompCovered` (boolean), `escalationContact`/`escalation_contact`, `workerId`/`worker_id`, `cdlExemptMiles`/`cdl_exempt_miles`, `dry_run`; `additionalProperties: false`. Keep `ignoredArgs` echoes for the discarded keys.
+- **Positive regression:** a provider-visible `hire_worker` schema lists all of the above and a call using `shift_hours`/`reliability_score` via the schema validates and reaches the handler.
+- **Negative regression:** `skill: 0.2`, `shiftHours: 13` or an unknown key is rejected at `validateToolArgs` before any cash or seam mutation.
+
+---
+
+## Low
+
+### SH-09 — `schedulableCrewSlots` has no live caller
+
+- **Evidence (source-verified; historical match LCF-15):** exported at `engine/scheduler/capacity.ts:766-779` and re-exported through the public engine facet; `get_action_capacity` uses `crewSlotsAfterReserves` (`tools/registry/scheduler.ts:220`), and dispatch uses reserve-aware slots. A source search finds no production caller.
+- **Impact:** dead helper surface; a reader may mistake it for the live slot authority that overstates/understates capacity.
+- **Fix (exact):** remove `schedulableCrewSlots` or mark it advisory in its doc comment and route consumers to `crewSlotsAfterReserves`; keep the public export for compatibility but add a `@deprecated` note.
+- **Positive regression:** a source search shows only the definition and its doc, with `crewSlotsAfterReserves` as the single dispatch authority.
+- **Negative regression:** any new caller uses the reserve-aware function and cannot reintroduce the phantom-slot floor.
+
+### SH-10 — `URGENCY_HIRE_PREMIUM_CENTS` is a dead constant
+
+- **Evidence (source-verified):** `tools/registry/labor.ts:99` declares `URGENCY_HIRE_PREMIUM_CENTS = 5_000`; the only live premium is computed as `hiringCostCents - HIRE_MARKET_BASE_COST_CENTS` (`:592-595,723`), so the constant has no caller.
+- **Impact:** localized helper/doc drift for a published "urgency premium" that is actually derived from the surge/desperation curve.
+- **Fix (exact):** either use `URGENCY_HIRE_PREMIUM_CENTS` as the explicit floor for `urgencyPremiumCents` or delete it and document that urgency is `hireSurgeMultiplier` × low-reliability upcharge.
+- **Positive regression:** a source search shows one authority for urgency premium and it matches the `hire_worker` response.
+- **Negative regression:** no second constant can diverge from the charged premium.
+
+### SH-11 — Night emergency notice code is unregistered and carries no enabling-tool hint
+
+- **Evidence (source-verified):** `labor-system.ts#resolvePersistedNightEmergencies:507-512` emits `code: 'NIGHT_EMERGENCY_UNCOVERED'` when the Night cover fails; that literal appears nowhere in `tools/tool-codes.ts` (which registers `NIGHT_EMERGENCY_COVERED` and `NIGHT_EMERGENCY_LOSS` at `:329-330`). `noticeEnablingTool` (`observe-alerts.ts:4490-4529`) has no mapping for any `NIGHT_EMERGENCY_*` code. The public tool uses `NIGHT_EMERGENCY_LOSS` for the same outcome (`registry/labor.ts:1849`). Notice codes are not tool-result codes, so this is not a harness-error path — unlike the `AUTHORITY_EXCEEDED` class in the sibling report.
+- **Impact:** the uncovered Night outcome and the caller-invoked uncovered outcome wear different codes, and neither notice names `resolve_night_emergency` as the recovery action (the Night notice sets `enablingTool` inline at `:511`, the tool's covered notice does not).
+- **Fix (exact):** use a single `NIGHT_EMERGENCY_LOSS` code in both sites (`labor-system.ts:507-512`), register it in `tools/tool-codes.ts` (`DOMAIN_REJECTION_CODES`), add `NIGHT_EMERGENCY_COVERED`/`NIGHT_EMERGENCY_LOSS` → `resolve_night_emergency` to `noticeEnablingTool` (`observe-alerts.ts`), and attach the hint to the tool's covered notice (`registry/labor.ts:1677-1687`).
+- **Positive regression:** an uncovered burst pipe at Night produces a `NIGHT_EMERGENCY_LOSS` notice with `enablingTool: 'resolve_night_emergency'` in `get_observation`.
+- **Negative regression:** a covered emergency still posts the overtime ledger entry once and produces a deduplicated covered notice; no new code is unregistered.
+
+---
+
+## Resolved since prior audit
+
+Re-derived from current source; none of these is reported as an open finding.
+
+| Prior ID | Status | Current-source evidence |
+|---|---|---|
+| **H-01** — Night emergency had no live resolver caller | **RESOLVED** | `engine/labor-system.ts#resolvePersistedNightEmergencies:464-517` calls `resolveNightEmergency` at Night for burst pipes and cooler failures with a once-per-day notice id; `runNightDomainPasses:557` invokes it on both the hired-crew path (`:1174`) and the owner-only path (`:628`). It supplies no caller wage/hours, so engine defaults price the draw. |
+| **H-03** — ramp was a constant readout with no completion path | **RESOLVED** | `engine/labour-ramp.ts#onboardingRampDays:55-65` and `#onboardingRampDaysRemaining:68-78` use elapsed hire days; `hire_worker` publishes `rampDaysRemaining` (`registry/labor.ts:743-747`); chore planning charges 1.25× hours while it is positive and publishes it (`task-assignments.ts:1037-1042,1117`); observation publishes it (`observe-alerts.ts:4350`, typed at `observe.ts:1851`); capacity consumes the reciprocal (`scheduler/capacity.ts:356`). |
+| **LCF-01** — withheld wages re-withheld every Night / cannot release | **RESOLVED** | `labor-system.ts:651-666` restricts `failedReviewWithholdingCents` to just-failed task ids before `settleWorkerPay` (`:959-966`), so one failed ticket withholds once. |
+| **LCF-16** — `get_hire_market` `seasonPhase` rejected at dispatch | **RESOLVED** | `input-schema-fallbacks.ts:450-456` audits `seasonPhase`/`season_phase` as honoured; the committed schema exposes `season_phase`; `handlerArgSurfaceFor` includes them. |
+| **CW-01 / LCF-10 / LCF-07 etc.** | Not re-litigated | These belong to sibling personas or to resolver paths already superseded; where a live analogue remains it is reported above (SH-03, SH-08) with current symbols. |
+
+Historical leads consulted: the prompt's inline "Current implementation notes (post-remediation)" and the sibling `prompt_results/agent-readiness-v6/crew-development-farmer/findings-and-fixes.md` and `large-crew-multi-foreman-farmer/findings-and-fixes.md`. The named seasonal-hiring report in the target folder did not exist at audit start, so no prior seasonal-hiring text was treated as evidence.

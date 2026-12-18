@@ -1,17 +1,52 @@
 # Stage 5 — Recovery
 
-Question: can the agent replant or switch to a spring crop after the failed winter, and does the year settle one real cash outcome?
+Question: can the agent replant or switch to a spring crop after the failed winter, and does the
+year settle one real cash outcome?
+
+Docs: `lat.md/scheduler.md#Work orders`, `lat.md/crop-operations.md#Hauling and storage`,
+`lat.md/scoring.md#NAV and outcomes`.
+Sources: `src/farmbench/tools/registry-work-orders.ts#terminationAllowedForStand`,
+`#createTerminateWorkOrder`, `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`,
+`#createZonedHarvestWorkOrder`, `src/farmbench/engine/run-config.ts#HARVEST_HORIZON_REQUIREMENTS`,
+`src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS`.
 
 ## What works
 
-- **source-verified** a failed/stalled stand can be terminated (`terminate_crop` accepts failed stands) and a spring crop planted in the same field, so recovery is a real tool path. A failed stand is not harvestable, so replanting is the only way to settle.
-- **source-verified** the year settles one cash outcome through the normal harvest/sale path; a replant pays a second seed and work-order cost, which is the real penalty.
+- **source-verified** a stand whose stage or zone status is `failed` can be terminated, and the
+  field replanted afterwards (`registry-work-orders.ts#terminationAllowedForStand` lines 221-228;
+  `createTerminateWorkOrder` lines 2631-2641; zoned variant lines 294-313). `plant_field` accepts
+  `replant: true` for a failed or replant-recommended stand.
+- **source-verified** a winter-wheat stand that misses its single year-offset window is refused with
+  `OUTSIDE_HARVEST_WINDOW` carrying `requiredHorizonDays`, `horizonDays`, `yearOffset` and
+  `reason: 'year-offset harvest is unreachable in a 365-day run'` on the whole-field path
+  (`registry-work-order-harvest.ts` lines 322-366).
+- **source-verified** a normal season settles one real cash outcome through harvest/sale (or the
+  terminal NAV for a standing crop), and a replant pays a second seed and work-order cost.
 
 ## Gaps
 
-- **committed-artifact** the prompt notes that a 365-day run cannot reach the year-offset winter-wheat harvest (`OUTSIDE_HARVEST_WINDOW`), which `src/farmbench/tools/registry-work-order-harvest.ts#harvestHorizonDaysForCrop`, `src/farmbench/engine/run-config.ts#requiredHarvestHorizonDays` and `HARVEST_HORIZON_REQUIREMENTS` enforce. So a winter wheat planted in this run can never be harvested and sold as wheat: the "failed winter" outcome is real but the successful one is not reachable in-horizon.
-- There is no explicit "switch to spring crop" advisory or penalty waiver after a failed winter; the agent must notice the stalled stage.
+- **source-verified (Critical, F1)** in the 365-day season (`SEASON_HORIZON_DAYS = 365`) winter
+  wheat's July year-offset harvest (absolute days 492-507) is unreachable. A healthy, stalled or
+  mature-but-out-of-window winter stand is not terminable (`terminationAllowedForStand` refuses
+  non-failed non-cover stands) and cannot be replanted over, so the field is locked for the rest of
+  the run and no wheat cash outcome occurs.
+- **source-verified (Medium, V3)** the zoned harvest path has no harvest-window gate at all
+  (`createZonedHarvestWorkOrder` lines 675-979), while realism routes every zoned field there.
+  The whole-field `OUTSIDE_HARVEST_WINDOW` protection is therefore bypassed on the shipped path,
+  and the two paths disagree about the same stand.
+- **source-verified (Medium, V4)** the horizon notice's `enablingTool` is `'season --days 730'`, a
+  CLI command rather than a registered tool; the harvest refusal instead names `end_day`, which
+  cannot extend the horizon.
+- **source-verified** no advisory tells the agent to abandon a winter stand and switch to a spring
+  crop; it must infer the dead end from stage stalls and the horizon fields.
+- **source-verified** a stand past its window is still marked as a growing asset in NAV
+  (`crop-valuation.ts` lines 42-67; V6), so the failure is under-priced.
 
 ## Fix
 
-- Either allow a harvest inside the run for a winter crop planted the previous year (seed the opening with a winter stand) or publish a `WINTER_STAND_OUT_OF_HORIZON` alert with `terminate_crop`/`plant_field` as enabling tools as soon as the projected harvest day exceeds 365.
+- Allow `terminate_crop` on an annual stand whose harvest window has closed (or set it `failed` at
+  window close) and emit an alert naming `terminate_crop` / `plant_field`.
+- Thread the session horizon into planting and refuse winter wheat unless
+  `multiYearAcknowledged: true` (or ship a 730-day season profile / an opening winter stand).
+- Share one harvest-window gate between whole-field and zoned booking.
+- Replace the CLI-string enabling tool with an `operatorAction` field plus horizon readouts.

@@ -148,9 +148,8 @@ function isAllowedPort(
   port: string | undefined,
   options: SecurityOptions,
 ): boolean {
-  if (port === undefined) return true;
   if (options.dev && LOOPBACK_HOSTS.has(hostname)) return true;
-  return port === String(options.port);
+  return port !== undefined && port === String(options.port);
 }
 
 function validateHost(request: Request, options: SecurityOptions): void {
@@ -205,6 +204,12 @@ function isAuthorizedPath(url: URL): boolean {
 }
 
 export function securityPlugin(options: SecurityOptions) {
+  const consumedExchangeTokens = new Map<string, number>();
+  const pruneConsumedExchangeTokens = (nowSeconds: number): void => {
+    for (const [tokenId, expiresAt] of consumedExchangeTokens) {
+      if (expiresAt <= nowSeconds) consumedExchangeTokens.delete(tokenId);
+    }
+  };
   return new Elysia({ name: 'security' })
     .use(
       jwt({
@@ -234,13 +239,40 @@ export function securityPlugin(options: SecurityOptions) {
           ) {
             throw unauthorized();
           }
+          let payload: unknown;
           try {
-            const payload = await operatorJwt.verify(token);
-            if (payload === false) {
-              throw unauthorized('Bearer token is invalid or expired');
-            }
+            payload = await operatorJwt.verify(token);
           } catch {
+            payload = false;
+          }
+          if (
+            payload === false ||
+            payload === null ||
+            typeof payload !== 'object'
+          ) {
             throw unauthorized('Bearer token is invalid or expired');
+          }
+          const claims = payload as Record<string, unknown>;
+          const tokenId = claims['jti'];
+          const expiresAt = claims['exp'];
+          const nowSeconds = Math.floor(Date.now() / 1000);
+          pruneConsumedExchangeTokens(nowSeconds);
+          if (typeof tokenId !== 'string' || tokenId.length === 0) {
+            throw unauthorized('Bearer token is invalid or expired');
+          }
+          if (consumedExchangeTokens.has(tokenId)) {
+            throw unauthorized('Bearer token was already used');
+          }
+          if (
+            request.method === 'POST' &&
+            url.pathname === '/api/auth/session'
+          ) {
+            consumedExchangeTokens.set(
+              tokenId,
+              typeof expiresAt === 'number'
+                ? expiresAt
+                : nowSeconds + 3_600,
+            );
           }
           return;
         }

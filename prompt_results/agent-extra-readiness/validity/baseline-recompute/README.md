@@ -1,7 +1,10 @@
 # Baseline recompute audit
 
-Lens: baselines are re-run from committed seeds, not trusted as supplied
-evidence.
+Lens: **baselines are re-run from committed seeds, not trusted as supplied evidence.**
+Prompt: `prompts/extra-prompts/validity/06-baseline-recompute-farmer.md`
+Repo: `/workspace/farmer-bench`
+Mode: static audit only. No tests, benchmarks or season simulations were run (operator compute
+constraint); every finding cites a file/symbol pair with its live-caller chain instead of a probe.
 
 ## Documents
 
@@ -19,15 +22,49 @@ evidence.
 
 ## Verdict
 
-`evaluateRecomputedBaselineReleaseGate` is a real recompute: it re-runs each committed
-baseline driver and the survivalist heuristic, compares NAV, finalHash and
-outcome, and only then applies beatability. The non-recomputed
-`evaluateBaselineReleaseGate` is still exported and still accepts supplied
-values, and the whole baseline gate sits outside V1-V9, so `farmbench publish`
-never sees it.
+The recompute wiring is real: `src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate`
+re-runs each operator baseline and the survivalist heuristic through
+`src/farmbench/runner/lifecycle-drivers.ts#runLifecycleDriver`, then compares NAV, finalHash and
+outcome before applying beatability. But the slice does not work end-to-end:
+
+- `src/farmbench/validity/baselines.ts#COMMITTED_BASELINE_GATE_INPUT` is self-contradictory
+  (`survivalistNavBySeed['1']` = 15,075,711c is **below** the committed `cash_out` NAV of
+  17,243,161c), so the committed gate is guaranteed to fail and the release workflow's validity
+  step can never pass.
+- The baseline gate is not part of the publication gate: `farmbench publish`
+  (`src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`) has no baseline input, and
+  `scripts/validity-gates.ts#runCollection` keeps `baselineGate` out of its `publishable` verdict.
+- V5 (`src/farmbench/validity/gates.ts#evaluateReference`) accepts a caller-supplied NAV as long
+  as it is finite and the horizon is 1,460 ticks; the one helper that could compare the committed
+  365-day reference artifact
+  (`src/farmbench/validity/reference-sample.ts#collectPartialReferenceEvidence`) has no caller.
+- `scripts/check-reference-year.ts` requires a profit line in the root `README.md` that is not
+  there, so `reference:check` (in `bun run check` and the release sequence) also fails.
+
+## Finding counts
+
+| Severity | Count |
+|---|---|
+| Critical | 1 |
+| High | 4 |
+| Medium | 5 |
+| Low | 7 |
+
+See [findings-and-fixes.md](findings-and-fixes.md) for ids, exact locations and fixes.
 
 ## Sources read
 
-`lat.md/validity-evidence.md#Baselines`; code:
-`src/farmbench/validity/baselines.ts`, `scripts/validity-gates.ts` (baseline
-wiring), `scripts/release.ts` (`--baseline committed`).
+Only the allowed scope: every non-test `lat.md` doc (not `plans/`, `deferred/`, `lat.md/tests/**`
+or `lat.md/.cache/**`) plus the root `README.md`. The most load-bearing were
+`lat.md/validity-evidence.md#Baselines`, `lat.md/validity.md#Publication gates`,
+`lat.md/scripts-and-tooling.md`, `lat.md/operator-dashboard.md#Server evidence` and
+`lat.md/scoring.md#NAV and counterfactual evidence`.
+
+Code read: `src/farmbench/validity/baselines.ts`, `gates.ts`, `evidence.ts`, `publish-gate.ts`,
+`reference-sample.ts`, `src/farmbench/public/ops-validity.ts`, `src/farmbench/api-manifest.json`,
+`src/farmbench/cli.ts`, `scripts/validity-gates.ts`, `scripts/release.ts`,
+`scripts/release-check.ts`, `scripts/check-reference-year.ts`, `scripts/reference-year.ts`,
+`scripts/reference-year-common.ts`, `scripts/baseline-emit.ts`,
+`src/_elysia/app/src/{baseline-evidence,validity-summary,lens-evidence}.ts`,
+`src/_elysia/app/src/routes/runs.ts`, `docs/reference/scripted-year-baseline.json` and the
+baseline/validity tests.

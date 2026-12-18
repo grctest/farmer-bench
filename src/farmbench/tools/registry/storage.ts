@@ -300,6 +300,18 @@ function protectClampPaid(
       data: { lotId, reason: 'lot has no curing/storability record' },
     };
   }
+  if (!isRootWeightUnit(lot.unit) || quality.handlingClass === 'produce') {
+    return {
+      state,
+      code: 'NON_ROOT_CROP',
+      data: {
+        lotId,
+        cropId: lot.productId,
+        reason: 'clamp protection applies to root lots only',
+        enablingTool: 'store_root_crop',
+      },
+    };
+  }
   if (quality.clampCondition === 'protected') {
     return {
       state,
@@ -358,6 +370,7 @@ function protectClampPaid(
       costCents,
       storability: protectedLot.storageQuality?.storability ?? null,
       clampCondition: 'protected',
+      clampProtectionBasis: 'paid',
     },
   };
 }
@@ -2786,7 +2799,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'store_root_crop',
       phase: 'M/A/E',
       description:
-        'Place a potato or sugar-beet lot in a ventilated root-storage structure. Root lots carry curing/storability quality and decay only at Night; capacity is in stored weight units (cwt or short tons). Optional temperatureC and relativeHumidityPct record the actual cellar conditions; the Night pass accelerates potato rot outside the catalog 4-10 C / 90-95% RH band. Optional clampCondition (or frostProtection:true) and clampHoldDays (whole days 10-30, defaulting to the lot curing window) set the persisted clamp regime; an out-of-band hold is refused with INVALID_CLAMP_HOLD_DAYS.',
+        'Place a potato or sugar-beet lot in a ventilated root-storage structure. Root lots carry curing/storability quality and decay only at Night; capacity is in stored weight units (cwt or short tons). Optional temperatureC and relativeHumidityPct record the actual cellar conditions; the Night pass accelerates potato rot outside the catalog 4-10 C / 90-95% RH band. Optional clampCondition admits only observed warm/wet/frozen states and clampHoldDays (whole days 10-30, defaulting to the lot curing window) sets the planned hold; a requested protected condition or frostProtection:true is ignored because clamp protection is the paid manage_storage protect_clamp action; an out-of-band hold is refused with INVALID_CLAMP_HOLD_DAYS.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const lotId = stringArg(input, 'lotId');
@@ -2830,13 +2843,10 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const clampConditionRaw = stringArg(input, 'clampCondition');
-        const clampCondition: 'protected' | 'warm' | 'wet' | 'frozen' =
-          input['frostProtection'] === true
-            ? 'protected'
-            : clampConditionRaw.length === 0
-              ? 'protected'
-              : (clampConditionRaw as 'protected' | 'warm' | 'wet' | 'frozen');
-        if (!['protected', 'warm', 'wet', 'frozen'].includes(clampCondition)) {
+        if (
+          clampConditionRaw.length > 0 &&
+          !['protected', 'warm', 'wet', 'frozen'].includes(clampConditionRaw)
+        ) {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -2847,6 +2857,15 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const frostProtectionRequested = input['frostProtection'] === true;
+        const clampProtectionRequested =
+          frostProtectionRequested || clampConditionRaw === 'protected';
+        const observedClampCondition =
+          clampConditionRaw === 'warm' ||
+          clampConditionRaw === 'wet' ||
+          clampConditionRaw === 'frozen'
+            ? clampConditionRaw
+            : undefined;
         const lot = state.inventory.find((candidate) => candidate.id === lotId);
         if (lot === undefined) {
           return {
@@ -2903,6 +2922,17 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             data: { lotId, reason: 'lot has no curing/storability record' },
           };
         }
+        const clampCondition = observedClampCondition ?? quality.clampCondition;
+        const clampProtectionBasis =
+          clampCondition === 'protected'
+            ? 'paid'
+            : clampProtectionRequested
+              ? 'caller-request-ignored'
+              : 'unprotected';
+        const ignoredClampArgs = [
+          ...(frostProtectionRequested ? ['frostProtection'] : []),
+          ...(clampConditionRaw === 'protected' ? ['clampCondition'] : []),
+        ];
         // BDL-003: a clamp hold is only valid inside the catalog 10-30 day
         // window. The default is the catalog curing window already stamped on
         // the lot; a caller cannot book a shorter or longer hold silently.
@@ -3031,7 +3061,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
                       ...quality,
                       storedYearIndex,
                       storedDay,
-                      clampCondition,
+                      ...(observedClampCondition === undefined
+                        ? {}
+                        : { clampCondition: observedClampCondition }),
                       clampHoldDays,
                       ventilationOn,
                       ...(hasCellarConditions
@@ -3060,9 +3092,13 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
               : { potatoHoldingWindow: potatoHoldingAdvisory }),
             storedYearIndex,
             storedDay,
-            clampCondition,
+            clampCondition: clampCondition ?? null,
+            clampProtectionBasis,
             clampHoldDays,
             ventilationOn,
+            ...(ignoredClampArgs.length > 0
+              ? { ignoredArgs: ignoredClampArgs }
+              : {}),
             ...(hasCellarConditions
               ? {
                   cellarTemperatureC,

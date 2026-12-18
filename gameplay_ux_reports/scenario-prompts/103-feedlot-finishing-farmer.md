@@ -1,145 +1,156 @@
-# Feedlot finishing - gameplay UX analysis
+# Feedlot finishing farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/103-feedlot-finishing-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/103-feedlot-finishing-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - a feedlot herd already opens a herd page with feed, batch, health and sell tabs (`herd-plan.ts:1089-1096`) carrying ration completeness, a ration-switch clock, withdrawal and an ordered sale gate (`animals-desk.tsx:464-563`, `:760-859`, `sale-gate-banner.tsx:35-99`), but there is no Feedlot screen with pens, no pen passport or close-out, no target-weight gauge, and the batch panel says the finish curve is not published (`animals-desk.tsx:1279-1282`).
+Partially supported, with a strong safety spine and a weak economics preview. The Animals desk publishes a species-aware Herd page whose feedlot profile gets exactly the tabs the prompt wants — home, feed, batch, grazing, health, sell, history — and pointedly no breeding tab (`src/_astro/src/game/herd-plan.ts:1091-1097,1153-1156`), with full arrow/Home/End keyboard handling on the tablist (`src/_astro/src/components/game/animals-desk.tsx:1961-1979,2005-2033`). A shared `SaleGateBanner` checks standstill, quarantine, withdrawal and movement certificate in engine order and names each block (`src/_astro/src/components/game/sale-gate-banner.tsx:48-141`, `src/_astro/src/game/herd-plan.ts:807-901`). The ration card shows completeness, missing components and the transition clock with days left (`animals-desk.tsx:567-667`). Missing: no pen-card grid with capacity bar and readiness badge, no purchase preview with opening weight, no ration cost/expected-gain preview, no liveweight/dressing/carcass split on a ticket, no pen close-out margin, and movement certificate is `not-published` in the observation (`herd-plan.ts:892-898`).
 
 ## What the prompt asks for
 
-- Buy feeders knowing class, head, weight, age, health and price before committing, and knowing the pen they land in.
-- House safely: capacity, bunk space, water and arrival standstill are visible before the truck unloads.
-- Feed for gain: a complete ration, intake, heat and bunk space, and a named cost for switching.
-- Watch the pen: lame, sick, off-feed or crowded animals surface early with a reason and an action.
-- Sell at weight: liveweight, grade, fees and every gate item on one ticket, with the net before and after.
-- Repeat the batch: close the pen, reconcile gain and margin, and start the next batch from what was learned.
-- Screen furniture: a Cattle card and Feedlot screen with Pens, Feed, Health, Sell and History tabs; a pen card with head, average weight, days on feed and gain.
-- Accessibility: keyboard path, non-colour health and readiness, units on every figure, table toggles for the weight curve, reduced motion and first-use explanations of FCR, bunk, step-up, grid and carcass yield.
+- Buy feeders with class, head, weight, age, health and price visible, plus the destination pen.
+- House safely: capacity, bunk space, water and arrival standstill visible before the truck unloads.
+- Feed for gain: build a complete ration, watch intake, heat and bunk space, and avoid a costly switch.
+- Watch the pen: lame, sick, off-feed or crowded animals appear early with a reason and an action.
+- Sell at weight: liveweight, grade, fees and gate (withdrawal, certificate, standstill) on one ticket.
+- Close a pen and reconcile gain and margin before starting the next batch.
+- A Cattle card and Feedlot screen with Pens, Feed, Health, Sell and History tabs, pen card with head/weight/days on feed/gain, suggestion cards and journal lines.
+- Sale dialog shows head, liveweight, dressing percentage, grade, fees, gate and net before and after; confirm names "Sell 120 head at 612 kg live".
+- Full keyboard path, no colour-only health/readiness, units (head, kg, kg/day, FCR, $/cwt), text/table alternatives, reduced motion, glossary for FCR/bunk/step-up/grid/carcass yield.
+- 360 px one-column pen passport and sale dialog, 44 px targets, axe-clean.
 
 ## Current UX support
 
+Legend: yes = reachable and complete; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Feedlot screen with Pens/Feed/Health/Sell/History | partial | partial | partial | One herd page with tabs home, feed, batch, grazing, health, sell, history (`animals-desk.tsx:1872-2030`, `herd-plan.ts:1089-1096`); no pen grid and no separate Feedlot screen |
-| Pen card: head, weight, days on feed, gain, readiness | partial | partial | no | Herd board card shows id, species, head, welfare, care and ration flags (`animals-desk.tsx:2950-3030`); no days on feed, gain or readiness badge |
-| Pen passport: arrival, purchase weight, treatments, history | partial | partial | no | Withdrawal clocks and treatments (`animals-desk.tsx:1970-1978`, `herd-plan.ts:407-458`); no arrival date, purchase weight or per-animal history |
-| Buy feeders with age, weight, pen before arrival | partial | partial | no | `Buy animals` verb (`action-catalog.ts:381-386`) with starter head suggested (`:2858-2868`); housing capacity is a desk gauge (`animals-desk.tsx:2882-2892`), not a per-pen headroom preview in the form |
-| Complete ration, missing component named | yes | yes | n/a | Ration completeness, missing components and forbidden list (`animals-desk.tsx:506-557`, `herd-plan.ts:1502-1655`) |
-| Ration switch preview: transition days and gain dip | partial | partial | no | A post-hoc warning "production dips for N more day(s)" with the settle date (`animals-desk.tsx:544-556`); no pre-confirmation preview of the dip |
-| Feed delivery and intake | partial | partial | n/a | `Feed a herd` (`action-catalog.ts:388-396`) through the generic form; bunk space is a ration line (`herd-plan.ts:1622-1626`) |
-| Heat, bunk, crowding flags | partial | partial | no | Heat danger and cold-wet risk on the herd (`animals-desk.tsx:1290-1305`); bunk adequacy lives in the herd record and is only surfaced as cm/head |
-| Health: lame/sick lists, treatment log, withdrawal countdown | partial | partial | no | Withdrawal clocks and mineral safety panel (`animals-desk.tsx:760-875`, `herd-plan.ts:1704-1746`); no pen-level lame/sick roster |
-| Sell ticket: liveweight, dressing, grade, fees, gate, net | partial | partial | no | Ordered sale gate (`herd-plan.ts:853-916`; `sale-gate-banner.tsx:35-99`), cull quote block (`animals-desk.tsx:2008-2019`); no dressing-percentage or carcass-weight lines on one ticket |
-| Close-out receipt: head, kg, grade, gross, fees, net, margin/head | partial | partial | no | The generic receipt shows up to four `*Cents` lines (`action-dialog.tsx:902-934`); no pen close-out or margin per head |
-| Batch anomaly (a calving in a finishing pen) | partial | partial | no | Breeding is refused for feedlot species (`src/farmbench/engine/advanced-reproduction.ts:172`), but no anomaly card exists if an event is recorded |
-| Empty state that teaches | yes | n/a | n/a | "No herds on the farm yet." (`animals-desk.tsx:2949`); the Shop is not linked from it |
-
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+| Feedlot screen with correct tabs | yes | n/a | no | `herd-plan.ts:1091-1097` feedlot tabs; `animals-desk.tsx:2005-2033` tablist with arrow keys; mounted via `office-dialog.tsx:98-102` |
+| Herd page with sale gate first | yes | partial | no | `animals-desk.tsx:1998-2002` `SaleGateBanner` above tabs; `sale-gate-banner.tsx:48-141` |
+| Pen card grid with capacity, weight, readiness badge | no | partial | no | `animals-desk.tsx:2060-2067` feed tab shows `RationCard`; `BatchPanel` `:1341-1387` shows avg weight; no pen grid in `farm-board.tsx:480-585` |
+| Buy feeders with age, opening weight, pen preview | no | partial | no | Shop/Animals quick actions in `animals-desk.tsx:191-192` tool filter; no purchase-specific preview or "no breeding" line beyond tab omission |
+| Ration completeness, missing components, switch clock | yes | partial | no | `animals-desk.tsx:567-667`, missing list `:638-646`, switch role=status `:647-659`; `herd-plan.ts:1505-1558` |
+| Ration cost and expected gain dip before confirm | no | no | no | `rationLines` (`herd-plan.ts:1560-1610`) shows components, completeness, days on ration; no cost/gain figures |
+| Health flags with reason and action | partial | partial | no | `animals-desk.tsx:1831-1859` `AlertBlock`, treatment clocks `:963-977`; no lameness/off-feed pen card with action |
+| Sale gate checks withdrawal, standstill, certificate | yes | yes | no | `herd-plan.ts:855-901`; certificate deliberately `not-published` `:892-898`; `sale-gate-banner.tsx:17-38` clock kinds and status words |
+| Liveweight / dressing / carcass on ticket | no | partial | no | `productionRows` show `Avg weight` (`animals-desk.tsx:1935-1945,1314,1345`); `cullQuote` `:1924`; no dressing/carcass split |
+| Sale confirm names deal | no | partial | n/a | Generic `action-dialog.tsx:115,492` receipt; no target-weight gauge or deal-naming confirm |
+| Close-out receipt with margin per head | no | no | no | `season-recap.ts:796-911` per-enterprise money, no batch close-out; `herd-plan.ts` history tab has no margin reconciliation |
+| Second batch invariants and NAV | partial | partial | no | `season-recap.ts:874` `enterpriseMoney`; NAV settled row `:210`; no per-batch invariant test surface |
+| Disabled sale with visible reason | yes | partial | no | `sale-gate-banner.tsx:97-129` Badge + detail + remedy action; `STATUS_LABEL` `:23-28` |
+| Suggestion cards (pen ready to sell, health) | partial | n/a | no | `suggestions.ts:151-168` "Feed a herd", `:257-271` "Check the herd"; no pen-readiness suggestion |
+| Glossary for FCR, bunk, step-up, grid, carcass | no | no | no | `glossary.ts:174` withdrawal, `:285` standstill, `:224` TMR; no FCR/bunk/finishing entry |
 
 ## Gaps
 
-- The unit of work is a herd page, not a pen: there is no grid of pens, so a multi-pen feedlot is a list of herd cards (`animals-desk.tsx:2950-3030`) and the player cannot scan which pen is near target.
-- No target-weight gauge or days-to-target: `avgWeightKg` is printed bare (`animals-desk.tsx:1213`, `:1244`) and the finish curve is explicitly not published (`:1279-1282`).
-- Weight is silently defaulted: the herd detail carries `avgWeightKg` from a cull-weight default with `weightEstimated: true` (`src/farmbench/tools/registry/foundation.ts:488-490`), and the desk prints the number without the estimate label.
-- No FCR, days on feed, daily gain or feed cost per head on the pen or batch.
-- The sale gate is honest about what it cannot check (`herd-plan.ts:890-911`) but the sell dialog does not repeat the gate as a checklist; the banner sits on the tab, not in the confirm step.
-- Liveweight and carcass weight are not separated anywhere; there is no dressing percentage line.
-- A ration switch is warned only after the fact; the transition-days input and expected gain dip are not shown before the feed action is confirmed.
-- No batch close-out: the receipt is generic (`action-dialog.tsx:883-981`) and the batch margin per head is not published as a block.
-- No pen passport history that answers "what happened to this pen after arrival" beyond the journal.
-- The feedlot "Cattle card" does not exist on the map; the Animals desk is the only entry.
-- Bunk score, heat index and intake discount live in the engine herd detail but are not surfaced as a pen header; only the ration cm/head line appears.
-- No suggestion card names a pen at target weight, a pen over capacity or a withdrawal about to clear.
+- `src/_astro/src/game/herd-plan.ts:1091-1097` — the feedlot family exists as a species module with the right tabs, but there is no pen-level projection: `animals-desk.tsx:1888-2067` is a single-herd page, not a grid of pens with capacity bars and readiness badges.
+- `src/_astro/src/components/game/animals-desk.tsx:567-667` — `RationCard` shows completeness and the switch penalty clock but never a ration cost or expected-gain figure; the prompt's "a ration change costs gain before it pays" is shown only as the words "production dips for N more day(s)" at `:652-657`.
+- `src/_astro/src/game/herd-plan.ts:892-898` — movement certificate is explicitly `not-published`, which is honest, but means the prompt's full gate cannot be demonstrated from the current observation.
+- `src/_astro/src/components/game/animals-desk.tsx:1935-1945` — the production card publishes `Avg weight` with no sample size and no estimate label, the exact trust risk the prompt names ("average weight looks precise with few animals weighed").
+- `src/_astro/src/components/game/sale-gate-banner.tsx:58-65` — remedy actions are resolved by splitting the remedy string on a space and matching `toolName`, so a remedy like `manage_livestock action:standstill_status` may not resolve; the fallback text still states the next step (`:116-119`).
+- `src/_astro/src/components/game/action-dialog.tsx:115,492` — receipts are generic; no sale ticket separates liveweight, dressing percentage and carcass weight, and no close-out shows feed cost and margin per head.
+- `src/_astro/src/game/glossary.ts` — no FCR, bunk, step-up, grid or carcass-yield entries, so the first-use teaching in the prompt cannot be invoked.
+- `src/_astro/src/game/suggestions.ts:103-459` — no "Pen 3 ready to sell — 612 kg average" card; the generic feed/herd cards are the only nudges.
+- `src/_astro/src/components/game/farm-board.tsx:480-585` — the farmstead board has fields, herds, buildings and an apiary tile, but no Cattle/feedlot card, so the prompt's "Cattle card on the map" is not present.
+- `src/_elysia/app/src/protocol.ts` — no typed pen-level or finishing close-out slice; herd data arrives as snapshots and generic records.
 
 ## Proposed UX
 
-- **Cattle card and Feedlot screen:** an Animals tile opens a `Feedlot` desk whose Pens tab is a grid of pen cards - pen name, head, average weight with an estimate badge when `weightEstimated`, days on feed, daily gain, bunk chip, health flags, withdrawal chip, and a readiness badge that is an icon plus the word "target" or "gaining".
-- **Pen passport:** click a pen card for arrival date, purchase weight, treatments with dates, gain history as a small sparkline with a table toggle, and every anomaly (a calving event, a death loss) on the timeline.
-- **Feed tab:** the current ration card plus a "Change ration" path whose dialog shows the phase, transition days and the expected gain dip before confirm; a complete ration is the only path to Review.
-- **Health tab:** arrivals, lame and sick rows by ear tag with the sign and the action, a treatment log, and the withdrawal countdown with the day each animal clears.
-- **Sell tab and dialog:** a target-weight gauge, live quote, grade select, fees, and the gate checklist repeated inside the dialog - each hold named with its days remaining - before the net. The confirm reads "Sell 120 head at 612 kg live".
-- **Close-out receipt:** head sold, kg, grade, gross, fees, net, feed cost and margin per head, with "Start the next batch" and a link to the pen history.
-- **Empty state:** "No cattle on feed. The Shop sells feeders; a pen with a full bunk and water is ready for the first batch." with a Shop button.
+- **Cattle card on the farmstead board:** reuse the `HerdCard` pattern (`farm-board.tsx:251`) with head count, average weight and a readiness word; focus/hover inspector already exists (`:409-472`).
+- **Feedlot screen:** keep the species tabs (`animals-desk.tsx:2005-2033`) and put a pen grid at the top of Home — one card per pen with capacity bar, head, average weight, days on feed, gain and a readiness badge (icon + word, not colour). Clicking opens the existing `HerdPage`; no new desk.
+- **Buy-feeder preview:** extend the Shop/Animals quick action with a Review step naming class, head, price, opening weight, purchase age and destination pen, plus bunk space and water. "Finishing enterprise — no breeding" is a line on the card, and the breeding verb is never offered (already true via `herd-plan.ts:1091-1097`).
+- **Ration builder:** extend `RationCard` (`animals-desk.tsx:567-667`) with component pickers from lots on hand, kg bounded to availability, phase defaulting to the current phase, transition days defaulting to the minimum, plus a cost line and the expected-gain dip from the engine. The existing switch `role="status"` block (`:647-659`) becomes the preview of that dip.
+- **Health rail:** turn `AlertBlock` (`animals-desk.tsx:1831-1859`) into a lame/sick/off-feed list with an animal picker labelled "Ear tag 4121 — lame", a treatment verb and a withdrawal clock (`TreatmentClockList` at `:963-977`).
+- **Sale ticket:** on the Sell tab, show head stepper, liveweight from last weigh, dressing percentage, carcass weight, grade, fees, every gate row from `SaleGateBanner`, and net before/after, with confirm named "Sell 120 head at 612 kg live". The header must show sample size and label the average an estimate until the pen is weighed.
+- **Close-out receipt:** the in-dialog receipt (`action-dialog.tsx:115,492`) should show head sold, kg, grade, gross, fees, net, feed cost and margin per head with "Start the next batch" and a pen-history link. Never fabricate a margin the engine does not publish.
+- **Plan queue:** stage "receive → step-up → finish → sell" per pen in `PlanTray` (`plan-tray.tsx:15-125`), with wait reasons.
+- **Empty state:** "No cattle on feed. The Shop sells feeders; a pen with a full bunk and water is ready for the first batch."
+- **Glossary + suggestions:** add FCR, bunk, step-up, grid and carcass-yield entries; add a "pen ready to sell" suggestion that opens the Sell tab.
 
 ## Data and server needs
 
-- Publish a pen-level close-out block (head, kg, grade, gross, fees, net, feed cost, margin per head) or print "not published" where the engine cannot produce one.
-- Project `weightEstimated` with the weight on `HerdView` (`protocol.ts:3426-3458`) so the desk can label an estimate rather than showing a default as measured.
-- Carry the sale gate rows into the sell action's preview details, including certificate, traceability and buyer-test status, so the confirm step can show them.
-- Expose bunk adequacy, intake discount and heat index as a typed pen header instead of leaving them in the herd detail blob.
-- Add the ration-switch preview (transition days, expected gain dip) as a dry-run detail before the feed action commits (`src/farmbench/engine/livestock-ration.ts:460`).
-- Link the feedlot empty state and the buy action to the Shop's animal catalog (`context.livestock`, `protocol.ts:3460-3466`).
+- Project a pen-level view: pen id, head, capacity, bunk score, average weight with sample size and estimate flag, days on feed, daily gain, feed conversion, health flags, withdrawal chip and target weight.
+- Project a ration cost and expected-gain readout, including the transition penalty in days and the gain dip from `switchPenalty` (`herd-plan.ts:1505-1558` already reads the clock).
+- Publish sale-ticket components: liveweight, dressing percentage, carcass weight, grade, fees, net and every gate check with status and remedy. Keep the honest `not-published` state for the movement certificate (`herd-plan.ts:892-898`).
+- Publish a batch close-out with feed cost and margin per head, or an explicit "unavailable" reason.
+- Add guided picker labels through `toolLabel` (`tool-labels.ts:51-67`); never show a raw animal id on the pen card — "Ear tag 4121 — lame" is the player-facing handle.
+- Apply `redactSeeds` (`observation.ts:269-278,5474`); head counts, kg, cents and days survive.
+- No new desk is required — the Feedlot screen, shared sale gate and action dialog are sufficient once the data is projected.
 
 ## Accessibility
 
-- Keyboard path: Animals desk -> pen card -> tabs (arrow/Home/End, already implemented at `animals-desk.tsx:1853-1871`) -> dialog -> Review -> receipt, with focus trapped and restored.
-- No colour-only readiness or health: each chip carries an icon and a word, as the withdrawal badge already does (`animals-desk.tsx:810-828`).
-- Units everywhere with tabular figures: "480 head", "612 kg", "kg/day", "FCR 6.2", "$/cwt", "14 days on feed".
-- The weight sparkline needs a text summary and a table toggle; a chart alone fails the no-motion/no-colour path.
-- Reduced motion removes the scale count-up; the settled weight appears at once.
-- 360 px: pen cards stack, the gate checklist scrolls inside itself, steppers and gate rows are 44 px targets.
-- 8th-grade copy; FCR, bunk, step-up, grid and carcass yield are explained on first use.
+- Keyboard path: map → Cattle card → Feedlot → pen → dialog → Confirm; the herd tablist already implements arrow/Home/End (`animals-desk.tsx:1961-1979,2022-2024`) — keep that on the new pen grid.
+- No colour-only health or readiness: every flag gets icon and word; `STATUS_LABEL` in `sale-gate-banner.tsx:23-28` is the model.
+- Units everywhere: "480 head", "612 kg", "kg/day", "FCR 6.2", "$/cwt"; `Facts`/`FieldList` (`animals-desk.tsx:333-349`) use tabular figures — extend to the sale ticket.
+- Weight curve and gain chart need text summaries and table toggles; today only a `productionRows` list exists (`:1935-1945`).
+- Reduced motion removes scale count-up; settled weight appears at once (`juice.ts:4-16`).
+- 360 px: pen passport and sale dialog collapse to one column, gate checklist scrolls in place, steppers/gate rows/confirm are ≥44 px.
+- Axe-clean with the Pens grid and sale dialog open; capacity bar and weight gauge carry text values; names match visible labels ("Sell pen", not `sell_livestock`).
+- Sample size is text, not colour: "Average of 4 weighed head — estimate".
 
 ## Player mental model and learnability
 
-- **Prerequisites:** cattle gain weight from feed, a ration needs several components, a sick or stressed animal gains less, and sale weight and price decide the margin.
-- **Likely misconception:** more feed always means more profit, and a feeder is a cow that can calve. The feed tab should show the gain response flattening and the pen card should state "finishing enterprise - no breeding" with no breeding verb.
-- **First success:** receiving a pen, feeding a complete ration and watching the average weight climb.
-- **Teaching order:** buy -> receive -> ration -> feed -> weigh -> health -> sell -> close the batch.
-- **Safe practice:** practice mode with a forgiving pen; a sale can be previewed and cancelled, and a ration switch is warned before it is confirmed.
+- **Prerequisites:** cattle gain weight from feed; a ration needs more than one ingredient; a sick or stressed animal gains less; sale weight and price decide the margin.
+- **Likely misconception:** more feed always means more profit, and a feeder is a cow that can calve. The Feed tab shows the gain response flattening and the pen card states "finishing enterprise — no breeding" with no breeding verb (already true via the tab list).
+- **First success:** receiving a pen, feeding a complete ration and seeing average weight climb — `RationCard` completeness and `productionRows` are the existing cues.
+- **Teaching order:** buy → receive → ration → feed → weigh → health → sell → close batch.
+- **Safe practice:** practice mode with a forgiving pen; sale previewable and cancellable (`action-dialog.tsx:194-198`); ration switch warned before confirm (`:647-659`).
 
 ## Usability risks
 
-- **A ration switch is made without seeing the cost** - prevention: the switch dialog shows transition days and the expected gain dip; recovery: the pen history marks the switch and the recovery.
-- **Liveweight is read as sale weight** - prevention: the sell card separates liveweight, dressing percentage and carcass weight as three lines; recovery: the ticket itemizes them.
-- **A pen is sold while one animal is under withdrawal** - prevention: the gate lists every hold and blocks the whole pen; recovery: the hold list links to the treated animals and the days remaining.
-- **Trust risk: the average weight looks precise with few animals weighed** - prevention: the pen card shows the sample size and labels the average an estimate until the pen is weighed; recovery: a weigh action is one click away.
-- **A calving event in a finishing pen is silently absorbed** - prevention: the pen card and recap surface it with its cause; recovery: a journal line and a support link.
-- **The sale button is disabled with no visible reason** - prevention: it reads "held: withdrawal 4 days" or "no movement certificate" and links to the gate row; recovery: the pen passport keeps the hold list after the dialog closes.
-- **A bunk or weight reading never measured shows as zero** - prevention: "not measured - last weighed day 12" instead of 0 kg or 0% bunk; recovery: the card offers a weigh or a bunk check as the next action.
+- **Ration switch without seeing cost** - prevention: switch dialog shows transition days and expected gain dip; recovery: pen history marks the switch and recovery.
+- **Liveweight read as sale weight** - prevention: sell card shows liveweight, dressing percentage and carcass weight as separate lines; recovery: ticket itemises them.
+- **Pen sold while an animal is under withdrawal** - prevention: gate lists every held animal and blocks the whole pen (`sale-gate-banner.tsx:70-133`); recovery: list links to treated animals and days remaining.
+- **Trust risk — average weight looks precise with few weighed** - prevention: show sample size and label the average an estimate until weighed; recovery: a "Weigh pen" action.
+- **Calving event in a finishing pen silently absorbed** - prevention: surface it as an anomaly card with pen, tag and engine reason; recovery: support link and batch ledger line.
+- **Disabled sale with no visible reason** - prevention: "held: withdrawal 4 days" or "no movement certificate" on the button face; recovery: pen passport keeps the hold list after the dialog closes.
+- **Unmeasured bunk/gain shown as zero** - prevention: "not measured — last weighed day 12"; recovery: card offers a weigh or bunk check.
 
 ## Emotional experience and pacing
 
-- **Before:** the optimism of a truck full of feeders and a full bunk.
-- **During:** steady attention - heat, lameness, the feed bill - with a spike when a pen hits target.
+- **Before:** optimism of a truck full of feeders and a full bunk.
+- **During:** steady attention — heat, lameness, feed bill — with a spike when a pen hits target.
 - **After:** satisfaction at a clean close-out; a knot when a pen loses money.
-- **Peak and ending:** the first pen sold at target is the peak; the batch close-out is the ending, showing gain, feed cost and margin per head. Remove the feeling of grinding: each batch should teach one new thing.
+- **Peak and ending:** first pen sold at target (juice 3, rare and player-caused); batch close-out is the ending (juice 0, evidence surface).
+- **Feeling to remove:** grinding. Each pen cycle should teach one new thing.
 
 ## Juice and feedback moments
 
-- **Truck arrival** (level 2): the pen card fills with head and average weight, the estimate badge flips to measured after the first weigh; reduced motion: final numbers; sound: opt-in low rumble.
-- **Weigh day** (level 2): the scale settles on the average and the gain chip updates; reduced motion: final weight; sound: opt-in soft tick.
-- **Pen sold** (level 3): the ticket and the close-out recap appear together and the margin per head counts to its settled value; reduced motion: static recap; sound: opt-in short gavel.
-- **Health flag** (level 2): a calm amber card with the ear tag, the sign and the action; reduced motion: static card; sound: opt-in low note.
+- **Truck arrival** (level 2): pen card fills with head and average weight; reduced motion: final numbers; sound: low truck rumble, opt-in.
+- **Weigh day** (level 2): scale settles on average and gain chip updates; reduced motion: final weight; sound: soft scale tick, opt-in.
+- **Pen sold** (level 3): ticket and close-out recap appear together; reduced motion: static recap; sound: short auction gavel, opt-in.
+- **Health flag** (level 2): calm amber card with animal, sign and action; reduced motion: static card; sound: one low note, opt-in.
+- Decision surfaces (ration builder, sale Review) stay at level 1 (`juice.ts:11-15`).
 
 ## Open questions
 
-- Should the player sell pens or individual animals first, and which teaches the weight-price tradeoff better?
-- How much of grid pricing belongs in the first season?
-- Is the finishing enterprise interesting without breeding, or does it need a second pen type or custom-feeding contract?
-- If the engine allows a breeding action on a feedlot herd, should the UI block it, warn it, or let it happen and teach from the consequence?
+- Sell pens or individual animals first, and which better teaches the weight-price tradeoff?
+- How much grid pricing belongs in the first season? `glossary.ts` has no grid entry today.
+- Is finishing interesting without breeding, or does it need a second pen type or custom-feeding contract?
+- If the engine allows a breeding action on a finishing herd, should the UI block it, warn, or let it happen and teach from the consequence? Currently the tab is simply absent (`herd-plan.ts:1091-1097`).
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A purchased feeder shows its age, opening weight and pen before the truck arrives.
+- [ ] A purchased feeder shows age, opening weight and pen before the truck arrives.
 - [ ] An incomplete ration is rejected with the missing component named.
-- [ ] A ration switch shows transition days and the expected gain dip before confirmation.
-- [ ] The sale gate checks withdrawal, movement certificate and standstill, and names each hold.
+- [ ] A ration switch shows transition days and expected gain dip before confirmation.
+- [ ] The sale gate checks withdrawal, certificate and standstill and names each hold.
 - [ ] Liveweight, dressing percentage and carcass weight are separate on the ticket.
-- [ ] A calving event in a finishing pen is surfaced as an anomaly, never hidden.
-- [ ] Every weight carries an estimate label until the pen is weighed.
+- [ ] A calving event in a finishing pen is surfaced as an anomaly.
 - [ ] A second batch can be started and its invariants and NAV hold.
-- [ ] No tool name, JSON or raw animal id on the pen card, ration builder or sale dialog.
-- [ ] 360 px has no horizontal overflow and axe is serious/critical clean on the Feedlot tabs and dialogs.
+- [ ] No tool name, JSON or raw animal id on pen card, ration builder or sale dialog; "Ear tag 4121 — lame" from a picker.
+- [ ] Every number bounded and unit-labelled: head within capacity, kg/head/day within ration band, kg, $/cwt, days; phase defaulted.
+- [ ] Deal visible before commitment; sale ends in in-dialog receipt (`action-dialog.tsx:115,492`).
+- [ ] Feedlot tabs arrow-key navigable; axe serious/critical clean; 360 px no horizontal overflow.
 - [ ] A test names that an incomplete ration cannot reach Review.
 
 ## Core dependencies (out of scope)
 
-- Feed conversion at weight, daily gain ceiling, purchase weight and ration evaluation are engine models; the UI displays their outputs.
+- Feed conversion at weight, daily gain ceiling, purchase weight and ration evaluation are engine models; the UI displays outputs (`herd-plan.ts:1505-1610`).
 - Feeder, fed-cattle and carcass prices and grid rules are catalog/engine truth.
-- The sale gate, movement certificates and standstills are engine rules; the UI surfaces the reason and the next valid action.
-- If the engine cannot produce a pen-level margin, the close-out shows an honest unavailable line instead of a UI estimate.
+- Sale gate, movement certificates and standstills are engine rules; the UI surfaces reason and next valid action, including `not-published` (`herd-plan.ts:892-898`).
+- If the engine cannot produce a pen-level margin, the close-out shows an honest unavailable line rather than a UI estimate.
+- The feedlot species module is engine/catalog data; the UI cannot rename a cattle herd into a pen without a projection.

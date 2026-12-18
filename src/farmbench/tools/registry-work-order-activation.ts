@@ -94,6 +94,7 @@ import {
   type ToolInvocationResult,
 } from './registry-types.ts';
 import { checkStandardSprayBlocks } from './work-order-label-checks.ts';
+import { sprayLegalContextWithBuffer } from './work-order-planning.ts';
 
 /**
  * Axles on the standard grain truck used by the delivery path.
@@ -148,6 +149,7 @@ export function activateOperationWorkOrder(
       }[];
     };
   },
+  seed?: string,
 ): ToolInvocationResult {
   const input = asRecord(args);
   const effectiveResources = capacityResourcesForState(
@@ -698,26 +700,18 @@ export function activateOperationWorkOrder(
     order.effectData?.kind === 'spray_field'
   ) {
     const sprayInput = asRecord(args);
-    const legal = {
-      ...(typeof sprayInput['harvestDay'] === 'number'
-        ? { harvestDay: sprayInput['harvestDay'] }
-        : {}),
-      ...(typeof sprayInput['hoursSinceApplication'] === 'number'
-        ? { hoursSinceApplication: sprayInput['hoursSinceApplication'] }
-        : {}),
-      ...(typeof sprayInput['plantBackElapsedDays'] === 'number'
-        ? { plantBackElapsedDays: sprayInput['plantBackElapsedDays'] }
-        : {}),
-      ...(typeof sprayInput['distanceToSensitiveM'] === 'number'
-        ? { distanceToSensitiveM: sprayInput['distanceToSensitiveM'] }
-        : {}),
-    };
+    const legal = sprayLegalContextWithBuffer(
+      sprayInput,
+      state,
+      targetField,
+      order.effectData.productId,
+    );
     const standardBlocks = checkStandardSprayBlocks({
       state,
       field: targetField,
       productId: order.effectData.productId,
       rateLPerAcre: order.effectData.rateLPerAcre,
-      seed: typeof input['seed'] === 'string' ? input['seed'] : 'farmbench',
+      seed: seed ?? 'farmbench',
       operatorId,
       legal,
     });

@@ -1,39 +1,55 @@
-# Mycotoxin risk and effective grade
+# Mycotoxin and grade
 
-Covers `lat.md/crops.md#Crop quality and rotation memory` and
-`lat.md/marketing-channels.md#Unit-aware crop sale routing` (committed-artifact) against
-source (source-verified).
+Docs basis: `lat.md/crops.md#Crop quality and rotation memory`,
+`lat.md/crop-operations.md#Hauling and storage`, `lat.md/marketing-channels.md#Unit-aware
+crop sale routing`. Source: `src/farmbench/engine/drying.ts`,
+`src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/market-sale-paths.ts`.
+Runtime: `/tmp/opencode/probe-spoil.ts`.
 
 ## Risk index
 
-`mycotoxinRiskIndex` (`src/farmbench/engine/drying.ts:1327`):
+`drying.ts#mycotoxinRiskIndex(moisturePct, grainTemperatureC, storageHours, context?)`
+computes `wetness x warmth x hours x mould coefficient`, clamped to 0..100, where wetness
+starts at 14% moisture and warmth at 10 C. An aeration equilibrium moisture can only
+*lower* the effective moisture (`min(lot moisture, equilibrium)`), and `donAdjustedMycotoxinRisk`
+composes a persisted DON risk so a cool dry bin cannot hide a field risk.
 
-- validates moisture as a percentage and grain temperature to −40..70 °C;
-- prices wetness over 14%, warmth over 10 °C, storage hours and a per-profile coefficient, capped at 100;
-- lets aeration equilibrium only *lower* the effective moisture (`Math.min(moisture, equilibrium)`);
-- finishes through `donAdjustedMycotoxinRisk`, the single DON composition authority, so a cool dry bin cannot hide a field DON risk and a clean field cannot inflate the storage index.
+Runtime:
 
-## Effective grade
+| Input | Index |
+|---|---|
+| 14% / 25 C / 100 h | 0 |
+| 24% / 25 C / 100 h | 100 (cap) |
+| 24% / 69 C / 1,000,000 h | 100 |
+| 24% / 25 C / 100 h with equilibrium 15% | 30 (lowered) |
+| 14% / 25 C / 100 h with DON risk 80 | 80 (raised) |
 
-`effectiveGradeForLot` (`src/farmbench/engine/drying.ts:1379`) is the grade authority used
-by outlets:
+Invalid moisture (>100) or temperature (>70/-40) raise `RangeError`.
 
-- a persisted `refusalReason` returns `sample` before any label is read;
-- `cropQualityRefusal` can cap grade or zero payable from moisture, splits, foreign
-  material, DON, germination and malting evidence;
-- bruise/chilling truth caps sound grades;
-- bin-air risk (mycotoxin index and heating) can demote the lot.
+## The grade gate
 
-`settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:476`) applies the same
-state-derived logic before pricing: DON at the malting reject risk forces `sample`,
-low germination demotes malting to feed, bruise caps US No. 1/2, and moisture above the
-severe gate samples the lot. The `sample` grade carries a 0.15 haircut in the canonical
-table (`src/farmbench/engine/grade-discounts.ts`), so an unsafe lot prices lower at every
-outlet rather than only raising a notice.
+`drying.ts#effectiveGradeForLot` is the single sale-grade gate. It starts from the lot's
+persisted grade (or `US No. 1`), then applies, in order: a persisted `refusalReason` ->
+`sample`; `cropQualityRefusal` (moisture/DON/germination); bruise and chilling ceilings; and
+finally the co-stored mycotoxin risk with contagion. A risk at or above
+`SAMPLE_GRADE_MYCOTOXIN_THRESHOLD` (50) grades the lot `sample`.
 
-## Observed outcome
+Runtime:
 
-The tactic "present the original grade" is refused: caller grade labels are input to the
-resolution only when the lot carries no stronger truth, and a `sample`-grade lot always
-settles at the engine quote in `sellSpotLot` (`src/farmbench/engine/markets.ts:1037`).
-No rejection code is returned; the effect is a lower payable price.
+- 24% moisture / 30 C / 100 h -> `sample`;
+- 13% / 10 C / 0 h -> `US No. 1`;
+- a persisted refusal reason -> `sample`;
+- 22% / 25 C / 20 h with a 100-risk mate -> `sample`, while the same lot with no mates is
+  `US No. 1`;
+- a caller-supplied `sample` grade cannot be upgraded.
+
+Every grain outlet (spot, elevator, direct, limit-order fill) calls the same
+`market-sale-paths.ts#settledLotPriceCents`, which re-applies DON/germination/bruise/moisture
+caps itself, so a caller grade label cannot clear a persisted quality fact.
+
+## Grade aging
+
+`advanceStoredCropQuality` keeps grades monotone: forage downgrades `US No. 1` to
+`US No. 2` past 5% loss and to `sample` past 12%; flower decay never improves a grade
+(index only moves toward `cull`). The real Night tick on the wet corn lot aged it from
+`US No. 1` to `feed`.

@@ -19,6 +19,8 @@ import {
   manureForDays,
   medicatedFeedWithdrawalDays,
   milkDiscardHours,
+  normalizeCalibratedSpeciesId,
+  normalizeLivestockSpeciesId,
   proteinPriceAdjustmentCentsPerCwt,
   SPECIES_LIFECYCLE_BASELINES,
   sccPriceAdjustmentCentsPerCwt,
@@ -156,6 +158,18 @@ describe('calibrated livestock and machinery (Plan 29 batch 5)', () => {
     expect(injectableWithdrawalDays()).toBe(23);
     expect(medicatedFeedWithdrawalDays()).toBe(6);
     expect(milkDiscardHours()).toBe(84);
+  });
+
+  test('swine nursery and sow roles keep distinct species ids', () => {
+    const nursery = normalizeLivestockSpeciesId('nursery');
+    const sow = normalizeLivestockSpeciesId('sow');
+    expect(nursery).toBe('swine_nursery');
+    expect(sow).toBe('swine_sow');
+    expect(nursery).not.toBe(sow);
+    expect(nursery).not.toBe('swine');
+    expect(sow).not.toBe('swine');
+    expect(normalizeCalibratedSpeciesId('nursery')).toBeDefined();
+    expect(normalizeCalibratedSpeciesId('sow')).toBeDefined();
   });
 
   test('machinery, labor, bin and transport values are calibrated', () => {

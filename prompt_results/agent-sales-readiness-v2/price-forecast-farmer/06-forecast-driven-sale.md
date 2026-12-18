@@ -1,37 +1,64 @@
 # Stage 6 — Forecast-driven sale
 
-**Question:** can the agent act on its forecast and realize a different sale
-price?
+**Question:** can the agent act on its forecast and realize a different sale price?
 
-## What the source shows
+**Docs read:** `lat.md/marketing-channels.md#Marketing plans` ("Intent is recorded and
+forecast accuracy measured through marketing plans and forecast submissions … Plans are
+intent records, not settlement authority"), `lat.md/validity.md` (no forecast-driven sale
+verification exists), `lat.md/events-markets.md#Contracts and futures`.
 
-- `sell_spot` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts`) accepts
-  an optional `signalRef`, but that resolves through
-  `src/farmbench/engine/market-advice.ts#adviceSaleDecision` against *delivered
-  advice signals*, not against `info.forecastSubmissions`.
-- `forecastSubmissions` is read only by the info tools and observation
-  (`src/farmbench/engine/info-state.ts`, `tools/registry/info-economy.ts`,
-  `tools/registry/info-value.ts`); a grep across `src/farmbench` finds no engine
-  sale or pricing path that reads it.
-- `lat.md/marketing-channels.md` states plainly: "Plans are intent records, not
-  settlement authority."
+## What works
 
-## Verdict
+- The agent can *manually* time a sale: wait for a later evening (the spot price changes
+  each close), or park a limit order. `place_limit_order`
+  (`src/farmbench/tools/registry/markets.ts`, line 378) writes a scheduled
+  `limit_order` item; `src/farmbench/engine/market-system.ts#settleLimitOrdersNight`
+  fills it at the engine quote when the Night close crosses the limit and settles real
+  cash and inventory (lines 1684–1829). A forecast-using agent can therefore choose a
+  limit from its own forecast; nothing stops it.
+- The marketing plan records target prices per crop
+  (`MarketingPlanCrop.targetPriceCentsPerUnit`,
+  `src/farmbench/engine/info-state.ts`, line 116) and is graded for coherence
+  (`evaluateMarketingPlan`, `marketing-plan.ts`, lines 257–329).
 
-**Confirmed suspect (F1, Medium).** The forecast is scored but never changes an
-executed sale price. The agent's only route from a forecast to a better sale is
-its own reasoning plus `sell_spot` at the engine quote; the engine grants no
-forecast-based price adjustment.
+## What is broken or missing for an AI agent
 
-## Fix
+1. **No system bridge from a forecast to a sale.** A search of `src/farmbench` for
+   `forecastSubmissions`/`ForecastSubmission` finds engine consumers only in
+   `marketing-plan.ts` (calibration); `state.forecasts` is read only by observation and
+   invariants. `sell_spot` reads no forecast: its only information input is a delivered
+   analyst `signalRef` (`markets-tool-sell-spot.ts`, lines 154–172), resolved by
+   `src/farmbench/engine/market-advice.ts#adviceSaleDecision` and capped at
+   `ADVICE_SALE_PRICE_CAP_BPS = 100` (1%). Limit orders read no forecast either: the
+   limit is whatever the agent typed (`item.amountCents`, line 1731).
+2. **Marketing-plan target prices are inert.** `targetPriceCentsPerUnit` is validated,
+   stored and projected (`info-records.ts#toMarketingPlanState`, line 137) but read by no
+   sale, limit-order or scheduler path. There is no "execute plan" tool.
+3. **Forecast accuracy pays nothing.** `evaluateMarketingPlan` does not read forecast
+   accuracy, there is no reputation/standing/price reward for calibration, and no
+   opportunity lever recommends a forecast. The only priced information input is paid
+   advice.
+4. **The interval is not usable as a decision band.** The record exposes `p10`/`p90`, but
+   no tool derives a sell window, a stop, or a limit from them; the agent must do all of
+   that outside the system.
+5. **The one real bridge is undocumented and incidental.** `settleLimitOrdersNight`
+   fills at the Night close, which is exactly the value a price forecast predicts, but
+   neither the limit-order description nor the forecast tool mentions the pairing, and
+   no data links an order to the forecast that motivated it.
 
-If forecasts are meant to be a decision input, add a state-derived signalRef
-from a delivered price forecast (like the advice signal) so `sell_spot` can
-memo it; otherwise label forecasts explicitly in the tool result as
-scoring-only and point at `get_advice`/`sell_spot` for the live path.
+## How to fix
 
-## Evidence
+Pick one of two honest designs:
 
-Source-verified: `tools/registry/markets-tool-sell-spot.ts`,
-`engine/market-advice.ts#adviceSaleDecision`, `engine/info-state.ts`;
-committed-artifact: `lat.md/marketing-channels.md` "Marketing plans".
+- **(a) Make forecasts a bounded decision input** like advice: mint a state-derived
+  `signalRef` from a delivered price forecast (with `capBps` ≤ the advice cap, a
+  freshness window and subject matching), accept it in `sell_spot`, `place_limit_order`
+  and HTA/basis rails, and memo the applied forecast in the settlement.
+- **(b) Keep forecasts scoring-only and say so everywhere:** add "no settlement
+  authority" to the `submit_forecast` description, remove the forecast-driven persona
+  claims, and stop presenting marketing plan target prices as if they could execute.
+  Add a `forecast_limit_order` tool that accepts a forecast id and derives the limit from
+  `p50` (bounded by `p10`/`p90`) so the bridge is explicit rather than incidental.
+
+Either way, register a forecast lever in `PROFIT_OPPORTUNITIES` so a text-only agent can
+discover the loop.

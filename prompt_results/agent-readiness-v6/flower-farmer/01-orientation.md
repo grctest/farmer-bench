@@ -1,0 +1,32 @@
+# Stage 1 — Orientation
+
+**Audit config (all rows below):** seed `1` (recorded, **not executed**), ruleset `realism_v1`, opening scenario `standard`, horizon 365 days / 1,460 ticks. Runtime behavior **not re-probed**; all claims are `source-verified` or `committed-artifact`.
+
+**Stage verdict: Partially functional.** The agent can discover a bloom-capable crop id, a bunch unit, a cooler asset, a florist channel, and the dedicated flower budget, and the observation layer surfaces flower lots and enabling tools. But the exported provider schema for the dedicated flower budget tool drops `cropId`, so a schema-conforming agent cannot request a single-crop budget — only the aggregate view.
+
+## Evidence matrix
+
+| Claim | Public tool / action | Registration & availability | Handler / engine mutation | Observation / next tool | Source symbol | Class |
+| --- | --- | --- | --- | --- | --- | --- |
+| Bloom-capable crop ids discoverable | `get_crop_guide`, `get_field_status` | `observabilityToolEntries`; phase `*`; `readOnly: true`; `availableToolsForState` admits them with no prerequisite | read-only; catalog crop definition carries `category: 'flowers'`, `stand_life_years: 1`, `cutting` plan | description/rows expose crop id and stage | `catalog/schemas.ts#CROP_IDS` (44), `#FLOWER_CROP_IDS` (69); `catalog/data/crops/cut_flowers.json`, `sunflower_flowers.json` | source-verified, committed-artifact |
+| Bunch sale unit discoverable | `get_inventory`, `get_crop_guide` | `observeToolEntries`/`observabilityToolEntries`, phase `*` | read-only; inventory lots expose `unit: 'bunch'` and handling class `ornamental` | lots carry `storageQuality.flowerQuality` grade snapshot | `engine/flower-contract.ts#FLOWER_SALE_UNIT` (25), `#FLOWER_YIELD_UNIT` (26), `#FLOWER_HANDLING_CLASS` (17) | source-verified |
+| Cooler asset discoverable | `get_storage_status`, `get_market_channels` | storage/observability entries, phase `*` | read-only; `flowerCoolerStructureTemplate` publishes cooler shape; `flowerCoolingGate` reports readiness | refusal names `build_structure` / `repair_structure` | `engine/infrastructure-assets.ts#flowerCoolingGate` (435), `#FLOWER_COOLER_CAPITAL_CENTS` (368); `engine/scenario.ts#flowerCoolerStructureTemplate` (165) | source-verified |
+| Florist channel discoverable | `get_market_channels` | `marketsToolEntries`/quotes entry `#get_market_channels`, phase `*`, `readOnly: true` | read-only; catalog rows show `florist_direct` (+18%, 2,400 bunch/day, `batch` grades) and `flower_cull` (-60%, cull-only, 900 bunch/day) | `get_market_standing` for buyer state | `catalog/data/markets/markets.json` (101–132); `tools/registry/quotes.ts#getMarketChannels` (276+) | source-verified, committed-artifact |
+| Dedicated flower budget discoverable | `get_flower_enterprise_budget` | `diversificationToolEntries` order 136.5, domain `markets`, phase `*`, `readOnly` inferred | read-only; `flowerEnterpriseBudget` / `flowerEnterpriseObservation` | publishes grade ladder, per-crop cost stack, cull share, `enablingTools` | `tools/registry/diversification.ts:560-596`; `engine/flower-enterprise.ts#flowerEnterpriseBudget` (793), `#flowerEnterpriseObservation` (927) | source-verified |
+| Flower lots / enabling tools in observation | `get_observation` | `observeToolEntries`, phase `*` | `buildObservation` includes `flowerEnterpriseView = flowerEnterpriseObservation(state)` | `flowerLots[]` with grade, vase life, `enablingTools: ['hold_flowers','process_value_added_batch','sell_direct']` | `engine/observe-views.ts:5342,6050`; `tools/registry/observability.ts:342-394`; `engine/observe.ts#buildObservation` (4013) | source-verified |
+| Next enabling tool after a flower-cooling refusal | notices / observation alerts | `domainObservationAlerts`, notice writers | `flowerCoolingGate` refusal returns `enablingTool: build_structure`/`repair_structure`; `hold_flowers` alias resolves to registered `hold_produce` | `resolveEnablingTool` maps `hold_flowers → hold_produce` | `engine/infrastructure-assets.ts#flowerCoolingGate`; `engine/enabling-tool-aliases.ts#ENABLING_TOOL_NAME_ALIASES` (2–6); `tools/registry/storage.ts#hold_produce` (3126) | source-verified |
+| **Provider schema drops the crop selector** | `get_flower_enterprise_budget` | generated schema (no hand-written `inputSchema`) | handler reads `cropId`/`crop_id` via `stringArgAny` | provider `inputSchema` keys are read-allowlist only; `cropId` absent | `tools/registry.ts#fallbackInputSchema` (435), `#readToolArgKeys` (346), `#READ_ARG_ALLOWLIST` (303); `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified → **FF-06** |
+
+## Complete trace
+
+- **Exposed:** `get_crop_guide` (`registry/observability.ts#...`), `get_field_status` (`observability.ts:498`), `get_inventory` (`registry/observe.ts:421`), `get_profit_levers` (`registry/profit-levers.ts:21`), `get_observation` (`registry/observe.ts:316`), `get_market_channels` (`registry/quotes.ts:280`) and `get_flower_enterprise_budget` (`registry/diversification.ts:563`) are each registered once and admitted by `providerVisibleTools()` (`registry.ts#isAgentAdmitted`, `#providerVisibleTools` 962–969). All are phase `*` or read-only. No placeholder/shadow registration was found for these.
+- **Reachable:** all are read-only, phase `*`, and carry no `prerequisite`; `availableToolsForState` (registry.ts:1054) admits them in every interactive phase. No cash, inventory or certification prerequisite gates discovery.
+- **Executed:** `invokeTool` (runner/dispatcher.ts:944) validates via `validateToolArgs` (tool-validation.ts:252) against `validationInputSchema` then `invoke`; these are native reads with no work order.
+- **Effective:** `flowerEnterpriseObservation` returns `byCrop`, `gradeLadder` (haircuts 0/8/22/65 from `GRADE_DISCOUNTS`), per-crop margin and `enablingTools`, all state-derived (`engine/flower-enterprise.ts:927-968`).
+- **Observable/recoverable:** flower lots in observation carry persisted grade/vase-life/holding conditions and named enabling tools; the `hold_flowers` hint resolves to the registered `hold_produce` tool.
+- **Settled/durable:** discovery tools mutate nothing; the ledger/NAV consequences of what they describe are traced in stages 6–8.
+- **Repeatable:** read-only, idempotent.
+
+## Fix pointer
+
+See **FF-06** in `findings-and-fixes.md` — the `get_flower_enterprise_budget` provider schema must expose `cropId`/`crop_id` (and the sale tools must expose `crop`/`quantity`/`lotId`).

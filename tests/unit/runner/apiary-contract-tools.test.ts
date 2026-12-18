@@ -131,7 +131,7 @@ describe('apiary pollination contracts', () => {
           endDay: 240,
           feeCentsPerHive: 7_750,
           maxHives: 1,
-          settlementRisk: 'nectar season fallback',
+          settlementRisk: 'calendar bloom fallback',
         },
       ],
     });

@@ -1,6 +1,7 @@
 /** Acceptance regressions for the veterinarian entity-readiness fixes (VET-01..VET-08). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   advanceConsultationNight,
   consultationAlerts,
@@ -87,11 +88,10 @@ function dueState(state: FarmState): FarmState {
   if (arrival === undefined) throw new Error('no consult to resolve');
   return {
     ...state,
-    clock: {
-      ...state.clock,
-      yearIndex: arrival.arrivalYearIndex,
-      day: arrival.arrivalDay,
-    },
+    clock: clockAtTick(
+      (arrival.arrivalYearIndex * 365 + arrival.arrivalDay - 1) * 4 +
+        PHASES.indexOf(state.clock.phase),
+    ),
   };
 }
 

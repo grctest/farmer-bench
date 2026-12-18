@@ -1,171 +1,145 @@
 # Warm-winter vernalization failure - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/60-warm-winter-vernalization-failure-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/60-warm-winter-vernalization-failure-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Not supported - the engine fully models chilling accrual, the 600-hour requirement, the jointing/heading gate and the late-planting haircut, and the public observation even publishes a vernalization fraction, but the dashboard shows none of it: a stalled winter stand looks like an ordinary green crop with no bank, no lock reason, no warm-winter alert and no recovery choice.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/60-warm-winter-vernalization-failure-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The winter card shows accrued chilling hours, the crop requirement and the satisfied… | UNEXPECTED FAIL | Error: the farm has fields · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0 (artifact: ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-60-w-075bb-fore-planting-is-committed-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-60-w-075bb-fore-planting-is-committed-/error-context.md) |
-| Warm days are visibly skipped and explained as not counting toward chilling | gap holds | gap: there is no chilling bank readout - the 7 °C cold band and the 15% warm-night share are never shown, so warm days cannot be struck through as skipped (chill-photoperiod.ts:13-20); the warm-night share means a warm winter still accrues 3.6 h a night and can eventually satisfy 600 h (L2) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A locked jointing or heading stage names the chilling gate and the hours remaining | gap holds | gap: the Crop desk prints the bare stage word - the engine pins the stand at vegetative but the UI gives no gate, no remaining hours and no recovery prompt (phenology.ts:587-620); the GDD and stage paths use different vernalization fallbacks (V3) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The chilling projection is shown as an estimate with a range, or as unavailable when… | gap holds | gap: there is no chilling projection with a range or an honest unavailable state - the weather strip publishes tMax/tMin only, with no normal comparison or projection; the chilling band, rate and hours-per-night are not exposed either (V7) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The winter-survival haircut appears in the harvest preview and the final result | gap holds | gap: the planting-window winter-survival haircut settles silently through the late-planting tiers and the harvest readiness panel never attributes a lower potential to it (timing-curves.ts:326-390; crop-desk.tsx:2054-2140); the haircut is planting-date-only, not weather-driven (V2) [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw field or crop id appears; the field and seed are pickers with cost and window… | gap holds | gap: no recovery form exists with field and seed pickers showing cost and window - Replant is a generic Plant form prefilled with field_id (field-stand-card.tsx:595-610) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The recovery review shows the seed cost, days left and the expected outcome as a range… | gap holds | gap: there is no recovery review - no seed cost, no days left in the spring window and no expected-outcome range; after a fall planting no spring window is left in a 365-day run (V1) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A locked stage names the chilling gate and the hours remaining, and warm skipped days… | gap holds | gap: no locked stage and no skipped warm-day markers exist on the winter card [assertion: Error: expect(locator).toBeVisible() failed] |
-| The harvest preview shows the winter-survival haircut as its own line, and the… | gap holds | gap: neither a haircut line nor a ranged projection exists in the harvest preview [assertion: Error: expect(locator).toBeVisible() failed] |
-| A test names the warm-day skip and asserts the chilling count does not rise | gap holds | gap: the chilling count is not rendered at all, so a warm-day skip cannot be observed leaving it unchanged [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The winter card shows accrued chilling hours, the crop requirement and the satisfied…` fails before its gap marker: Error: the farm has fields · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0.
-
-
-
-### Notes
-
-- The Guided Farm renders `1 field · 40 ac`, yet `get_field_status` yields 0 rows through `details['fields'] ?? []`, so `soilTempC` (the chilling input) cannot be read.
-<!-- test-run-evidence:end -->
+Partially supported, and unusually strong on the numbers. The Crop desk hosts a `WinterWheatCard` (`src/_astro/src/components/game/crop-desk.tsx:55,2054`) that reads vernalization fraction, hours, requirement, shortfall, basis, photoperiod factor, day length and harvest window from the field observation, renders a "Vernalization chilling" gauge, and prints "640.0 of 900.0 h chilling · 260.0 h short" with `not published` fallbacks wherever the engine withholds a value (`src/_astro/src/components/game/winter-wheat-card.tsx:122-201,237-328`). The glossary defines Vernalization in plain words (`src/_astro/src/game/glossary.ts:53-56`) and `growth-stage.ts:46` recognises jointing as a growing band. Gaps are in the decision layer: no satisfied flag as word + icon, no struck-through warm days with a reason, no dotted projection segment with a range, no locked-stage badge naming the 900-hour gate, no warm-winter alert with recovery verbs, no replant-vs-switch dialog with seed cost/window/outcome, and no harvest-preview haircut line. The only recovery verb is a generic "Replant this field" button that opens the plain plant form with a `field_id` (`src/_astro/src/components/game/field-stand-card.tsx:597-608`), and the card prints raw field ids and raw tool names ("get_field_status warns...", `enablingTool`) on a player surface (`winter-wheat-card.tsx:229,304,312,325-326`).
 
 ## What the prompt asks for
 
-- See the chilling bank before committing to a winter crop: hours accrued, the requirement, the satisfied flag and days skipped as too warm.
-- Understand the accrual rule: only nights in the cold band count fully, so a warm winter leaves the stand short even when GDD looks normal.
-- See the gate bite: jointing and heading are blocked by the requirement, and a locked stage says why.
-- Know the haircut: the planting-window winter-survival loss appears in the harvest preview, not only in a document.
-- Recover with a real outcome: replant or switch to spring and settle one honest cash result for the year.
-- Hold uncertainty honestly: a warm winter is a trend, and the chilling projection is an estimate with a range.
-- Accessibility: chilling in `h` with tabular figures, satisfied flag as word + icon, a numeric meter readout, 360 px stacking, axe-clean.
+- A winter card showing accrued chilling hours, requirement, satisfied flag and skipped warm days before committing.
+- The cold-band accrual rule explained: warm winter leaves the stand short even when GDD looks normal.
+- A locked jointing/heading stage that names the requirement and hours remaining.
+- A winter-survival haircut shown as its own line in the harvest preview, not only in a document.
+- Replant or switch-to-spring recovery with seed cost, remaining season and an expected outcome labelled estimate.
+- Chilling projection as an estimate with a range, or an honest unavailable state.
+- A warm-winter alert with estimation range and recovery verbs.
+- Pickers for field and seed with cost and window; switch list bounded to open spring windows.
+- Work orders for replant/switch with crew, seed and window; automation may alert but never terminate a stand.
+- Plain copy for vernalization and struck-through warm days; 360 px stacked dialog, 44 px buttons, axe clean.
+- AI cockpit view of chilling, requirement, satisfied flag and development gate.
 
 ## Current UX support
 
+Legend: yes = dedicated labelled surface; partial = reachable through a generic card, form or log; no = absent from the current client.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Winter card: accrued chilling, requirement, flag, skipped warm days | no | no | no | `vernalizationFraction` is published by the public observation (`observe-views.ts:3380`; typed at `observe.ts:1091`), but the dashboard's `context.fields` is the raw engine slice (`observation.ts:3535`) and no component reads either |
-| Chilling bank meter with requirement line and projection | no | no | no | `vernalizationProgress` and `vernalizationSatisfied` exist (`phenology.ts:979-1035`); there is no meter, and `growth-stage.ts:22-59` maps only stage words |
-| Locked jointing/heading stage says why | no | partial | no | `stageForStandGdd` holds a stand at `vegetative` until the requirement is met (`phenology.ts:587-620`); the Crop desk prints the bare stage (`crop-desk.tsx:1777-1780,2074-2078`) with no reason |
-| Accrual rule explained (cold band) | partial | no | no | Glossary "Vernalization" exists (`glossary.ts:51-55`); `CHILLING_SOIL_TEMP_C = 7` and `WARM_NIGHT_CHILL_SHARE = 0.15` (`chill-photoperiod.ts:13-20`) are never shown |
-| Warm-winter trend and projection range | no | no | no | The weather strip shows `tMaxC/tMinC` (`weather-strip.tsx:45`; `protocol.ts:3210-3232`) but no normal comparison, no projection and no range |
-| Harvest preview shows the winter-survival haircut | no | no | no | The late-planting tiers carry the provisional winter haircut (`timing-curves.ts:326-390`); the harvest readiness panel (`crop-desk.tsx:2054-2140`) shows no such line |
-| Recovery: replant or switch to spring with cost and window | partial | partial | no | A generic Replant button opens Plant with `field_id` (`field-stand-card.tsx:595-610`); there is no switch path, no seed-cost comparison and no spring-window bound |
-| Season recap compares winters | no | no | no | `season-recap.ts` has no chilling or winter rows |
-| Accessibility: numeric meter, word + icon flag | no | no | no | No meter or flag exists to test |
-
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or record; no = absent.
+| Accrued chilling, requirement, shortfall | partial | partial | partial | `src/_astro/src/components/game/winter-wheat-card.tsx:257-270` shows "X of Y h chilling · Z h short" and a gauge (`:243-253`). |
+| Satisfied flag as word + icon | no | no | no | Gauge tone is success/warning (`:247-251`), but no "satisfied/not satisfied" text is rendered. |
+| Skipped warm days with reason | no | no | no | No struck-through day marker exists; `winter-wheat-card.tsx:222-330` has no day list. |
+| Cold-band rule explained | partial | partial | partial | Glossary Vernalization (`glossary.ts:53-56`) says missed chill stalls the crop; card has no one-line "only cold nights count". |
+| Chilling projection with range | no | no | no | `winter-wheat-card.tsx:255-315` has no projection field; no `projection` symbol in the client. |
+| Locked jointing/heading stage | no | no | no | Stage string is printed (`:231-235`); `src/_astro/src/game/growth-stage.ts:46` knows "jointing" but no lock badge exists. |
+| Warm-winter alert with recovery verbs | no | no | no | No alert card in `winter-wheat-card.tsx`; `src/_astro/src/game/language.ts` has no warm-winter code. |
+| Replant recovery | partial | partial | partial | Generic "Replant this field" opens the plant form (`field-stand-card.tsx:597-608`) with no cost/window/outcome preview. |
+| Switch to a spring crop | no | no | no | No switch action or spring-window picker in `action-catalog.ts`. |
+| Harvest preview with winter haircut | no | no | no | `winter-wheat-card.tsx:284-299` shows harvest window only; no yield/grade haircut line. |
+| Horizon notice and tool tip | partial | partial | partial | Card prints horizon code and `enablingTool` verbatim (`winter-wheat-card.tsx:300-313`) — a raw tool name on a player surface. |
+| Named field / seed pickers | no | partial | partial | `winter-wheat-card.tsx:229` prints field id in `font-mono`; `entity-choices.ts:39` could supply named fields but is unused here. |
+| Unpublished values honest | partial | partial | partial | "not published" fallbacks (`winter-wheat-card.tsx:237-241,259-261,275-277,287-288,318-320`) — good precedent to extend. |
+| 360 px / 44 px / axe | partial | n/a | n/a | `src/_astro/src/components/ui/button.tsx:21-31` gives h-6 to h-9 controls, below 44 px. |
 
 ## Gaps
 
-- The data exists but the dashboard discards it: `vernalizationFraction` and `photoperiodFactor` are in the public field observation (`observe-views.ts:3376-3390`), while `TurnContext.fields` is the raw engine field state (`observation.ts:3535`) and the Crop desk reads only `stage` (`crop-desk.tsx:105-113`).
-- The requirement is never named: 600 chilling hours (`VERNALIZATION_REQUIRED_CHILLING_HOURS`, `phenology.ts:134`), reached through `WINTER_WHEAT_CHILLING_HOURS` (`agronomy.ts:277-279`).
-- The accrual rule is invisible: one Night earns 24 h below a 7 °C soil temperature or 15% of that on a warm night (`chill-photoperiod.ts:13-30`), so a player cannot explain why a mild winter stalls.
-- The lock has no voice: the engine pins the stage (`phenology.ts:604-618`; `crop-zones.ts:788-810`), yet the UI shows `titleCase(stage)` with no gate, no remaining hours and no recovery prompt.
-- No warm-winter alert: temperature is on the weather strip but nothing compares the season to normal or projects the bank forward.
-- The haircut is settled silently through planting-window tiers (`timing-curves.ts:381-390`); the harvest panel never attributes a lower potential to it.
-- Replant is generic and risky: the button plants again (`field-stand-card.tsx:595-610`) without saying the old stand retires, what seed costs, or that the chilling clock resets at the new planting day.
-- There is no spring-switch path bounded to the open spring window, and no side-by-side of wait versus switch.
-- The glossary teaches the concept (`glossary.ts:51-55`) but no screen ever connects it to a field.
+- **No projection, no warm-day accounting.** The card reads a shortfall but not a forecast trend; `winter-wheat-card.tsx:255-315` has no dotted projection segment or day list, so a warm winter cannot be watched as it happens.
+- **No satisfied flag in words.** Tone-only success/warning (`winter-wheat-card.tsx:247-251`) violates "colour never the only carrier" for the concept the player most needs.
+- **No locked stage.** The stage is a string (`:231-235`) and `growth-stage.ts:46` recognises jointing, but nothing says "Jointing locked: needs 900 chilling hours".
+- **No recovery dialog.** The only verb is a generic replant (`:597-608` of `field-stand-card.tsx`); no seed picker with cost/window, no spring-crop list, no expected outcome range and no receipt.
+- **No harvest haircut.** The card shows a harvest window and year offset (`:284-299`) but no yield/grade haircut line; the prompt's "not automatically a total loss but the haircut is real" is absent.
+- **Raw tool names on player surface.** "get_field_status warns..." (`winter-wheat-card.tsx:304`) and `· next step ${row.enablingTool}` (`:325-326`) are tool names, not player language.
+- **Raw field ids.** `winter-wheat-card.tsx:229` prints the id in `font-mono` rather than using a named picker.
+- **No work orders or automation view.** Replant/switch are not work orders in `src/_astro/src/components/game/work-orders-desk.tsx:222-248`.
+- **No season comparison.** `src/_astro/src/game/season-recap.ts:810-816` has no winter-chilling recap.
 
 ## Proposed UX
 
-- **Winter crop card** on the Crop desk, appearing only for a vernalizing stand: `Winter wheat · F-12`, `Chilling 340 / 600 h`, a satisfied chip as word + icon (`not yet`), `31 cold nights counted · 12 warm nights skipped`, and the one-line explainer "Only nights below 7 °C count in full; a warm night earns 15%."
-- **Chilling bank meter:** a fill bar with a labelled requirement line, the numeric readout above the bar (`340 of 600 h`), and a dotted projection segment with a range (`405-470 h (est.)`) plus "may still be met if a cold spell comes".
-- **Locked-stage badge** on the stage ladder: `Jointing locked: needs 260 more chilling hours`, with the stage words coming from the engine rather than a client guess.
-- **Warm-winter alert:** "This winter is running 3 °C above normal. At this pace the requirement may not be met." with the estimation range and the two recovery verbs.
-- **Recovery dialog** (ChoreWizard, 2 steps): choose Replant or Switch to spring; each row shows seed cost, days left in the window and an expected outcome range; the review also shows what waiting costs (projection range and the window closing).
-- **In-dialog receipt:** old stand retired, new stand planted, seed cost, window remaining and the new chilling clock, with "Back to the field".
-- **Harvest preview:** yield potential with the winter-survival haircut as its own attributed line ("late planting + unsatisfied chilling").
+- **Keep the Winter wheat card on the Crop desk** (`crop-desk.tsx:2054`) and add: a satisfied flag as word + icon, a dotted projection segment labelled "estimated final chilling 720 h (range 640-820)" or `NotPublished` when absent, and a compact day strip with warm days struck through and "too warm to count" (`src/_astro/src/components/common/game-ui.tsx:209-219`).
+- **Locked-stage badge.** On the stage ladder, replace a plain stage string with "Jointing locked · needs 900 h, 260 h short" when the requirement is unmet; reveal the reached badge when it flips. Keep the stage label from `growth-stage.ts:46`.
+- **Warm-winter alert.** A calm card: "This winter is running 3 °C above normal. At this pace the requirement may not be met" with the projection range, a note "a cold spell may still change this" and two verbs — `Compare recovery` and `Wait`.
+- **Recovery dialog.** Reuse the action dialog (`src/_astro/src/components/game/action-dialog.tsx:115,477-524`) with a field picker showing crop and chilling bank, a seed picker with cost and window, and a switch list bounded to spring crops whose window is open. Review shows seed cost, days left, expected outcome as a range and what waiting would do; Confirm ends in a receipt with old stand retired, new stand planted, seed cost, window remaining and new chilling clock (`action-dialog.tsx:1043-1129`).
+- **Harvest preview.** Add an explicit "Winter-survival haircut" line to the harvest estimate and repeat the attribution in the final result recap.
+- **Work orders and recap.** Replant and switch become work orders with crew, seed and last viable day in `work-orders-desk.tsx:222-248`; `season-recap.ts:810-816` gains a winter-chilling comparison across seasons.
+- **Tool-name cleanup.** Replace `enablingTool` strings with catalogue action labels via `src/_astro/src/game/tool-labels.ts` and a picker; use `entity-choices.ts:39` for named fields so no id prints (`winter-wheat-card.tsx:229`).
 - **Empty state:** "No winter crop planted. Winter crops need cold nights to head in spring."
-- **Season recap:** this winter's chilling against requirement, the outcome, and a comparison across winters.
-- **Primary flow:** notice the stalled stage -> open the winter card -> read the bank against the requirement -> check the projection -> choose wait, replant or switch -> confirm with cost and window -> receipt -> see the stage unlock or the harvest outcome.
 
 ## Data and server needs
 
-- Publish the chilling bank on the Crop desk: hours accrued, requirement, satisfied flag, cold nights counted and warm nights skipped, the fraction (`vernalizationFraction`, `observe-views.ts:3380`) and the projection with a range and basis.
-- Publish the development gate: locked stage, the stage that would otherwise be reached and the hours remaining (`stageForStandGdd`, `phenology.ts:587-620`).
-- Publish the warm-winter trend from the weather outlook against the seasonal normal, with a range, or an honest unavailable state when the forecast does not cover the remaining winter.
-- Publish the planting-window haircut applied to this stand with attribution (`CALIBRATED_PLANTING_WINDOWS`, `timing-curves.ts:381-390`).
-- Offer recovery options in one result: replant (same crop, seed cost, new chilling clock) and switch (bounded to crops whose spring window is open, with cost and window), each with an expected outcome range.
-- Return a receipt: retired stand id, new stand id, seed cost, days left and the new chilling clock.
-- Feed the recap with winter chilling, satisfied outcome, haircut and realized result by winter.
-- Never accept a caller-declared chilled flag or requirement: both stay engine-derived (`phenology.ts:979-1035`).
+- Project into the field observation: `satisfied` boolean, `skippedWarmDays` with dates and reason, `chillingProjection` with range and `basis: estimate`, `stageLocked` with requirement and hours remaining, `warmWinterTrendC`, `winterSurvivalHaircutPct` and `expectedOutcomeRange`. The card already reads hours/requirement/shortfall/basis (`winter-wheat-card.tsx:140-146`).
+- Publish the haircut in the harvest preview through `src/_elysia/app/src/sessions/preview-details.ts:20-64` with seed redaction (`:8,30`).
+- Keep `enablingTool` values as server hints, not player copy; resolve them to action labels in the client (`tool-labels.ts`).
+- Supply spring-window availability and seed cost so the switch list can be bounded honestly; do not let the client guess an open window.
+- Provide named field and seed options from `src/_astro/src/game/entity-choices.ts:39` and `entity-options.ts:171`.
 
 ## Accessibility
 
-- Chilling uses `h` and tabular figures; the satisfied flag is word + icon, never colour alone.
-- The meter has a numeric readout above the bar; the bar alone is never the only carrier.
-- The projection is drawn as a static dotted segment with its range in text; reduced motion does not change it, and the flag flip is a text swap.
-- Plain copy for "vernalization" on first use ("winter chilling some crops need before they can head"), reusing the glossary wording (`glossary.ts:51-55`).
-- At 360 px the recovery dialog stacks the cost and window lines with no horizontal overflow; the meter readout stays visible above the bar; buttons are 44 px.
-- Axe reports no serious or critical violations with the recovery dialog open; the meter's name is `340 of 600 chilling hours, not satisfied`, matching the visible text.
+- Keyboard path: Crop desk → Winter card → meter → projection → recovery dialog → Confirm → harvest preview; focus the first picker and restore to the field card on close (`action-dialog.tsx:282-285`).
+- Chilling uses `h` with tabular figures; satisfied flag is word + icon; the meter has a numeric readout, not only a bar; warm days have a text reason.
+- Reduced motion: projection appears statically and flag flip is a text swap (`src/_astro/src/styles/global.css:216-218,263-264`).
+- 360 px: recovery dialog stacks cost and window lines above the bar; buttons ≥44 px — current buttons are h-6/h-9 (`src/_astro/src/components/ui/button.tsx:21-31`).
+- Axe serious/critical clean with the recovery dialog open; the meter's name is "640 of 900 chilling hours, not satisfied", matching visible text (today it is only a gauge label).
+- Plain copy: Vernalization already exists (`glossary.ts:53-56`); add Chilling hour and Winter-survival haircut.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** some crops are planted in autumn and harvested in summer, and winters vary.
-- **Likely misconception:** "a healthy green winter crop is on track" - the bank and the locked stage show that looks are not development, and that warmth can be the enemy of a winter crop.
-- **First success:** watching the chilling count rise on a genuinely cold week, seeing warm days struck through, and watching the projection move.
-- **Teaching order:** cold nights count -> requirement -> satisfied flag -> stage lock -> warm-winter projection -> recovery, with the requirement number withheld until the first winter crop and always shown after.
-- **Safe practice:** practice mode with a guaranteed mild winter and a free switch, so the failure is seen once without ruin.
+- **Prerequisites:** some crops are planted in autumn and harvested in summer; winters vary.
+- **Likely misconception:** a healthy green winter crop is on track. The chilling bank and locked stage show that looks are not development and warmth can be the enemy.
+- **First success:** watching the count rise on a genuinely cold week and fall for skipped warm days, then seeing the projection move.
+- **Teaching order:** cold nights count → requirement → satisfied flag → stage lock → projection → recovery.
+- **Safe practice:** Practice mode with a guaranteed mild winter and a free switch, so the failure is seen once without ruin.
+- **Withholding:** the requirement number appears only after the first winter crop is planted (`glossary.ts:53-56` teaches the word earlier).
 
 ## Usability risks
 
-- **Warm weather is read as good for the crop** - prevention: the card frames chilling as "cold needed" and shows skipped warm days with a reason; recovery: the warm-winter alert.
-- **The projection is read as a certainty** - prevention: it is always a range with "may still be met if a cold spell comes"; recovery: it updates each week.
-- **A failed winter is hidden until harvest** - prevention: the locked stage and the alert appear well before the window closes; recovery: the recovery verbs stay available.
-- **The haircut is missed at harvest** - prevention: its own line in the harvest preview; recovery: the summary attribution.
-- **The switch is made after the spring window closed** - prevention: the switch option is disabled with "window closed on day 140"; recovery: the wait or harvest path stays offered.
-- **The replant cost is double-charged** - prevention: the old stand is retired first and the receipt reconciles the seed cost; recovery: the journal receipt.
-- **Trust risk: chilling hours are read as calendar days** - prevention: cold nights counted and warm nights skipped are shown separately with the 7 °C band; recovery: the explainer and the glossary.
+- **Warm weather read as good for the crop** - prevention: frame chilling as "cold needed" and strike warm days with a reason; recovery: warm-winter alert. Neither exists today (`winter-wheat-card.tsx:222-330`).
+- **Projection read as certainty** - prevention: range plus "may still be met if a cold spell comes"; recovery: weekly update. No projection is shown now.
+- **Failed winter hidden until harvest** - prevention: locked stage and alert well before the window closes; recovery: recovery verbs remain available.
+- **Haircut missed at harvest** - prevention: own line in the harvest preview; recovery: summary attribution.
+- **Switch made after window closed** - prevention: disable with "window closed on day 140" and keep Wait/Harvest enabled; recovery: journaled refusal.
+- **Replant cost double-charged** - prevention: retire the old stand first and reconcile in the receipt; recovery: journal receipt.
 
 ## Emotional experience and pacing
 
-- **Before:** confidence - the crop is in and green.
-- **During:** creeping doubt as the bank stalls through a mild stretch, then a decisive moment when the player chooses.
-- **After:** resolve - either "I cut my losses and it was right" or "I gambled on a cold snap and it paid" - both honest.
+- **Before:** confidence — the crop is in and green.
+- **During:** creeping doubt as the bank stalls, then a decisive choice; the dialog stays calm (level 1).
+- **After:** resolve — either "I cut my losses and it was right" or "I gambled on a cold snap and it paid".
 - **Peak and ending:** the peak is the choice to switch or wait; the ending is the harvest line. Remove the feeling of a trap: the player must always have seen the bank and the verbs.
+- Do not celebrate a failed winter; a clean recovery receipt is the payoff (`src/_astro/src/game/juice.ts:7-16`).
 
 ## Juice and feedback moments
 
-- **Chilling hours tick up** (level 1): the bank meter advances on a cold night and the count updates; reduced motion: final count; sound: none.
-- **Warm days skipped** (level 1): a small struck-through day marker with "too warm to count"; reduced motion: static; sound: none.
-- **Stage unlocks** (level 3, milestone): the locked badge breaks into the reached badge and the heading line lights on the ladder; reduced motion: static swap; sound: one soft thaw tone, opt-in.
-- **Recovery confirm** (level 2): the old stand's card folds into the new stand's and the cost line settles; reduced motion: both cards appear settled; sound: none.
+- **Chilling ticks up** (level 1): bank meter advances on a cold night; reduced motion: final count; sound: none.
+- **Warm days skipped** (level 1): struck-through marker with "too warm to count"; reduced motion: static; sound: none.
+- **Stage unlocks** (level 3, earned): locked badge becomes reached and the heading line lights; reduced motion: static swap; sound: soft thaw tone, opt-in.
+- **Recovery confirm** (level 2): old stand card folds into new stand with cost settling; reduced motion: final state; sound: none.
 
 ## Open questions
 
-- Does a warm-winter failure teach better in practice mode or as a real risk in year two?
-- Is "chilling hours" the right unit for students, or is a simple percent of requirement clearer?
-- Should the projection be shown at all, given it may raise false hope?
+- Does a warm-winter failure teach better in Practice mode or as a real risk in year two?
+- Is "chilling hours" the right unit for students, or is a percent of requirement clearer?
+- Should a projection be shown at all if it may raise false hope when no future-day verdict is published (`weather-strip.tsx:163-169`)?
 - How do we avoid teaching "winter crops are a trap" when the failure is the lesson?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The winter card shows accrued chilling hours, the crop requirement and the satisfied flag before planting is committed.
-- [ ] Warm days are visibly skipped and explained as not counting fully toward chilling.
-- [ ] A locked jointing or heading stage names the chilling gate and the hours remaining.
-- [ ] The chilling projection is shown as an estimate with a range, or as unavailable when the forecast does not cover it.
-- [ ] The winter-survival haircut appears in the harvest preview and the final result.
-- [ ] No raw field or crop id appears; the field and seed are pickers with cost and window beside them.
-- [ ] The recovery review shows the seed cost, days left and the expected outcome as a range before the commitment.
-- [ ] A locked stage names the chilling gate and the hours remaining, and warm skipped days are struck through with a reason.
-- [ ] The harvest preview shows the winter-survival haircut as its own line, and the projection shows a range or an honest unavailable state.
+- [ ] A student completes the core task without JSON or a tool name.
+- [ ] Every expensive or irreversible action has a preview and confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] The winter card shows accrued chilling, requirement and satisfied flag before commitment.
+- [ ] Warm days are visibly skipped with a reason and the count does not rise.
+- [ ] A locked stage names the gate and hours remaining.
+- [ ] The projection is a range or an honest unavailable state.
+- [ ] The winter-survival haircut appears in the harvest preview and result.
+- [ ] No raw field, seed or tool name appears; field and seed are pickers with cost and window.
+- [ ] The recovery review shows cost, days left and expected outcome range before commit.
+- [ ] The recovery ends in a receipt with the new chilling clock and retired stand.
+- [ ] At 360 px the dialog stacks with no overflow, targets are 44 px and axe is serious/critical clean.
 - [ ] A test names the warm-day skip and asserts the chilling count does not rise.
 
 ## Core dependencies (out of scope)
 
-- Chilling accrual from weather, the crop's chilling requirement and the vernalization gate are engine computation (`phenology.ts`, `crop-zones.ts`); the UI displays them and never recomputes them.
-- Whether the requirement actually blocks jointing and heading, and whether the winter-survival haircut reaches yield and grade, are engine behavior; the UI reports the settled outcome.
-- The cold band definition and the per-cell temperature are engine and weather data; the UI shows what counted and what did not.
-- Replant and switch costs, seed availability and settlement are engine systems; the UI shows what they settle.
+- Chilling accrual from weather, the crop requirement and the vernalization gate are engine computation; the UI displays them.
+- Whether the requirement actually blocks jointing/heading and whether the haircut reaches yield and grade are engine behaviour.
+- The cold-band definition and per-cell temperature are engine/weather data; the UI shows what counted and what did not.
+- Replant/switch costs, seed availability and settlement are engine systems; a switch action does not exist in the current tool contract and adding one is a core change.

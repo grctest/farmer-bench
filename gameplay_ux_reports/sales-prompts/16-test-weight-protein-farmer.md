@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - test weight and protein are published on the lot with a catalog-scaled test-weight gauge and the sample tool exists, but there is no band ladder, no price effect per band, no segregation panel beyond a bin-mixing warning and no malting-contract surface; protein is a bare number with no band, buyer meaning or timestamp.
+**Partially supported** - test weight and protein are published on the lot with a catalog-scaled test-weight gauge, and the bin-mixing dockage now appears as a named line, but there is no band ladder, no price effect per band, no segregation value-lost figure, and no malting-contract surface; protein is a bare percentage with no band, buyer meaning or sample timestamp, and the `Sample a lot` action does not actually produce a quality sample.
 
 ## What the prompt asks for
 
@@ -15,7 +15,7 @@
 - Malting and specialty contracts made legible: requirements, premium, tolerance and rejection rules.
 - An honest sample: one lab result, one unit, one timestamp.
 - Guided Farm: a Quality card on the harvest banner and lot card, a protein-target suggestion in season, the elevator band ladder.
-- Manual: the lab sample action, lot segregation tool, malting contract form and Records → Crops → Quality.
+- Manual: the lab sample action, lot segregation tool, malting contract form and Records -> Crops -> Quality.
 - AI cockpit: a decision card reading the sample, choosing a band buyer and signing or declining a contract.
 - A sample dialog with lot and lab pickers (the lab carries cost and lead time), a nitrogen planner with the price effect on each target-band option, and a split quantity bounded to the allowed nitrogen with a unit chip.
 - Screens: quality card, band ladder, malting contract offer, segregation panel, nitrogen planner link, empty state.
@@ -28,33 +28,33 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Quality card with test weight, protein and band | partial | partial | no | Quality detail lists test weight (`lb/bu`) and protein (`%`) (`lot-quality.ts:117-125`; `market-depth.tsx:176-198`); the test-weight gauge is catalog-scaled (`lot-quality.ts:297-312`); protein has no gauge or band. |
-| Band ladder with a price per band | no | no | no | No quality-band table anywhere; the `band` on buyer rows is a buyer standing band (`buyer-card.tsx:66-68`). |
-| Protein target suggestion in season | no | no | no | The nitrogen planner is agronomic N advice (`input-plan.ts:565-650`; `crop-desk.tsx:969`), not a protein-band target. |
-| Segregate lots by band | partial | partial | no | Bin-mixing dockage warning (`lot-quality.ts:261-264`; `market-depth.tsx:167-171`) and per-structure lot lists (`storage-desk.tsx:519-545`); no band-based routing or value lost. |
-| Malting contract with requirements, premium, tolerance, penalty | partial | partial | no | The contract book shows forward/basis/HTA/min-price rows with a max moisture (`contract-book.tsx:201`; `protocol.ts:1253-1281`) and specialty contracts exist (`action-catalog.ts:775-781`); no malting band card or penalty preview. |
-| Sample a lot | partial | partial | no | `sample_lot` action (`action-catalog.ts:911-916`; `action-fields.ts:770-777`); a generic form and receipt. |
-| Sell by band | partial | partial | no | The net quote applies a grade discount only (`observe-views.ts:1272-1283`); protein does not price the quote. |
-| Band ladder as a table with the player's marker | no | no | no | No ladder component. |
-| Ticket applies the same band the player saw | partial | partial | no | `settlementPreview` can show premium/discount lines (`settlement-preview.ts:62-92`); no band line and no link to the ladder. |
-| Unsampled lot is not shown as a band | partial | partial | no | `ungraded` is shown (`market-depth.tsx:122`) and protein is simply absent (`lot-quality.ts:123-125`); there is no `not sampled` state or band price. |
-| Units and timestamp | partial | partial | no | `lb/bu` and `%` are labelled (`lot-quality.ts:117-125`); no lot sample timestamp on the market view. |
-| Quality history in Records | no | no | no | Records is an id list (`records-dialog.tsx:20-30`); no Records → Crops → Quality. |
-| Blending value lost before confirmation | partial | partial | no | The warning mentions grade (`lot-quality.ts:261-264`), not the lost premium in dollars. |
+| Quality card with test weight, protein and band | partial | partial | no | Quality detail lists test weight (`lb/bu`) and protein (`%`) (`lot-quality.ts:119-127`; `market-depth.tsx:124-165`); test weight has a gauge (`lot-quality.ts:300-315`), protein none; neither carries a band. |
+| Band ladder with a price per band | no | no | no | No grain quality-band table anywhere; the `band` on buyer rows is buyer standing (`buyer-card.tsx:66-68`); a grade-ladder pattern exists outside grain (e.g. `florist-bench.tsx:497-520`). |
+| Protein target suggestion in season | no | no | no | The nitrogen planner is agronomic N advice with MRTN cost (`input-plan.ts:527-548`, `input-plan.ts:564-566`; `crop-desk.tsx:1340-1376`), not a protein-band target. |
+| Segregate lots by band | partial | partial | no | Bin-mixing dockage warning (`lot-quality.ts:264-267`; `market-depth.tsx:135-137`) and a per-structure lot list (`storage-desk.tsx:517-545`); no band-based routing or value lost. |
+| Malting contract with requirements, premium, tolerance, penalty | partial | partial | no | The contract book shows forward/basis/HTA/min-price rows with max moisture and capacity (`contract-book.tsx:201-225`; `protocol.ts:1360-1393`); no protein or test-weight requirement, premium or penalty preview. |
+| Sample a lot | partial | partial | no | `sample_lot` action (`action-catalog.ts:915-920`; `action-fields.ts:806-812`); the engine handler draws identity evidence for a specialty programme, not a quality lab result (`markets-specialty.ts:617-689`). |
+| Sell by band | partial | partial | no | The net quote applies grade and standing only (`observe-views.ts:1285-1294`); protein does not price the quote. |
+| Band ladder as a table with the player's marker | no | no | no | No ladder component for grain. |
+| Ticket applies the same band the player saw | partial | partial | no | Settlement details include `grade` and malting revenue (`logistics.ts:2106-2114`; `settlement-preview.ts:63-118`); no band line and no link to a ladder. |
+| Unsampled lot is not shown as a band | partial | partial | no | `ungraded` is shown (`market-depth.tsx:170`) and protein is simply absent (`lot-quality.ts:125-127`); there is no `not sampled` state or band price. |
+| Units and timestamp | partial | partial | no | `lb/bu` and `%` are labelled (`lot-quality.ts:119-127`); the saleable lot has no sample timestamp (`protocol.ts:1164-1196`), though milk publishes `testedDay` (`protocol.ts:3908-3921`). |
+| Quality history in Records | no | no | no | Records is an id index (`records-dialog.tsx:36-39`); no Records -> Crops -> Quality. |
+| Blending value lost before confirmation | partial | partial | no | The warning names grade and bin-mixing dockage (`lot-quality.ts:264-267`; `sale-estimate.ts:97-105`), not the lost premium in dollars. |
 | Disputed sample resolved to one result | no | no | no | A second `sample_lot` can run with no authority label; no retest receipt. |
 
 ## Gaps
 
-- Protein is displayed without a band, a price effect or a buyer requirement, although the engine already has a malting protein band (`crop-quality.ts:1965-1979`) and a malting grade path (`crop-completion-harvest.ts:972-1012`).
-- Test weight has a gauge but no threshold word or grade link beyond the generic quality list (`lot-quality.ts:297-312`).
-- There is no band ladder and no per-band price: the only band vocabulary in the UI belongs to buyer standing (`buyer-card.tsx:66-68`).
-- No segregation panel: the warning is one sentence and shows no value lost; there is no route-to-bin-by-band action (`market-depth.tsx:167-171`).
-- Malting contracts are not surfaced as malting: the contract book is a generic card list with a max moisture row (`contract-book.tsx:201`).
-- The sample action is a generic form, and its result can create a second, unlabelled quality reading (`action-catalog.ts:911-916`).
-- No `not sampled` state: an unsampled lot silently shows no protein, which reads as zero rather than unknown.
-- No sample timestamp on the market lot, so two results cannot be ordered (`protocol.ts:1078` has protein but no sampled day).
-- Records → Crops → Quality does not exist; the Records dialog is a raw id index (`records-dialog.tsx:20-30`).
-- The nitrogen planner shows soil N and uptake, not the cost of one more split against the chance of crossing a protein band (`input-plan.ts:565-650`).
+- Protein is displayed without a band, a price effect or a buyer requirement, although the engine already has a malting protein band and a malting grade path (`crop-quality.ts:1897-1975`).
+- Test weight has a gauge but no threshold word or grade link beyond the generic quality list; its max is the catalog typical, so "full" means average rather than good (`lot-quality.ts:300-315`).
+- There is no band ladder and no per-band price: the only band vocabulary on the grain sale surfaces belongs to buyer standing (`buyer-card.tsx:66-68`).
+- No segregation panel: the warning is one sentence plus a dockage percentage and shows no value lost; there is no route-to-bin-by-band action (`market-depth.tsx:135-137`; `lot-quality.ts:136-143`).
+- Malting contracts are not surfaced as malting: the contract book is a generic card list with a max-moisture row (`contract-book.tsx:201-225`), even though a malting premium can reach settlement (`logistics.ts:2106-2114`).
+- The `Sample a lot` action promises `Test weight, protein and quality` (`action-catalog.ts:915-920`) but the engine samples specialty identity gates (`markets-specialty.ts:617-689`); no quality sample tool exists, and a second unlabelled quality reading remains possible.
+- No `not sampled` state: an unsampled lot silently shows no protein, which reads as zero rather than unknown (`lot-quality.ts:125-127`).
+- No sample timestamp on the market lot, so two results cannot be ordered (`protocol.ts:1164-1196`).
+- Records -> Crops -> Quality does not exist; the Records dialog is a raw id index (`records-dialog.tsx:36-39`).
+- The nitrogen planner shows soil N, uptake and MRTN cost, not the cost of one more split against the chance of crossing a protein band (`input-plan.ts:527-548`, `input-plan.ts:564-566`).
 
 ## Proposed UX
 
@@ -67,16 +67,17 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Malting contract offer** as a short plain list before the legal text: requirements, premium, delivery window, tolerance and the penalty for missing the band, plus `Sign` and `Decline`.
 - **Sale deal block**: buyer's band highlighted on the ladder and the premium or discount on the deal line before Review.
 - **Empty state:** `No samples yet. Harvest a crop or sample a stored lot.` with the sample action.
-- **Primary flow:** harvest → quality rows → ladder → sample → read band → segregate → sell by band → ticket → receipt.
+- **Primary flow:** harvest -> quality rows -> ladder -> sample -> read band -> segregate -> sell by band -> ticket -> receipt.
 
 ## Data and server needs
 
 - Publish the crop's quality bands and the price premium or discount per band, from the catalog and buyer requirements, so the ladder is not a UI guess.
-- Project the protein price effect into the quote (`observe-views.ts:1272-1283` today applies grade only).
-- Project the sample result with lab, day, cost and the authoritative flag onto `SaleableLotView` (`protocol.ts:1060-1092`).
-- Publish the malting contract requirements, premium, tolerance and penalty (`crop-quality.ts:1965-1979`; `contract-book.tsx:201`).
+- Project the protein price effect into the quote (`observe-views.ts:1285-1294` today applies grade and standing only).
+- Project the sample result with lab, day, cost and the authoritative flag onto `SaleableLotView` (`protocol.ts:1164-1196`).
+- Publish the malting contract requirements, premium, tolerance and penalty (`crop-quality.ts:1897-1975`; `contract-book.tsx:201-225`).
 - Provide the segregation value-lost figure and a band-aware routing action, or an explicit reason it is unavailable.
-- Provide the nitrogen-to-protein response estimate and the price effect of crossing a band (`input-plan.ts:565-650` extends naturally).
+- Provide the nitrogen-to-protein response estimate and the price effect of crossing a band (`input-plan.ts:527-548` extends naturally).
+- Either retarget `sample_lot` to a quality sample or rename the action to what it does, and add a lab-backed sample tool.
 
 ## Accessibility
 
@@ -85,7 +86,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - The ladder is a table with headers, a caption and row-by-row keyboard reach.
 - Malting contracts are summarized in a plain list before any legal-style text.
 - Reduced motion disables the marker slide; the number update remains.
-- Keyboard path: lot → Sample → ladder → buyer → Sell → receipt; Escape returns focus to the lot card.
+- Keyboard path: lot -> Sample -> ladder -> buyer -> Sell -> receipt; Escape returns focus to the lot card.
 - At 360 px the ladder stacks into rows with no horizontal overflow, marker and stepper targets are 44 px, and axe is clean with the sale dialog open.
 
 ## Player mental model and learnability
@@ -103,6 +104,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Signing a contract without reading tolerances** - prevention: the contract card lists requirements and penalties before signing; recovery: the shortfall preview offers buy grain, negotiate or accept.
 - **An unsampled lot read as a band** - prevention: no band price is shown until a sample exists, and the card reads `not sampled`; recovery: the sample action is on the card with cost and wait.
 - **A disputed sample shown twice** - prevention: one authoritative result is labelled and a retest replaces it; recovery: the retest receipt states which result now governs the ticket.
+- **Trust risk - a sample that is not a sample** - prevention: the action says what it draws and the receipt names the evidence it recorded; recovery: a quality sample action on the same lot.
 
 ## Emotional experience and pacing
 
@@ -142,5 +144,5 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 ## Core dependencies (out of scope)
 
 - The nitrogen-to-protein response and whether that protein reaches the harvested lot and the grade (`crop-completion-harvest.ts:972-1012`).
-- The malting quality rule and whether its premium reaches settlement (`crop-quality.ts:1965-1979`).
+- The malting quality rule and whether its premium reaches settlement (`crop-quality.ts:1897-1975`).
 - Yield and quality interplay, plus the band tables and buyer requirements.

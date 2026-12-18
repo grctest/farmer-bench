@@ -1,0 +1,33 @@
+# Stage 1 — Catalog identity and acquisition
+
+**Stage verdict: Fully functional.** The `market_terminal` catalog row is exposed through `get_sensors`/`get_info_network`, bought through `buy_sensor`, priced only from `SENSOR_CATALOG`, and rejects a forged id or caller price before any state change. (The bundled JSON catalog drift is tracked separately as F-MT-04; it does not gate this tool loop.)
+
+## Evidence matrix
+
+| Gate | Result | Exact source symbol / lines | Class |
+|---|---|---|---|
+| Exposed — exactly one registration, correct phase/domain, provider-visible, schema admits action+args, no shadow | Pass | `info-economy.ts:275` `buy_sensor` (order 79, domain `observe`, phase `'*'`), `info-economy.ts:430` `get_sensors` (order 79.5), `observe.ts:1523` `get_info_network` (order 60); uniqueness at `registry.ts#TOOL_BY_NAME:908-917`, visibility at `registry.ts#providerVisibleTools:968-970`, schema at `registry.ts#exportToolSchemas:1157-1171`; no `placeholder`/`agentSafe:false` on these entries | source-verified |
+| Reachable — available predicate, opening state, cash, hours | Pass | Phase `'*'` → `registry.ts#availableToolsForState:1054-1088` admits in all five phases; no `available`/`prerequisite` on these tools; cash check `info-economy.ts:368-378`, owner-hours check `:379-383` | source-verified |
+| Executed — validation and normalization route to the handler | Pass | `dispatcher.ts#invokeTool:944` → `invokeToolCore:1084` → `tool-validation.ts#validateToolArgs:252` → `registry-types.ts#normalizeToolArgKeys:354`; handler `info-economy.ts:281-424` | source-verified |
+| Effective — real mutation from catalog authority, not caller labels | Pass | `sensorDefinition(sensorId)` `info-economy.ts:284-296` → `UNKNOWN_ID` with `available` list; price `sensor.costCents * quantity` at `:367` (12,000 c for `market_terminal`); no price argument is read by the handler or admitted by the generated schema (`input-schema-fallbacks.ts:1199+`, noise/price aliases not admitted for `buy_sensor`) | source-verified |
+| Observable and recoverable | Pass | Result echoes sensor/kind/quantity/cost/ownerHours/noiseMultiplier/catalogAuthority `info-economy.ts:412-423`; rejection code `UNKNOWN_ID` non-destructive (returns original `state` at `:289`); `get_sensors` publishes the full `catalogue` at `:447` | source-verified |
+| Settled and durable — one posting, no mint | Pass | `payCash(state, costCents, …, 'equipment')` `info-economy.ts:393-398` → `info-common.ts#payCash:55-82` posts one balanced debit `equipment` / credit `cash` and recomputes cash from the ledger; NAV residual priced once in `scoring.ts#sensorCapitalCents:361-381` | source-verified |
+| Repeatable / guard safety | Pass | Duplicate and quantity guards at `info-economy.ts:339-358` (see stage 2); expired records excluded from cap at `:336,360` | source-verified |
+
+## Complete operational trace
+
+- **Public tool / action and exact schema:** `buy_sensor` (`action: 'buy_sensor'`, domain `observe`, phase `'*'`) and `get_sensors`/`get_info_network` (read, phase `'*'`). `buy_sensor` has no hand-written `inputSchema`; the generated closed schema derives from handler keys (`sensorId`/`sensor`/`sensor_id`, `quantity`, `fieldId`/`field`/`field_id`, plus common keys) through `tools/registry.ts` generated-schema block (`:850-904`) and `input-schema-fallbacks.ts#fallbackArgKeysFor`. Unknown properties are rejected by `validateToolArgs` (`tool-validation.ts:252-291`).
+- **Registration and availability predicate:** assembled into `TOOL_REGISTRY` from `infoEconomyToolEntries` (`info-economy.ts#infoEconomyToolEntries:271`); `TOOL_BY_NAME` asserts uniqueness; `providerVisibleTools` admits (no placeholder); `availableToolsForState` filters only by phase/`available`/`prerequisite` — none of which exclude this tool.
+- **Handler:** `info-economy.ts:281-424`. Resolves `sensorDefinition` (throws → `UNKNOWN_ID`), validates `quantity` 1–10, resolves optional field id, forces farm-wide scope to `null`, runs the duplicate/quantity guard, the active-only cap, cash and owner-hour checks, then builds the installed record and posts cash.
+- **Engine mutation:** `createInstalledSensor` (`info-sensors.ts:147-171`) produces `InstalledSensor` with `sensorId='market_terminal'`, `kind='market_terminal'`, `noiseMultiplier=0.7`, `costCents=12000`, `coverageAcres=null`, `expiresYearIndex/Day` from a 1,825-day `addInfoDays`. `toSensorState` (`info-records.ts:28-55`) mirrors it into `state.sensors` with public kind `'imagery'`, `accuracy = 1 - 0.7 = 0.3`, `drift: 0`, `active: true`.
+- **Scheduler / Night caller:** none at purchase; the signal this sensor later improves is resolved on the Night path (`finance-system.ts#...:185` calls `market-advice.ts#advanceAdviceNight`) — that belongs to stages 3–4.
+- **Persisted state and invariants:** `state.extendedSystems.infoNetwork.sensors` (`info.sensors`) and `state.sensors`; unique id `SEN-market_terminal-<year>-<day>-<n+1>` (`info-economy.ts:387`); cap `MAX_SENSORS=40` counted on active units only (`:110,336,360`).
+- **Observation or alert:** `get_sensors` returns `sensors`, `expired`, `catalogue`, `residualBySensorId` (`info-economy.ts:436-463`); `get_info_network` returns `informationNetworkSnapshot` with `sensors`, `installedSensorCount`, `catalogue` (`info-economy.ts:144-182`, `observe.ts:1532`).
+- **Ledger and NAV settlement:** one `payCash` posting (debit `equipment`, credit `cash`, 12,000 c); `scoring.ts#sensorCapitalCents:361-381` adds `definition.costCents` (12,000) for a live catalog device and drops it past the catalog expiry.
+- **Exact source symbols:** `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG:34-95` (row `:84-94`), `#sensorDefinition:126-132`; `src/farmbench/tools/registry/info-economy.ts#buy_sensor:271-426`, `#get_sensors:427-465`; `src/farmbench/tools/registry/observe.ts:get_info_network:1520-1535`; `src/farmbench/tools/registry.ts#TOOL_BY_NAME:908`, `#providerVisibleTools:968`, `#availableToolsForState:1054`, `#exportToolSchemas:1157`; `src/farmbench/runner/dispatcher.ts#invokeTool:944`; `src/farmbench/runner/tool-validation.ts#validateToolArgs:252`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys:354`.
+- **Evidence class:** source-verified throughout; no runtime probe.
+
+## Notes
+
+- Caller-forged ids are rejected (`UNKNOWN_ID` lists the valid ids); a caller-supplied price has no handler key and is rejected by the closed schema — no caller price reaches `payCash`.
+- The bundled JSON catalog (`src/farmbench/catalog/data/sensors/sensors.json`) is a separate authoritative-looking artifact that omits this row and disagrees on prices; see F-MT-04. It is **not** read by `buy_sensor`/`get_sensors` (`info-economy.ts:136,293,447`).

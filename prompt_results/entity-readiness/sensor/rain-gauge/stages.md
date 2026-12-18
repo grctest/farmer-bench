@@ -1,16 +1,13 @@
 # Stages: rain gauge
 
-All rows `source-verified`. No runtime probe. Catalog: `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG.rain_gauge` (`:34-90`, 18,000c, 1 owner-hour, 80 acres, 1,825 days, 0.72). Focus map: `#sensorKindsForFocus` (`:222-234`). Scouting consumer: `src/farmbench/tools/registry/field-work.ts:848`.
+Evidence frame: fixed seed `rain-gauge-audit-2026`, `standard` ruleset, canonical default opening, 365-day horizon — **recorded, not executed**. All stage rows are **source-verified**; no runtime probe.
 
-| # | Stage | Evidence | Verdict |
-|---|---|---|---|
-| 1 | Catalog identity and acquisition | `buy_sensor` validates the id and prices `costCents`; no caller price (`info-economy.ts:290-369`) | Pass |
-| 2 | Install and binding | `createInstalledSensor` binds one field id; unknown field `UNKNOWN_FIELD`; duplicate `DUPLICATE_SENSOR`; `quantity > 1` refused (`info-sensors.ts:135-187`; `info-economy.ts:305-358`) | Pass |
-| 3 | Honest error band | `sensorNoiseMultiplier` uses the published 0.72; `sensorKindsForFocus` gives `field_sensor` for pest/weed/stand **and for moisture** (F-01) | Partial |
-| 4 | Decision reach | Lowers scouting observation noise for spray/stand decisions through `scoutingSensorMultiplier` (`field-work.ts:848`) | Pass |
-| 5 | Settlement and recurrence | One purchase expense; residual `sensorResidualCents('field_sensor')` = 18,000c; persists on the sensing seam and counts once in NAV (`scoring.ts:370`) | Pass |
+| # | Stage | Public action | Verdict | Governing finding |
+|---|---|---|---|---|
+| 1 | Catalog identity and acquisition | `buy_sensor` | Partial (canonical path passes; alias gap) | F-05 (Low) |
+| 2 | Install and binding | `buy_sensor` → `createInstalledSensor` | Pass | — |
+| 3 | Honest error band | `get_sensors`, `scout_field_visit`, `schedule_irrigation` | Partial | F-01, F-02, F-04 |
+| 4 | Decision reach | `scout_field_visit`, `schedule_irrigation`, `run_strip_trial`, `get_advice` | Pass | — |
+| 5 | Settlement and recurrence | `buy_sensor`, `get_sensors`, `get_nav_breakdown` | Partial | F-03, F-06, F-07 |
 
-## Notes
-
-- A field device requires a field assignment (`info-economy.ts:305-315`).
-- The gauge's error band is the static catalog value; drift does not reach it (shared with sensor-01 F-01).
+Stage detail: [1](stage-1-catalog-identity-and-acquisition.md) · [2](stage-2-install-and-binding.md) · [3](stage-3-honest-error-band.md) · [4](stage-4-decision-reach.md) · [5](stage-5-settlement-and-recurrence.md)

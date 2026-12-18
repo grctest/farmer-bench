@@ -6,8 +6,15 @@ import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
 import { stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
-import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { phaseCapacity } from '../../../src/farmbench/engine/scheduler/capacity.ts';
+import {
+  buildGridRefForField,
+  buildStartingState,
+} from '../../../src/farmbench/engine/scenario.ts';
+import {
+  crewHoursAfterReserves,
+  parlorHoursForState,
+  phaseCapacity,
+} from '../../../src/farmbench/engine/scheduler/capacity.ts';
 import {
   createSchedulerSystem,
   operatorQualifiedForOperation,
@@ -23,7 +30,11 @@ import {
   type WorkOrderEffectData,
   type WorkOrderState,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import type { MachineState } from '../../../src/farmbench/engine/state/land-state.ts';
+import type {
+  FarmState,
+  HerdState,
+} from '../../../src/farmbench/engine/state/types.ts';
 import { schedulerToolEntries } from '../../../src/farmbench/tools/registry/scheduler.ts';
 import { activateOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-order-activation.ts';
 
@@ -100,7 +111,15 @@ describe('scripted capacity gate', () => {
       throw new Error('starting farm is missing scheduler fixtures');
     }
 
-    const secondField = { ...field, id: 'F-002' };
+    const secondField = {
+      ...field,
+      id: 'F-002',
+      gridRef: buildGridRefForField({
+        fieldId: 'F-002',
+        widthM: field.widthM,
+        lengthM: field.lengthM,
+      }),
+    };
     const plan = planOperation(
       { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
       { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
@@ -164,7 +183,7 @@ describe('scripted capacity gate', () => {
     });
   });
 
-  test('weather-paused work retains its machine slot before other work advances', () => {
+  test('weather-paused work retains its machine while other work advances', () => {
     const state = buildStartingState(catalog);
     const field = state.fields[0];
     const firstMachine = state.machinery.machines[0];
@@ -207,9 +226,10 @@ describe('scripted capacity gate', () => {
           plan,
           priority: 0,
           createdTick: 0,
+          trafficOverride: true,
         }),
         secondMachine.machineId,
-        'W-002',
+        'W-owner',
       ),
       0,
     );
@@ -229,15 +249,85 @@ describe('scripted capacity gate', () => {
       machineId: firstMachine.machineId,
       operatorId: null,
     });
+    expect(result.progressed.map(({ order }) => order.id)).toEqual(['WO-DRY']);
     expect(
-      result.state.workOrders.find((order) => order.id === 'WO-DRY'),
-    ).toMatchObject({
-      status: 'queued',
-      machineId: null,
-      operatorId: null,
-      pausedReason: 'phase_capacity',
-    });
-    expect(result.progressed).toHaveLength(0);
+      result.state.workOrders.find((order) => order.id === 'WO-DRY')
+        ?.progressPct ?? 0,
+    ).toBeGreaterThan(0);
+  });
+
+  test('a pausing active order releases its slot and operator to the next order', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const firstMachine = state.machinery.machines[0];
+    const secondMachine = state.machinery.machines[1];
+    if (
+      field === undefined ||
+      firstMachine === undefined ||
+      secondMachine === undefined
+    ) {
+      throw new Error('starting farm is missing scheduler fixtures');
+    }
+    const wetField = { ...field, trafficable: false };
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const makeActive = (
+      id: string,
+      machineId: string,
+      priority: number,
+      trafficOverride = false,
+    ) =>
+      activateWorkOrder(
+        reserveWorkOrder(
+          createWorkOrder({
+            id,
+            operation: 'till',
+            fieldId: wetField.id,
+            acres: field.acres,
+            plan,
+            priority,
+            createdTick: 0,
+            ...(trafficOverride ? { trafficOverride: true } : {}),
+          }),
+          machineId,
+          'W-owner',
+        ),
+        0,
+      );
+    const hand = {
+      id: 'W-HAND',
+      role: 'operator',
+      skill: 0.8,
+      hourlyWageCents: 1800,
+      shiftHours: 8,
+      fatigue: 0,
+      payAccruedCents: 0,
+      employed: true,
+    };
+    const result = runScheduler(
+      {
+        ...state,
+        fields: [wetField],
+        labour: {
+          workers: [...(state.labour?.workers ?? []), hand],
+          wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+        },
+        workOrders: [
+          makeActive('WO-WET', firstMachine.machineId, 10),
+          makeActive('WO-DRY', secondMachine.machineId, 0, true),
+        ],
+      },
+      2,
+      state.clock,
+      { crew: 2, machines: 2, trucks: 0 },
+    );
+
+    expect(
+      result.state.workOrders.find((order) => order.id === 'WO-WET'),
+    ).toMatchObject({ status: 'paused_weather' });
+    expect(result.progressed.map(({ order }) => order.id)).toEqual(['WO-DRY']);
   });
 
   test('active work pauses when its assigned machine is no longer available', () => {
@@ -331,6 +421,65 @@ describe('scripted capacity gate', () => {
     );
     expect(worn.progressed[0]?.hours).toBe(2);
     expect(worn.progressed[0]?.order.lastProgressHours).toBe(2);
+  });
+});
+
+describe('parlor crew hours', () => {
+  function parlor(): MachineState {
+    return {
+      machineId: 'M-PARLOR-CAP',
+      equipmentId: 'milking_parlor',
+      condition: 100,
+      engineHours: 0,
+      lastServiceEngineHours: 0,
+      resaleValueCents: 9_000_000,
+      fullConditionValueCents: 9_000_000,
+      purchaseCostCents: 9_000_000,
+      parlorStalls: 6,
+    };
+  }
+
+  function dairyHerd(): HerdState {
+    return {
+      id: 'H-CAP',
+      speciesId: 'dairy_cow',
+      head: 18,
+      valueCents: 2_000_000,
+      feedReserveKg: 1_000,
+      feedReserveValueCents: 30_000,
+      waterReserveL: 1_000,
+      healthPct: 100,
+      productUnits: 0,
+      manureKg: 0,
+      lactationDay: 150,
+      scc: 100,
+      mastitis: 0,
+      milkingsPerDay: 2,
+      housing: 'confined',
+    };
+  }
+
+  test('the daily parlor requirement is apportioned by phase window', () => {
+    const base = buildStartingState(catalog);
+    const withParlor: FarmState = {
+      ...base,
+      machinery: { machines: [...base.machinery.machines, parlor()] },
+      livestock: [...base.livestock, dairyHerd()],
+    };
+    const daily = parlorHoursForState(withParlor);
+    expect(daily).toBeGreaterThan(0);
+    const resources = { crew: 2, machines: 2, trucks: 0 };
+    let charged = 0;
+    for (const phase of ['morning', 'afternoon', 'evening', 'night'] as const) {
+      const capacity = phaseCapacity({ ...base.clock, phase }, resources);
+      const plain = crewHoursAfterReserves(base, capacity, 0);
+      const reserved = crewHoursAfterReserves(withParlor, capacity, 0);
+      const charge = plain - reserved;
+      expect(charge).toBeCloseTo((daily * capacity.windowHours) / 24, 2);
+      expect(charge).toBeLessThan(daily);
+      charged += charge;
+    }
+    expect(charged).toBeCloseTo(daily, 2);
   });
 });
 

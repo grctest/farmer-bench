@@ -1,172 +1,147 @@
-# Controlled drainage retention - gameplay UX analysis
+# Controlled-drainage retention - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/67-controlled-drainage-retention-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/67-controlled-drainage-retention-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. The engine already prices a controlled outlet's bounded retention (35% rising to a 60% cap), the 0.25 blocked-outlet derate and the trafficability gain, and publishes retention, effective coefficient, outlet mode and trafficability per field; the dashboard renders them as read-only table rows, but Guided Farm has no outlet verb, no days-held counter (the seam stores only a boolean), and no preview, receipt, inbox notice or season summary.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/67-controlled-drainage-retention-farmer.e2e.ts` · 14 expected · 1 unexpected · 0 flaky · 266 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The field card shows outlet mode, blocked days, retained share, effective coefficient… | gap holds | gap: the field environment board shows a retained drainage percentage with a basis sentence and a trafficability badge; there is no outlet mode control, blocked-days counter or effective coefficient; DR-2: the coefficient path uses a frozen 0.35 retention while the flux and readout grow to 0.6, and DR-6: outletSetDay is not stamped on block/unblock so held days cannot even be reconstructed [assertion: Error: expect(locator).toBeVisible() failed] |
-| Blocking the outlet changes the next day's field water and trafficability, and the… | gap holds | gap: there is no outlet control to block or open, so the next day's field water and trafficability can never change from a player action; DR-1: even in the engine a blocked outlet is a constant 0.25 derate, so a 1-day and a 30-day block reopen identically [assertion: Error: expect(locator).toBeVisible() failed] |
-| The retained share is labelled a bounded model estimate with its cap shown | gap holds | gap: the retained share prints as "Drainage retained X%" with a basis, but carries no model-estimate label and no cap - neither the 35% start, the 1%/day growth nor the 60% cap is written anywhere; DR-2: after 30 days the readout says 0.6 while the trafficability path still prices 0.35 [assertion: Error: expect(locator).toBeVisible() failed] |
-| Queued field work visibly waits on trafficability, with the reason and the next likely… | gap holds | gap: work orders carry no waiting-on-trafficability state and the field board names no next likely open day estimate; stage 4: no days-to-trafficable projection is published, and the reopen check prices the frozen retention (DR-2) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A failed asset derate is distinguished from a player-blocked outlet | gap holds | gap: no asset service derate row is shown, and a player-blocked outlet cannot be represented at all - the effective coefficient silently folds in both; DR-1: the block is a fixed derate with no published fraction, and DR-4: the drainage improvement carries no NAV bucket to show its condition [assertion: Error: expect(locator).toBeVisible() failed] |
-| Where the engine does not publish the derived retention fraction, the card shows the… | gap holds | gap: a missing retention fraction reads "Drainage retention not reported." with no explicit "not available" state and no coefficient explanation; DR-1: the blocked outlet's retained fraction is never published, only the controlled-mode one [assertion: Error: expect(locator).toBeVisible() failed] |
-| The field is a picker showing acres and trafficability, and the outlet mode is a… | gap holds | gap: there is no field picker pairing acres with trafficability, and no outlet radio group (Open / Controlled / Blocked) anywhere; the outlet actions exist only in the raw manage_water_ops form [assertion: Error: expect(locator).toBeVisible() failed] |
-| The retained-share target is bounded by the cap, unit-labelled and defaulted to the… | gap holds | gap: no retained-share target input exists, so it has no cap, no unit chip and no default from the current share; DR-1: the blocked branch has no age-based share to default to [assertion: Error: expect(locator).toBeVisible() failed] |
-| The confirmation shows both sides - share kept and field closed - before commitment,… | gap holds | gap: there is no outlet confirmation showing share kept against field closed, and no receipt repeating them as settled-model values; DR-3: the Night advisory computes drained mm as if the outlet were free, so the settled numbers would not match the flux [assertion: Error: expect(locator).toBeVisible() failed] |
-| The retained share is labelled a model estimate with its cap wherever shown; the… | gap holds | gap: the retained share has no model-estimate label, no cap, and there is no work-window day to label an estimate; DR-2: the same setting is published as two different values (0.35 vs 0.6) [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px the Drainage block has no horizontal overflow, targets are 44 px, and axe is… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-67-c-fa551-ith-the-outlet-dialog-open-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-67-c-fa551-ith-the-outlet-dialog-open-/error-context.md) |
-| A test names the behaviour: blocking raises the share and closes the field, opening… | gap holds | gap: no outlet action can be taken in the UI, so blocking, opening and the culvert derate can never be shown as distinct outcomes; DR-1: blocking does not raise a share over time in the engine either, and DR-2: opening is priced with the frozen retention [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `At 360 px the Drainage block has no horizontal overflow, targets are 44 px, and axe is…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
-
-
-
-### Notes
-
-- Axe with the outlet dialog open: the single blocking violation is `scrollable-region-focusable: Scrollable region must have keyboard access`.
-<!-- test-run-evidence:end -->
+Partially supported as a readout, not as a control. The Water desk carries a drainage table with tile condition, effective coefficient, retention percent, a raw outlet string and trafficability (`src/_astro/src/components/game/water-desk.tsx:1774-1908`), and the Field environment board prints `Drainage retained 62% - <basis>` beside soil water, ponding and a trafficability badge with its reason (`src/_astro/src/components/game/field-desk.tsx:1252-1298`). But there is no outlet verb anywhere in the action catalog, no mode control or blocked-days counter, no design coefficient to compare with the effective one, no work-window chip tied to trafficability, and no preview, receipt, inbox notice or season summary (`src/_astro/src/game/action-catalog.ts` has no `outlet`/`block` action; `src/_astro/src/game/season-recap.ts:795-801` refuses counterfactuals). The retained share is a read-only fraction with no cap shown, so the trade between water kept and field closed cannot be weighed.
 
 ## What the prompt asks for
 
-- A Drainage block on the Field card: outlet mode (open, blocked, controlled), days blocked, retained share with its cap, effective coefficient against design, and trafficability with the engine's reason.
-- An Outlet control in the field plan: a field picker, a three-state Open / Controlled / Blocked control, and a retained-share target bounded by the cap and defaulted to the current share.
-- Management that changes the next tick's water balance and visibly reopens the field, so the work window is a real consequence.
-- A work-window chip that says whether an operation is allowed today, why not, and the next likely open day as an estimate.
-- A tile detail: design coefficient, condition, outlet state, and an asset-service derate from a failed ditch or culvert, kept distinct from a player block.
-- A confirmation that shows both sides (share kept versus field closed) and a receipt that repeats them as settled-model values.
-- An inbox notice after a blocked spell, and a season summary of retained-water days against work-window days lost and the crop's response.
-- Honest labels: the retained share is a bounded model estimate, not a measurement; "likely open" is an estimate with its reasoning.
+- A drainage block on the field card with outlet mode (Open / Controlled / Blocked), days blocked, retained share, effective coefficient and trafficability.
+- A retained share that is a bounded, growing percentage with its cap visible, labelled a model estimate.
+- An outlet control in the field plan whose change alters the next day's field moisture and is visibly reflected.
+- A work-window chip showing whether an operation is allowed today, why not, and a next-likely-open day labelled an estimate.
+- Tile detail with design coefficient, condition and an asset derate row for a failed ditch or culvert, distinct from a player block.
+- A confirmation sentence showing both sides — share kept versus field closed — before Commit.
+- A receipt with old → new mode, share before → after as a model estimate, coefficient and estimated days to trafficability, plus `Change another field`.
+- Field and operation pickers showing acres and trafficability and player verbs, not ids or free text; a real three-state radio group.
+- Job queue with crew/hours, automation that opens the outlet ahead of an operation and can be cancelled.
+- A season retention-versus-work-window summary, empty state, 360 px stacking, 44 px targets and axe clean.
 
 ## Current UX support
 
+Legend: yes = a dedicated, labelled surface exists; partial = the value or verb exists but is generic, raw or unlabelled; no = absent from the mode.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Outlet mode on the field card | partial | partial | yes | `water-desk.tsx:1881-1886` prints blocked/free/controlled in the Drainage table; the Field environment board (`field-desk.tsx:1263-1268`) shows retention but not mode. `get_drainage_status` returns `outletControl`, `outletBlocked`, `outletSetDay` and `retentionPct` (`infrastructure.ts:1002-1035`). |
-| Days blocked | no | no | partial | `outletBlocked` is a boolean (`tile-drainage.ts:39`) and `setDrainageBlocked` stamps no day (`water-operations.ts:738-762`); only the mode's `setDay` is listed in status (`tools/registry/water-operations.ts:393-402`). |
-| Retained share with cap | partial | partial | partial | The share is shown as `%` with its basis in a title (`water-desk.tsx:1871-1878`; `field-desk.tsx:1263-1268`), but the 60% cap (`water-operations.ts:764-777`) is never named. |
-| Effective coefficient against design | partial | partial | partial | `field-stand-card.tsx:375-377` and `water-desk.tsx:1866-1870` show mm/day; the design coefficient is not projected, and `get_drainage_status` prints only effective plus `infrastructureServiceFactor`. |
-| Outlet control action | no | partial | yes | `manage_water_ops` supports `outlet`, `block`, `unblock` (`tools/registry/water-operations.ts:281-345`), but no action-catalog entry or curated fields exist (`action-catalog.ts`, `action-fields.ts`); the only tile verb in Guided Farm is the contractor's `tiling` service (`contractor-booking-wizard.tsx:24`). |
-| Trafficability with reason | yes | partial | yes | Badge plus reason on the Field environment board (`field-desk.tsx:1222-1232,1295-1298`) and in the Water desk table (`water-desk.tsx:1887-1894`); warnings in `season-plan.ts:209-210` and `machine-dossier.ts:1277-1287`. |
-| Work-window chip per operation | partial | partial | partial | `weather-strip.tsx:79,145-152` shows today's spray/outdoor windows; `field-desk.tsx:1300-1310` shows the spray stop; no operation-linked next-open-day estimate exists. |
-| Tile detail (design, condition, derate) | partial | partial | yes | Condition and blowout appear in `water-desk.tsx:1847-1886,1915-1965`; `assetServiceFactor` is folded into the effective coefficient (`tile-drainage.ts:194-202`) and only exposed in `get_drainage_status`. |
-| Player block versus asset derate | partial | partial | partial | A `tile blowout` badge and `outlet blocked` badge exist separately (`water-desk.tsx:1847-1851,1922-1926`) but no per-field derate row; `enablingTool` differs per field in `get_drainage_status`. |
-| Preview and receipt for the outlet change | no | partial | no | Generic `ActionDialog` review only (`action-dialog.tsx:86-87,425-443`); no outlet-specific preview or receipt copy. |
-| Inbox notice after a blocked spell | no | no | no | No drainage notice is emitted; the journal only shows `enablingTool` chips (`journal-panel.tsx:690-720`). |
-| Season summary: retained days versus lost window | no | no | no | The recap has weather and input rows only (`season-recap.ts:347-450`); no drainage section. |
-
-Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value exists but is raw, buried or unlabelled; no = absent from the mode.
+| Drainage table on Water desk | partial | partial | partial | Tile/condition, effective mm/day, retention %, outlet string and traffic rows (`src/_astro/src/components/game/water-desk.tsx:1819-1908`); read-only, basis hidden in a title |
+| Retained share on field card | partial | partial | partial | `src/_astro/src/components/game/field-desk.tsx:1263-1268` prints a fraction as a percent with its basis; no cap or estimate label |
+| Outlet mode as three labelled states | no | no | no | No outlet field or control exists in the field environment row type (`field-desk.tsx:1038-1064`); no catalog verb |
+| Days blocked counter | no | no | no | No block counter is read from the field record (`field-desk.tsx:1066-1189`) |
+| Effective vs design coefficient | partial | partial | no | Effective `mm/day` is shown (`water-desk.tsx:1819-1821,1869-1873`); the design coefficient is not projected, so there is no comparison |
+| Soil water + ponding context | yes | partial | partial | Gauge with field capacity and wilting point, and a recorded/modelled ponding line (`field-desk.tsx:1233-1262`) |
+| Trafficability + reason | yes | partial | partial | Badge (`field-desk.tsx:1223-1231`) and reason line (`1296-1298`) |
+| Work-window chip tied to trafficability | no | no | no | Generic `WorkWindowStrip` exists (`work-window-strip.tsx:15-71`) but is not driven by drainage or trafficability |
+| Tile detail + asset derate distinction | no | partial | no | Infrastructure records exist in the server projection (`src/_elysia/app/src/sessions/observation.ts`) but no tile detail card separates a failed culvert from a player block |
+| Outlet change preview / receipt | no | no | no | No outlet action exists; the shared dialog shell is available (`src/_astro/src/components/game/action-dialog.tsx:115,474-506`) but unused for this verb |
+| Field picker by acres/trafficability | no | no | no | The board prints the raw `fieldId` in monospace (`field-desk.tsx:1215-1219`); entity choices carry a trafficable flag (`src/_astro/src/game/entity-choices.ts:12,74-75`) |
+| Season retention-vs-window summary | no | no | no | No drainage row in the recap (`src/_astro/src/game/season-recap.ts:804-817`); no counterfactual (`795-801`) |
+| Empty state | partial | n/a | n/a | Board renders nothing when there are no fields (`field-desk.tsx:1201`); no teaching empty state |
+| Job queue / automation | no | no | no | Generic work orders desk only (`src/_astro/src/components/game/work-orders-desk.tsx:77-81`) |
 
 ## Gaps
 
-- No outlet verb in Guided Farm: the Water desk has no control, and `action-catalog.ts` has no `manage_water_ops` entry, so a student cannot block, unblock or switch to controlled mode without the raw tool index.
-- Days blocked is not state: the seam persists only `outletBlocked`, so the prompt's counter and share-versus-days curve cannot be rendered honestly until the engine stamps a start day.
-- The Drainage block is a sentence under "Field environment" (`field-desk.tsx:1263-1268`), capped at six fields (`field-desk.tsx:1199`), while outlet mode and coefficient live in a different desk's table.
-- The retention model is unexplained: neither the 35% start, the 1%/day growth, nor the 60% cap is written anywhere a student can read.
-- No confirmation compares "share kept" against "field closed", and no receipt repeats them; the outlet change would settle silently through the generic dialog.
-- Asset derate and player block are not separated per field: the effective coefficient silently includes both, and the failed-asset list sits in another card.
-- No inbox notice and no season reconciliation of retained days against window days lost.
-- Raw identifiers and tool names leak on the surfaces that do exist: the field table uses the field id as its heading (`water-desk.tsx:1845`) and the journal renders `enablingTool` verbatim (`journal-panel.tsx:690-720`).
+- **No outlet control exists.** A search of `action-catalog.ts` finds no `outlet`, `block` or `unblock` action; only a comment about errors blocking Review (`action-catalog.ts:2526`). The field environment row type (`field-desk.tsx:1038-1064`) has no outlet mode or coefficient field.
+- **The drainage table is read-only and raw.** `water-desk.tsx:1823-1826,1884-1887` prints the raw `outletControl` string and `1878` hides the retention basis in a `title` tooltip; no control, cap or estimate label reaches the player.
+- **The retained share has no cap, bound or estimate label.** `field-desk.tsx:1263-1268` and `water-desk.tsx:1874-1882` print the engine fraction times 100; nothing states the cap or that the share is modelled.
+- **No blocked-days counter.** Neither the Water desk drainage table (`water-desk.tsx:1774-1908`) nor the field row builder (`field-desk.tsx:1066-1189`) reads a days-blocked or outlet-set-day value.
+- **The work window is disconnected from trafficability.** `WorkWindowStrip` (`work-window-strip.tsx:15-71`) draws generic crop windows; it is not wired to the field's `trafficable` flag or a next-open-day estimate.
+- **No tile/derate distinction.** The board shows a trafficability reason (`field-desk.tsx:1296-1298`) but nothing separates "outlet blocked by you" from "asset derate"; a missing derived share is reported as `not reported` (`1264-1265`), which is at least honest.
+- **Raw field id.** `field-desk.tsx:1215-1219` uses the id as the section name and prints it in monospace, rather than a picker label with acres and trafficability.
+- **No decision, receipt or journal line.** With no verb, there is no preview of share kept versus field closed, no `Change another field` receipt and no inbox notice.
+- **No season accounting.** The recap has no drainage enterprise (`season-recap.ts:804-817`) and refuses counterfactuals (`795-801`).
 
 ## Proposed UX
 
-- **Drainage card on the Field desk**, one compact block per field: `North 40 · 120 ac`, a trafficability pill `Open` or `Closed - outlet holding water`, `Outlet Controlled · set day 132 · holding 4 days`, `Retained 48% of rainfall · cap 60%` as a bar with its cap tick, `Effective 6.1 of 12 mm/day`, and `Tile 92% · asset derate x0.85 (failed culvert)` on separate rows with distinct icons (valve, pipe, wrench).
-- **Outlet dialog** opened from the card: field picker (name, acres, trafficability word), a real radio group `Open / Controlled / Blocked`, and in controlled mode a retained-share stepper bounded `0-60%`, defaulted to the current share, with `holding longer adds little - the share is capped at 60%` beneath it while Open stays enabled.
-- **Deal preview above Confirm**: `Holding water 4 more days keeps an estimated 48% of rainfall, but the field stays closed to machinery. Open now: 12 mm/day returns and the field likely reopens in about 2 days (estimate from moisture and drain rate).`
-- **Receipt in the dialog**: field, old -> new mode, share before -> after as a model estimate, coefficient before -> after, estimated days to trafficability, then `Change another field`.
-- **Work-window chip** on the field row and in the work queue: operation select (Plant, Haul, Spray), `Allowed today` or `Closed - field not trafficable`, the reason, and `Likely open day 148 (estimate)` one tap from the moisture and drain-rate reasoning.
-- **Inbox notice** after a blocked spell: `North 40 held water 6 days: 48% retained (est.), work window closed 3 days. Open the outlet to drain.` linking to the card.
-- **Tile detail** one layer down: design coefficient, condition, blowout state, `Outlet blocked by you` versus `Asset derate - failed culvert`, each with its own action (`Open outlet`, `Repair culvert`).
-- **Season summary**: `Retained-water days 18 · window days lost 6 · crop response`, with the water actually retained shown from the moisture history rather than a invented litres figure.
-- **Empty state**: `This field has no tile system. Book tile drainage to manage its outlet.` with the contractor link.
+- **Drainage block** in the Field card, reusing `FieldEnvironmentBoard` (`field-desk.tsx:1198`): outlet mode as a labelled radio group `Open · Controlled · Blocked`, a `Blocked 4 days` counter, a retained-share bar with its cap drawn and the number written on it (`38% of a 62% cap`, tagged `model estimate`), the effective coefficient in `mm/day` against the design value, and a trafficability pill with the engine's reason.
+- **Tile detail** as a separate row: design coefficient, condition %, outlet state and an `asset derate` row for a failed ditch/culvert with a `Repair` link; the two rows use different icons and words so a player block is never confused with a broken tile. A missing derived share reads `not available` with the coefficient explained.
+- **Outlet confirmation** in the shared dialog shell (`action-dialog.tsx:115,474-506`): `Holding water for 4 more days keeps an estimated 38% of rainfall, but the field stays closed to machinery. Open now to drain in about 2 days.` Both sides appear above Confirm; the modal day is labelled `estimate` with the moisture and drain rate that produced it one expand away.
+- **Work-window chip** beside the operation picker: a calendar strip marking today, the chosen verb (`Plant`, `Haul`, `Spray`) and blocked days, with `Likely open day 148 (estimate)` and the reason; it updates daily.
+- **Receipt** after the change: field, old → new mode, share before → after as a model estimate, coefficient, estimated days to trafficability and `Change another field` before Done.
+- **Field and operation pickers**: fields by name, acres and trafficability word; operations by player verb; the outlet radio is arrow-key operable and defaults to the field's current mode, never to `Blocked`.
+- **Job queue / automation**: outlet changes and tile repairs as work orders with crew and hours in the Crew panel and plan queue; an automatic pre-operation open appears with its reason and a cancel control.
+- **Season summary**: retained-water days against work-window days lost, labelled settled where published; no unrun counterfactual.
+- **Per-mode:** Guided Farm gets the block, confirmation and receipt; Manual keeps the schema form with a read-only drainage strip; the AI cockpit lists outlet calls, coefficient before/after, next-tick water delta, trafficability change and refusals.
 
 ## Data and server needs
 
-- A persisted `outletBlockedSinceDay` (or a small block history) on `FieldDrainage`, so days held and the share curve can be shown; today only `outletSetDay` exists (`tile-drainage.ts:43`, `water-operations.ts:698-736`).
-- Project the design coefficient (`field.tile.drainageCoefficientMmPerDay`) and `assetServiceFactor` beside `effectiveDrainageMmPerDay` (`observe-views.ts:3630-3642`).
-- Publish the retention cap and curve, or a per-day share, instead of only today's fraction (`observe-views.ts:746-760`).
-- An estimated drying-days figure (excess moisture over the reopen threshold divided by the effective coefficient) owned by the engine, or an explicit unavailable state.
-- Season counters for retained days and closed-window days for the recap.
-- Notices for a blocked spell and for queued work on a closed field.
-- A curated action entry for `manage_water_ops` (`fieldId`, `mode`, `targetRetentionPct`) so the form is not raw.
+- Project outlet mode, days blocked, effective and design coefficient, retained share with its cap, and a basis/estimate flag on the field observation. `field-desk.tsx:1088-1148` reads only `drainageRetention.fraction` and `basis`; a `drainageRetainedFraction` exists but no cap or mode is published.
+- Publish a daily water-balance delta and a next-likely-open-day estimate with the inputs (current moisture, drain rate), so the chip can label it an estimate rather than a promise.
+- Publish a tile asset derate separate from the player outlet state, with an enabling repair action; the current trafficability reason (`field-desk.tsx:1296-1298`) does not distinguish them.
+- Add an outlet verb with a preview, a receipt and a journal notice carrying an `enablingTool`, projected through the observation notice pipeline (`src/_elysia/app/src/sessions/observation.ts:5240-5264`).
+- Add a drainage enterprise row to the recap (`season-recap.ts:804-817`) reconciling retention days against lost work window; keep the no-counterfactual rule (`795-801`).
+- Replace the raw `fieldId` rendering (`field-desk.tsx:1215-1219`) with the existing entity-choice labels (`entity-choices.ts:12,74-75`).
+- Privacy: field drainage and asset condition are farm data; no operator keys or model prompts on the card.
 
 ## Accessibility
 
-- Keyboard: Field card -> Outlet -> radio mode (arrow keys) -> target stepper -> Review -> Confirm; Escape closes and focus returns to the Drainage card.
-- The mode is a radio group with words plus icon; the retained bar carries its number and cap as text; the trafficability pill keeps its word.
-- Units on every number: mm/day, %, days; tabular figures; estimates marked "est.".
-- 360 px: the Drainage rows stack in one column with no horizontal overflow; radios, stepper and Confirm are 44 px targets.
-- Reduced motion: the moisture and share bars settle instantly and the work-window strip does not animate.
-- Plain-language once: "retention", "coefficient", "trafficability" - the glossary already covers controlled drainage (`glossary.ts:542`), ditch (`500`) and culvert (`507`).
-- Accessible names match the visible labels; axe is clean with the outlet dialog open.
+- Keyboard path: Field card → Outlet radio group → mode/target → Review → Confirm, with Escape closing the dialog and focus returning to the Drainage block.
+- Outlet mode is words plus icon, not colour; the retained bar carries its number and cap as text; the work-window day is labelled `estimate` in words.
+- Units are consistent — mm/day for coefficient, % for retention, days for the counter — with tabular figures.
+- Reduced motion: the moisture bar settles instantly and the work-window strip does not animate; existing rules suppress `fb-rise`/`fb-stamp` (`src/_astro/src/styles/global.css:216-235`).
+- Plain copy for retention, coefficient and trafficability via the glossary (`src/_astro/src/game/glossary.ts:265,501-543`).
+- At 360 px the drainage rows stack and wrap without horizontal overflow; the mode control and Confirm are 44 px targets.
+- Axe serious/critical clean with the outlet dialog open; accessible names match visible labels and the radio group is arrow-key operable.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** fields drain through pipes, and wet soil blocks machines.
-- **Likely misconception:** "Blocking the outlet saves water at no cost." The card shows the capped share beside the closed field at the same time.
-- **First success:** blocking for two days, watching the share rise, then opening and seeing the field reopen.
-- **Teaching order:** read the card -> block -> share -> closed field -> open -> reopen -> the lost window.
-- **Safe practice:** practice mode on a low-value field, with free and reversible outlet changes.
+- **Prerequisites:** fields drain through pipes and wet soil blocks machines.
+- **Likely misconception:** "Blocking the outlet saves water with no cost." The retained share is capped and the field stays closed to work — the confirmation shows both sides at once.
+- **First success:** blocking for two days, seeing the retained share rise, then opening and watching the field reopen.
+- **Teaching order:** read the drainage block → block → retained share → closed field → open → reopen → work-window cost.
+- **Safe practice:** practice mode on a low-value field with free, reversible outlet changes.
 
 ## Usability risks
 
-- **The blocked outlet is mistaken for a broken tile** - prevention: separate rows and icons for "blocked by you" and "asset derate"; recovery: each row links to its own action.
-- **The retained share is read as a measurement** - prevention: label it a modeled share from days held and the cap; recovery: the season summary shows the moisture history.
-- **The "likely open" day is read as a promise** - prevention: the estimate word plus the moisture and drain-rate reasoning; recovery: the chip updates daily.
-- **Holding too long is punished invisibly** - prevention: warnings near the cap and when queued work is waiting.
-- **The target is disabled near the cap with no reason** - prevention: the stepper stops at 60% and says so while Open stays enabled.
+- **A blocked outlet is mistaken for a broken tile** — prevention: separate rows with different icons for `blocked by you` and `asset derate`; recovery: each row links to its own action.
+- **The work-window day is read as a promise** — prevention: label it `likely open (estimate)` with the moisture and drain rate one tap away; recovery: the chip updates daily and the journal records the actual reopen.
+- **Trust risk: the retained share looks like a measurement** — prevention: label it a bounded model estimate with its cap and basis; recovery: the season summary shows retained water from the fields' moisture history.
+- **Holding too long is punished invisibly** — prevention: warn when the share nears its cap and when queued work waits; recovery: the confirmation offers opening as the path back to work.
+- **The outlet target is disabled near the cap with no reason** — prevention: the input stops at the cap and writes `holding longer adds little — share capped at 62%` beneath it while Open stays enabled; recovery: the dialog repeats the cap and offers the work-window trade.
+- **A missing derived share is read as zero** — prevention: `retention not available`, never 0%; recovery: the coefficient and basis stay readable.
+- **A failed-culvert derate is read as the player's block** — prevention: distinct rows and words; recovery: the tile detail links to the repair order.
 
 ## Emotional experience and pacing
 
-- **Before:** a wet field and a closed gate - the farm's rhythm pauses.
-- **During:** a deliberate hold-or-release decision, calm and consequential.
-- **After:** either a filled soil profile or the brisk relief of an open field.
-- **Peak and ending:** the peak is the field reopening the day before the operation; the ending is the season balance of retention against lost window. Remove nagging alarms.
+- **Before:** a wet field and a closed gate — the player feels the pause in the farm's rhythm.
+- **During:** a deliberate hold-or-release decision, calm and consequential, at level 1.
+- **After:** the quiet satisfaction of a filled soil profile or the brisk relief of an open field.
+- **Peak and ending:** the peak is the field reopening the day before the operation; the ending is the season balance of retention against lost window. Remove nagging and red alarms.
 
 ## Juice and feedback moments
 
-- **Retained share grows** (level 1): the bar fills a segment and the held-days counter ticks; reduced motion: final bar; sound: none.
-- **Field reopens** (level 2): the trafficability pill flips and the moisture bar drops; reduced motion: instant flip; sound: a soft drain, opt-in.
-- **Queued work resumes** (level 2): the paused chip becomes scheduled with the machine named; reduced motion: static chip; sound: one engine start, opt-in.
+- **Retained share grows** (level 1): the bar fills another segment and the days-blocked counter ticks; reduced motion: final bar; sound: none.
+- **Field reopens** (level 2): the trafficability pill flips to open and the moisture bar drops to its settled value; reduced motion: instant flip; sound: soft water drain, opt-in.
+- **Work order resumes** (level 2): the queued chip moves from paused to scheduled with the machine named; reduced motion: static chip; sound: one engine start, opt-in.
 
 ## Open questions
 
-- Is a block day best persisted per outlet, or is "days since the outlet was set" enough for the student's model?
-- Does the player need the water balance in mm, or are trafficability and the moisture band enough to believe the share?
-- Should the next-open day be a day or a range?
+- Is the outlet better as a switch, a three-way mode, or a dial for the retained share?
+- How much of the water balance must students see before the retained share is believable?
+- Should the next-open day be a single estimate or a range, and how is that range derived from published moisture?
+- When no cap is published by the engine, should the bar be drawn at all, or only the number with `cap not published`?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The field card shows outlet mode, held days, retained share with cap, effective coefficient against design and trafficability together.
+- [ ] Every expensive or irreversible action has a preview and a confirmation ending in a receipt.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The field card shows outlet mode, blocked days, retained share, effective coefficient and trafficability together.
 - [ ] Blocking changes the next day's field water and trafficability, and the player can see the change.
-- [ ] The share is labelled a bounded model estimate with its cap shown.
-- [ ] Queued work visibly waits on trafficability with the reason and the next likely open day as an estimate.
-- [ ] Asset derate and player block are distinct rows with distinct actions.
-- [ ] Where a value is not published, the card says so instead of guessing.
-- [ ] The field is a picker and the mode is a labelled radio group, not a raw id.
-- [ ] The target is bounded by the cap, unit-labelled and defaulted to the current share.
-- [ ] The confirmation shows both sides before commitment and the receipt repeats them.
-- [ ] At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the dialog open.
-- [ ] A test names the behaviour: blocking closes the field, opening drains it, and a failed culvert is a derate distinct from the block.
+- [ ] The retained share is labelled a bounded model estimate with its cap shown.
+- [ ] Queued field work visibly waits on trafficability with the reason and a labelled next-open estimate.
+- [ ] A failed asset derate is distinguished from a player-blocked outlet.
+- [ ] Where the engine does not publish the derived retention fraction, the card shows `not available` and explains the coefficient.
+- [ ] The field is a picker showing acres and trafficability and the outlet mode is a labelled radio group, not a raw id or free text.
+- [ ] The retained-share target is bounded by the cap, unit-labelled and defaulted to the current share.
+- [ ] The confirmation shows share kept and field closed before Commit; the receipt repeats them as model values.
+- [ ] At 360 px the Drainage block has no overflow, targets are 44 px, and axe is serious/critical clean with the dialog open.
+- [ ] A test names the behaviour: blocking raises the share and closes the field, opening drains it, and a failed culvert is shown as a derate distinct from the block.
 
 ## Core dependencies (out of scope)
 
-- The retention curve (0.35 + 0.01/day, cap 0.6), the 0.25 blocked derate, the coefficient and the trafficability gain are engine calibration (`water-operations.ts:764-777`, `tile-drainage.ts:185-203,368-380`).
-- A persisted blocked-since day and a block history are engine state work.
-- The daily field weather tick and drainage settlement are engine authority (`agronomy-field-weather.ts:308-326`).
-- Asset service derates and repair pricing are infrastructure authority.
+- Retention factor, the blocked-outlet derate, drainage coefficient and trafficability gain are engine calibration; the UI displays them and never recomputes them.
+- The daily field weather tick and tile drainage settlement are engine authority; no outlet verb exists today, so adding one is server/engine work the UI cannot silently fake.
+- Asset service derates and repair pricing are engine authority.
+- Where the derived retention fraction or its cap is not published, the UI must not invent one from the coefficient.

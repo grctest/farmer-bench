@@ -2,6 +2,10 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  clockAtTick,
+  PHASES,
+} from '../../../src/farmbench/engine/clock.ts';
+import {
   advanceConsultationNight,
   consultationsFor,
   requestConsultation,
@@ -74,11 +78,10 @@ function dueState(state: FarmState, id?: string): FarmState {
   if (arrival === undefined) throw new Error('no consult to resolve');
   return {
     ...state,
-    clock: {
-      ...state.clock,
-      yearIndex: arrival.arrivalYearIndex,
-      day: arrival.arrivalDay,
-    },
+    clock: clockAtTick(
+      (arrival.arrivalYearIndex * 365 + arrival.arrivalDay - 1) * 4 +
+        PHASES.indexOf(state.clock.phase),
+    ),
   };
 }
 
@@ -353,10 +356,7 @@ describe('contractors/accountant entity-readiness fixes', () => {
       if (!result.ok) throw new Error('year-one booking failed');
       state = result.state;
     }
-    const yearTwoClock = {
-      ...state.clock,
-      yearIndex: state.clock.yearIndex + 1,
-    };
+    const yearTwoClock = clockAtTick(state.clock.ticks + 1460);
     const next = requestConsultation(
       state,
       'accountant',

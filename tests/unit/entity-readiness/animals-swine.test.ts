@@ -2,11 +2,31 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { ANIMAL_IDS } from '../../../src/farmbench/catalog/schemas.ts';
-import { CALIBRATED_DISEASE_RESPONSE } from '../../../src/farmbench/engine/calibrated-livestock.ts';
+import {
+  baseLivestockSpeciesId,
+  CALIBRATED_DISEASE_RESPONSE,
+  calibratedCullProductId,
+  calibratedFeedConversionRatio,
+  housingCapForLivestockRole,
+  livestockRoleForHerd,
+  resolveLivestockRoleBaseline,
+  resolveLivestockRoleForHerd,
+} from '../../../src/farmbench/engine/calibrated-livestock.ts';
 import { REBREEDING_WAIT_DAYS } from '../../../src/farmbench/engine/dairy-operations.ts';
 import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
-import { MANURE_HANDLING_CENTS_PER_HEAD_DAY } from '../../../src/farmbench/engine/livestock-constants.ts';
-import { REPRODUCTION_CURVES } from '../../../src/farmbench/engine/livestock-growth.ts';
+import {
+  HERD_HOUSING_CAPS,
+  MANURE_HANDLING_CENTS_PER_HEAD_DAY,
+} from '../../../src/farmbench/engine/livestock-constants.ts';
+import {
+  dailyGainCeilingKg,
+  feedConversionAtWeight,
+  REPRODUCTION_CURVES,
+  SPECIES_GROWTH_CURVES,
+  weanedHeadPremiumCents,
+  weanedSaleProductId,
+  weightAtAgeKg,
+} from '../../../src/farmbench/engine/livestock-growth.ts';
 import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import {
   evaluateRation,
@@ -203,6 +223,91 @@ describe('swine readiness — SW-02 state-owned standstill and radius', () => {
   });
 });
 
+describe('swine readiness — SW-02 role-scoped lifecycle baselines', () => {
+  test('positive: nursery, finisher and sow resolve distinct stage baselines through one resolver', () => {
+    const nursery = resolveLivestockRoleBaseline('nursery');
+    const finish = resolveLivestockRoleBaseline('swine');
+    const sow = resolveLivestockRoleBaseline('sow');
+    expect(nursery?.roleId).toBe('swine_nursery');
+    expect(finish?.roleId).toBe('swine_finish');
+    expect(sow?.roleId).toBe('swine_sow');
+    // Stage-scoped weights instead of the collapsed finisher entry.
+    expect(nursery?.baseline.entryWeightKg).toBe(7);
+    expect(nursery?.baseline.marketWeightKg).toBe(25);
+    expect(finish?.baseline.marketWeightKg).toBe(140);
+    expect(sow?.baseline.marketWeightKg).toBe(220);
+    // FCR and target days are distinct per role.
+    expect(nursery?.baseline.feedConversionRatio).toBe(1.8);
+    expect(sow?.baseline.feedConversionRatio).toBe(6);
+    expect(nursery?.baseline.daysToMarket).toBe(42);
+    expect(sow?.baseline.daysToMarket).toBe(160);
+    // Cull product follows the role.
+    expect(calibratedCullProductId('nursery')).toBe('piglet');
+    expect(calibratedCullProductId('sow')).toBe('pork');
+    expect(calibratedFeedConversionRatio('nursery')).toBe(1.8);
+    expect(calibratedFeedConversionRatio('sow')).toBe(6);
+  });
+
+  test('positive: role derives from persisted herd state and caps resolve through it', () => {
+    expect(livestockRoleForHerd({ speciesId: 'swine', avgWeightKg: 12 })).toBe(
+      'swine_nursery',
+    );
+    expect(
+      livestockRoleForHerd({
+        speciesId: 'swine',
+        sowHead: 8,
+        avgWeightKg: 180,
+      }),
+    ).toBe('swine_sow');
+    expect(
+      livestockRoleForHerd({
+        speciesId: 'swine',
+        avgWeightKg: 110,
+        daysSinceBirth: 180,
+      }),
+    ).toBe('swine_finish');
+    expect(
+      resolveLivestockRoleForHerd({ speciesId: 'swine', sowHead: 1 })?.roleId,
+    ).toBe('swine_sow');
+    // A role id never misses the species-keyed housing cap table.
+    expect(baseLivestockSpeciesId('nursery')).toBe('swine');
+    expect(baseLivestockSpeciesId('sow')).toBe('swine');
+    expect(housingCapForLivestockRole('nursery', HERD_HOUSING_CAPS)).toBe(100);
+    expect(housingCapForLivestockRole('sow', HERD_HOUSING_CAPS)).toBe(100);
+  });
+
+  test('positive: a nursery pig and a sow tick differently on the growth clock', () => {
+    const age = 30;
+    const nurseryCurve = SPECIES_GROWTH_CURVES['swine_nursery'];
+    const nurseryWeight = weightAtAgeKg('swine_nursery', age);
+    const sowWeight = weightAtAgeKg('swine_sow', age);
+    expect(nurseryWeight).toBeLessThan(nurseryCurve?.marketWeightKg ?? 0);
+    expect(sowWeight).toBeGreaterThan(nurseryCurve?.matureWeightKg ?? 0);
+    expect(dailyGainCeilingKg('swine_nursery', nurseryWeight)).toBeGreaterThan(
+      dailyGainCeilingKg('swine_sow', sowWeight),
+    );
+    expect(feedConversionAtWeight('swine_nursery', 12)).toBeLessThan(
+      feedConversionAtWeight('swine_sow', 160),
+    );
+    expect(weanedSaleProductId('swine_nursery')).toBe('piglet');
+    expect(weanedSaleProductId('swine_sow')).toBeNull();
+    expect(weanedHeadPremiumCents('swine_nursery', 10)).toBeGreaterThan(0);
+    expect(weanedHeadPremiumCents('swine_sow', 10)).toBe(0);
+  });
+
+  test('negative: a plain swine herd stays on the finisher baseline', () => {
+    expect(resolveLivestockRoleBaseline('swine')?.roleId).toBe('swine_finish');
+    expect(calibratedFeedConversionRatio('swine')).toBe(3);
+    expect(
+      livestockRoleForHerd({
+        speciesId: 'swine',
+        avgWeightKg: 110,
+        daysSinceBirth: 180,
+      }),
+    ).toBe('swine_finish');
+  });
+});
+
 describe('swine readiness — SW-03 farrowing cadence and aged-sow cull', () => {
   test('positive: a 900-day low-condition sow classes as aged_sow with bounded lateness', () => {
     const assessment = cullClassForHerd(
@@ -243,8 +348,10 @@ describe('swine readiness — SW-03 farrowing cadence and aged-sow cull', () => 
 
 describe('swine readiness — SW-04 weighted carcass delivery', () => {
   test('send_to_processing targets the requested herd when species is shared', () => {
-    const first = swineHerd({ id: 'H-SWINE-A' });
-    const second = swineHerd({ id: 'H-SWINE-B' });
+    // Market-weight stock: the processor weight gate rejects nursery weights,
+    // and this test is about targeting the requested herd, not weight.
+    const first = swineHerd({ id: 'H-SWINE-A', avgWeightKg: 120 });
+    const second = swineHerd({ id: 'H-SWINE-B', avgWeightKg: 120 });
     const state = {
       ...withHerd(first),
       livestock: [first, second],
@@ -255,13 +362,14 @@ describe('swine readiness — SW-04 weighted carcass delivery', () => {
       herdId: second.id,
     });
     expect(result.code).toBe('OK');
-    expect((result.data as { herdId: string }).herdId).toBe(second.id);
-    expect(result.state.livestock.find((herd) => herd.id === first.id)?.head).toBe(
-      first.head,
-    );
-    expect(result.state.livestock.find((herd) => herd.id === second.id)?.head).toBe(
-      second.head - 2,
-    );
+    // The success payload does not echo herdId; targeting is proven by state:
+    // only the requested herd loses head.
+    expect(
+      result.state.livestock.find((herd) => herd.id === first.id)?.head,
+    ).toBe(first.head);
+    expect(
+      result.state.livestock.find((herd) => herd.id === second.id)?.head,
+    ).toBe(second.head - 2);
   });
 
   test('negative: an unweighed herd is rejected with the weigh-session enabling tool', () => {

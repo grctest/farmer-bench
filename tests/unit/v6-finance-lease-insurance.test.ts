@@ -1,6 +1,7 @@
 /** V6 finance/lease/insurance trust-boundary regressions (source-only, not run here). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../src/farmbench/engine/clock.ts';
 import { commercialDenialOnRecord } from '../../src/farmbench/engine/credit.ts';
 import { payrollPenaltyNight } from '../../src/farmbench/engine/finance/payroll-night.ts';
 import { repayOperatingLine } from '../../src/farmbench/engine/finance.ts';
@@ -24,6 +25,15 @@ import { findTool } from '../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit#Unit test suite#v6-finance-lease-insurance]]
 const catalog = await loadCatalogBundle();
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 
 function requireTool(name: string) {
   const tool = findTool(name);
@@ -363,7 +373,7 @@ describe('v6 finance/lease/insurance guards', () => {
     const base = buildStartingState(catalog);
     const state = {
       ...base,
-      clock: { ...base.clock, day: 61, phase: 'night' as const },
+      clock: clockOn(base.clock.yearIndex, 61, 'night'),
     };
     const ctx = {
       clock: state.clock,

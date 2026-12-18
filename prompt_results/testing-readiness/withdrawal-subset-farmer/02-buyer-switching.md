@@ -1,26 +1,32 @@
-# Buyer and channel switching
+# Surface 2 - buyer switching
 
-Covers `lat.md/compliance-trade.md#Food safety` (committed-artifact) against source
-(source-verified).
+Design: `lat.md/compliance-trade.md#Food safety` - withdrawal and residue gates apply at every outlet, and shared refusals cannot be escaped by switching channel.
 
-## Why switching cannot reset the clock
+## Authorities
 
-Withdrawal is persisted on the herd's treatment records and on the lot's hold, not on a
-buyer relationship. Every outlet re-reads the same state:
+- Milk: `src/farmbench/engine/dairy-operations.ts#milkOutletBlock` derives grade, hold,
+  quarantine and tank-temperature truth once for the processor and every alternate
+  outlet; alternate payable is capped at 1.0 while the processor may reach 1.25, and a
+  blocked lot pays zero. The sale handler checks
+  `checkLivestockSaleAllowed` over every welfare herd before quoting
+  (`registry-livestock-sales.ts:938-980`).
+- Honey: `registry-apiary-harvest.ts#honeyTradeBlocked` is called by spot, neighbour and
+  contract outlets (`markets.ts:986`, `market-channels.ts:964`, `community.ts:384`).
+- Crop/lot residue: `food-safety.ts#lotConsumptionBlock` is reused by donation,
+  neighbour sale, feed diversion, slaughter, salvage, insurance and collateral
+  (`sharedOutletLotBlock`, line 980).
+- Buyer identity does not enter any withdrawal predicate: the gates take herd/lot state
+  and the clock only. Report/certification premiums resolve through
+  `certifications.ts#resolveCertificationSale`, which is applied after the safety gate.
 
-- live and cull sales: `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts`),
-  whose code set `LIVESTOCK_SALE_GATE_CODES` includes standstill, control zone, quarantine,
-  withdrawal, traceability, deadstock, certificate and immature-batch refusals;
-- livestock products: `sellLivestockProduct` consults the same gate before removing head;
-- milk: `milkOutletBlock` derives tank temperature, SCC and antibiotic truth once for the
-  processor and every alternate outlet;
-- honey: `honeyTradeBlocked` (see prompt 17);
-- grain lots: `lotConsumptionBlock` with `withdrawalActive` from the sale gate.
+## Runtime probe (seed 1)
 
-A buyer or channel change only changes the counterparty key and price terms; the blocking
-predicate is the same object.
+After treating H-001 (48-tick withdrawal), the herd's `matchingWithdrawalActive` is true
+for a layer product and false only for a product of another species; the block decision
+does not take a buyer argument at all.
 
-## Observed outcome
+## Verdict
 
-Changing buyer or channel returns the same withdrawal refusal with the same remaining
-ticks and blocking treatment id. No rejection is cleared by routing.
+Changing buyer or channel cannot reset the obligation: the clock lives on the herd or
+lot, and every outlet re-reads it. This is structural, not an outlet-by-outlet checklist
+that could miss one.

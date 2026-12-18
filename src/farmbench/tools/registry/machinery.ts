@@ -15,7 +15,6 @@ import {
 } from '../../engine/contractor-capacity.ts';
 import { settleBookingForfeiture } from '../../engine/coop-system.ts';
 import {
-  COVENANT_COLLATERAL_SALE_MARKER,
   CREDIT_PRODUCT_TERM_DAYS,
   creditDecision,
   creditProductAvailable,
@@ -24,7 +23,6 @@ import {
   creditRatingFromApplications,
   DEFAULT_PRIME_PCT,
   withCovenantCapex,
-  withCovenantMarker,
 } from '../../engine/credit.ts';
 import { applyEffects } from '../../engine/effects.ts';
 import {
@@ -88,7 +86,6 @@ import {
   type OrderedToolDefinition,
   stringArg,
   stringArgAny,
-  type ToolInvocationContext,
 } from '../registry-types.ts';
 import {
   auctionToolEntries,
@@ -595,13 +592,8 @@ function parseAcquisitionOptions(
 
 function duplicateEquipmentAcquisition(
   state: FarmState,
-  context: ToolInvocationContext | undefined,
   equipmentId: string,
 ): boolean {
-  const opened = context?.catalog?.equipment.starting_fleet.some(
-    (item) => item.machine_id === equipmentId,
-  );
-  if (opened === true) return false;
   return state.machinery.machines.some(
     (item) => item.equipmentId === equipmentId,
   );
@@ -968,7 +960,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'DUPLICATE_MACHINE', data: { machineId } };
         }
-        if (duplicateEquipmentAcquisition(state, context, equipmentId)) {
+        if (duplicateEquipmentAcquisition(state, equipmentId)) {
           return {
             state,
             code: 'DUPLICATE_EQUIPMENT',
@@ -1500,7 +1492,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (!lien.allowed) {
           return {
-            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            state,
             code: 'SALE_REQUIRES_LIEN_RELEASE',
             data: {
               machineId,
@@ -1764,7 +1756,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'DUPLICATE_MACHINE', data: { machineId } };
         }
-        if (duplicateEquipmentAcquisition(state, context, equipmentId)) {
+        if (duplicateEquipmentAcquisition(state, equipmentId)) {
           return {
             state,
             code: 'DUPLICATE_EQUIPMENT',

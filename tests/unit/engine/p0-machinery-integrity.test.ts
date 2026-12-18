@@ -55,7 +55,7 @@ describe('P0 machinery integrity', () => {
       ageYears: machineAgeYears(machine.engineHours),
       haircutPct: USED_MACHINE_SALE_HAIRCUT_PCT,
     });
-    expect(basis).toBe(machine.resaleValueCents);
+    expect(machine.resaleValueCents).toBe(expectedQuote);
     expect(machineSaleQuoteCents(machine)).toBe(expectedQuote);
     const doubleScaled = Math.round(
       machine.resaleValueCents * (machine.condition / 100) * 0.75,
@@ -111,7 +111,7 @@ describe('P0 machinery integrity', () => {
     const session = await newSession('p0-helper-wire');
     const beforeBuy = session.run.state;
     const bought = await invokeTool(session, 'buy_machine', {
-      equipmentId: 'planter_8row',
+      equipmentId: 'subsoiler',
       used: true,
     });
     expect(bought.code).toBe('OK');
@@ -145,7 +145,7 @@ describe('P0 machinery integrity', () => {
     );
 
     const lease = await invokeTool(session, 'lease_machine', {
-      equipmentId: 'planter_8row',
+      equipmentId: 'subsoiler',
     });
     expect(lease.code).toBe('OK');
     const leaseData = lease.data as {
@@ -243,7 +243,7 @@ describe('P0 machinery integrity', () => {
   test('failed auction reserve blocks settlement and the relist fee is charged', async () => {
     const session = await newSession('p0-reserve');
     const bought = await invokeTool(session, 'buy_machine', {
-      equipmentId: 'planter_8row',
+      equipmentId: 'subsoiler',
       used: true,
     });
     expect(bought.code).toBe('OK');
@@ -293,6 +293,68 @@ describe('P0 machinery integrity', () => {
     expect(sold.code).toBe('OK');
     expect((sold.data as { sold: boolean }).sold).toBe(true);
     expect(machineById(session, machineId)).toBeUndefined();
+    assertLedgerBalanced(session.run.state.ledger);
+  });
+
+  test('a failed reserve posts the flat fee once and a relisted failure cannot charge twice', async () => {
+    const session = await newSession('p0-reserve-once');
+    const bought = await invokeTool(session, 'buy_machine', {
+      equipmentId: 'subsoiler',
+      used: true,
+    });
+    expect(bought.code).toBe('OK');
+    const machineId = (bought.data as { machineId: string }).machineId;
+    const cashBefore = session.run.state.finance.cashCents;
+    const feeExpenseBefore = accountBalanceCents(
+      session.run.state.ledger,
+      'contractor_expense',
+    );
+    const listed = await invokeTool(session, 'list_machine_auction', {
+      machineId,
+      reservePriceCents: 50_000_000,
+    });
+    expect(listed.code).toBe('OK');
+    const listingId = (listed.data as { listing: { id: string } }).listing.id;
+
+    const firstFailed = await invokeTool(session, 'settle_machine_auction', {
+      listingId,
+    });
+    expect(firstFailed.code).toBe('OK');
+    expect(firstFailed.data).toMatchObject({
+      sold: false,
+      relistFeeCents: AUCTION_RELIST_COST_CENTS,
+      relistCostCents: AUCTION_RELIST_COST_CENTS,
+    });
+    // The only cash movement of a failed reserve is the one flat fee.
+    expect(session.run.state.finance.cashCents).toBe(
+      cashBefore - AUCTION_RELIST_COST_CENTS,
+    );
+
+    const relisted = await invokeTool(session, 'relist_machine_auction', {
+      listingId,
+      reservePriceCents: 50_000_000,
+    });
+    expect(relisted.code).toBe('OK');
+    expect(session.run.state.finance.cashCents).toBe(
+      cashBefore - AUCTION_RELIST_COST_CENTS,
+    );
+
+    const secondFailed = await invokeTool(session, 'settle_machine_auction', {
+      listingId,
+    });
+    expect(secondFailed.code).toBe('OK');
+    expect(secondFailed.data).toMatchObject({
+      sold: false,
+      relistFeeCents: 0,
+      relistCostCents: AUCTION_RELIST_COST_CENTS,
+    });
+    expect(session.run.state.finance.cashCents).toBe(
+      cashBefore - AUCTION_RELIST_COST_CENTS,
+    );
+    expect(
+      accountBalanceCents(session.run.state.ledger, 'contractor_expense') -
+        feeExpenseBefore,
+    ).toBe(AUCTION_RELIST_COST_CENTS);
     assertLedgerBalanced(session.run.state.ledger);
   });
 

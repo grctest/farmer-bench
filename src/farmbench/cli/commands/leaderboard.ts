@@ -63,7 +63,7 @@ export async function runLeaderboard(
         allowUnsealed: false,
       });
       const leaderboard = buildSeasonLeaderboard(manifest.attempts);
-      if (warnSmallBoard(leaderboard, writeError)) return 2;
+      warnSmallBoard(leaderboard, writeError);
       await writeLeaderboard(settings.dataDir, leaderboard, seasonId);
       writeOutput(JSON.stringify(leaderboard, null, 2));
       return 0;
@@ -71,7 +71,7 @@ export async function runLeaderboard(
       if (!isMissingArtifact(error)) throw error;
     }
     const leaderboard = await exportLeaderboard(settings.dataDir, seasonId);
-    if (warnSmallBoard(leaderboard, writeError)) return 2;
+    warnSmallBoard(leaderboard, writeError);
     writeOutput(JSON.stringify(leaderboard, null, 2));
     return 0;
   } catch (error) {

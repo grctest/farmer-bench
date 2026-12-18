@@ -1,8 +1,9 @@
 /**
  * Zone request parsing and planning for work-order creates: accepts
- * `zoneId | zones[] | acres`. Zone acres resolve from explicit input, then
- * `field.zones` or `field.managementZones`; sums over `field.acres` are
- * rejected with CAPACITY_EXCEEDED and unknown ids report UNKNOWN_ZONE.
+ * `zoneId | zones[] | acres`. Zone acres resolve from persisted `field.zones`
+ * or `field.managementZones` geometry; a differing explicit acreage is echoed
+ * as ignored. Sums over `field.acres` are rejected with CAPACITY_EXCEEDED and
+ * unknown ids report UNKNOWN_ZONE.
  */
 import { compareCodeUnits } from '../core/canonical.ts';
 import { machineDelivered, machineGrounded } from '../engine/machinery.ts';
@@ -52,6 +53,8 @@ export interface ResolvedZoneRequest {
   readonly zoneId?: string;
   readonly zoneAcres?: number;
   readonly zones?: readonly ZoneAcresLike[];
+  /** Caller-supplied zone acreage discarded in favour of persisted geometry. */
+  readonly ignoredArgs?: Readonly<Record<string, number>>;
   readonly error?: { readonly code: string; readonly data: unknown };
 }
 
@@ -83,6 +86,7 @@ export function resolveZoneRequest(
       };
     }
     const zones: { id: string; acres: number }[] = [];
+    const ignoredArgs: Record<string, number> = {};
     for (const entry of rawZones) {
       if (typeof entry === 'string') {
         const acres = lookupAcres(entry);
@@ -105,7 +109,11 @@ export function resolveZoneRequest(
             : typeof record['zoneAcres'] === 'number'
               ? (record['zoneAcres'] as number)
               : null;
-        const acres = explicit ?? (id.length > 0 ? lookupAcres(id) : null);
+        const persisted = id.length > 0 ? lookupAcres(id) : null;
+        if (explicit !== null && persisted !== null && explicit !== persisted) {
+          ignoredArgs[id] = explicit;
+        }
+        const acres = persisted ?? explicit;
         if (
           id.length === 0 ||
           acres === null ||
@@ -153,6 +161,7 @@ export function resolveZoneRequest(
       acres: total,
       zones,
       ...(only === undefined ? {} : { zoneId: only.id, zoneAcres: only.acres }),
+      ...(Object.keys(ignoredArgs).length === 0 ? {} : { ignoredArgs }),
     };
   }
   if (rawZoneId.length > 0) {
@@ -173,7 +182,7 @@ export function resolveZoneRequest(
         },
       };
     }
-    const acres = explicit ?? lookedUp ?? fallbackAcres;
+    const acres = lookedUp ?? explicit ?? fallbackAcres;
     if (!Number.isFinite(acres) || acres <= 0 || acres - field.acres > 1e-9) {
       return {
         acres,
@@ -189,6 +198,9 @@ export function resolveZoneRequest(
       zoneId: rawZoneId,
       zoneAcres: acres,
       zones: [{ id: rawZoneId, acres }],
+      ...(explicit === null || lookedUp === null || explicit === lookedUp
+        ? {}
+        : { ignoredArgs: { [rawZoneId]: explicit } }),
     };
   }
   return { acres: fallbackAcres };
@@ -387,6 +399,7 @@ export function bindRunnableCropWorkOrder(
             },
             resources,
             catalog,
+            context?.seed,
           );
           if (activated.code === 'OK' || activated.code === 'QUEUED') {
             return view(activated);
@@ -451,6 +464,7 @@ export function bindRunnableCropWorkOrder(
             },
             resources,
             catalog,
+            context?.seed,
           );
           if (activated.code === 'OK' || activated.code === 'QUEUED') {
             return view(activated);
@@ -471,6 +485,7 @@ export function bindRunnableCropWorkOrder(
         },
         resources,
         catalog,
+        context?.seed,
       );
       if (activated.code === 'OK' || activated.code === 'QUEUED') {
         return view(activated);

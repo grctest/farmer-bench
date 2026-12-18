@@ -1,43 +1,23 @@
-# dry_bean_sclerotinia - stage trace
+# stages.md — superseded
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+This file held the prior audit's single-page stage summary. On the deliberate
+re-run it was replaced by one document per section-3 stage, as the prompt
+requires. It is retained only as a redirect; its earlier verdicts are
+**historical lead only** and must not be read as current findings.
 
-## Stage 1 - Identity and profile
-All gates pass. `PEST_PROFILES.dry_bean_sclerotinia` (dry_bean, sunflower, 12 h
-wetness). Finding DBS-01 (Low): plan-derived magnitudes.
+Current stage documents:
 
-## Stage 2 - Pressure and infection model
-All gates pass. `pestDegreeDaysForDay`, `leafWetnessHours`,
-`diseaseInfectionPressure`; consumed by `agronomy.ts#advancePestPressure` and
-`crop-zones.ts`.
+1. [Identity and profile](stage-01-identity-and-profile.md)
+2. [Pressure and infection model](stage-02-pressure-and-infection-model.md)
+3. [Advisory-only separation](stage-03-advisory-only-separation.md)
+4. [Live settlement path](stage-04-live-settlement-path.md)
+5. [Economic threshold and treatment](stage-05-economic-threshold-and-treatment.md)
+6. [Crop loss and quality](stage-06-crop-loss-and-quality.md)
+7. [Resistance across seasons](stage-07-resistance-across-seasons.md)
+8. [Beneficial and wildlife interaction](stage-08-beneficial-and-wildlife-interaction.md)
+9. [Observation and alerts](stage-09-observation-and-alerts.md)
+10. [Failure modes and recovery](stage-10-failure-modes-and-recovery.md)
+11. [Profit, invariants and repeatability](stage-11-profit-invariants-and-repeatability.md)
 
-## Stage 3 - Advisory-only separation
-All gates pass. `pestLossBand` settles; `pestTreatmentDecision` alerts;
-`pestDailyGrowth`/`projectResistanceTrajectory` advisory (V-03). Finding DBS-02 (Low).
-
-## Stage 4 - Live settlement path
-All gates pass. `sclerotiniaDiseasePressure` ->
-`crop-completion-harvest.ts#sclerotiniaHarvestSettlement` for dry bean and
-sunflower.
-
-## Stage 5 - Economic threshold and treatment
-All gates pass. Threshold live; label/PHI/REI enforced; 3,200c/ac from the profile.
-
-## Stage 6 - Crop loss and quality
-All gates pass. Harvest settlement applies the loss; grade reaches every outlet.
-
-## Stage 7 - Resistance across seasons
-All gates pass. `resistanceFactorAfterSpray` via `fieldMoaResistance`; the shared
-host group in `ROTATION_PATHOGEN_HOST_GROUPS` persists rotation pressure.
-
-## Stage 8 - Beneficial and wildlife interaction
-All gates pass. `beneficialSuppression` live; `wildlifeFieldFactor` trailing.
-
-## Stage 9 - Observation and alerts
-All gates pass. `pestObservationAlerts`; scouting discloses the profile.
-
-## Stage 10 - Failure modes and recovery
-All gates pass. Specific refusals, no state minting.
-
-## Stage 11 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. No fixed-seed sclerotinia season executed.
+See [README.md](README.md) for the verdict and [findings-and-fixes.md](findings-and-fixes.md)
+for the current, re-derived findings.

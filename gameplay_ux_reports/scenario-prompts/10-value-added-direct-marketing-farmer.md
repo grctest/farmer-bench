@@ -1,144 +1,156 @@
-# Value-added processing + direct-marketing farmer - gameplay UX analysis
+# Value-added processing + direct marketing - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/10-value-added-direct-marketing-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/10-value-added-direct-marketing-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the processing spine is one of the strongest surfaces in the dashboard (line cards with capacity and aging clocks, a capacity planner, a guided batch wizard, the packhouse grade ladder and shelf clocks, a lot inspector and a read-only sale panel at `processing-desk.tsx:296-688`), but the cooler strip, promise checklist, comparable outlet cards and a processing-aware year-end recap are missing, and the batch preview defers labour and energy to "posted by the engine" (`processing-plan.ts:611`).
+Partially supported. The Processing desk is one of the richer desks in the current tree: a Guided batch wizard picks a line, an input lot and a quantity and previews it; line cards show today's capacity used/remaining and a "next best action"; the Packhouse card grades lots and gives every finished lot a dated shelf life with an amber/red aging ladder and a Dispose/Sell-for-sale salvage action; and the Market desk's BuyerBoard compares net-by-buyer estimates with published fee bands (`src/_astro/src/components/game/processing-desk.tsx:297-397,470-692`, `src/_astro/src/components/game/processing-batch-wizard.tsx:21-371`, `src/_astro/src/components/game/market-depth.tsx:523-702`). What is missing is the prompt's *marketing* half: there is no comparable-card "market stall" of direct / CSA / food-hub / specialty-contract / spot outlets, no numeric labour/energy charge in the batch preview (it literally says "posted by the engine"), no provenance or chain-audit picker, no promise checklist for cleanout / refuge / IP, and no year-end product-mix recap that reconciles raw cost, capital, labour, energy, spoilage and channel friction.
 
 ## What the prompt asks for
 
-- Build a line you understand: a wash/pack or processing line with daily capacity, condition, cost and what it can make before you pay.
-- Keep the kitchen honest: batches that consume real raw lots in kg, respect capacity, carry provenance and chain-audit evidence, and roll back cleanly.
-- Own shelf life: every finished lot shows days remaining, storage condition and spoilage state, and nothing spoiled quietly reaches a buyer.
-- Sell where the margin is: direct, CSA, food hub, specialty contract and spot compared on the same finished lot, with engine-priced offers and every fee visible.
-- Keep the promises that make the premium: cleanout, refuge, identity preservation, samples and specialty documents as a dated checklist, not paperwork afterthoughts.
-- Close the year: a recap reconciling raw cost, line capital, labour, energy, spoilage, channel friction, receivables and inventory, so next year's product mix is a decision rather than a guess.
-- A Processing desk with a "Today's run" card, line cards, a cooler strip, a batch builder, a market stall and a promise checklist.
-- Journal and inbox carry each batch and sale; rejected calls show plain codes.
-- Keyboard path through desk -> line -> builder -> confirm; no colour-only spoilage or premium; kg and lb; a cooler table sorted by shelf life; reduced motion; first-use glossary.
+- Build or service a washing/packing or processing line, seeing daily capacity, condition and cost before paying.
+- Run a batch that consumes real raw lots in whole kg, respects capacity, carries provenance and chain-audit evidence, and rolls back cleanly on rejection.
+- Show days remaining, storage condition and spoilage state for every finished lot; never let a spoiled lot quietly reach a buyer.
+- Compare direct, CSA, food-hub, specialty-contract and spot outlets on the same finished lot with engine-priced offers and every fee itemised.
+- Keep the premium promises (cleanout, refuge, identity preservation, samples, specialty documents) as a dated checklist, not paperwork afterthoughts.
+- Close the year with a recap that reconciles raw cost, line capital, labour, energy, spoilage, channel friction, receivables and inventory.
+- A Processing desk with "Today's run", line cards, a cooler strip, a batch builder, a market stall and a promise checklist; journal and inbox carry each batch and sale.
+- Confirmation preview names input kg, expected yield, labour/energy, capacity used, shelf-life date and outlet net; each batch or sale ends in an in-dialog receipt.
+- Full keyboard path with focus trapped and restored; no colour-only spoilage or premium; kg/lb/$/hours/kWh units with tabular figures; a shelf-sorted table view.
+- Reduced motion, 8th-grade copy with first-use explanations of "yield ratio", "identity preservation" and "cleanout"; 360 px single column, 44 px targets, axe-clean, names matching visible labels.
 
 ## Current UX support
 
+Legend: yes = reachable and complete; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Processing desk header (capacity used, raw kg waiting, finished kg, oldest shelf badge, next contract window) | partial | partial | partial | Desk chips count records, finished lots, inventory value and held lots (`processing-desk.tsx:820-829`); line cards and `PackhouseCard` carry capacity and shelf clocks; no raw/finished kg header and no contract window |
-| Line card with capacity, condition, power, labour, last run and service | partial | partial | partial | `LineCard` shows used/capacity today, gauge, batches, oldest batch and days to expiry, next best action, lot inspector and a read-only sale panel (`processing-desk.tsx:296-396`); condition, power, labour and last run are not shown |
-| Batch builder: raw lot picker with provenance, expected finished kg, yield, cost and shelf-life date | partial | partial | partial | Wizard steps Line -> Input -> Quantity -> Review (`processing-batch-wizard.tsx:19-369`); `batchPreview` computes planned/output kg, shelf life and estimate gross (`processing-plan.ts:543-621`) but prints `Cost: posted by the engine (labour + energy)` (`:611`) |
-| Cooler strip with per-lot days left, storage condition, spoilage badge, Sell or Move | partial | partial | partial | Packhouse graded lots list with days left, grade ladder and dispose/salvage path (`processing-desk.tsx:552-680`); storage structures and lot passports (`storage-desk.tsx:168-227`); no single cooler strip and no Move-to-cooler verb |
-| Market stall: comparable outlet cards on the same lot with fees and net | partial | partial | partial | Saleable-lots table and buyer board (`market-depth.tsx:55-218,255-449`); the wizard offers channel buttons only after lot selection (`grain-sale-wizard.tsx:63-66,245-259`); no side-by-side net per outlet |
-| Promise checklist (cleanout, refuge, IP, sample, delivery docs) | no | no | no | No component; the seed board shows refuge and cleanout for seed lots only (`seed-production-card.tsx:111-124`) and the sprayer card shows cleanout cost (`sprayer-hygiene-card.tsx:125-139`), neither tied to a specialty contract |
-| Sale ticket with engine-settled versus estimate lines | partial | partial | partial | Wizard estimate ticket and "Estimate only" note (`grain-sale-wizard.tsx:120-140`); grouped settlement rows with estimate markers (`market-depth.tsx:468-528`); persisted receipts show net only (`:548-618`) |
-| Finished-lot provenance inspectable from the tile | partial | partial | partial | Line-card lot inspector names source lot, produced day/year, age, shelf, quantity, grade and value (`processing-desk.tsx:371-385`); `FinishedGoodView` carries `sourceLotId` but no batch or line id (`protocol.ts:2594-2608`) and the tile itself does not open it |
-| Warnings: last shelf days, spoilage, line capacity, delivery window, missing IP doc, standing | partial | partial | no | Aging clock and packhouse expiry warnings (`processing-desk.tsx:158-195,628-675`); line-full state (`:528-532`); no delivery-window, IP-document or standing warning in the processing desk |
-| Rejected batch preserves inputs and consumes nothing | partial | partial | partial | Dialog validation keeps entered values and marks the field (`action-dialog.tsx:212-230,750-780`); plain-language codes (`language.ts:377-393`); no batch-specific duplicate-id or consumption receipt |
-| Direct and specialty channels with capacity and standing | partial | partial | partial | `sell-direct` is a catalog action with a channel option (`action-catalog.ts:814-819`); no CSA roster and no direct capacity in the stall |
-| Year-end recap reconciling raw cost, line capital, labour, energy, spoilage, channel friction, receivables and inventory | no | no | no | The season recap shows cash, debt, operating line, NAV, herd, growing crops and inventory rows (`season-recap.ts:152-190`), with no processing breakdown |
-
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+| Processing desk with line cards and "Guided batch" | yes | partial | n/a | `processing-desk.tsx:694-757` (`ProcessingDesk`, guided-batch button at `:753-755`); line grid at `:773-785`; Office tab `office-dialog.tsx:151-155` |
+| Line capacity used/remaining, condition and next best action | yes | partial | partial | `processing-desk.tsx:297-397` (`LineCard`), gauge `:343-351`, `nextAction` text `:328-333`, `capacityPlan` `:399-468` |
+| Line build / service verb with prefill | partial | partial | partial | `processing-desk.tsx:718-727,920-932` quick actions filtered by `PROCESSING_TOOL` `:28-29`; prefill `:78-90`; no cost/size preview in the desk itself |
+| Raw-lot batch builder with lot picker, kg and quantity bound | partial | partial | no | `processing-batch-wizard.tsx:47-50,158-238,319-360`; quantity bounded `1..maxQuantity` `:83-88`, max = min(lot kg, capacity) `:75-82`; lots labelled by id/product/grade/kg/value `:205-233` |
+| Preview of yield, shelf life, cost and capacity | partial | partial | n/a | `processing-plan.ts:538-617` (`batchPreview`): batch line `:591-594`, "Shelf life: N days" `:595`, estimated gross `:597-603`, but Cost is only the words "posted by the engine (labour + energy)" `:604-608` |
+| Capacity-overrun explanation and tomorrow's slot | yes | partial | n/a | `processing-plan.ts:566-580` warning "Only N kg runs today… rest stays for tomorrow"; line card `:328-333` |
+| Cooler strip with per-lot days left, grade, spoilage and disposal | partial | partial | no | `processing-desk.tsx:470-692` (`PackhouseCard`), grade ladder `:553-620`, expired disposal/salvage `:641-677`; owned finished lots only via `valueAdded.finishedLots` `:213-216`, no unified cooler strip |
+| Spoilage never hidden; salvage shown before sale | yes | partial | n/a | `processing-desk.tsx:247-252` "Spoiled past its shelf life… salvage value"; `:359-365` spoiled batch count; SalePanel blockers `:253-285` |
+| Comparable outlet cards (direct/CSA/food-hub/contract/spot) on one lot | no | partial | no | `market-desk.tsx:1271-1299` one `BuyerBoard`; `market-depth.tsx:543-551,593-690` compares buyers only by standing multiplier; `:685-688` "standing is the only modelled difference between buyers" |
+| Fee itemisation and settled-vs-estimate labelling | partial | partial | n/a | `market-depth.tsx:692-702` fee bands; `:764-844` itemised settlement rows base/adjustments/fees/net; `market-depth.tsx:366-369` "Net/unit is the engine quote… final settlement comes from the elevator ticket" |
+| Specialty-document / cleanout / refuge / IP promise checklist | no | no | no | No promise checklist component; `processing-desk.tsx` has no checklist; `glossary.ts` has no `identity-preservation`, `cleanout` or `refuge` entries (compare `glossary.ts:684-715` seed isolation/refuge) |
+| In-dialog receipt after a batch or sale | partial | partial | n/a | The wizard's confirm opens the generic form (`processing-batch-wizard.tsx:307-314`, `confirmLabel="Open processing form"`); receipt is the shared `action-dialog.tsx:115,167,492` stage, not a batch-specific seal |
+| Rejection preserves inputs and consumes nothing | yes | yes | partial | `action-dialog.tsx:264-284` dirty-guard and preview stage; over-capacity quantity rejected inline `processing-batch-wizard.tsx:353-358`; `ProcessingDesk` quick actions `disabled` with `title=reason` `:923-931` |
+| Suggestion cards for "sell before it ages" / next batch | partial | n/a | no | `suggestions.ts:103-459` has harvest/plant/feed/apiary/deadline cards but no processing or shelf-life suggestion; line card `nextAction` `:369-371` is the closest |
+| Year-end product-mix recap | no | n/a | no | `season-recap.ts:796-911` breaks out crops/animals/apiary/equipment by domain, not product lines, lines, labour, energy or channel friction |
 
 ## Gaps
 
-- The batch preview stops at kg and gross: labour and energy are acknowledged but never priced (`processing-plan.ts:611`), so "processing is free money" is exactly the misconception the prompt warns about and the UI cannot correct it.
-- No cooler strip: finished lots are split between the packhouse graded-lot list (`processing-desk.tsx:552-680`) and storage structures (`storage-desk.tsx:168-227`), with no one place sorted by shelf life and no Move action.
-- No promise checklist anywhere; identity preservation, cleanout, samples and delivery documents have no dated row and no link to the contract that needs them.
-- Outlets are not comparable: the wizard shows channel buttons (`grain-sale-wizard.tsx:245-259`) and the buyer board shows per-buyer net estimates (`market-depth.tsx:255-449`), but the same finished lot is never shown side by side across direct, CSA, hub, specialty and spot with fees and capacity.
-- Finished-lot provenance lives in the line card's oldest-batch inspector (`processing-desk.tsx:371-385`), not on the lot tile; a second batch on the same line cannot be inspected.
-- `PackhouseCard` says harvest, cooling and sale lots are not projected (`processing-desk.tsx:515-518`), so the "cooler" half of the chain is honest about being incomplete.
-- Specialty contract documents and delivery windows are not surfaced: `ContractCardView` carries `deliveryDay`, `deliverySlot`, `remainingQuantity`, `receivableCents` and `enablingTool` (`protocol.ts:1253-1281`) but the contract book shows terms, not the evidence checklist (`contract-book.tsx:696-791`).
-- The year-end recap has no product-mix breakdown; it reports farm-wide money rows and score components (`season-recap.ts:152-190`).
-- There is no "Today's run" recommendation; the player must read every line card to find the batch that is most urgent.
+- `src/_astro/src/components/game/processing-plan.ts:604-608` — the batch preview prints "cost: posted by the engine (labour + energy)" instead of a bounded charge, so the player cannot see the margin line the prompt calls the correction to the "processing is free money" misconception.
+- `src/_astro/src/components/game/processing-batch-wizard.tsx:148-153` — `process_value_added_batch` has no quantity argument; the wizard deliberately does not prefill one because the engine consumes the lot up to remaining capacity. The quantity the player types in `:326-335` therefore is not a guarantee, but the preview never says so plainly.
+- `src/_astro/src/components/game/processing-desk.tsx:213-216,247-252` — the SalePanel is read-only ("Sale (read-only)") and works from `valueAdded.finishedLots`; there is no "market stall" where finished lots are compared across outlet types, and no way to stage a specialty contract or direct share from this desk.
+- `src/_astro/src/components/game/market-depth.tsx:685-688` — buyer comparison is explicitly limited to "standing is the only modelled difference between buyers"; the five outlet cards the prompt asks for cannot be produced from the published wire slice.
+- `src/_astro/src/components/game/processing-batch-wizard.tsx:214-231` — the raw-lot picker exposes `entry.id`, `productId`, grade, kg and value but not provenance (source field/lot, batch id, chain-audit evidence), so provenance cannot be inspected from the lot tile.
+- `src/_astro/src/game/glossary.ts` — no entries for "yield ratio", "cleanout", "identity preservation", "food hub", "CSA" or "shelf life" for processed goods; the prompt's first-use teaching is unavailable.
+- `src/_astro/src/game/suggestions.ts:103-459` — `buildSuggestions` has no processing, spoilage or contract-window card, so a lot inside its last shelf-life days is only discoverable by opening the desk.
+- `src/_astro/src/components/game/action-dialog.tsx:115,492` — the receipt is generic ("Tool receipt" at `:1083`); there is no batch seal that restates lot id, kg, yield, labour, energy, shelf-life date and outlet net in one place.
+- `src/_astro/src/components/game/processing-desk.tsx:918-940` — quick actions are catalog verbs with `title=reason`, but there is no "build a line" cost/size preview comparable to the batch wizard's Review step.
+- `src/_elysia/app/src/protocol.ts:2742` — although `valueAdded` is typed (`:2796`), many lot-level fields (provenance, chain-audit evidence, specialty documents) are not projected as structured rows, so the UI could not render a promise checklist even if designed.
 
 ## Proposed UX
 
-- **Processing desk header:** cash, today's capacity used across lines, raw kg waiting, finished kg in the cooler, the oldest shelf-life badge (amber at 5 days, red at 2) and the next contract window. The header is the only always-visible summary.
-- **Today's run card:** one recommended batch ("Run the 240 kg carrot lot on the wash line - 300 kg capacity left - est. 192 kg bunched, shelf 12 d") with Run and Pick another.
-- **Cooler strip:** one tile per finished lot with product, kg, grade, days left, storage condition, spoilage badge, and Sell or Move actions; the strip has a table view sorted by shelf life. A spoiled lot stays visible, desaturated, with the reason and a Dispose action.
-- **Batch builder:** keep the wizard and add labour and energy to the preview as estimate rows when the engine publishes them, plus "capacity after this run" and "shelf-life date". The confirm header repeats lot id, product, kg and grade.
-- **Market stall:** outlet cards for the selected finished lot - direct, CSA, food hub, specialty contract, spot - each showing eligibility, engine price, fees, capacity left and net estimate; choosing one opens the sale form prefilled.
-- **Promise checklist:** rows for cleanout, refuge, IP evidence, samples and delivery documents, each with due date, status, the lot it applies to and the contract window it protects; a missing row blocks the specialty delivery with a link.
-- **Primary flow:** desk -> Today's run -> line -> lot -> quantity -> review (kg in/out, cost, shelf, capacity) -> open form -> confirm -> batch receipt with the new lot id -> cooler tile -> sell -> ticket.
-- **Empty state:** "Nothing in the cooler yet. Build a wash/pack line, then run your first raw lot - the desk shows the batch size it can handle."
+- **Processing desk header:** keep the existing badges (`processing-desk.tsx:823-832`) but add two: "oldest cooler lot — N days left" and "next contract window". Both are plain text plus icon, never colour alone.
+- **Today's run card (new, top of desk):** one line per available line with used/remaining bar, the raw lot it accepts, expected kg and a single "Run this batch…" button that opens the existing `ProcessingBatchWizard`. Reuse the `LineCard` gauge and `nextAction` text (`processing-desk.tsx:328-371`) rather than adding a new board.
+- **Batch builder:** keep the four steps (Line → Input → Quantity → Review, `processing-batch-wizard.tsx:291-304`) and extend the existing `PreviewPanel` (`:240-285`) with bounded, unit-labelled rows: raw lot id + grade, kg consumed, expected finished kg + grade, labour $, energy kWh/$, capacity after, shelf-life **date**, provenance line and outlet net with each fee. When the engine does not publish a number, print "not published — posted at settlement", never 0. The note at `:272` already says the engine settles yield/grade/value; make that the visible honesty line.
+- **Market stall:** extend the `BuyerBoard` (`market-depth.tsx:523-702`) with an outlet-comparison strip on the selected finished lot — Direct, CSA share, Food hub, Specialty contract, Spot — each card showing eligibility, engine offer, every fee and net estimate, marked "estimate". Reuse the existing fee-band and itemised settlement rows (`market-depth.tsx:692-702,764-844`). Do not invent an offer the engine did not publish; an ineligible outlet is a disabled card with "blocked: spoiled / withdrawal / standing below minimum" on its face.
+- **Cooler strip:** promote the Packhouse graded-lot list (`processing-desk.tsx:553-683`) to a first-class strip sorted by days remaining, with row actions Sell and Move. Spoiled rows stay visible, greyed, with reason and Disposal; the `AgingClock` gauge `(:159-196)` supplies text plus number.
+- **Promise checklist (new card in the desk):** cleanout, refuge, IP evidence, sample and delivery documents as rows with due date, status, lot and a link to the missing document. This is a checklist, not a new desk; it reuses the `Records` dialog pattern (`records-dialog.tsx:11`) for evidence detail.
+- **Receipt:** after Confirm, the shared `action-dialog.tsx` receipt stage (`:115,492`) should present a batch-specific seal: lot id, date, kg in/out, labour/energy, shelf-life date, "Do another" and a journal link. The sale ticket is the existing itemised settlement rows with each line marked settled or estimate.
+- **Plan queue:** stage "file IP document → run batch → settle contract" via `PlanTray` (`plan-tray.tsx:15-125`), with move-up/move-down and remove buttons; a waiting step shows its reason.
+- **Empty state:** "Nothing in the cooler yet. Build a wash/pack line, then run your first raw lot — the desk shows the batch size it can handle."
+- **First-use teaching:** glossary entries for yield ratio, shelf life, identity preservation and cleanout; `SuggestionsPanel` card for a lot in its last shelf days that opens the cooler strip.
 
 ## Data and server needs
 
-- `ValueAddedDeskView` (`protocol.ts:2624-2637`) already carries lines, batches, finished lots and the line catalogue; add per-batch labour minutes, energy cents and a settled batch receipt id so the preview and receipt can be reconciled.
-- `FinishedGoodView` (`protocol.ts:2594-2608`) carries no batch id or line id; add both so the cooler tile can open its provenance.
-- `PostharvestDeskView` (`protocol.ts:2659-2668`) needs the harvest, cooling and sale lot stages the UI currently declares unprojected (`processing-desk.tsx:515-518`).
-- Project specialty contract documents and delivery windows from the contract book (`ContractCardView`, `protocol.ts:1253-1281`) into the promise checklist.
-- Add direct-channel capacity, standing and fee rows to `SalesDeskView` (`protocol.ts:1398`) so the stall can compare outlets on one lot.
-- Extend `PreviewResult.details` for batches with consumed lot id, kg, output lot id, labour, energy and shelf date; `action-dialog.tsx:983` already renders tickets and waterfalls.
-- Add the processing breakdown to the season recap input and render it as settled and estimated rows (`season-recap.ts:152-190`).
-- Keep `redactSeeds`; lot ids, kg, dates and cents must survive redaction.
+- Project into `desks.valueAdded` (`protocol.ts:2796`; built at `observation.ts:1396-1432`) structured rows for input kg, expected finished kg and grade, labour and energy charge, shelf-life **date** (not just days), provenance (source fields/lots, line, batch id) and chain-audit evidence.
+- Publish an outlet-comparison view per finished lot with outlet kind, eligibility reason, engine offer, itemised fees and net estimate; today's `sales` slice (`observation.ts:854-864`) exposes buyers and standing but not outlet families.
+- Add a promise/document list with due day, status, lot and enabling tool to a typed desk slice; keep `redactSeeds` (`observation.ts:269-278,5474`) applied — ids, kg, cents and dates must survive redaction, seeds must not.
+- Expose the batch-rejection reason codes as structured results so the journal can preserve inputs and state the next valid action.
+- Add a year-end product-mix recap row set (raw cost, line capital, labour, energy, spoilage, channel friction, receivables, inventory). Mark values the engine cannot publish as unavailable rather than estimating them.
+- Guided verbs already exist in the catalog (`process_value_added_batch`, `sell_*`, `release_lien`); no new desk is required, only a picker label pass through `toolLabel` (`tool-labels.ts:51-67`).
 
 ## Accessibility
 
-- Keyboard path: desk -> line card -> guided batch -> step list -> confirm; focus is trapped in the wizard and dialog (`action-dialog.tsx:137`) and restored to the line card on close.
-- No colour-only spoilage or premium: badge, icon and word ("Spoiled - 2 days past"), matching the storage flags (`storage-desk.tsx:296-320`).
-- Units everywhere with tabular figures: kg, lb on a secondary line, dollars, hours, kWh.
-- The cooler strip has a table view sorted by shelf life; the yield and outlet comparison has a text summary.
-- Reduced motion turns off count-ups and cooler-tile transitions; final numbers appear at once (`juice.ts:8-12`).
-- 360 px: the cooler strip becomes a one-column list sorted by shelf life, the outlet cards stack, and the sale ticket wraps rather than scrolling the page sideways.
-- 8th-grade copy; "yield ratio", "identity preservation" and "cleanout" are explained on first use.
+- Keyboard path: Office → Processing → Guided batch → Line → Input → Quantity → Review → Open form; focus is trapped in the wizard's `ChoreWizard` and the action dialog (`use-focus-trap.ts:7-58`, `action-dialog.tsx:312-313`), and restored to the line card on close (`:56`).
+- The processing desk has no tablist to fix; the Market desk's `BuyerBoard` uses virtualized rows with `useRowFocusScroll` (`market-depth.tsx:541,967-974`) — keep that when adding outlet cards.
+- No colour-only spoilage/premium: the `AgingClock` already emits a sentence (`processing-desk.tsx:191-193`); add the word "Spoiled — N days past" to the tile as well as the red border.
+- Units everywhere with tabular figures: `FieldList` uses `tabular-nums` (`processing-desk.tsx:95-105`), `formatValue` adds kg/days/%/°C/$
+ (`:42-51`); add kWh and $/kg rows to the batch preview.
+- Reduced motion: `juice.ts:4-16` caps Guided Farm at 2 by default and 3 at milestones; cooler-tile transitions and yield count-ups use `fb-rise` only at level ≥2 (`juice.ts:18-33`), and must be skipped for `prefers-reduced-motion`.
+- 360 px: the line grid `md:grid-cols-2` (`processing-desk.tsx:773`) already collapses; the outlet cards and sale ticket must wrap rather than scroll the page sideways; every touch target ≥44 px.
+- Axe-clean for serious/critical violations with the batch wizard open; every control's accessible name matches its visible text ("Run batch", not `process_value_added_batch`) via `toolLabel` (`tool-labels.ts:66-67`).
+- Names must match visible content: replace `font-mono` raw ids in picker rows with "Carrot lot — grade A — 400 kg" while keeping the id in the receipt/inspector only.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** raw goods can be sold as-is or transformed; a batch uses inputs and time; a price is not the same as a net.
-- **Likely misconception:** that processing is free money. The batch preview must show labour, energy, shrink and shelf life before the first run; the margin line is the correction.
-- **First success:** running one small batch and seeing a finished lot with its own id, grade and date in the cooler.
-- **Teaching order:** raw lot -> one batch -> cooler and shelf life -> direct sale -> promise checklist -> specialty contract.
-- **Safe practice:** practice mode with a small raw lot; a batch can be previewed without committing; a direct sale is reversible only before settlement, and the ticket says so.
+- **Prerequisites:** raw goods can be sold as-is or transformed; a batch consumes inputs and a day of line capacity; a price is not the same as a net.
+- **Likely misconception:** processing is free money, and the quantity typed into the wizard is exactly what runs. The preview must put labour, energy, shrink and shelf-life date next to the kg figure, and must say when the engine caps the run at remaining capacity (`processing-plan.ts:566-580`).
+- **First success:** run one small batch and see a finished lot with its own id, grade and date in the cooler — the existing `AgingClock` and `Lot inspector` (`processing-desk.tsx:159-196,373-386`) already provide this.
+- **Teaching order:** raw lot → one batch → cooler and shelf life → direct sale → promise checklist → specialty contract → year-end recap.
+- **Safe practice:** practice mode with a small raw lot; the batch is previewed without committing, a direct sale is reversible before settlement, and the `action-dialog.tsx` dirty guard (`:264`) keeps a discarded draft out of the ledger.
 
 ## Usability risks
 
-- **A batch is run on the wrong raw lot** - prevention: the confirm header names lot id, product, kg and grade; recovery: cancel before confirm, or open the batch receipt to see exactly what was consumed.
-- **Shelf life is forgotten until spoilage** - prevention: the cooler sorts by days remaining and the header shows the oldest date; recovery: an amber "sell or process today" card names the lot and the outlet.
-- **The specialty outlet is trusted to catch spoilage** - prevention: every outlet card shows the lot's spoilage state before the ticket, not only the price; recovery: the UI blocks the sale and the journal explains why, even where the engine gate is weaker.
-- **Trust risk: a quoted premium is read as guaranteed** - prevention: the ticket marks the premium conditional on IP/cleanout evidence and shows it as an estimate until settlement; recovery: the settlement receipt reconciles each premium line.
-- **A cooler lot with no temperature reading shows a green storage condition** - prevention: "condition not measured" with the last reading date, never a green tick; recovery: take a reading or move the lot before selling.
-- **The specialty-document dialog traps focus** - prevention: Escape with a discard guard and focus returning to the checklist row; recovery: the document type entered is kept as a draft.
+- **Wrong raw lot consumed** - prevention: confirm header names lot id, product, grade and kg (`processing-batch-wizard.tsx:240-285`); recovery: cancel before Confirm, then open the batch receipt to see exactly what was consumed.
+- **Shelf life forgotten until spoilage** - prevention: cooler strip sorted by days remaining plus a header "oldest lot" badge (`processing-desk.tsx:311-317`); recovery: an amber "sell or process today" card naming the lot and eligible outlet.
+- **Quoted premium read as guaranteed** - prevention: every outlet row marked "estimate" and the premium conditional on IP/cleanout evidence; recovery: the settlement ticket reconciles each premium line.
+- **Trust risk — the quoted register price read as settled cash** - prevention: `market-depth.tsx:366-369` already distinguishes quote from ticket; reuse that wording beside every outlet card and never show a net as settled before the receipt; recovery: journal shows quote and settlement side by side.
+- **A cooler lot with no temperature reading shows a green condition** - prevention: "condition not measured — last reading day N" rather than a green tick; recovery: a "take a reading" action on the lot row.
+- **Disabled sale with no visible reason** - prevention: the sale button reads "blocked: withdrawal N days" or "no movement certificate" and links to the gate row (pattern in `sale-gate-banner.tsx:97-129`); recovery: the SalePanel keeps the hold list after the dialog closes (`processing-desk.tsx:253-285`).
+- **Spoiled lot offered by an outlet** - prevention: filter spoiled lots at the outlet card, not only in the sale gate; recovery: the UI blocks the sale and the journal explains why even if the engine gate is weaker.
 
 ## Emotional experience and pacing
 
-- **Before:** maker's anticipation - raw lots on the bench, a clean line, the day's plan.
+- **Before:** maker's anticipation — raw lots on the bench, a clean line, the day's plan.
 - **During:** focused, tactile attention: kg in, kg out, dates, a document due.
-- **After:** pride when the batch receipt and the sale ticket agree; a small pang when a lot is lost.
-- **Peak and ending:** the first specialty contract settled with all its evidence is the peak; the year-end recap is the ending. Remove the feeling of clerical fog: every promise is one checklist, not a drawer of paper.
+- **After:** pride when the batch receipt and sale ticket agree; a small pang when a lot is lost.
+- **Peak and ending:** first specialty contract settled with all its evidence (juice 3 at this rare, player-caused, numerically shown milestone); the year-end product-mix recap is the ending (juice 0 — evidence surface).
+- **Feeling to remove:** clerical fog. Every promise is one checklist row with a date and a visible effect on the premium, never a drawer of paper.
 
 ## Juice and feedback moments
 
-- **Batch minted** (level 2): the finished lot slides into the cooler strip with its id and date, and yield counts to the settled kg; reduced motion: tile appears with final numbers and a brief highlight; sound: a soft kitchen chime, opt-in.
-- **Spoilage warning** (level 2): the cooler tile turns amber with days left and the action; reduced motion: static amber tile; sound: one low note, opt-in.
-- **Specialty contract settled** (level 3): the premium line lights once, the checklist folds to all-clear, and net counts to the settled value; reduced motion: final ticket with the all-clear stamp; sound: quiet, warm completion, opt-in.
-- **Market day** (level 2): sold lots leave the stall and the day's total settles; reduced motion: final total; sound: a soft market murmur, opt-in.
+- **Batch minted** (level 2): finished lot slides into the cooler strip with id and date; yield counts to the settled kg; reduced motion: tile appears with final numbers and a brief highlight; sound: soft kitchen chime, opt-in.
+- **Spoilage warning** (level 2): cooler tile turns amber with days left and the action; reduced motion: static amber tile; sound: one low note, opt-in.
+- **Specialty contract settled** (level 3): premium line lights once, checklist folds to all-clear, net counts to settled value; reduced motion: final ticket with all-clear stamp; sound: quiet warm completion, opt-in.
+- **Market day** (level 2): sold lots leave the stall and the day's total settles; reduced motion: final total; sound: soft market murmur, opt-in.
+- All ceilings follow `juice.ts:11-15`; decision surfaces (line, lot, quantity, Review) stay at level 1 and are calm.
 
 ## Open questions
 
-- How many recipes and line kinds can a student compare before the desk should collapse to a single "best next batch" suggestion?
-- Is the cooler strip or the market stall the better place to teach shelf life - where the loss happens, or where the money is?
-- Should direct channels have a named regular customer, or stay an abstract channel capacity?
+- How many recipes and line kinds can a student compare before the desk collapses to a single "best next batch" suggestion? The current `compareStrip` (`processing-plan.ts:378`) shows every compatible line at once.
+- Is the cooler strip or the market stall the better place to teach shelf life — where the loss happens, or where the money is?
+- Should direct outlets be named regular customers, or stay an abstract channel capacity? The wire currently publishes buyer standing only (`market-depth.tsx:685-688`).
+- Does showing the labour/energy charge before the run change the perceived fairness of spoilage, or merely add clutter?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A batch preview names the raw lot, kg consumed, expected finished kg, labour, energy, capacity and shelf-life date.
-- [ ] The cooler shows days remaining for every finished lot, and a spoiled lot is visible with a reason and a disposal action.
-- [ ] No sale outlet presents a spoiled or withdrawal-blocked lot as sellable, even if the outlet card is where the player first looks.
-- [ ] Direct and specialty outlets are compared on the same lot with engine prices and itemized fees.
-- [ ] The promise checklist shows each specialty document with its due date and the delivery window it protects.
-- [ ] A rejected batch preserves the player's inputs and consumes nothing.
-- [ ] A finished lot's provenance (source lots, line, batch id) is inspectable from the lot tile.
-- [ ] No raw tool name, JSON or id appears on the Processing desk; raw lots, lines, outlets and documents are pickers labelled by product, grade and channel.
-- [ ] Every number (kg, batch size, yield, hours, kWh, shelf-life days, $) is bounded, unit-labelled and defaulted where safe; estimates (yield, premium) are marked and missing values are "not published".
-- [ ] The batch builder shows the full deal - lot, kg, yield, cost, capacity, shelf life - before confirm, and every batch or sale ends in an in-dialog receipt (`action-dialog.tsx:695,883`).
-- [ ] With the batch builder open: axe is clean for serious/critical violations, the keyboard path completes, and 360 px has no horizontal overflow.
+- [ ] A batch preview names raw lot, grade, kg consumed, expected finished kg, labour $, energy kWh/$, capacity after and shelf-life date.
+- [ ] The cooler shows days remaining for every finished lot, and a spoiled lot stays visible with a reason and a disposal action.
+- [ ] No outlet presents a spoiled or withdrawal-blocked lot as sellable.
+- [ ] Direct/CSA/food-hub/contract/spot are compared on the same lot with engine offers and itemised fees; missing offers say "not published".
+- [ ] The promise checklist shows each specialty document with due date and delivery window it protects.
+- [ ] A rejected batch preserves inputs and consumes nothing.
+- [ ] A finished lot's provenance is inspectable from its tile.
+- [ ] No raw tool name, JSON or id on the Processing desk; pickers are labelled by product, grade and channel (`tool-labels.ts:66-67`).
+- [ ] Every number (kg, yield, hours, kWh, shelf-life days, $) is bounded, unit-labelled and defaulted; yield and premium are marked estimates and missing is "not published".
+- [ ] The builder shows the full deal before Confirm and every batch/sale ends in an in-dialog receipt (`action-dialog.tsx:115,492`).
+- [ ] With the builder open: axe serious/critical clean, keyboard path completes, 360 px has no horizontal overflow.
 - [ ] A test names the guard: a batch larger than the lot is refused without consuming anything, and a spoiled lot is blocked at every outlet.
 
 ## Core dependencies (out of scope)
 
-- Line capacity, yield ratios, finished-good pricing, spoilage haircuts and settlement are engine authority; the UI displays them and never recomputes them.
-- Raw-lot provenance, integer kg quantities, unit conversion and one-time Night spoilage are engine state the UI reads.
-- Direct-channel capacity, specialty contract terms, IP/cleanout/refuge evidence and collection timing are engine rules; the UX assumes they arrive as structured results, not free text.
-- Any value the engine does not publish (for example a condition-adjusted resale value for a line) keeps an honest unavailable state instead of a UI estimate.
+- Line capacity, yield ratios, finished-good pricing, spoilage haircuts and settlement are engine authority; the UI only displays them (`processing-plan.ts:538-617`).
+- Raw-lot provenance, integer kg, unit conversion and one-time Night spoilage are engine state; the UI cannot invent a chain-audit record.
+- Direct-channel capacity, specialty-contract terms, IP/cleanout/refuge evidence and collection timing are engine rules; the UX assumes structured results, not free text.
+- `process_value_added_batch` consuming up to remaining capacity with no quantity argument (`processing-batch-wizard.tsx:148-153`) is an engine contract; a UI-side "exact kg" promise would require an engine change and is therefore not designed here.
+- Any value the engine does not publish (e.g. a condition-adjusted resale value for a line) keeps an honest unavailable state.

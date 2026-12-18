@@ -1,169 +1,142 @@
 # Sunflower - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/consequences/crops/07-sunflower.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/consequences/crops/07-sunflower.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the field risk strip already shows sunflower's pollination factor, shortfall and bloom-spray hive hazard, the apiary desk lists hive bloom overlap and settlement risk, and the sale lot passport shows moisture, mycotoxin and heating risk; but the hive booking has no bloom deadline or cost preview, the pound-based accounting is not carried through the field flow or the sale family, the Sclerotinia rotation memory is absent, and the Oct 1-Nov 10 harvest window is unread.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/consequences/crops/07-sunflower.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 261 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Yield, price and tickets are in pounds and ¢/lb, never bushels | gap holds | gap: F1 - no pound-based yield, price or ticket exists in the field flow, the sale family mislabels a lb lot as "Sell livestock", and scheduleHaul books a pound lot's pounds as bushels (2,200 lb becomes 2,200 bu with a 33,000c handling fee instead of 1,100c) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The hive card shows the pollination boost, cost and bloom deadline | gap holds | gap: F12 - the hive surface stops at a chip: required hives and the enabling tool are unread, with no bloom date, cost or boost preview, and pollination settles only as a price factor that is not disclosed in the harvest report [assertion: Error: expect(locator).toBeVisible() failed] |
-| A bloom spray shows the bee hazard | gap holds | gap: F7 - the bee hazard only appears when the engine publishes a bloom-spray event on the risk strip; no spray dialog warns before commit, and there is no crop-bound fungicide-window alert even though harvest uses the dry-bean window [assertion: Error: expect(locator).toBeVisible() failed] |
-| A dry-bean predecessor raises Sclerotinia pressure visibly | gap holds | gap: F6 - no Sclerotinia surface exists: the shared-host note is only in a dry-bean tool output, the rotation hint never mentions it, and an unharvested sunflower field leaves no successor carryover penalty [assertion: Error: expect(locator).toBeVisible() failed] |
-| A damp lot shows self-heating risk before the sale | gap holds | gap: F8/F5 - the bin strip omits the mycotoxin index, days held and the oilseed self-heating note; heating is only a flag once true, oilseed storage risk uses grain-generic moisture rather than the 8-10% catalog band, and the on-farm dryer refuses pound oilseed lots [assertion: Error: expect(locator).toBeVisible() failed] |
-| Sclerotinia pressure and rotation interval survive the year boundary | gap holds | gap: F6 - no pathogen-pressure or rotation-interval carry line is shown; rotation history is current-run only and the unharvested marker is never written [assertion: Error: expect(locator).toBeVisible() failed] |
-| Hive booking is a bounded stepper with a default, a unit and the cost and boost… | gap holds | gap: there is no hive-booking control on the field page at all - only apiary rows on another desk. [assertion: Error: expect(locator).toBeVisible() failed] |
-| A specialty-oil outlet that cannot take the lot is disabled with its reason in text,… | gap holds | gap: F2 - there is no specialty-oil outlet row and no fallback selector on any sunflower sale surface, and the failed identity-preserved path settles a sunflower lot at zero payable [assertion: Error: expect(locator).toBeVisible() failed] |
-| Every sale receipt shows pounds x ¢/lb and never a bushel conversion | gap holds | gap: F1/F2 - no pound-based sale receipt exists, so pounds x ¢/lb is never shown and the bushel conversion cannot be proven absent. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The pollination boost is labelled an estimate before booking and replaced by settled… | gap holds | gap: F12 - the pollination lift is a settled-looking chip with no estimate label, and no settled pounds replace it after harvest. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The hive card and sale gate have no horizontal overflow at 360 px and are axe… | gap holds | gap: neither the hive card nor the sunflower sale gate exists, so their 360 px reflow and axe state cannot be checked. [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-
-<!-- test-run-evidence:end -->
+Partially supported. Individual signals exist: bird damage is a field chip (`src/_astro/src/components/game/field-desk.tsx:1556-1558`), pollination dependence and effect strength come from catalog flags (`src/_astro/src/game/crop-plan.ts:566-606`, `src/_astro/src/components/game/crop-desk.tsx:319-322`), and the bin page applies a stricter oilseed heating gate (`src/_astro/src/components/game/storage-desk.tsx:297-313`). But the defining promise of the crop is missing: nothing sells in pounds. `lot-quality.ts` and `market-desk.tsx` are bushel/moisture-oriented (`src/_astro/src/game/lot-quality.ts:94-156`, `src/_astro/src/components/game/market-desk.tsx:1246`), there is no hive-booking stepper with a bloom deadline, no Sclerotinia/dry-bean predecessor card and no specialty-oil gate with a visible reason. A student cannot tell that this crop is weighed and sold differently.
 
 ## What the prompt asks for
 
-- Baseline: field id, stand stage and GDD, plant date, hive arrangement, soil and weeds, Sclerotinia history, seed stock and opening NAV in pounds-based accounting.
-- Trigger in the player's words: out-of-window planting with frost at flowering, no hives, a missed head-rot spray, no harvest by Nov 10, bird exposure, or a damp bin.
-- Immediate damage: stand or head loss, pollination shortfall, infection pressure, compaction, or a lot graded in pounds with moisture and dockage.
-- Delayed degradation under visible bounds and integer pounds: planting and yield loss, pollination shortfall, head rot, bird damage, shatter, self-heating and grade decay.
-- Spread: Sclerotinia and pest pressure reaching neighbouring dry beans and fields, the hired hive, shared machines and header, bins and specialty buyers.
-- Persistence across the year boundary: failed stands, seedbank, pathogen pressure, lot condition and debts.
-- Observation: a late window, frost, head rot, pollination shortfall or self-heating bin, each with the resolving action.
-- Recovery priced once: replant, hive booking, spray, drying and aeration, with residual damage kept and pound accounting intact.
-- Refusal and valuation: the lot at 25¢/lb through spot, contract, specialty oil, donation and crush.
-- Settlement: seed, N, hive cost, fuel, drying, inventory, cash and NAV reconciled exactly once.
+- Baseline: field id, stand stage/GDD, plant date, hive arrangement, soil/weed state, Sclerotinia history, seed stock and opening NAV in pounds-based accounting.
+- Trigger: out-of-window planting with frost at flowering, no hives, a missed head-rot spray, no harvest by Nov 10, bird exposure or a damp bin.
+- Immediate damage: stand/head loss, pollination shortfall, infection pressure, compaction or a lot graded in pounds with moisture and dockage.
+- Delayed degradation: planting/yield loss, pollination shortfall, head rot, bird damage, shatter, self-heating and grade decay under bounds and integer pounds.
+- Spread: Sclerotinia and pests to neighbouring dry beans and fields, hired hive, shared machines/header, bins and specialty buyers.
+- Persistence: failed stands, seedbank, pathogen pressure, lot condition and debts survive the year boundary.
+- Observation: late window, frost, head rot, pollination shortfall or self-heating bin with the resolving action.
+- Recovery: price replant, hive booking, spray, drying and aeration once, with residual damage and pound accounting intact.
+- Refusal: trace the lot at 25¢/lb through spot, contract, specialty-oil, donation and crush.
+- Settlement: reconcile seed, N, hive cost, fuel, drying, inventory, cash and NAV exactly once.
+- Hive count is a bounded stepper defaulted from bloom acreage with cost and pollination lift previewed together; harvest date constrained to Oct 1-Nov 10 with an override spelling out shatter risk.
+- Every receipt shows pounds × ¢/lb and never a bushel conversion; specialty-oil rows disabled with their gate in text and a fallback selectable.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
+Legend: yes = dedicated player surface; partial = generic form, read-only gauge or shared component; no = nothing in the dashboard reads or lets the player do it.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field header: stage, GDD to 1,200, stand, head count, moisture, N, weeds | partial | partial | no | Stress chips `crop-plan.ts:71-174`; risk strip `crop-plan.ts:201-433`; GDD only as a percent `crop-plan.ts:111-119`; no head count |
-| Hive card: hives booked, bloom date, boost, bee-hazard window | partial | partial | no | Pollination chip `crop-plan.ts:266-287` reads `observe-alerts.ts:4059-4073`; apiary pollination rows `apiary-desk.tsx:670-705`; `manage_bees` `action-catalog.ts:1097-1098`; required hives unread |
-| Sclerotinia card: pressure, dry-bean predecessor, timed grade effect | no | no | no | The shared-pathogen note exists only on a dry-bean tool output `observability.ts:1860-1863`; `rotationHint` has no pathogen note `crop-plan.ts:491-532` |
-| Bird note: exposure band and loss to date | partial | partial | no | Wildlife chip `crop-plan.ts:324-340` reads a scouted pressure that ages and goes stale |
-| Harvest card: moisture, shatter, Oct 1-Nov 10 window, pound estimate | partial | partial | no | `harvestReadiness` moisture-only `crop-plan.ts:743-914`; window projected `observation.ts:4892` and unread for grain |
-| Bin page: oilseed moisture, self-heating, mould, days held | partial | partial | no | Bin strip `crop-plan.ts:963-988`; lot passport heating risk `lot-quality.ts:530-535`; oilseed profile `grain-handling.json:226-243` |
-| Pound-based yield, price and tickets | partial | partial | no | Quantity and unit come from the lot `grain-sale-wizard.tsx:191-201`; the sale title mislabels an lb lot as livestock `grain-sale-wizard.tsx:20-36` |
-| Sale gate: 25¢/lb, pounds, grade, damage, specialty-oil eligibility | partial | yes | yes | Estimate `sale-estimate.ts:35-143`; gate `sale-estimate.ts:188-298`; the moisture gate is skipped for non-bu lots `sale-estimate.ts:235-241` |
-| Warnings: frost at flowering, no hives, Sclerotinia, birds, bin heat | partial | partial | partial | Pollination and wildlife chips `crop-plan.ts:266-287`, `crop-plan.ts:324-340`; frost/heat suggestions `suggestions.ts:159-198`; no Sclerotinia warning |
-| Estimates labelled, settled values stamped | partial | partial | no | Estimate tag `game-ui.tsx:136-196`; the pollination lift is not labelled an estimate anywhere |
-| History: events with cause and magnitude | partial | no | no | Rotation timeline seasons only `crop-desk.tsx:1917-2031` |
-| Year-boundary persistence | partial | partial | no | Prior seasons `crop-plan.ts:1018-1087`; no pathogen or rotation-interval carry line |
+| Field header: stage, GDD, stand, head count, moisture | partial | partial | no | GDD `src/_astro/src/components/game/field-desk.tsx:225-233`; `StandCard` `src/_astro/src/components/game/field-stand-card.tsx:440-541` |
+| Hive card: hives, bloom date, pollination boost, bee window | partial | partial | no | pollination flag/effect `src/_astro/src/components/game/crop-desk.tsx:319-322`; `pollinationFactor`/`hiveRisk` `src/_astro/src/game/crop-plan.ts:286-297` |
+| Hive booking stepper with cost and deadline | no | no | no | generic `hire-contractor` `src/_astro/src/game/action-catalog.ts:755-762`; no hive stepper |
+| Sclerotinia card / dry-bean predecessor | no | no | no | rotation verdict `src/_astro/src/components/game/crop-desk.tsx:1894-1911`; no Sclerotinia surface |
+| Bird exposure band and loss to date | partial | partial | no | `birdDamagePct` chip `src/_astro/src/components/game/field-desk.tsx:1556-1558` |
+| Harvest window / shatter risk / pound estimate | no | no | no | readiness moisture is a percentage `crop-desk.tsx:2086-2123`; no pound estimate |
+| Oilseed self-heating bin | partial | partial | no | stricter oilseed heating gate `src/_astro/src/components/game/storage-desk.tsx:297-313` |
+| Pound-based lot / price / ticket | no | no | no | `lot-quality.ts:94-156` uses moisture/dockage in bushel idiom; `market-desk.tsx:1246` |
+| Specialty-oil gate with disabled reason and fallback | partial | partial | no | `settle-specialty` `action-catalog.ts:779-784`; `buyerComparison` `lot-quality.ts:345` |
+| Plant / spray / harvest / dry / donate verbs | partial | yes | no | `action-catalog.ts:159`, `:235`, `:264`, `:834`, `:826` |
+| Sale gate with grade and discounts | yes | partial | no | `SaleGateBanner` `src/_astro/src/components/game/sale-gate-banner.tsx:48-140`; `lot-quality.ts:57-182` |
+| Work orders / crew / header requirement | partial | partial | no | `WorkOrdersDesk` `src/_astro/src/components/game/work-orders-desk.tsx:77` |
+| In-dialog receipt with pounds and ¢/lb | no | no | no | receipt stage `src/_astro/src/components/game/action-dialog.tsx:1043-1085` has no unit stamp |
+| Year-boundary carry-over of pressure/interval | no | no | partial | current History `animals-desk.tsx:2130-2135`; `carryover-plan.ts` |
 
 ## Gaps
 
-- The sale family mislabels the crop: `saleFamily` maps any lot in `lb` to "livestock" (`grain-sale-wizard.tsx:20-36`), so a sunflower oilseed lot opens as "Sell livestock" even though the lot quality module classes sunflower as grain (`lot-quality.ts:686-696`).
-- The moisture gate silently drops out for non-bushel lots (`sale-estimate.ts:235-241`), which is exactly the sunflower case (yield in lb/ac, price in ¢/lb, `sunflower.json`), so a damp lot gets no moisture row at the very point where the oilseed profile says self-heating is the main risk (`grain-handling.json:226-243`).
-- The hive card stops at a chip: `requiredHivesPerAcre` and the enabling tool are published (`observe-alerts.ts:4066-4069`) but unread, and there is no bloom date, hive count stepper, cost preview or bee-window conflict on the crop page; the apiary rows exist on another desk (`apiary-desk.tsx:670-705`).
-- No Sclerotinia surface: the dry-bean predecessor warning is only in a dry-bean tool output (`observability.ts:1860-1863`); the rotation hint (`crop-plan.ts:491-532`) and the rotation timeline (`crop-desk.tsx:1877-1908`) never mention the shared host or the two-year interval.
-- Bird exposure is a single scouted chip with no loss to date and no harvest-sooner action (`crop-plan.ts:324-340`).
-- The pound estimate is nowhere on the field page: no projected pounds, no 2,200 lb/ac ceiling label, and the harvest card does not say lb.
-- The harvest window and frost-at-flowering risk are not on the field page; the catalog window is projected (`observation.ts:4892`) and read only for produce (`crop-desk.tsx:296-353`).
-- The pollination lift is presented as a settled percentage in the chip (`crop-plan.ts:266-287`) with no "estimate until the lot settles" label.
-- The bin strip omits the mycotoxin index and days held (`crop-plan.ts:963-988`); the passport has them on the storage desk (`lot-quality.ts:375-541`).
+- No pound accounting. `lot-quality.ts` models moisture discount, dockage and buyer standing (`:94-156`, `:345`), and `market-desk.tsx` passes `grainMoistureGates` (`:1246`), but there is no lb total, ¢/lb price or 2,200 lb/ac ceiling label; a sunflower lot would be read as grain.
+- No hive booking control. Pollination dependence is a catalog flag (`crop-desk.tsx:319-322`) and a factor (`crop-plan.ts:286-297`), but no stepper defaults from bloom acreage, shows cost/lift together or enforces a bloom deadline.
+- No Sclerotinia card. The crop desk has a generic rotation verdict (`crop-desk.tsx:1894-1911`) that names interval and consecutive years, but nothing names the dry-bean predecessor or a timed grade effect.
+- Bird damage is a chip (`field-desk.tsx:1556-1558`) with no exposure band, date or loss-to-date history.
+- Self-heating is a maintenance flag in `storage-desk.tsx:297-313`, not a lot-level "self-heating risk" card with an airflow action before sale.
+- Specialty oil is a settlement verb (`action-catalog.ts:779-784`), not a visible gate with identity requirements on disabled rows; fallback to crush/donation is not exposed as a selectable row.
+- Raw ids print as labels (`lot.lotId` `storage-desk.tsx:190`); the inbox renders `entry.tool` (`journal-panel.tsx:533`) despite `toolLabel` (`tool-labels.ts:66`); buttons are 28 px (`button.tsx:25`).
 
 ## Proposed UX
 
-- **Entry:** Crops desk -> Sunflower group -> field card -> active-field panel, with a "sold by the pound" badge on the header.
-- **Hive card:** "Hives booked 12 · bloom Jul 18 · +8% set (estimate)" with a bounded hive stepper defaulted from bloom acreage, the cost previewed beside the boost, and a conflict line when a planned spray falls inside the bee window. Required hives per acre is shown from the engine, not guessed.
-- **Sclerotinia card:** pressure as a band, the dry-bean predecessor named ("after dry beans in Y2"), the two-year interval, and the timed spray action. If the engine does not publish a pressure number, the card says "not published" and still names the rotation risk.
-- **Bird note:** exposure band, loss to date, and a "harvest sooner" action that links to the harvest card.
-- **Pound accounting everywhere:** lot quantity and unit as "lb" in the header, the harvest card ("est. 1,850 lb/ac of the 2,200 ceiling"), the ticket and the receipt; no bushel conversion is ever shown.
-- **Bin page:** oilseed moisture against the 8-10% safe band, self-heating risk, mould, days held, and an Aerate action.
-- **Sale gate:** a 25¢/lb stamp, pounds x cents as one line, each discount itemised, and a disabled specialty-oil row that keeps its reason while the crush fallback stays enabled.
-- **Primary flow:** plant in the window -> book hives at bloom -> avoid a bloom spray -> harvest in pounds -> dry a damp lot -> sell specialty oil or crush.
-- **Empty state:** "No sunflower field yet. Plant from the Crops desk; book hives at bloom."
+**Mode presentation.** Guided Farm shows the hive and head-fill cards at level 2 and the oil ticket in pounds at level 3; the "lb" unit is text in every label and accessible name, so removing motion or sound never removes the accounting. Manual exposes plant, spray, harvest, dry and specialty settlement as level-1 schemas (`src/_astro/src/game/action-catalog.ts:159`, `:235`, `:264`, `:834`, `:779`), with the bee hazard and specialty gate as inline text. The AI cockpit shows field jobs, pollination deltas and rejected codes in status and log views (`src/_astro/src/islands/AIScreen.tsx:87`, `:253`, `:636`) with cancel (`:406`), at juice 0-1. The autonomy label persists (`src/_astro/src/components/game/farm-summary.tsx:299`, `:303`).
+
+- **Entry and header:** Crops desk → sunflower field page; header shows stage, GDD to 1,200, stand, head count, moisture, N/weed pressure and the bird-damage chip with a band and loss to date.
+- **Hive card (new, reuse `hire-contractor`):** hives as a bounded stepper defaulted from bloom acreage, cost and pollination lift previewed together, bloom date and bee-hazard window; a bloom spray shows its hazard and a conflict flag in the plan queue.
+- **Sclerotinia card (new):** pressure band, the dry-bean predecessor named, the two-year rotation interval and the timed grade effect; a spray action inside the timed window with the grade hit bounded but not erased.
+- **Harvest card (new control):** harvest date constrained to Oct 1-Nov 10 with an override that spells out shatter risk; the lot is created in pounds with moisture and damage, and the receipt carries "lb" in both visible label and accessible name.
+- **Oilseed bin (reuse `StorageDesk`):** moisture, self-heating risk, mould and days held on an oilseed-specific card; an airflow/Dry action appears before sale with the damaged-pound discount kept visible.
+- **Sale gate (reuse `SaleGateBanner`, `buyerComparison`, `settle-specialty`):** a specialty-oil row that shows "needs clean, dry seed" while disabled, with crush/donation always selectable at the commodity value; every receipt shows pounds × ¢/lb and never a bushel conversion.
+- **Records and plan queue:** stage book hives → spray (outside bloom) → harvest → dry; a conflict with the bee window pauses the plan with a reason in `WorkOrdersDesk`. No new desk is required.
 
 ## Data and server needs
 
-- Fix the sale family classifier to read the product and crop, not only the unit (`grain-sale-wizard.tsx:20-36`), so `lb` sunflower is an oilseed sale.
-- Apply the moisture gate to oilseed lots in pounds, or publish the oilseed moisture row explicitly instead of skipping (`sale-estimate.ts:235-241`).
-- Publish a hive-booking projection: hives required per acre (`observe-alerts.ts:4066`), bloom date, boost estimate, cost and a bee-window conflict from the plan queue.
-- Carry a Sclerotinia pressure readout and the rotation interval into the field or rotation verdict (`crop-plan.ts:1018-1087`), and name the dry-bean predecessor.
-- Add bird damage to date and an enabling harvest action to the wildlife observation (`crop-plan.ts:324-340`).
-- Project the pound estimate, the 2,200 lb/ac ceiling and the harvest window into the field harvest block (`observe-views.ts:3060-3120`).
-- Add a specialty-oil identity row set and a fallback quote to `grainSaleGate` (`sale-estimate.ts:188-298`).
-- Include the mycotoxin index and days held in the crop-desk bin strip (`protocol.ts:1079`).
+- Session GET publishes `session.view()`, `latestTurnContext()` and `currentInbox()` (`src/_elysia/app/src/routes/sessions.ts:58-65`); preview and history routes exist (`:144-159`, `:182`). The UI needs per-field projection of: GDD target, stand, head count, bloom date, hive count/boost/cost, pollination hazard, Sclerotinia pressure and predecessor crop, bird exposure and loss, and per-lot pounds, moisture, damage grade, self-heating risk and specialty eligibility.
+- Publish pound-denominated yield, price and grade on the lot and sale response; current lot views are bushel/moisture-centric (`lot-quality.ts:94-156`). The client cannot convert bushels to pounds.
+- Publish a hive-booking input with bloom deadline and cost, and a specialty-gate reason on disabled outlets.
+- Keep raw ids in technical details; use `toolDisplayName` (`tool-labels.ts:80`) for inbox rows instead of `entry.tool` (`journal-panel.tsx:533`).
+- Server redaction covers provider keys and provenance (`src/_elysia/app/src/redact.ts:26-45`, `:47-74`); preserve autonomy label (`farm-summary.tsx:299`, `:303`).
 
 ## Accessibility
 
-- Keyboard path: Crops desk -> sunflower field -> action -> confirm.
-- Pollination, Sclerotinia and self-heating are icon plus text, never colour alone.
-- Numbers in lb/ac, lb, ¢/lb, % and hives, tabular; pounds are never silently converted to bushels, and `lb` is written out in the visible label and the accessible name.
-- Reduced motion freezes the head-fill animation; sound is opt-in.
-- At 360 px the field page, hive card and sale gate fit without horizontal scroll; the hive stepper and pound inputs are 44 px targets.
-- Axe is serious/critical clean in the sale dialog; a hive-cost or pollination estimate is announced as an estimate.
+- Keyboard: Crops desk → sunflower field → action → confirm; dialog focus trap and Escape discard (`action-dialog.tsx:76`, `:264`).
+- Pollination, Sclerotinia and self-heating are icon + text; pounds appear as "lb" in visible labels and accessible names, never an abbreviation alone.
+- Numbers in lb/ac, lb, ¢/lb, % and hives in tabular figures; pounds never silently converted to bushels.
+- 44 px targets are not met by `size="sm"` (28 px, `button.tsx:25`); hive stepper and pound inputs need 44 px.
+- At 360 px field page, hive card and sale gate fit with no horizontal scroll.
+- Reduced motion: head-fill animation freezes; ARIA live receipt remains (`action-dialog.tsx:1065`).
+- Axe-clean in sale dialog; disabled specialty row carries its reason as text under the control (`action-inputs.tsx:221-223`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** sunflowers need pollinators and dry seed; the crop is sold by weight; some diseases share hosts.
-- **Likely misconception:** "pollination is automatic." The hive card must show the boost as a booked input with a bloom deadline.
+- **Likely misconception:** "pollination is automatic." The hive card shows the boost as a booked input with a bloom deadline.
 - **First success:** seeing head fill improve after hives arrive.
-- **Teaching order:** plant -> hives -> bloom spray caution -> Sclerotinia rotation -> harvest in pounds -> storage self-heating -> specialty sale.
+- **Teaching order:** plant → hives → bloom spray caution → Sclerotinia rotation → harvest in pounds → storage self-heating → specialty sale.
 - **Safe practice:** Practice mode with hived and unhived fields under the same weather seed.
 
 ## Usability risks
 
-- **Pounds are misread as bushels** - prevention: every lot, ticket and header says lb, and the 2,200 lb/ac ceiling is labelled; recovery: the settlement shows pounds x ¢/lb.
-- **Hives arrive after bloom** - prevention: the booking card shows the bloom date and a conflict; recovery: the pollination shortfall is named.
-- **Sclerotinia seems to come from nowhere** - prevention: the risk card names the dry-bean predecessor; recovery: the rotation history shows the chain.
-- **Self-heating is discovered at sale** - prevention: the bin page shows heat risk and the airflow action; recovery: dry and keep the damaged-pound discount visible.
-- **A disabled specialty-oil outlet hides its gate** - prevention: the row reads "specialty oil - needs clean, dry seed" while disabled; recovery: the crush outlet stays enabled with its commodity price.
-- **The pollination boost is charged but read as settled** - prevention: the hive card labels the lift an estimate until the lot settles; recovery: the ticket shows the actual seed set and pounds.
+- **Pounds misread as bushels** - prevention: every lot, ticket and header says lb and ceiling is labelled; recovery: settlement shows pounds × ¢/lb.
+- **Hives arrive after bloom** - prevention: booking card shows bloom date and conflict; recovery: pollination shortfall named.
+- **Sclerotinia seems to come from nowhere** - prevention: risk card names the dry-bean predecessor; recovery: rotation history shows chain.
+- **Self-heating discovered at sale** - prevention: bin page shows heat risk and airflow action; recovery: dry and keep damaged-pound discount visible.
+- **Trust risk: pollination boost charged but read as settled** - prevention: label lift estimate until lot settles (`crop-desk.tsx:2089` pattern); recovery: ticket shows actual seed set and pounds.
+- **Disabled specialty outlet hides its gate** - prevention: row reads "specialty oil - needs clean, dry seed" while disabled; recovery: crush stays enabled with commodity price.
 
 ## Emotional experience and pacing
 
-- **Before:** delight at the bright field, plus an oilseed grower's caution.
-- **During:** the buzz-and-humid-weather tension of bloom.
-- **After:** satisfaction for a clean pound lot, a grimace for a head-rot discount.
-- **Peak and ending:** the peak is the hive arrival at bloom; the ending is the specialty-oil ticket. Remove cuteness, keep the colour.
+- **Before:** delight at the bright field plus oilseed caution.
+- **During:** buzz-and-humid-weather tension at bloom; decision surfaces at level 1.
+- **After:** satisfaction for a clean pound lot, grimace for a head-rot discount.
+- **Peak and ending:** hive arrival at bloom is the peak; specialty-oil ticket is the ending. Remove cuteness, keep the colour.
 
 ## Juice and feedback moments
 
-- **Hives arrive** (level 2): a small hive icon moves to the field edge and the pollination band lifts; reduced motion: static icon and band; sound: soft buzzing, opt-in.
-- **Head fill** (level 2): the head dial fills toward the settled value with hives in place; reduced motion: final dial; sound: none.
-- **Oil ticket in pounds** (level 3): pounds and ¢/lb settle on one ticket; reduced motion: final ticket; sound: one warm tone, opt-in.
+- **Hives arrive** (level 2): hive icon moves to field edge and pollination band lifts; reduced motion: static icon/band; sound: soft buzzing, opt-in.
+- **Head fill** (level 2): head dial fills toward settled value; reduced motion: final dial; sound: none.
+- **Oil ticket in pounds** (level 3): pounds and ¢/lb settle on one ticket; reduced motion: final ticket; sound: warm tone, opt-in.
 
 ## Open questions
 
 - How much of the Sclerotinia rotation should be visible before the dry-bean predecessor is planted?
-- Should hive booking be a market-style schedule with scarcity, or a simple purchase?
-- Does the pound unit need a deliberate lesson, or is a labelled ticket enough?
+- Should hive booking be a market-style schedule with scarcity or a simple purchase?
+- Does the pound unit need a deliberate lesson or is a labelled ticket enough?
+- Can a per-lot self-heating risk be published in time to act before sale?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Yield, price and tickets are in pounds and ¢/lb, never bushels, and the sale is titled by crop, not "livestock".
-- [ ] The hive card shows the pollination boost, cost and bloom deadline.
-- [ ] A bloom spray shows the bee hazard.
-- [ ] A dry-bean predecessor raises Sclerotinia pressure visibly.
-- [ ] A damp lot shows self-heating risk before the sale.
-- [ ] Sclerotinia pressure and rotation interval survive the year boundary.
-- [ ] Hive booking is a bounded stepper with a default, a unit and the cost and boost previewed together.
-- [ ] A specialty-oil outlet that cannot take the lot is disabled with its reason in text, and a fallback is always selectable.
-- [ ] Every sale receipt shows pounds x ¢/lb and never a bushel conversion.
-- [ ] The pollination boost is labelled an estimate before booking and replaced by settled pounds after harvest.
-- [ ] The hive card and sale gate have no horizontal overflow at 360 px and are axe serious/critical clean.
+- [ ] A student can plant, book hives, harvest and sell by the pound without reading JSON or a tool name.
+- [ ] Every expensive or irreversible action has preview and confirmation (`action-dialog.tsx:115`).
+- [ ] Results appear in journal/inbox and are inspectable (`journal-panel.tsx:129`).
+- [ ] Yield, price and tickets are in pounds and ¢/lb, never bushels.
+- [ ] Hive card shows boost, cost and bloom deadline.
+- [ ] Bloom spray shows bee hazard; dry-bean predecessor raises Sclerotinia visibly.
+- [ ] A damp lot shows self-heating risk before sale.
+- [ ] Sclerotinia pressure and rotation interval survive year boundary.
+- [ ] Hive booking bounded stepper with default, unit and cost/boost previewed together.
+- [ ] Disabled specialty-oil outlet shows reason and a fallback remains selectable.
+- [ ] Every sale receipt shows pounds × ¢/lb with no bushel conversion.
+- [ ] Hive card and sale gate have no horizontal overflow at 360 px and are axe clean.
 
 ## Core dependencies (out of scope)
 
-- The `fs25_boosted` pollination response and Sclerotinia pressure are engine models.
-- Pound-based yield, prices and grade discounts are catalog and engine truth.
-- Specialty identity gates and settlement are engine settlement; the UI reconciles the ticket.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- Pollination response and Sclerotinia pressure are engine models; the UI displays them.
+- Pound-based yield, prices, grade discounts and specialty identity gates are catalog/engine truth; the client cannot convert bushels to pounds.
+- A hive-booking input and pound-denominated lot/sale projection must be published; without them the UI cannot teach the unit.
+- Settlement and NAV are engine settlement; year-boundary carry-over depends on engine persistence, with unpublishable values staying unavailable.

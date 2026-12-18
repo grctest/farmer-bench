@@ -85,7 +85,11 @@ function invokeFinance(state: FarmState, name: string, args: unknown) {
 describe('emergency micro-loan tool and Night accrual', () => {
   test('caps the draw at $5k and issues a zero-rate term loan', async () => {
     const run = await createRun({ seed: 'emergency-micro-tool' });
-    const result = invokeFinance(run.state, 'request_emergency_micro', {
+    const distressed: FarmState = {
+      ...run.state,
+      finance: { ...run.state.finance, negativeCashDays: 1 },
+    };
+    const result = invokeFinance(distressed, 'request_emergency_micro', {
       amountCents: 1_000_000,
     });
     expect(result.code).toBe('OK');
@@ -110,7 +114,11 @@ describe('emergency micro-loan tool and Night accrual', () => {
 
   test('Night accrues principal * 8% per period to term_loan/interest', async () => {
     const run = await createRun({ seed: 'emergency-micro-accrual' });
-    const drawn = invokeFinance(run.state, 'request_emergency_micro', {
+    const distressed: FarmState = {
+      ...run.state,
+      finance: { ...run.state.finance, negativeCashDays: 1 },
+    };
+    const drawn = invokeFinance(distressed, 'request_emergency_micro', {
       amountCents: 500_000,
     });
     const interestBefore = accountBalanceCents(drawn.state.ledger, 'interest');
@@ -216,7 +224,8 @@ describe('lender covenant check and rollover', () => {
       'lender_doc:crop_plan',
       'covenant_waiver:0',
     ]);
-    const next = nightTick(seeded, 310);
+    const waived = nightTick(seeded, 306);
+    const next = nightTick(waived, 314);
     expect(
       (next.programsState?.applications ?? []).some((key) =>
         key.startsWith('covenant_default:'),

@@ -75,7 +75,7 @@ export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
   },
   clean: { label: 'Clean housing', hours: 1, costCents: 0, healthDelta: 0.5 },
   pen_cleaning: {
-    label: 'Clean feedlot pen',
+    label: 'Clean housing pen',
     hours: 1,
     costCents: 1_200,
     healthDelta: 0.5,
@@ -346,7 +346,6 @@ export function penCleaningDueDays(
   herd: HerdState,
   clock: SimClock,
 ): number | null {
-  if (herd.speciesId !== 'feedlot') return null;
   const days = daysSinceBedding(herd, clock);
   if (days === null || days <= PEN_CLEANING_INTERVAL_DAYS) return null;
   return days - PEN_CLEANING_INTERVAL_DAYS;

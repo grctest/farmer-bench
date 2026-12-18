@@ -6,6 +6,7 @@ import { FarmBenchValidationError } from '../core/errors.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { CALIBRATED_LENDERS } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
+import { COVENANT_CAPEX_FUNDS_KEY } from './covenant-markers.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   getReputationScore,
@@ -1055,30 +1056,15 @@ export function creditSettlementDay(
   return { ...settled, crossYear: settled.yearIndex > yearIndex };
 }
 
-/** Funds key watched by the published `capex_cap` covenant. */
-export const COVENANT_CAPEX_FUNDS_KEY = 'capex_cents';
-/** Application marker watched by the published `no_new_debt` covenant. */
-export const COVENANT_NEW_DEBT_MARKER = 'new_debt_without_consent';
-// @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools#sell_structure sale path]]
-/** Application marker watched by the `no_collateral_sale_without_consent` covenant. */
-export const COVENANT_COLLATERAL_SALE_MARKER =
-  'collateral_sold_without_consent';
-
-/** Adds a covenant input marker without disturbing unrelated programs state. */
-export function withCovenantMarker(
-  state: FarmState,
-  marker: string,
-): FarmState {
-  const applications = state.programsState?.applications ?? [];
-  if (applications.includes(marker)) return state;
-  return {
-    ...state,
-    programsState: {
-      applications: [...applications, marker],
-      funds: state.programsState?.funds ?? {},
-    },
-  };
-}
+export {
+  COVENANT_CAPEX_FUNDS_KEY,
+  COVENANT_COLLATERAL_SALE_MARKER,
+  COVENANT_NEW_DEBT_MARKER,
+  covenantMarkerKey,
+  hasCovenantMarker,
+  withCovenantMarker,
+  withoutCovenantMarker,
+} from './covenant-markers.ts';
 
 /** Accumulates capital expenditure for the published capex covenant. */
 export function withCovenantCapex(

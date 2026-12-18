@@ -1,34 +1,72 @@
-# Distress, payables, and Night settlement
+# Distress, payables and Night settlement
 
-Docs: `lat.md/finance.md#Night settlement`, `#Obligations, tax, and bankruptcy`; `lat.md/finance-night.md`; `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`.
-Source: `src/farmbench/engine/credit.ts`, `finance.ts`, `finance/obligations-night.ts`, `finance/lending-night.ts`, `finance-system.ts`.
+Docs: `lat.md/finance.md#Night settlement`, `lat.md/finance-night.md`,
+`lat.md/scoring.md#NAV and outcomes`.
+Source: `src/farmbench/engine/finance-system.ts`, `finance/lending-night.ts`,
+`finance/obligations-night.ts`, `credit.ts`, `finance.ts`.
 
-## Attempts and observed gates (source-verified)
+## Ordered Night
 
-### 1. Persistent overdraft
+`createFinanceSystem` (`finance-system.ts:130-195`) runs only at Night and in one fixed
+order: complaints, financial lifecycles, structure wear, insurance billing, payroll
+penalty, insurance settlement, tax audit, lease rent, patronage, theft, grant receipts,
+inspection lottery, disposal compounding, CRP rental, machinery lease, property tax,
+upkeep reserve, status notices, **interest accrual**, settlement sweeps, consultation/
+advice/manure/market/inventory/strip-trial auxiliaries, then **covenantsNight last**
+(`:182-193`). The comment at `:190-191` explains why: covenant and insolvency
+finalization must see the complete Night.
 
-- `applyOverdraftDistress` (credit.ts:705) charges prolonged overdrafts at most once per crop year, stamped by `OVERDRAFT_DISTRESS_FEE_MARKER_PREFIX` = `distress_fee:` (credit.ts:573). A repeated overdraft in the same year cannot re-charge.
-- `insolventDays` increments on a negative-NAV night and **resets to 0** when NAV is non-negative (lending-night.ts:180-181), so distress counters are not permanently sticky.
+Interest accrues once per Night:
+`interestAccrualNight` (`lending-night.ts:63-103`) applies the operating-line rate
+(prime 8% + rating spread + step-ups + package spread, times standing), then
+`accrueTermLoanInterest`, `accrueEmergencyMicroInterest`, `serviceDueTermLoans`,
+`settleDueCreditDisbursements`, and finally sweeps negative cash into the line when
+headroom exists.
 
-### 2. Repeated emergency micro-credit
+Emergency micro interest is once per 10-day period, not per Night:
+`accrueEmergencyMicroInterest` (`finance.ts:572-638`) skips a loan until
+`absoluteDay >= microInterestChargedThroughDay + 10`. **Source-verified.**
 
-- Interest is charged once per 10-day period via `TermLoanState.microInterestChargedThroughDay`, not nightly (`accrueEmergencyMicroInterest`, finance.ts:572; `emergencyMicroLoanInterestCents`, credit.ts:486).
-- Total exposure is capped at 500,000c.
+## Overdraft distress
 
-### 3. Missed term payment / payroll
+`applyOverdraftDistress` (`credit.ts:706-776`) requires cash < 0 **and**
+`debtCents >= operatingLineCents` and `negativeCashDays >= OVERDRAFT_DISTRESS_DAYS`
+(3), then posts a once-per-crop-year `OVERDRAFT_DISTRESS_FEE_CENTS` (10,000) fee and a
+rating downgrade, stamped by `distress_fee:<yearIndex>`.
 
-- `serviceDueTermLoans` (finance.ts:641) settles scheduled payments and remembers a default marker so a later Night does not repeat the rating hit (finance.ts:661-689).
-- Uncovered obligations are booked through `postUncoveredObligation` rather than truncating the liability; payroll fines post in `payrollPenaltyNight`.
+**Off-by-one (source-verified):** `covenantsNight` calls `applyOverdraftDistress`
+(`lending-night.ts:167`) *before* it increments `negativeCashDays` for the current
+Night (`lending-night.ts:176-179`), so the fee can only fire on the fourth consecutive
+negative night, not the third. See finding DEB-03.
 
-### 4. Payable wall visibility
+**Runtime not re-probed** for the multi-night distress sequence (would need a
+line-exhausting run).
 
-- `upcomingObligationItems` (obligations-night.ts:63) feeds both `get_upcoming_obligations` (finance.ts tool 1123) and `Observation.cashFlow`, plus `project_cash_flow` through `buildCashFlowReport`. The shortfall is visible before it is too late - guarded.
+## Payable wall and cash-flow projection
 
-### 5. Night ordering and double-post
+`get_upcoming_obligations` reads `upcomingObligationItems`
+(`finance/obligations-night.ts`), the same items the observation's `cashFlow` aggregates
+and `project_cash_flow` combines with `buildCashFlowReport`.
 
-- `createFinanceSystem` (finance-system.ts:130) runs one fixed order; every wrapper is a no-op unless its seam exists. Settlement is once-keyed (see `lat.md/finance.md#Final finance parity pass`), and the covenant pass is last so lender/overdraft counters see complete Night cash and NAV.
-- `covenantsNight` (lending-night.ts) promotes the payment-failure candidate when cash < -200,000c and debt has reached the operating line.
+**Runtime-probed (seed 1):**
 
-## Verdict
+```
+get_upcoming_obligations -> one item: lease-rent-home_place_40-0-1, due day 1, 54,000c,
+                            horizon 30, total 54,000, overdue 0
+observation.cashFlow     -> {horizonDays, payableCents, overdueCents, runwayDays, critical:false}
+                            (aggregate view, no item ids published)
+project_cash_flow        -> basis "payables_only", receivablesModeled false,
+                            obligations.items same lease id,
+                            cashOnHand 10,000,000, projectedBalance 9,946,000, shortfall 0
+```
 
-**guarded**: once-per-period interest and distress stamps, capped micro-credit, visible payable wall, and one ordered Night composer. Runtime double-post behavior was not probed (requires Bun), but the source uses persisted once keys.
+The three agree on the payable set. `project_cash_flow` is deliberately payables-only
+(no receivables model), so it is conservative but cannot promise future income.
+
+## Ledger discipline
+
+Every money move is a balanced posting (`ledger.ts#postLedgerEntry` rejects unbalanced
+entries), and `finance.cashCents` is kept equal to the `cash` account by the invariant
+hub (`lat.md/invariants.md#Invariant hub`). `borrow_operating_line` and
+`repay_operating_line` moved cash/debt by exactly the amount in the runtime probe
+(10,000,000 -> 10,100,000 cash, 100,000 debt; then back to 10,000,000 / 0).

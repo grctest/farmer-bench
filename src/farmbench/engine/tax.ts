@@ -1,5 +1,5 @@
 /** Calculates farm tax liabilities and payment amounts from accounting inputs. */
-import { PHASES_PER_DAY } from '../core/calendar.ts';
+import { PHASES_PER_DAY, TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
 import {
   agAssessmentCentsPerAcre,
   bonusDepreciationPct,
@@ -10,7 +10,6 @@ import {
   section179DeductionCents,
 } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
-import { taxableIncomeIncludingPatronageCents } from './finance/transfers-night.ts';
 import {
   accountBalanceCents,
   type LedgerPosting,
@@ -71,21 +70,79 @@ export function recordPurchaseBasis(
   };
 }
 
-/** Total recorded acquisition basis for all purchases on the farm. */
+/**
+ * Total recorded acquisition basis for all purchases on the farm. Machine ids
+ * and their catalog equipment id are two names for one acquisition, so the
+ * catalog alias is skipped while the machine carries its own basis.
+ */
 export function recordedPurchaseBasisCents(state: FarmState): number {
   const funds = state.programsState?.funds ?? {};
+  const machines = state.machinery?.machines ?? [];
+  const machineIdsWithBasis = new Set(
+    machines
+      .filter((machine) => {
+        const value = funds[taxBasisKey(machine.machineId)];
+        return Number.isFinite(value) && (value ?? 0) > 0;
+      })
+      .map((machine) => machine.machineId),
+  );
+  const aliasedEquipmentIds = new Set(
+    machines
+      .filter(
+        (machine) =>
+          machine.equipmentId !== undefined &&
+          machineIdsWithBasis.has(machine.machineId),
+      )
+      .map((machine) => machine.equipmentId as string),
+  );
   return Object.entries(funds)
     .filter(([key]) => key.startsWith(TAX_BASIS_PREFIX))
-    .reduce(
-      (total, [, value]) =>
-        total + (Number.isFinite(value) && value > 0 ? value : 0),
-      0,
-    );
+    .reduce((total, [key, value]) => {
+      if (!Number.isFinite(value) || value <= 0) return total;
+      if (aliasedEquipmentIds.has(key.slice(TAX_BASIS_PREFIX.length))) {
+        return total;
+      }
+      return total + value;
+    }, 0);
 }
 
 /** Tax year used for the calibrated bonus-depreciation table. */
 export function taxYearFor(state: FarmState): number {
   return 2025 + Math.max(0, Math.round(state.clock.yearIndex ?? 0));
+}
+
+/** Income accounts that form the ordinary tax base. */
+const TAX_INCOME_ACCOUNTS: ReadonlySet<string> = new Set([
+  'crop_sales',
+  'livestock_sales',
+  'other_income',
+  'gov_payments',
+  'custom_work',
+  'coop_patronage',
+]);
+
+/**
+ * Ordinary ledger income posted in the current tax year, optionally only
+ * through a tick. Purpose: a return measures the year it covers, not every
+ * prior year still sitting in the ledger, and the day-300 audit compares the
+ * filed figure with income as of filing rather than later sales.
+ */
+export function taxYearIncomeCents(
+  state: FarmState,
+  throughTick?: number,
+): number {
+  const startTick = state.clock.yearIndex * TICKS_PER_CROP_YEAR;
+  let total = 0;
+  for (const posting of state.ledger.postings) {
+    if (posting.tick < startTick) continue;
+    if (throughTick !== undefined && posting.tick > throughTick) continue;
+    for (const entry of posting.entries) {
+      if (!TAX_INCOME_ACCOUNTS.has(entry.accountId)) continue;
+      total +=
+        entry.direction === 'credit' ? entry.amountCents : -entry.amountCents;
+    }
+  }
+  return Math.max(0, total);
 }
 
 /**
@@ -94,23 +151,7 @@ export function taxYearFor(state: FarmState): number {
  * inflate the prepaid-input cap or the Section 179 allowance.
  */
 function ordinaryTaxIncomeCents(state: FarmState): number {
-  const incomeAccounts = [
-    'crop_sales',
-    'livestock_sales',
-    'other_income',
-    'gov_payments',
-    'custom_work',
-  ];
-  const measured = Math.max(
-    0,
-    incomeAccounts.reduce(
-      (total, account) => total + accountBalanceCents(state.ledger, account),
-      0,
-    ),
-  );
-  // Coop patronage is an income account when received; the canonical helper
-  // includes it without double-counting the ordinary sales accounts above.
-  return Math.max(measured, taxableIncomeIncludingPatronageCents(state));
+  return taxYearIncomeCents(state);
 }
 
 /**
@@ -335,6 +376,26 @@ export function applyTaxElection(
   };
 }
 
+/**
+ * Tax prepayments held for the farm: the ledger's prepaid-tax balance,
+ * reconciled with the finance counter so the two cannot disagree silently.
+ */
+export function taxPrepaidCents(state: FarmState): number {
+  const ledgerCents = Math.max(
+    0,
+    accountBalanceCents(state.ledger, 'prepaid_taxes'),
+  );
+  const recordedCents = state.finance.taxPrepaidCents;
+  if (
+    recordedCents === undefined ||
+    !Number.isSafeInteger(recordedCents) ||
+    recordedCents < 0
+  ) {
+    return ledgerCents;
+  }
+  return ledgerCents > 0 ? Math.min(ledgerCents, recordedCents) : recordedCents;
+}
+
 /** State-derived filing position: no caller income, deduction or expensing. */
 export function stateDerivedTaxPosition(
   state: FarmState,
@@ -344,10 +405,7 @@ export function stateDerivedTaxPosition(
   // measuredTaxIncomeCents includes realized capital gains not yet assessed
   // on a filed return, so a reclassified gain still enters tax due.
   const incomeCents = measuredTaxIncomeCents(state);
-  const prepaidCents = Math.max(
-    0,
-    accountBalanceCents(state.ledger, 'prepaid_expenses'),
-  );
+  const prepaidCents = taxPrepaidCents(state);
   return taxFormReadout({
     incomeCents,
     deductionsCents: election.prepaidInputCapCents,
@@ -505,11 +563,16 @@ function recordPurchaseBasesFromLedger(state: FarmState): FarmState {
       (entry) => entry.accountId === 'equipment' && entry.direction === 'debit',
     )?.amountCents;
     if (costCents === undefined || costCents <= 0) continue;
-    const keys = [assetId];
-    for (const machine of next.machinery?.machines ?? []) {
-      if (machine.equipmentId === assetId) keys.push(machine.machineId);
+    // The buy path records the machine's own basis; the catalog id is only a
+    // fallback for equipment the fleet does not carry.
+    if (
+      (next.machinery?.machines ?? []).some(
+        (machine) => machine.equipmentId === assetId,
+      )
+    ) {
+      continue;
     }
-    for (const key of keys) next = recordPurchaseBasis(next, key, costCents);
+    next = recordPurchaseBasis(next, assetId, costCents);
   }
   return next;
 }
@@ -662,14 +725,7 @@ export function postYearEndTaxExtension(
   if (filed) return state;
   const extensionKey = `${TAX_EXTENSION_PREFIX}${clock.yearIndex}`;
   if (applications.includes(extensionKey)) return state;
-  const measuredCents = Math.max(
-    accountBalanceCents(state.ledger, 'crop_sales') +
-      accountBalanceCents(state.ledger, 'livestock_sales') +
-      accountBalanceCents(state.ledger, 'other_income') +
-      accountBalanceCents(state.ledger, 'gov_payments') +
-      accountBalanceCents(state.ledger, 'custom_work'),
-    taxableIncomeIncludingPatronageCents(state),
-  );
+  const measuredCents = taxYearIncomeCents({ ...state, clock });
   if (measuredCents < TAX_FILING_THRESHOLD_CENTS) return state;
   return {
     ...withApplications(state, [...applications, extensionKey]),

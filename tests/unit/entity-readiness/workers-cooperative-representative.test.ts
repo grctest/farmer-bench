@@ -311,7 +311,7 @@ describe('cooperative representative: obligation, standing and premium', () => {
     expect(standing['elevator']).toBe(elevatorBefore);
     expect(
       missed.programsState?.funds?.[deliveryMissKey(COOP_DELIVERY_BUYER_ID)],
-    ).toBe(0);
+    ).toBeUndefined();
     expect(
       missed.notices.some((n) => n.code === 'DELIVERY_WINDOW_MISSED'),
     ).toBe(true);

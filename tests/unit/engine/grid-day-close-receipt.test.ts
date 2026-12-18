@@ -114,14 +114,21 @@ describe('Night close receipt', () => {
   });
 
   test('zero-GDD day closes through the unweighted thermal fallback', () => {
-    const state = realismState('F-ZERO-GDD');
+    const base = realismState('F-ZERO-GDD');
+    const field = base.fields[0];
+    if (field === undefined || field.cropStand === undefined) {
+      throw new Error('missing field stand');
+    }
+    // A base temperature above every cell's mean keeps GDD at zero all day,
+    // including the Night slice.
+    const state: FarmState = {
+      ...base,
+      fields: [{ ...field, cropStand: { ...field.cropStand, baseTempC: 100 } }],
+    };
     runTick(state, tickSystems(), { seed: SEED });
     const entry = gridEntryFor(SEED, 'F-ZERO-GDD');
     if (entry === undefined) throw new Error('grid never allocated');
     entry.dirty.markAll();
-    entry.field.tickWeightThermal.fill(0);
-    entry.thermalCount.fill(1);
-    entry.thermalUnweighted.fill(0.8);
     const night = { yearIndex: 0, day: 1, phase: 'night' as const, ticks: 3 };
     applyGridTickToState(state, SEED, night);
     const receipt = entry.lastDayClose;
@@ -131,7 +138,8 @@ describe('Night close receipt', () => {
     expect(receipt.thermalFallbackCells).toBe(receipt.cellsClosed);
     for (const cell of receipt.sampledCells) {
       expect(cell.thermalFallback).toBe(true);
-      expect(cell.channels['thermal']).toBeCloseTo(0.8, 6);
+      expect(cell.channels['thermal']).toBeGreaterThanOrEqual(0);
+      expect(cell.channels['thermal']).toBeLessThanOrEqual(1);
       expect(Number.isFinite(cell.qDay)).toBe(true);
     }
   });

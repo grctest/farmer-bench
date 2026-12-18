@@ -62,8 +62,8 @@ describe('configure_machine as a standalone planning tool ()', () => {
     const session = createSession(run);
     const blocked = await invokeTool(session, 'configure_machine', {
       machineId: 'utility_tractor_75',
-      attachmentId: 'planter_16row',
-      operation: 'plant',
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
     });
     expect(blocked.code).toBe('IMPLEMENT_INCOMPATIBLE');
     expect((blocked.data as { reason: string }).reason).toMatch(/150 hp/);
@@ -185,6 +185,105 @@ describe('configure_machine as a standalone planning tool ()', () => {
     expect(machine?.configure?.ballastKg).toBe(800);
     expect(machine?.configure?.tyrePressureKpa).toBe(120);
   });
+
+  test('a catalog-only attachment is refused without a fleet record', async () => {
+    const run = await createRun({ seed: 'chunk-d-configure-owned-1' });
+    const session = createSession(run);
+    const refused = await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_16row',
+      operation: 'plant',
+    });
+    expect(refused.code).toBe('UNKNOWN_MACHINE');
+    expect((refused.data as { enablingTool: string }).enablingTool).toBe(
+      'buy_machine',
+    );
+    expect(
+      session.run.state.machinery.machines.find(
+        (candidate) => candidate.machineId === 'row_crop_tractor_150',
+      )?.attachmentId,
+    ).toBeUndefined();
+  });
+
+  test('a header binds only from an owned fleet record', async () => {
+    const run = await createRun({ seed: 'chunk-d-configure-owned-2' });
+    const session = createSession(run);
+    const owned = session.run.state;
+    session.run = {
+      ...session.run,
+      state: {
+        ...owned,
+        machinery: {
+          machines: owned.machinery.machines.filter(
+            (candidate) => candidate.equipmentId !== 'grain_header_20ft',
+          ),
+        },
+      },
+    };
+    const refused = await invokeTool(session, 'configure_machine', {
+      machineId: 'combine_class7',
+      headerId: 'grain_header_20ft',
+    });
+    expect(refused.code).toBe('UNKNOWN_MACHINE');
+    session.run = { ...session.run, state: owned };
+    const bound = await invokeTool(session, 'configure_machine', {
+      machineId: 'combine_class7',
+      headerId: 'grain_header_20ft',
+    });
+    expect(bound.code).toBe('OK');
+    expect(bound.data).toMatchObject({ headerId: 'grain_header_20ft' });
+  });
+
+  test('a laid-up, out-of-service, undelivered or unserviced attachment is refused', async () => {
+    const run = await createRun({ seed: 'chunk-d-configure-owned-3' });
+    const attempts = [
+      [
+        { laidUp: true, layUpYearIndex: run.state.clock.yearIndex },
+        'MACHINE_LAID_UP',
+      ],
+      [{ outOfService: true }, 'MACHINE_OUT_OF_SERVICE'],
+      [{ availableYearIndex: 0, availableDay: 365 }, 'MACHINE_NOT_DELIVERED'],
+      [{ engineHours: 1_000, lastServiceEngineHours: 0 }, 'DUE_SERVICE'],
+    ] as const;
+    for (const [patch, code] of attempts) {
+      const session = createSession(run);
+      session.run = {
+        ...session.run,
+        state: {
+          ...session.run.state,
+          machinery: {
+            machines: session.run.state.machinery.machines.map((candidate) =>
+              candidate.machineId === 'planter_8row'
+                ? { ...candidate, ...patch }
+                : candidate,
+            ),
+          },
+        },
+      };
+      const refused = await invokeTool(session, 'configure_machine', {
+        machineId: 'row_crop_tractor_150',
+        attachmentId: 'planter_8row',
+        operation: 'plant',
+      });
+      expect(refused.code).toBe(code);
+    }
+  });
+});
+
+// @lat: [[unit-tools#Tool unit tests#lead times gate acquisition, used kit is immediate ()]]
+describe('starting-fleet duplicates are refused', () => {
+  test('re-buying a starting-fleet machine id is refused before cash moves', async () => {
+    const run = await createRun({ seed: 'chunk-d-duplicate-1' });
+    const session = createSession(run);
+    const cashBefore = session.run.state.finance.cashCents;
+    const countBefore = session.run.state.machinery.machines.length;
+    const refused = await invokeTool(session, 'buy_machine', {
+      equipmentId: 'chisel_plow_12ft',
+    });
+    expect(refused.code).toBe('DUPLICATE_EQUIPMENT');
+    expect(session.run.state.finance.cashCents).toBe(cashBefore);
+    expect(session.run.state.machinery.machines.length).toBe(countBefore);
+  });
 });
 
 // @lat: [[unit-tools#Tool unit tests#lead times gate acquisition, used kit is immediate ()]]
@@ -192,6 +291,10 @@ describe('lead times gate acquisition, used kit is immediate ()', () => {
   test('a class-7 combine ordered in January is not delivered for two weeks', async () => {
     const run = await createRun({ seed: 'chunk-d-lead-1' });
     const session = createSession(run);
+    const divested = await invokeTool(session, 'sell_machine', {
+      machineId: 'combine_class7',
+    });
+    expect(divested.code).toBe('OK');
     const bought = await invokeTool(session, 'buy_machine', {
       equipmentId: 'combine_class7',
     });
@@ -213,6 +316,10 @@ describe('lead times gate acquisition, used kit is immediate ()', () => {
   test('a used planter arrives yard-immediate with a worn condition', async () => {
     const run = await createRun({ seed: 'chunk-d-lead-2' });
     const session = createSession(run);
+    const divested = await invokeTool(session, 'sell_machine', {
+      machineId: 'planter_8row',
+    });
+    expect(divested.code).toBe('OK');
     const bought = await invokeTool(session, 'buy_machine', {
       equipmentId: 'planter_8row',
       used: true,
@@ -951,7 +1058,7 @@ describe('CDL, contractor spec and auction settlement ()', () => {
     const run = await createRun({ seed: 'chunk-d-auction-1' });
     const session = createSession(run);
     const bought = await invokeTool(session, 'buy_machine', {
-      equipmentId: 'planter_8row',
+      equipmentId: 'subsoiler',
       used: true,
     });
     expect(bought.code).toBe('OK');

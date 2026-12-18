@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { CALIBRATION_KINDS } from '../../../src/farmbench/engine/calibration.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   applyFieldOperationCompletion,
   machinePhysicsForOrder,
@@ -321,12 +322,7 @@ describe('CP12-006 leased plows leave the fleet at expiry and cannot be sold', (
 
   function staged(day: number): State {
     const state = baseState();
-    const clock = {
-      ...state.clock,
-      yearIndex: 0,
-      day,
-      phase: 'night' as const,
-    };
+    const clock = clockAtTick((day - 1) * 4 + 3);
     return {
       ...state,
       clock,

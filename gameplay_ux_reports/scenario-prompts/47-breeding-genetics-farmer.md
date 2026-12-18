@@ -1,149 +1,143 @@
-# Breeding and genetics - gameplay UX analysis
+# Breeding and genetics farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/47-breeding-genetics-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/47-breeding-genetics-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the herd page has a Breeding tab with a reproduction timeline, calving countdown and lifecycle rows, and Manual exposes breed, pregnancy check, sync protocol and embryo transfer; but there is no Genetics screen, no EPD or inbreeding display, no mating plan with an over-ceiling rejection, no protocol cards or paged ledger, and no genetics premium on a cull.
+**Partially supported.** The Animals desk gives a credible long-game read: a reproduction timeline with dated breeding/calving/lactation stages and days-left badges (`src/_astro/src/components/game/animals-desk.tsx:695-769`, `src/_astro/src/game/herd-plan.ts:367-408`), a herd-work card that books trim/weigh/drench sessions with day, cost and fridge state (`:101-189`), a ration/switch card, treatment clocks and a mineral panel, plus cull/auction actions and a sale gate (`src/_astro/src/game/action-catalog.ts:513-522`, `:1199-1208`, `:1217-1224`). Specialized verbs exist for sync protocols and embryo transfer (`:493-511`). Missing are the dedicated Genetics screen with an EPD/passport/mating-plan matrix, an inbreeding ceiling with a rejected pairing, a capped/paged genetics ledger, and a multi-year gain trend. Selection-index math, inbreeding, conception probability and genetic value are engine truth.
 
 ## What the prompt asks for
 
 - See the gene pool: EPDs, pedigree depth, inbreeding, selection goals, replacement pressure and breeding state in one herd view.
-- Choose mates wisely: rank candidates by a selection index, see the inbreeding coefficient against the ceiling, and reject a pairing with a reason.
-- Time the windows: breed naturally or by AI inside the species window, check pregnancy, and follow gestation to a scheduled birth.
-- Use assisted reproduction: schedule a sync protocol, do timed AI, and transfer an embryo with donor and recipient compatibility shown.
-- Cull on value: sell, auction or process animals with the genetics premium or discount visible.
+- Choose mates wisely: rank by a selection index, see inbreeding against the ceiling, reject a pairing with a reason.
+- Time windows: breed naturally or by AI inside the species window, check pregnancy, follow gestation to a scheduled birth.
+- Use assisted reproduction: schedule a sync protocol, do timed AI, transfer an embryo with donor/recipient compatibility.
+- Cull on value: sell/auction/process with the genetics premium or discount visible.
 - Keep records bounded: a paginated genetics ledger that survives a large herd without duplicates.
-- Judge the year: whether genetic gain can settle inside 365 days, and what is one-year economics versus multi-year potential.
-- Screens: Cattle card and Genetics screen with Herd, Mating plan, Breeding, Protocols, Ledger and Cull tabs; sire/dam comparison card; pregnancy timeline; suggestion cards; journal and inbox results.
-- Feedback: index change, inbreeding result versus ceiling, semen or embryo cost, protocol cost, expected conception band and cull value before commitment; the record, cash and dates after; warnings for near-ceiling, out-of-window, pending AI, overdue protocol and cull standstill.
-- Never hide that conception is a probability, that a cull premium is state-derived, or why a mating was rejected.
-- Accessibility: full keyboard path, no colour-only EPD or inbreeding status, units everywhere, pedigree text outline and ledger table view, reduced motion, 8th-grade copy, 360 px stacking and an over-ceiling badge that is a word plus an icon.
+- Judge the year: whether gain settles inside 365 days; one-year economics vs multi-year potential.
+- Deal visible before commitment: index change, inbreeding vs ceiling, semen/embryo cost, conception band.
+- In-dialog receipt with "Plan another" and plain-language journal lines.
+- Accessibility: keyboard Genetics→animal→dialog, non-color EPD/inbreeding status, units, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = surface exists and is named for this feature; **partial** = reachable only through a generic tool form, a flat fact or a raw slice; **no** = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Gene pool: EPDs, pedigree depth, inbreeding, selection goals | no | partial | no | The herd page has no EPD, pedigree or inbreeding surface; the engine computes them (`livestock-genetics.ts:238`, `:259`, `:275`, `:435-478`) and `get_genetics` exposes them (`registry/advanced-systems.ts:2771`) |
-| Breeding state, calving due, lifecycle | partial | partial | no | Reproduction section shows breeding status, calving due day and lactation day (`herd-plan.ts:280-303`); Breeding tab (`animals-desk.tsx:1980-1987`); `ReproTimeline` (`:594-627`); lifecycle rows (`:628-670`) |
-| Mating plan: index, inbreeding versus ceiling, reject reason | no | partial | no | No mating plan UI; `matingRecommendations` runs in the tool (`registry-livestock-depth.ts:999`) and rejects over-ceiling pairings (`livestock-genetics.ts:330-332`) |
-| Breed / pregnancy check inside the window | partial | yes | no | `breed` action (`action-catalog.ts:446-453`); `preg_check` is a health-task option (`action-fields.ts:197`); no window picker or next-heat hint on the herd page |
-| Sync protocol, timed AI, embryo transfer | partial | yes | no | `sync-protocol` and `embryo-transfer` catalog actions (`action-catalog.ts:489-504`); season plan tags repro protocols (`season-plan.ts:37`); no protocol card or AI date |
-| Cull on value with genetics premium | partial | partial | no | Cull quote on the Sell tab (`animals-desk.tsx:2016-2020`; `cullQuote` at `herd-plan.ts:693`); sale gate orders standstill, quarantine and withdrawal (`herd-plan.ts:781-830`); no premium/discount line |
-| Paged genetics ledger with cap and stable cursor | no | no | no | History tab is a linked-record list (`animals-desk.tsx:2022-2027`); no paged ledger |
-| Sire/dam comparison card | no | no | no | No comparison card anywhere |
-| Conception shown as probability, not birth | partial | partial | no | Lifecycle stages distinguish states (`herd-plan.ts:559-598`); no conception band in any dialog |
-| Empty state | no | no | no | No genetics empty state |
-
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+| Herd genetics header (inbreeding, top sire, pending AI, calving) | partial | partial | no | Species header + reproduction timeline show stages and days; no inbreeding/index aggregate (`src/_astro/src/components/game/animals-desk.tsx:779-803`, `:695-769`). |
+| EPD / pedigree passport | no | no | no | No EPD or pedigree projection exists; `get_genetics` would be a generic form. |
+| Mating plan with index + inbreeding ceiling | no | partial | no | No mating matrix; `sync-protocol`/`embryo-transfer` actions exist as generic forms (`src/_astro/src/game/action-catalog.ts:493-511`). |
+| Breed / pregnancy check / gestation / calve | partial | partial | no | Reproduction timeline + lifecycle stages with days-left; `breed`/`assist-birth` actions (`src/_astro/src/components/game/animals-desk.tsx:695-769`, `src/_astro/src/game/action-catalog.ts:450-480`). |
+| Sync protocol + timed AI | partial | yes | no | `sync-protocol` action with protocol picker; no schedule/AI-date timeline (`src/_astro/src/game/action-catalog.ts:492-501`). |
+| Embryo transfer with donor/recipient | partial | yes | no | `embryo-transfer` action with donorHerdId; no compatibility preview (`src/_astro/src/game/action-catalog.ts:502-511`). |
+| Cull / auction / process with genetics premium | partial | partial | no | `cull`, `auction-livestock`, `process-livestock` actions; `cullQuote` links sale records (`src/_astro/src/game/herd-plan.ts:695-700`). |
+| Paged/capped genetics ledger | no | partial | no | Linked rows virtualize past 50 entries but no cursor/cap indicator (`src/_astro/src/components/game/animals-desk.tsx:428-525`). |
+| Sale gate / standstill / withdrawal | yes | yes | no | `saleGate` checks standstill, quarantine, withdrawal and not-published checks (`src/_astro/src/game/herd-plan.ts:855-918`). |
+| Receipt in the dialog | yes | yes | no | Shared step/preview/receipt stages (`src/_astro/src/components/game/action-dialog.tsx:115`, `:492-506`). |
+| "Not published" honesty | yes | yes | no | `NotPublished` helper used for FAMACHA, four-slot ration, grade forecast (`src/_astro/src/components/game/animals-desk.tsx:771-777`, `:1333-1336`). |
+| AI cockpit genetics view | no | no | partial | Decision trace lists calls/rejections only (`src/_astro/src/components/game/decision-trace-panel.tsx:30-48`). |
 
 ## Gaps
 
-- No Genetics screen or tab set. The Breeding tab is a reproduction readout (`animals-desk.tsx:1980-1987`), not a genetics workspace with Herd, Mating plan, Breeding, Protocols, Ledger and Cull.
-- No EPD display. The engine exposes EPD-based selection (`livestock-genetics.ts:238-291`) and the tool returns recommendations (`registry-livestock-depth.ts:247`), but no component renders an EPD bar, unit or pedigree depth.
-- No inbreeding visibility. The ceiling check exists in the engine (`livestock-genetics.ts:330-332`), yet the player never sees the coefficient, the ceiling or the contributors before confirming.
-- No mating plan. Sire and dam are not presented as a ranked list or matrix with index, inbreeding, expected calf and a reject badge.
-- Protocols are generic forms. `sync-protocol` and `embryo-transfer` (`action-catalog.ts:489-504`) open schema dialogs with no protocol cards, injection days, cost line or derived AI date.
-- The pregnancy timeline is a text list. `ReproTimeline` (`animals-desk.tsx:594-627`) lists dates; it is not a calendar with heat windows, checks, gestation bar and scheduled births.
-- The ledger is not bounded. The History tab (`animals-desk.tsx:2022-2027`) has no page size, cap indicator or stable cursor.
-- The cull quote has no genetics premium or discount and no outlet gate beyond the general sale gate (`herd-plan.ts:781-830`).
-- No recap that separates one-year economics from multi-year genetic potential.
+- **No EPD/passport or pedigree projection.** Nothing publishes EPD values, pedigree depth or inbreeding contributors.
+- **No mating plan or rejected pairing.** There is no index ranking or ceiling; a high-index over-ceiling pairing cannot be visibly refused.
+- **No protocol timeline / timed-AI date.** `sync-protocol` is a generic form; the AI date is not derived and shown read-only (`src/_astro/src/game/action-catalog.ts:492-501`).
+- **No paged genetics ledger.** `LinkedRows` virtualizes for size but exposes no "showing 50 of 212" cap or stable cursor (`src/_astro/src/components/game/animals-desk.tsx:428-525`).
+- **Raw ids on a player surface.** Reproduction stages, linked rows and the herd-work sessions print `font-mono` ids (`src/_astro/src/components/game/animals-desk.tsx:147-150`, `:437-438`, `:707-712`).
+- **No multi-year genetic-gain trend** or one-year-vs-multi-year recap.
+- **Cull genetics premium is not shown** as a state-derived quote with a settled ticket.
 
 ## Proposed UX
 
-- **Genetics screen (from the Cattle card) with six tabs:** Herd, Mating plan, Breeding, Protocols, Ledger, Cull. One tab is open at a time; the header persists.
-- **Herd header:** herd name, average inbreeding with its ceiling, top sire, open cows, bred cows, pending AI, embryos and the expected calving window. Each figure has a unit and an icon-plus-word state.
-- **Animal passport (from any animal row):** EPD bars with units, a pedigree tree with depth, inbreeding percentage with its contributors, offspring count and history - always text-first, with the tree also available as an outline.
-- **Mating plan:** a ranked sire x dam list with index, inbreeding against the ceiling, expected calf summary and a reject badge. Index weights are bounded sliders with a unit and a visible 100% sum. An over-ceiling row stays listed, disabled, with "9.4% is over the 8% ceiling" in words and two alternative sires.
-- **Breeding timeline:** heat windows, breedings, pregnancy checks, a gestation bar and scheduled births on a calendar. A dam outside the window is listed but disabled with "next heat in 12 days".
-- **Protocols:** sync protocol cards with days, injections, cost and the derived AI date; transfer records with donor, recipient and success state.
-- **Ledger:** a paged table with a 25/50/100 row picker, "showing 50 of 212 animals", search and a stable cursor that survives the page change.
-- **Cull:** a ranked list with cull value, a genetics premium or discount marked as a quote with its inputs, and the outlet gate.
-- **Primary flow:** read EPDs -> plan a mating -> breed -> pregnancy check -> calve -> cull -> sync and AI -> embryo transfer.
-- **Empty state:** "No genetics records yet. Breed or buy animals to start the herd's pedigree."
+Reuse the Animals desk, shared `ActionDialog`, `Receipt`, `MetricGauge`, `CalendarStrip`, `VirtualLinkedRows`, plan queue and inbox — no new desk.
+
+- **Genetics screen** as tabs (Herd, Mating plan, Breeding, Protocols, Ledger, Cull) inside the Animals desk, using the shared tabs component with arrow-key/Home/End navigation; the herd tab reuses the species header and reproduction timeline (`src/_astro/src/components/game/animals-desk.tsx:695-803`).
+- **Animal passport**: EPD bars with units, pedigree tree with a text outline, inbreeding percentage + contributors, offspring count and history; show "not published" for anything the engine withholds.
+- **Mating plan**: sire×dam ranked list (or matrix with search at large herd size) with index, inbreeding before/after vs ceiling, expected calf and an over-ceiling reject badge with word + icon + value ("over the 8% ceiling at 9.4%") and alternative sires. Index weights are bounded sliders summing to 100%.
+- **Breeding timeline**: heat windows, breedings, pregnancy checks, gestation bar and scheduled births; distinguish bred/checked/calved and label conception as a probability, not a birth.
+- **Protocols**: sync cards with days, injections, cost and a read-only AI date derived from the protocol's heat date; transfer records with donor, recipient and success state.
+- **Ledger**: reuse `VirtualLinkedRows` but add a "showing X of Y animals" cap indicator, a bounded 25/50/100 picker and a stable cursor (`src/_astro/src/components/game/animals-desk.tsx:428-525`).
+- **Cull tab**: ranked list with the state-derived value marked "quote", outlet gate and a settled ticket; every sale passes through `SaleGateBanner` (`src/_astro/src/components/game/sale-gate-banner.tsx:48-140`).
+- **Receipt** stays in dialog with record written, index/inbreeding, cost, next date and "Plan another" (`src/_astro/src/components/game/action-dialog.tsx:492-506`).
+- **AI cockpit strip**: `genetics call · animals · index/inbreeding Δ · rejected code`.
+
+**Mode standard.** Guided Farm plays the long game warmly: level 2 for a planned mating or an embryo transfer, level 3 for a pregnancy confirmation and a calf born — earned, skippable, numerically honest — while the mating matrix and index sliders stay at level 1 so comparison is calm. Manual is precise at level 1: a geneticist ranks pairings, books protocols and reads a paged ledger with focus, tabular EPDs and no pedigree animation behind a decision. The AI cockpit is level 0–1: it shows each call, the index/inbreeding delta and rejected codes as facts, with no "best bull" editorializing and no fake conception certainty. In every mode a pairing shows index and inbreeding together, a conception is labelled a probability and never a birth, and the over-ceiling badge is a word + icon + value rather than a color. The same receipt grammar serves all three, differing only in motion, density and opt-in sound.
 
 ## Data and server needs
 
-- Project genetics per animal (EPDs with units, pedigree depth, inbreeding percentage and contributors, offspring count) instead of leaving it inside the tool result (`registry-livestock-depth.ts:247`).
-- Project mating recommendations with the index, the inbreeding result, the ceiling and alternative sires per pairing (`livestock-genetics.ts:303-352`).
-- Project protocol state: days, injections, cost, heat date and the derived AI date, plus transfer donor/recipient/success (`advanced-reproduction.ts:38`, `:335`).
-- Add a paged genetics ledger endpoint with a stable cursor and a total count.
-- Publish the cull quote with its genetics premium or discount, inputs and a quote marker until the sale settles.
-- Distinguish bred, checked and calved states explicitly so a conception is never shown as a birth.
+- Project a genetics/herd view with EPDs (units), pedigree depth, inbreeding percentage + contributors, selection goal and breeding state.
+- Publish sire/dam candidates from the herd's own ledger-derived list (not caller-supplied ids), with index and inbreeding per pairing and the ceiling value.
+- Publish protocol definition (days, cost, injections), derived read-only AI date, and donor/recipient compatibility for transfers.
+- Publish conception probability and expected calving date; label them estimates.
+- Publish the genetics ledger with a total count, cap indicator and stable cursor; publish cull value with its basis and outlet gate.
+- Keep selection-index weights, inbreeding math, conception probability, gestation resolution and genetic value adjustments in the engine; the UI reads outputs.
+- Redaction/privacy: animal ids are farm-internal; lead with tag/name + breed + index, ids only in disambiguators (`src/_astro/src/components/game/animals-desk.tsx:147-150`).
 
 ## Accessibility
 
-- Keyboard path: map -> Genetics screen -> animal -> dialog -> confirm; focus trapped and restored.
-- No colour-only EPD or inbreeding status: each has a number, an icon and a word.
-- Units everywhere: "EPD kg", "inbreeding %", "days in gestation", "$/straw", "$/embryo".
-- The pedigree tree has a text outline and the ledger a table view; the mating matrix has a list fallback.
-- Reduced motion removes pedigree and count-up animations; the numbers are final.
-- 8th-grade copy; EPD, index, inbreeding coefficient, sync protocol, timed AI and embryo transfer are explained on first use (gestation already exists at `glossary.ts:188`).
-- At 360 px the mating matrix, passport and protocol cards stack without horizontal overflow, animal rows and sliders keep 44 px targets, and axe reports no serious/critical violations with the mating dialog open.
-- The over-ceiling badge is a word plus an icon in the accessible name ("over the 8% ceiling at 9.4%"), never colour alone.
+- Keyboard path: map → Animals desk → animal row → dialog → confirm; focus trapped and restored (`src/_astro/src/components/game/action-dialog.tsx:264-271`).
+- EPD/inbreeding carry number + icon + word; over-ceiling badge is a word in the accessible name, never color alone.
+- Units everywhere: `EPD kg`, `inbreeding %`, `days in gestation`, `$/straw`, `$/embryo`; `fmt` adds units (`src/_astro/src/components/game/animals-desk.tsx:252-261`).
+- Pedigree tree has a text outline; ledger has a table view; virtualized rows keep focus visible via `aria-posinset` scroll (`src/_astro/src/components/game/animals-desk.tsx:206-224`).
+- Reduced motion removes pedigree/count-up animation; numbers final.
+- 8th-grade copy; EPD, index, inbreeding coefficient, sync protocol, timed AI and embryo transfer explained on first use.
+- At 360 px matrix/passport/protocol cards stack with no horizontal overflow; animal rows/sliders ≥44 px, axe clean with the mating dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** calves inherit traits from parents; related parents can produce weaker calves; a breeding window is short; AI and embryo transfer are scheduled, not instant.
-- **Likely misconception:** the best-looking bull is the best mate for every cow. The mating plan must show the index *and* the inbreeding result, and a high-index pairing over the ceiling must be visibly rejected.
+- **Prerequisites:** calves inherit traits; related parents can produce weaker calves; breeding windows are short; AI/transfer are scheduled, not instant.
+- **Likely misconception:** the best-looking bull is the best mate for every cow. The plan shows index *and* inbreeding; an over-ceiling high-index pairing is visibly rejected.
 - **First success:** planning a mating that improves the index without breaking the ceiling.
-- **Teaching order:** read EPDs -> plan a mating -> breed -> pregnancy check -> calve -> cull -> sync and AI -> embryo transfer.
-- **Safe practice:** practice mode with a small herd; mating plans are read-only until confirmed; a protocol can be inspected before it is booked.
+- **Teaching order:** read EPDs → plan a mating → breed → pregnancy check → calve → cull → sync/AI → transfer.
+- **Safe practice:** practice mode with a small herd; mating plans read-only until confirmed; protocols inspectable before booking.
 
 ## Usability risks
 
-- **A high index hides a high inbreeding risk** - prevention: the pairing row shows both numbers with an over-ceiling badge; recovery: alternative sires are listed.
-- **A caller-supplied candidate is trusted over the herd** - prevention: the UI only offers animals from the herd's ledger-derived list and marks any override; recovery: the passport links to the real record.
-- **Pending timed AI is forgotten** - prevention: the protocol timeline and herd chip show pending AI with its date; recovery: the alert opens the protocol.
-- **A conception is read as a birth** - prevention: the timeline distinguishes bred, checked and calved states; recovery: the gestation bar and calving date.
-- **Trust risk: the cull premium looks guaranteed** - prevention: the cull card marks the premium a quote and shows its inputs; recovery: the settled ticket.
-- **A dam outside the breeding window is selectable** - prevention: out-of-window animals stay listed but disabled with "next heat in 12 days"; recovery: the window action opens the timeline.
-- **Pending timed AI is read as a completed breeding** - prevention: the chip says "timed AI booked for day 181", not "bred"; recovery: the chip opens the protocol.
-- **The ledger cap is read as the whole herd** - prevention: the cap indicator says "showing 50 of 212 animals"; recovery: paging with a stable cursor.
+- **High index hides inbreeding risk** — prevention: pairing row shows both numbers and a word-badge; recovery: alternative sires listed.
+- **Caller-supplied candidate trusted over herd** — prevention: only herd-ledger animals offered, overrides marked; recovery: passport links to real record.
+- **Conception read as a birth** — prevention: timeline distinguishes bred/checked/calved; recovery: gestation bar and calving date.
+- **Trust risk — cull premium looks guaranteed** — prevention: mark as quote and show inputs; recovery: settled ticket.
+- **Disabled-option risk** — out-of-window dams stay listed, disabled with "next heat in 12 days"; recovery: window action opens timeline.
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity and ambition - the herd as a long project.
-- **During:** careful comparison, then the patient wait of gestation, with a spike at pregnancy checks and transfers.
-- **After:** quiet pride at a good calf; a lesson when a mating is rejected or a pregnancy fails.
-- **Peak and ending:** the first calf from a planned mating is the peak; the multi-year index trend is the ending. Remove spreadsheet dread - the numbers must read like animals, not a database.
+- **Before:** curiosity and ambition — the herd as a long project.
+- **During:** careful comparison, then patient gestation with spikes at checks and transfers.
+- **After:** quiet pride at a good calf; a lesson when a mating is rejected or pregnancy fails.
+- **Peak and ending:** first calf from a planned mating is the peak; multi-year index trend is the ending. Remove spreadsheet dread.
 
 ## Juice and feedback moments
 
-- **Mating planned** (level 2): the pairing row settles with index and inbreeding, and the expected calf card appears; reduced motion: static card; sound: none.
-- **Pregnancy confirmed** (level 3): the gestation bar starts and the calving date stamps; reduced motion: static bar; sound: one warm note, opt-in.
-- **Calf born** (level 3): the calf card shows parents, index and inbreeding; reduced motion: static card; sound: a soft low call, opt-in.
-- **Embryo transferred** (level 2): the donor and recipient connect on the protocol timeline; reduced motion: static link; sound: none.
-- **Pairing rejected** (level 1): the over-ceiling row states the value, the ceiling and an alternative in place, with no shake or red flash; reduced motion: identical; sound: none.
+- **Mating planned** (level 2): pairing row settles with index/inbreeding and expected-calf card; reduced motion: static; sound: none.
+- **Pregnancy confirmed** (level 3): gestation bar starts and calving date stamps; reduced motion: static bar; sound: warm note, opt-in.
+- **Calf born** (level 3): card shows parents, index, inbreeding; reduced motion: static; sound: soft low call, opt-in.
+- **Embryo transferred** (level 2): donor and recipient connect on timeline; reduced motion: static link; sound: none.
 
 ## Open questions
 
-- Does a student feel genetic gain within one 365-day season, or should the mode be explicit that the payoff is multi-year?
-- Should EPDs be numeric, bar-based, or both, and which is more readable at 8th-grade level?
-- Is the mating plan a rank list or a matrix, and how many animals before it needs search?
-- How should the game handle a herd where the inbreeding ceiling makes almost no pairing valid?
+- Does a student feel genetic gain inside 365 days, or should the mode state the payoff is multi-year?
+- Should EPDs be numeric, bar-based or both, and which reads best at 8th-grade level?
+- Is the mating plan a rank list or matrix, and how many animals before it needs search?
+- How should the game handle a herd where the ceiling makes almost no pairing valid?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] A pairing shows both index and inbreeding, and an over-ceiling pairing is rejected with a reason.
-- [ ] The breeding window and gestation are visible with units.
-- [ ] A sync protocol shows its schedule, cost and pending AI date.
-- [ ] An embryo transfer records donor and recipient and stamps the donor genetics.
-- [ ] The genetics ledger is paged, capped and free of duplicates.
-- [ ] A cull shows the state-derived value and the outlet gate.
-- [ ] The recap separates one-year economics from multi-year genetic potential.
-- [ ] Sire, dam, protocol and semen are pickers from the herd's own lists; no raw animal id or tool name appears on the Genetics screen.
-- [ ] Index weights are bounded, unit-labelled and defaulted, and their sum is visible.
-- [ ] An over-ceiling pairing is disabled with the ceiling, the value in words and alternative sires.
-- [ ] The ledger states rows shown out of total and keeps a stable cursor across pages.
-- [ ] At 360 px there is no horizontal overflow, axe reports no serious/critical violations, and a test names that a conception is shown as a probability, not a birth.
+- [ ] A student completes the core task without reading JSON or a tool name.
+- [ ] Expensive/irreversible actions have preview and confirmation (`src/_astro/src/components/game/action-dialog.tsx:194-219`).
+- [ ] Result is visible in journal/inbox and inspectable.
+- [ ] Pairing shows index and inbreeding; over-ceiling pairing rejected with reason.
+- [ ] Breeding window/gestation visible with units; protocol shows schedule, cost, AI date.
+- [ ] Ledger is paged, capped and duplicate-free with a stable cursor.
+- [ ] Sire/dam/protocol/semen are pickers from herd lists; no raw id or tool name.
+- [ ] Conception shown as probability, not birth; cull premium marked quote.
+- [ ] Recap separates one-year economics from multi-year potential.
+- [ ] A test names the over-ceiling rejection and the probability-not-birth rule.
+- [ ] At 360 px no overflow, axe clean, focus trap/restore on the mating dialog.
 
 ## Core dependencies (out of scope)
 
-- Selection index weights, pedigree inbreeding math, conception probability and genetic value adjustments are engine models; the UI displays their outputs.
+- Selection-index weights, pedigree inbreeding math, conception probability and genetic value adjustments are engine models; the UI displays outputs.
 - EPD units, species breeding windows, semen and embryo costs are catalog/engine truth.
-- Gestation advancement and protocol resolution are Night rules; the UI shows pending and resolved states.
-- If the engine cannot express a genetic gain inside 365 days, the recap says so plainly instead of extrapolating.
+- Gestation advancement and protocol resolution are Night rules; the UI shows pending/resolved states.
+- If the engine cannot express genetic gain inside 365 days, the recap says so instead of extrapolating.

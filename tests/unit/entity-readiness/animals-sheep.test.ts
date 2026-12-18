@@ -49,13 +49,14 @@ function stateWith(herd: HerdState): FarmState {
 }
 
 describe('sheep entity-readiness — SH-01 ration forbidden feed', () => {
-  test('positive: hay + sheep-mineral is complete; hay-only keeps multiplier 1', () => {
+  test('positive: hay + sheep-mineral is complete; hay-only is missing mineral', () => {
     const good = evaluateRation('sheep', ['hay', 'sheep-mineral']);
     expect(good.complete).toBe(true);
     expect(good.outputMultiplier).toBe(1);
     const hayOnly = evaluateRation('sheep', ['hay']);
-    expect(hayOnly.complete).toBe(true);
-    expect(hayOnly.outputMultiplier).toBe(1);
+    expect(hayOnly.complete).toBe(false);
+    expect(hayOnly.missing).toContain('sheep-mineral');
+    expect(hayOnly.outputMultiplier).toBe(0.45);
   });
 
   test('negative: sheep fed cattle mineral-mix is not a complete ration', () => {
@@ -337,7 +338,7 @@ describe('sheep entity-readiness — SH-10 unmanaged flystrike', () => {
     expect(discipline.notices.join(' ')).toContain('fly_control');
   });
 
-  test('negative: shorn sheep are relieved; non-sheep stay unchanged', () => {
+  test('negative: shorn sheep are relieved; the sheep shear stamp does not relieve cattle', () => {
     const seed = 'sheep-flystrike';
     const day = hotDay(seed);
     const args = {
@@ -360,7 +361,16 @@ describe('sheep entity-readiness — SH-10 unmanaged flystrike', () => {
       sheepHerd({ id: 'H-COW', speciesId: 'beef_cow_calf' }),
       args,
     );
-    expect(cattle.healthPenalty).toBe(0);
+    expect(cattle.healthPenalty).toBeGreaterThan(0);
+    const stampedCattle = herdDiscipline(
+      sheepHerd({
+        id: 'H-COW',
+        speciesId: 'beef_cow_calf',
+        care: { recentTasks: [], lastShearYearIndex: 0, lastShearDay: day },
+      }),
+      args,
+    );
+    expect(stampedCattle.healthPenalty).toBe(cattle.healthPenalty);
   });
 });
 

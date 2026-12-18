@@ -54,6 +54,47 @@ function tractor(state: ReturnType<typeof baseState>) {
   return found;
 }
 
+/** Drops an equipment row so an acquisition of it is not a duplicate. */
+function withoutEquipment(
+  state: ReturnType<typeof baseState>,
+  equipmentId: string,
+) {
+  return {
+    ...state,
+    machinery: {
+      ...state.machinery,
+      machines: state.machinery.machines.filter(
+        (machine) => machine.equipmentId !== equipmentId,
+      ),
+    },
+  };
+}
+
+/** Adds an owned, delivered implement row for attachment binds. */
+function withOwnedEquipment(
+  state: ReturnType<typeof baseState>,
+  equipmentId: string,
+) {
+  return {
+    ...state,
+    machinery: {
+      ...state.machinery,
+      machines: [
+        ...state.machinery.machines,
+        {
+          machineId: `M-${equipmentId}`,
+          equipmentId,
+          condition: 100,
+          engineHours: 0,
+          lastServiceEngineHours: 0,
+          resaleValueCents: 100_000,
+          fullConditionValueCents: 100_000,
+        } as never,
+      ],
+    },
+  };
+}
+
 /** Minimal bound work order for a given operation. */
 function orderFor(
   state: ReturnType<typeof baseState>,
@@ -389,7 +430,7 @@ describe('RC150-008 contractor capacity does not wear or fuel an owned tractor',
   });
 
   test('the contractor path has no phantom wear/fuel writer', () => {
-    const text = source('tools/registry/machinery.ts');
+    const text = source('tools/registry/machinery/hire-contractor.ts');
     expect(text).not.toContain('applyMachineWear(');
     expect(text).not.toContain('machineFuelBurnL(');
     expect(text).toContain('Crew-days substitute for owned kit');
@@ -398,7 +439,7 @@ describe('RC150-008 contractor capacity does not wear or fuel an owned tractor',
 
 describe('RC150-009 used purchases mint the engine sale-quote basis', () => {
   test('a used tractor mints saleQuote === resale with the haircut applied', () => {
-    const state = baseState();
+    const state = withoutEquipment(baseState(), tractorEquipmentId);
     const tool = findTool('buy_machine');
     if (tool === undefined) throw new Error('buy_machine missing');
     const result = tool.invoke(
@@ -418,7 +459,7 @@ describe('RC150-009 used purchases mint the engine sale-quote basis', () => {
   });
 
   test('a new tractor keeps full purchase-value resale', () => {
-    const state = baseState();
+    const state = withoutEquipment(baseState(), tractorEquipmentId);
     const tool = findTool('buy_machine');
     if (tool === undefined) throw new Error('buy_machine missing');
     const result = tool.invoke(
@@ -439,7 +480,7 @@ describe('RC150-009 used purchases mint the engine sale-quote basis', () => {
 
 describe('RC150-010 leased tractors are stamped, unlistable and fairly priced to repair', () => {
   function lease() {
-    const state = baseState();
+    const state = withoutEquipment(baseState(), tractorEquipmentId);
     const tool = findTool('lease_machine');
     if (tool === undefined) throw new Error('lease_machine missing');
     const result = tool.invoke(
@@ -479,7 +520,10 @@ describe('RC150-010 leased tractors are stamped, unlistable and fairly priced to
     );
     expect(refused.code).toBe('LEASED_MACHINE');
     expect(refused.state).toBe(state);
-    const owned = tractor(state);
+    const owned = state.machinery.machines.find(
+      (candidate) => candidate.leased !== true,
+    );
+    if (owned === undefined) throw new Error('missing owned machine');
     const listed = tool.invoke(
       state,
       { machineId: owned.machineId },
@@ -504,7 +548,10 @@ describe('RC150-011 switch hours are debited only to a live order', () => {
   test('an attachment swap on a bound order stamps a 0.5 h pending debit', () => {
     const state = baseState();
     const unit = tractor(state);
-    const staged = { ...state, workOrders: [orderFor(state, 'plant')] };
+    const staged = withOwnedEquipment(
+      { ...state, workOrders: [orderFor(state, 'plant')] },
+      'planter_16row',
+    );
     const tool = findTool('configure_machine');
     if (tool === undefined) throw new Error('configure_machine missing');
     const result = tool.invoke(
@@ -518,7 +565,7 @@ describe('RC150-011 switch hours are debited only to a live order', () => {
   });
 
   test('a yard preview changes no order hours; a no-op swap costs nothing', () => {
-    const state = baseState();
+    const state = withOwnedEquipment(baseState(), 'planter_16row');
     const unit = tractor(state);
     const tool = findTool('configure_machine');
     if (tool === undefined) throw new Error('configure_machine missing');

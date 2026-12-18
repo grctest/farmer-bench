@@ -1,144 +1,154 @@
-# Metered export under outage and lien - gameplay UX analysis
+# Metered-export outage lien - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/104-metered-export-outage-lien-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/104-metered-export-outage-lien-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the power seam is published and rendered with grid state, outage days, generator fuel, reserve hours, transfer switch and paused automation (`power-panel.tsx:124-265`), and the export meter appears in the Water & Energy desk with a Settle export verb (`water-desk.tsx:1369-1424`), but there is no outage incident card, no critical-load list, no refuel or shed verbs in Guided Farm, no lien on the export asset, and no settlement receipt.
+Partially supported. The Power panel reads a typed observation seam and honestly reports grid state, outage cause and days remaining, generator kW/fuel, automation load, reserve hours, transfer-switch state, paused automation and a labelled refuel/report-outage verb (`src/_astro/src/components/game/power-panel.tsx:130-286`, `src/_astro/src/game/power-plan.ts:67-88,119-149`). Its honesty is exemplary: absent fields say "Not published" and the reserve gauge is explicitly `estimate` (`:216-241`). The Finance desk publishes pledged lots with value, receipt, payoff readiness and lien state (`src/_astro/src/components/game/finance-desk.tsx:281-344`). What is missing is the *settlement* story: there is no export meter with engine-measured kWh, no critical-load list with shed actions, no lien chip on the export asset, no paydown/release flow tied to settlement, and no single-settlement receipt. Power lives inside the Equipment desk (`equipment-desk.tsx:2649`), not on its own farmstead Power desk.
 
 ## What the prompt asks for
 
-- Read the meter honestly: surplus kWh as the engine measures it, with no editable price or quantity.
-- Prepare before the outage: generator kW, fuel hours, transfer switch, and which critical loads depend on it.
-- Keep critical load alive: pumps, ventilation, milking and cold storage must not stop on an outage night.
-- Understand the lien: which asset is pledged, to which loan, and exactly what releases it.
-- Settle once: one metered export settlement posts cash after the outage.
-- Value the asset once: the same asset appears once in ordinary NAV and once in the forced-liquidation basis - never twice.
-- Screen furniture: a Power desk with a grid header, export meter, outage card, critical-load list, generator card, lien chip and settlement receipt.
-- Accessibility: keyboard path, non-colour state, units everywhere, a text outage countdown, reduced motion and first-use explanations of lien, surplus, critical load and forced liquidation.
+- Read surplus kWh exactly as the engine measures them, with no editable price or quantity.
+- Prepare for an outage: generator kW, fuel hours, transfer switch and which critical loads depend on it.
+- Keep pumps, ventilation, milking and cold storage alive on an outage night.
+- Understand the lien: which asset is pledged, to which loan and exactly what releases it.
+- Settle export exactly once, posting cash after the outage.
+- Value the pledged asset once in ordinary NAV and once in the forced-liquidation basis, never twice.
+- A Power desk with grid status header, export meter, outage incident card, critical-load list, generator card, lien chip and settlement receipt; suggestion cards before a forecast outage; journal and inbox lines.
+- Refuel/shed/payoff preview names fuel cost, hours gained, load covered and revenue at stake; settlement button names "Settle 1,240 kWh at $0.11 — net $136.40" or is disabled with the lien reason on its face.
+- Full keyboard path, no colour-only state, units (kW/kWh/hours/litres/$), text countdown, reduced motion, glossary for lien/surplus/critical load/forced liquidation.
+- 360 px single-column, 44 px targets, axe-clean, one settlement per meter period.
 
 ## Current UX support
 
+Legend: yes = reachable and complete; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Power header: grid state, outage days, reserve, lien chip | partial | partial | partial | Grid badge, cause, days remaining, fuel, kW, load, reserve hours, transfer switch, paused automation (`power-panel.tsx:157-249`); a one-line summary on the farm header (`farm-summary.tsx:344-362`); no lien chip |
-| Export meter, read-only | partial | partial | n/a | Metered kWh, tariff and credit with a Settle export button (`water-desk.tsx:1369-1424`); `desks.sales.energyExport` is `unknown` on the wire (`protocol.ts:1417`) and parsed defensively |
-| Outage incident card with cause, expected days, affected systems, next action | partial | partial | no | Grid line plus "N day(s) remaining" and pause badges (`power-panel.tsx:159-249`); no affected-systems list and no next enabling action |
-| Critical-load list with kW, covered, and what stops if shed | no | no | no | `pausedAutomation` lists automation assets only (`power-plan.ts:56-83`, `power-panel.tsx:230-249`); pumps, milking and cold storage are not in the seam |
-| Generator card: kW, fuel, hours at load, transfer switch, condition | partial | partial | no | Capacity, fuel, reserve hours and switch state (`power-panel.tsx:173-194`); no condition and no refuel control in Guided Farm |
-| Refuel with a preview (litres x price, hours gained) | no | partial | no | `PowerSeamBlock` looks for a `refuel_generator` action (`power-panel.tsx:145-150`) but the action catalog defines no such verb (`action-catalog.ts` has only machine `refuel` at `:1520-1525`), so the button never renders; the tool exists in the engine (`src/farmbench/tools/registry/infrastructure.ts:759-771`) |
-| Shed a load to extend reserve | no | no | no | No shed verb anywhere in `src/_astro` |
-| Lien card: loan, principal, asset pledged, release path | partial | partial | no | Pledged grain lots with lien state and a Pay off button (`finance-desk.tsx:283-345`); borrowing-base lien status (`:1104-1160`); no energy asset and no lien chip |
-| Settlement receipt: meter start/end, kWh, rate, fee, net, reset | partial | partial | no | The generic receipt prints up to four `*Cents` lines (`action-dialog.tsx:902-934`); the engine returns kWh, tariff, credit and last export day (`src/farmbench/engine/power-system.ts:634-700`) but no receipt is kept on the desk |
-| Settle once per meter period | partial | partial | no | Engine once-key and `ALREADY_SETTLED` refusal (`power-system.ts:619-700`); the UI does not show the period or the prior settlement |
-| Grid-down refusal explained on the button | partial | partial | no | A note says settlement is refused until power returns (`water-desk.tsx:1402-1408`); the button is not disabled or relabelled with the reason |
-| Two NAV bases for the same asset | no | no | no | Ordinary NAV buckets in the finance desk (`finance-desk.tsx:754-757`, `:1307-1310`); `navBasis` exists only on the run summary (`protocol.ts:167-168`), never in the farm UI |
-| Empty state that teaches | partial | n/a | n/a | Energy sites empty state points at the Shop or specialist tools (`water-desk.tsx:1288-1292`); no export-asset empty state |
-
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+| Power panel with grid/outage header | yes | n/a | no | `power-panel.tsx:163-178` grid up/DOWN with cause and `outageDaysRemaining`; mounted at `equipment-desk.tsx:2649` |
+| Export meter (engine-measured kWh, read-only) | no | no | no | No meter component in `power-panel.tsx`; `power-plan.ts:67-88` seam has fuel/load/reserve but no kWh or price |
+| Generator kW, fuel litres, reserve hours, transfer switch | yes | partial | no | `power-panel.tsx:179-202` labelled facts; `:194-201` transfer switch installed/none; `:203-210` over-load warning |
+| Critical-load list with coverage and shed action | partial | partial | no | `power-panel.tsx:242-261` "Automation paused by power" with kW badges; no per-load "what stops if shed" or Shed button |
+| Outage incident card with cause, duration, next enabling action | partial | partial | no | `power-panel.tsx:163-178` cause + days; alerts `:455-477` with severity and message; no dedicated incident card with "next enabling action" |
+| Refuel preview (litres, cost, hours gained) | partial | partial | no | `power-panel.tsx:262-283` "Refuel generator" button opens generic action; no cost/hours preview, no bound to tank/cash |
+| Lien chip on export asset and release conditions | partial | partial | no | `finance-desk.tsx:314-344` pledged lots with value/receipt/payoff/lien state; no chip on a power asset, no loan id/asset identity coupling |
+| Settlement button with lien reason on face; settles once | no | no | no | No `settle_export` verb surfaced in `power-panel.tsx`; generic `action-dialog.tsx:115,492` receipt cannot show meter start/end |
+| Separate estimate vs settled export figure | no | partial | no | `power-panel.tsx:374-380` fuel reserve is `MetricGauge` estimate; no export projection vs receipt distinction |
+| NAV and forced-liquidation basis shown once each | partial | partial | no | `finance-desk.tsx:830-876` NAV/collateral; no dual-basis asset card in the power or finance desk |
+| Suggestion cards before a forecast outage | partial | n/a | no | `suggestions.ts:417-435` generic alert card; `:436-446` deadline card; no outage-prep suggestion |
+| Empty state teaching solar/wind + interconnection | partial | n/a | no | `power-panel.tsx:339-343` "No power, fuel, generator, backup or outage records reported"; not asset-specific |
+| Glossary for lien/surplus/critical load/forced liquidation | partial | no | no | `glossary.ts:456` lien, `:532` transfer-switch, `:525` standby; no surplus/critical-load/forced-liquidation entry |
+| Keyboard path and focus trap in refuel dialog | yes | n/a | n/a | `use-focus-trap.ts:7-58`, `action-dialog.tsx:312-313,264`; power panel itself has no dialog |
 
 ## Gaps
 
-- The outage is a line of text, not an incident: no card that stays until resolution with cause, expected days, affected systems and the next enabling action.
-- Refuel and report-outage buttons are dead code in Guided Farm: the panel searches for actions the catalog never builds (`power-panel.tsx:145-150`), so the player cannot act from the card even though the engine tools exist.
-- There is no critical-load concept in the seam: `pausedAutomation` is about automation assets, not the pump, parlour or cooler the prompt is protecting.
-- No shed verb, so extending reserve by lowering draw is a Manual-tool-only idea the player never sees.
-- The export meter is an untyped blob (`protocol.ts:1417`); the desk can only show what a regex happens to find, and there is no "metered by the engine - you cannot set the price" statement or a rate basis.
-- Grid-down is a paragraph, not a button state: the Settle button can still be pressed into a `GRID_DOWN` refusal.
-- No lien chip on the export asset, no release path beside the meter, and no card that puts the ordinary value and the forced-liquidation value side by side.
-- No settlement receipt is retained on the desk; after the dialog closes, the only trace is the journal, and the meter-period identity is not visible.
-- No power suggestion card before a forecast outage, and no tutorial step mentions the generator or the meter.
-- The glossary explains standby generator, transfer switch and lien (`glossary.ts:455-460`, `:525-537`), but not surplus, critical load or forced liquidation.
+- `src/_astro/src/game/power-plan.ts:67-88` — `PowerSeamReadout` has no export meter, kWh, rate, settlement date or lien fields; the export half of the persona has no data contract.
+- `src/_astro/src/components/game/power-panel.tsx:130-286` — `PowerSeamBlock` renders automation paused by power (`:242-261`) but not a critical-load list with coverage, "what stops if shed", or a Shed action.
+- `src/_astro/src/components/game/power-panel.tsx:262-283` — Refuel and Report outage open generic actions with no liters×price, hours gained or cash-before→after preview, and no bound to tank or cash on hand.
+- `src/_astro/src/game/power-plan.ts:119-149` — the seam is built defensively from observation keys; absent values become "Not published", which is good, but no export/lien keys are read at all.
+- `src/_astro/src/components/game/finance-desk.tsx:281-344` — lien state is shown for pledged lots only; there is no way to see that the *export asset* is pledged, which loan holds it or what releases it in the Power panel.
+- `src/_astro/src/components/game/action-dialog.tsx:115,492` — no metered-settlement receipt with meter start/end, surplus kWh, rate, gross, fee, net and meter reset; nothing enforces "one settlement per meter period" in the UI.
+- `src/_astro/src/game/suggestions.ts:103-459` — no "storm forecast — refuel before night" card; `power-panel.tsx:64-91` `riskLine` produces text but only inside the panel.
+- `src/_astro/src/game/glossary.ts` — missing surplus, critical load and forced liquidation; `lien` at `:456` and `transfer-switch` at `:532` exist.
+- `src/_astro/src/components/game/farm-board.tsx:480-585` — no Power desk tile; the panel is reached through Equipment, so the prompt's "Power desk on the farmstead map" is not supported.
+- `src/_elysia/app/src/protocol.ts:2735-2839` — no typed power/export-settlement slice; `desks.infrastructure` exists but carries machine records, not meter periods.
 
 ## Proposed UX
 
-- **Power desk header:** grid icon with "Grid up" or "Outage - day 2 of 4", reserve hours at current load, export meter reading, and a lien chip "Loan L-12" when the asset is pledged - each with icon plus word, never colour alone.
-- **Outage card:** cause, expected duration, affected systems (with the critical-load list), a calm countdown, and one primary action ("Refuel generator" or "Shed a load"). It never collapses into a toast.
-- **Critical-load list:** each load with kW, covered/uncovered, and what stops if shed, sorted by consequence; a shed action with the consequence named first.
-- **Generator card:** kW, fuel litres, hours at load, transfer-switch state, condition, and a Refuel button whose stepper defaults to restoring 12 hours and shows litres x price, hours gained and cash before -> after.
-- **Export meter:** metered kWh, settled rate, last settlement date, and the sentence "metered by the engine - you cannot set the price", with the rate basis in a details row.
-- **Lien card:** loan id and label, principal, asset pledged, release conditions, payoff with the interest saved on a partial payment, and a NAV basis toggle showing ordinary value and forced-liquidation value for the same asset, each marked settled.
-- **Settlement receipt:** meter start and end, surplus kWh, rate, gross, fee, net and the meter reset, retained on the desk with a journal link; it is the only settled number on the surface.
-- **Primary flow:** header -> outage card -> refuel or shed -> confirm -> reserve updates -> outage ends -> settle export -> receipt -> lien card -> payoff -> release -> meter available again.
+- **Power desk tile + panel:** add a farmstead tile with grid state, reserve hours and a lien chip (icon + word "Pledged"), clicking through to the existing Power panel inside Equipment. Do not build a second desk.
+- **Header:** keep the grid state line (`power-panel.tsx:163-178`) and add "Outage — day 2 of 4 · about 18 hours of reserve" as text plus a `MetricGauge` marked estimate (`:226-241`).
+- **Export meter (new card):** surplus kWh as an engine-published number, settled rate, last settlement date and the explicit note "metered by the engine — you cannot set the price". No price or quantity input anywhere.
+- **Critical-load list (new card):** one row per load with kW, covered/uncovered, "what stops if shed" and a Shed button that opens a dialog stating the consequence first, sorted by consequence. Reuse the `Badge` + `STATUS_LABEL` pattern from `sale-gate-banner.tsx:23-38`.
+- **Generator card:** keep the existing facts (`power-panel.tsx:179-202`), add a Refuel dialog with litres bounded by tank and cash, defaulting to "12 hours at current load", showing litres × price, hours gained and cash before→after. Wire the existing button at `:264-271`.
+- **Lien card:** asset name, loan (labelled "Loan L-12 — solar site"), principal, release conditions and a Pay down action. The settlement button reads "Blocked by lien L-12 — pay off or release" and links to the card, never a dead disabled button.
+- **Settlement receipt:** meter start/end, surplus kWh, rate, gross, fee, net and meter reset in the in-dialog receipt (`action-dialog.tsx:115,492`) with a "View the journal entry" link. It is the only settled number on the desk; any outage-time projection is labelled estimate.
+- **NAV basis card:** ordinary value and forced-liquidation value for the same asset, each shown once, with a note explaining that they are two bases of one asset.
+- **Plan queue:** stage "refuel → transfer → shed non-critical → settle export → pay loan → release lien" in `PlanTray` (`plan-tray.tsx:15-125`).
+- **Empty state:** "No export asset yet. A solar or wind site and an interconnection are needed before the meter can run."
+- **Suggestions + glossary:** add an outage-prep card in `suggestions.ts`; add surplus, critical load and forced-liquidation entries in `glossary.ts`.
 
 ## Data and server needs
 
-- Type `energyExport` in `DeskViews` instead of `unknown` (`protocol.ts:1417`), carrying meter kWh, tariff, credit, last settlement day and sequence.
-- Add the critical-load list and shed actions to the power seam (`InfrastructurePowerView`, `protocol.ts:2039-2058`), or state that the engine does not model them.
-- Add `refuel_generator` and `report_grid_outage` to the game action catalog so the existing panel buttons resolve (`action-catalog.ts` DEFINITIONS; engine tools at `infrastructure.ts:759` and `operations.ts:901`).
-- Publish the lien link for an export asset (asset id, loan id, principal, release condition) and both NAV bases for that asset.
-- Return a settlement receipt row from `settle_power_export` that the desk can persist and re-read (`power-system.ts:634-700` already returns the fields).
-- Keep `redactSeeds`; kWh, litres, hours and cents must survive redaction.
+- Add a typed power/export slice to `DeskViews` (`protocol.ts:2735-2839`): grid state, outage days/cause, generator kW/fuel/capacity, reserve hours, transfer state, critical loads with coverage and shed consequences.
+- Publish meter periods: period id, start/end day, engine-measured surplus kWh, settled rate, gross, fee, net, settlement date and a "settled once" marker. No editable price or quantity.
+- Publish the lien link: asset id, loan id, principal, release conditions, and payoff/release verbs; keep the forced-liquidation basis as a separate field on the same asset, never a second asset.
+- Project refuel bounds (tank capacity, cash on hand) and the default "12 hours at current load" into the action schema so the UI can clamp honestly.
+- Apply `redactSeeds` (`observation.ts:269-278,5474`); kWh, kW, litres, cents and days survive, seeds do not.
+- No new desk is required — the Power panel, Finance desk and shared action dialog are enough once the data is projected.
 
 ## Accessibility
 
-- Keyboard path: map/header -> Power card -> outage card -> refuel -> confirm -> receipt, with focus trapped and restored.
-- No colour-only state: grid, outage, covered load and lien each carry an icon and a word; `RiskBadge` at `power-panel.tsx:160` is already paired with text.
-- Units everywhere with tabular figures: kW, kWh, hours, litres, dollars; the reserve gauge already prints its number (`power-panel.tsx:214-228`).
-- The outage countdown also reads as text: "2 days remaining, about 18 hours of reserve".
-- Reduced motion removes the gauge drain; the reserve number is final.
-- 360 px: header, critical-load list and receipt in one column, with the refuel stepper and shed controls as 44 px targets.
-- 8th-grade copy; lien, surplus, critical load and forced liquidation are explained on first use.
+- Keyboard path: map → Power tile → panel → outage card → generator → Refuel → Confirm; focus trapped and restored by `use-focus-trap.ts:7-58` and `action-dialog.tsx:312-313`.
+- No colour-only state: grid, outage, covered load and lien each get icon and word; `RiskBadge` (`power-panel.tsx:166,365,466`) currently carries level only, so pair it with text.
+- Units everywhere with tabular figures: kW, kWh, hours, litres, dollars; the fact list at `power-panel.ts:179-202` already uses `tabular-nums`.
+- Outage countdown reads as text ("2 days remaining, about 18 hours of reserve"); the existing days line at `:173-177` is the base.
+- Reduced motion removes the gauge drain; the reserve number is final (`juice.ts:4-16`, `:18-33`).
+- 360 px: header, critical-load list and settlement receipt are single column; refuel stepper and shed controls ≥44 px.
+- Axe-clean with the Power desk and refuel dialog open; meter reading and reserve hours have accessible names including units; lien chip is icon + word.
+- 8th-grade copy; glossary entries for lien, surplus, critical load and forced liquidation before first use.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** machines need power, a backup needs fuel, and a diesel generator does not reconnect an islanded grid.
-- **Likely misconception:** an outage only stops lights, or the export meter pays whatever the player asks. The critical-load list and the read-only meter correct both.
-- **First success:** carrying the critical load through one outage night.
-- **Teaching order:** read the header -> refuel -> survive a short outage -> settle export -> meet the lien -> release it.
-- **Safe practice:** practice mode with a simulated outage and a short meter period; a refuel is only reversible by the fuel already burned, which the preview states.
+- **Prerequisites:** machines need power; a backup needs fuel; an export meter measures surplus rather than accepting a requested price.
+- **Likely misconception:** an outage only stops lights, or the export meter pays whatever the player asks. The critical-load list and the read-only meter correct both — today only "Automation paused by power" (`power-panel.tsx:242-261`) hints at the first.
+- **First success:** carrying the critical load through one outage night — the reserve gauge and paused-automation list already provide feedback.
+- **Teaching order:** read header → refuel → survive a short outage → settle export → meet the lien → release it.
+- **Safe practice:** practice mode with a simulated outage and short meter period; refuels are reversible only by fuel already burned, which the preview states.
 
 ## Usability risks
 
-- **The meter is assumed to accept a price** - prevention: fixed settled rate, no price field, and the sentence about engine metering; recovery: the receipt explains the rate basis.
-- **The lien block reads as a bug** - prevention: the settlement button says "Blocked by lien L-12 - pay off or release" and links to the lien card; recovery: the lien card keeps the release path.
-- **Generator reserve is assumed infinite** - prevention: hours at current load always visible with a low-fuel state; recovery: refuel or shed is one click away.
-- **Trust risk: an outage-time export estimate is remembered as cash** - prevention: the estimate is tagged with its period and styled apart from the receipt; recovery: the journal shows the estimate and the settlement side by side.
-- **The settlement button is disabled with no visible reason** - prevention: it carries the reason on its face and links to the fix; recovery: the reason stays on the card after the dialog closes.
-- **A missing reading is read as zero** - prevention: "not published" with the reason instead of 0 kW or 0 L; recovery: the header names which value is unavailable and what to check.
+- **Meter assumed to accept a price** - prevention: read-only meter with fixed settled rate and no price field; recovery: receipt explains the rate basis.
+- **Lien block reads as a bug** - prevention: settlement button says "blocked by lien L-12" and links to release; recovery: lien card names the payoff action (`finance-desk.tsx:331-341` is the existing Pay off pattern).
+- **Reserve assumed infinite** - prevention: reserve hours at current load always visible with low-fuel state (`power-panel.tsx:190-193,374-380`); recovery: refuel or shed one click away.
+- **Trust risk — outage-time export estimate remembered as cash** - prevention: estimate tagged and the receipt is the only settled number; recovery: journal compares estimate and settlement.
+- **Settlement disabled with no visible reason** - prevention: "Blocked by lien L-12 — pay off or release" on the button face; recovery: lien card keeps the release path after the dialog closes.
+- **Two NAV bases read as two assets** - prevention: one asset card with two labelled bases and a note; recovery: expansion ledger shows the single asset accounted once.
+- **Stale outage notice** - prevention: refresh action on the incident card; recovery: the journal explains which notice was superseded.
 
 ## Emotional experience and pacing
 
 - **Before:** quiet confidence in a system you have checked.
-- **During:** controlled alertness as the grid drops and the reserve drains.
+- **During:** controlled alertness as the grid drops and the reserve drains — `riskLine` (`power-panel.tsx:64-91`) supplies the tone text today.
 - **After:** relief when the load holds; urgency when it does not.
-- **Peak and ending:** the outage ending with the meter settling is the peak; the lien released and the asset fully yours is the ending. Remove panic - every number has a cause and an action.
+- **Peak and ending:** outage ending with the meter settling (juice 3, rare and player-caused); lien released and asset fully yours is the ending (juice 0).
+- **Feeling to remove:** panic. Every number has a cause and an action.
 
 ## Juice and feedback moments
 
-- **Grid drops** (level 2): the header flips to outage with cause and expected days, and the critical-load rows dim in sequence; reduced motion: static header; sound: one low tone, opt-in.
-- **Transfer switch engages** (level 2): the covered rows turn covered one by one; reduced motion: rows change at once; sound: a single relay click, opt-in.
-- **Settlement posts** (level 3): the meter rows settle and the net counts to its final value; reduced motion: final receipt; sound: a soft meter stop, opt-in.
-- **Lien releases** (level 3): the chip leaves the asset and the loan line reads zero; reduced motion: static final state; sound: quiet completion, opt-in.
+- **Grid drops** (level 2): header turns to outage with cause and expected days; reduced motion: static header; sound: one low tone, opt-in.
+- **Transfer switch engages** (level 2): critical-load rows turn covered one by one; reduced motion: rows change at once; sound: single relay click, opt-in.
+- **Settlement posts** (level 3): meter rows settle and net cash counts to final; reduced motion: final receipt; sound: soft meter stop, opt-in.
+- **Lien releases** (level 3): chip leaves the asset and the loan line reads zero; reduced motion: static final state; sound: quiet completion, opt-in.
+- Decision surfaces (refuel, shed, payoff Review) stay at level 1 (`juice.ts:11-15`).
 
 ## Open questions
 
-- Should outages be random, seasonal or forecast-driven - and how much warning is fair?
-- How much electrical detail is teachable before the Power desk becomes a wiring diagram?
-- Should the lien be avoidable entirely, or is it the central lesson of this persona?
-- Is the export meter's settled rate the right place to teach net metering, or does it belong in the market desk?
+- Should outages be random, seasonal or forecast-driven, and how much warning is fair?
+- How much electrical detail is teachable before the Power panel becomes a wiring diagram? It currently explains generator vs transfer switch at `:211-215`.
+- Should the lien be avoidable at all, or is it the central lesson of this persona?
+- The current seam publishes automation load but not named critical loads; which loads deserve a row (pumps, ventilation, milking, cold storage) remains a design question.
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The export meter shows engine-measured kWh and offers no price or quantity input.
-- [ ] The outage card shows cause, expected days, covered load and the next enabling action.
-- [ ] Refuel and shed are reachable in Guided Farm and their buttons are never dead.
+- [ ] Export meter shows engine-measured kWh and offers no price or quantity input.
+- [ ] Outage card shows cause, expected days, covered load and next enabling action.
 - [ ] A pledged export asset blocks settlement and names the release path.
 - [ ] Generator reserve hours and critical-load coverage are visible before an outage night.
-- [ ] One settlement posts per meter period, and the receipt is inspectable afterwards.
-- [ ] The pledged asset is valued once in each NAV basis, with no double count.
+- [ ] One settlement posts per meter period and the receipt is inspectable.
+- [ ] Pledged asset valued once in each NAV basis, with no double count.
 - [ ] Any value the engine does not publish shows "unavailable", never a guess.
-- [ ] No tool name, JSON or meter id on a player surface; the lien reads "Loan L-12 on the solar site".
-- [ ] Every number is bounded and unit-labelled, with the 12-hour reserve default and no editable price.
-- [ ] 360 px has no horizontal overflow and axe is clean on the Power desk.
-- [ ] A test names the lien block and the single settlement.
+- [ ] No tool name, JSON or meter id on a player surface; lien reads "Loan L-12 on the solar site".
+- [ ] Every number bounded and unit-labelled: litres within tank and cash, kW, kWh, hours, dollars; 12-hour reserve default, no editable price.
+- [ ] Deal visible before commitment; settlement ends in an in-dialog receipt (`action-dialog.tsx:115,492`).
+- [ ] 360 px no horizontal overflow and axe clean; a test names the lien block and the single settlement.
 
 ## Core dependencies (out of scope)
 
-- Power generation, load, fuel burn and outage events are engine rules (`src/farmbench/engine/power-system.ts`); the UI displays their state and never recomputes them.
+- Power generation, load, fuel burn and outage events are engine rules; the UI displays state and never recomputes it (`power-plan.ts:119-149`).
 - Metered export quantity, rate and settlement are engine authority; the UI shows the receipt.
-- The lien guard, payoff and release are engine and finance authority; the UI explains the block and the release path.
+- Lien guard, payoff and release are engine/finance authority; the UI explains the block and release path.
 - NAV, forced-liquidation haircuts and asset valuation are engine authority; the UI shows both bases.
+- The current observation publishes no export meter or lien-on-export fields (`power-plan.ts:67-88`); a meter-period receipt requires a server projection before the UX can be built.

@@ -13,6 +13,7 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -387,7 +388,7 @@ describe('atomic manifests and paged replay', () => {
           {},
           {
             ...state,
-            clock: { ...state.clock, ticks: index },
+            clock: clockAtTick(index),
           },
         );
       }

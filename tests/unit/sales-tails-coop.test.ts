@@ -4,14 +4,17 @@ import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
   COOP_EQUITY_HAIRCUT_PCT,
   coopEquityFromState,
+  coopEquityValueCents,
 } from '../../src/farmbench/engine/coop.ts';
 import {
   directDeliveryOutcome,
   directStandingDelta,
 } from '../../src/farmbench/engine/direct-channels.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import { computeNav } from '../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { communityToolEntries } from '../../src/farmbench/tools/registry/community.ts';
+import { findTool } from '../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit#Unit test suite#sales-tails-coop]]
 const catalog = await loadCatalogBundle();
@@ -101,6 +104,29 @@ describe('sales tails: co-op and direct standing', () => {
     expect(data.coopEquity.valueCents).toBe(
       Math.round(data.coopEquity.equityCents * (1 - COOP_EQUITY_HAIRCUT_PCT)),
     );
+  });
+
+  test('co-op equity readouts apply the published haircut exactly once', () => {
+    const state = coopState();
+    const raw = state.extendedSystems?.coop?.equityCents ?? 0;
+    const once = coopEquityValueCents(raw);
+    const twice = coopEquityValueCents(once);
+    expect(once).not.toBe(twice);
+    for (const name of ['get_coop_equity', 'get_coop_status']) {
+      const tool = findTool(name);
+      if (tool === undefined) throw new Error(`missing ${name}`);
+      const result = tool.invoke(state, {}, { catalog });
+      const data = result.data as {
+        equityCents: number;
+        valueCents?: number;
+        equityValueCents?: number;
+        haircutPct: number;
+      };
+      expect(data.equityCents).toBe(raw);
+      expect(data.valueCents ?? data.equityValueCents).toBe(once);
+      expect(data.haircutPct).toBe(COOP_EQUITY_HAIRCUT_PCT);
+    }
+    expect(computeNav(state).coopEquity).toBe(once);
   });
 
   test('co-op delivery rejects oversized lots and missing membership', () => {

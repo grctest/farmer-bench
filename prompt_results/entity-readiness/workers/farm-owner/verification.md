@@ -1,23 +1,45 @@
-# Verification - farm owner
+# Verification - farm owner audit
 
-## Record
+Date 2026-12-17. Read-only audit of `/workspace/farmer-bench`; no source, test, catalog, configuration or `lat.md/` file was modified.
 
-- Seed: `farmbench-audit-owner-01` (proposed; no run executed).
-- Ruleset: `standard`.
-- Opening scenario: default home-place farm, no hired workers.
-- Horizon: 365 days / four-phase clock.
+## Fixed parameters (recorded for every evidence item)
 
-## What was checked
+| Parameter | Value | Source |
+|---|---|---|
+| Seed | `farmbench` | `engine/system-seed.ts#systemSeed` fallback (`context.seed ?? 'farmbench'`) |
+| Ruleset | `standard` | `scenario.ts` opening `configId: 'standard'`; `run-config` standard constraints |
+| Opening scenario | `standard` | `state/opening-scenarios.ts#CANONICAL_OPENING_ID` |
+| Horizon | 365 days / 1460 ticks | `core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR` |
+| Entity | `W-owner`, role `owner` | `engine/delegation.ts#ORG_OWNER_ID`, `#orgChart` |
 
-- All cited `src/farmbench/...ts#symbol` references in the prompt were resolved against the current tree (file exists, symbol exists).
-- Source-first reading of `src/farmbench/engine/labor.ts`, `src/farmbench/engine/delegation.ts` hierarchy block, `src/farmbench/engine/scheduler/capacity.ts` owner/capacity block, `src/farmbench/engine/scheduler/index.ts` owner qualification and Night band, `src/farmbench/engine/wellbeing-system.ts`, `src/farmbench/engine/labor-system.ts` owner settlement, plus `lat.md/machinery-labor.md`, `lat.md/community-welfare.md`, `lat.md/scheduler.md`.
+## Method
 
-## What was NOT checked
+Source-first: read the design docs named by the prompt (lat.md non-test pages, README/CHANGELOG), then re-derived reality from current code starting at `TOOL_REGISTRY` and following registry -> handler -> engine -> scheduler/Night -> observation -> ledger/NAV -> invariants for each of the 12 owner stages. Prior reports under `prompt_results/entity-readiness/workers/farm-owner/` were consulted only as **historical** context (they preserve OWN-A1..A5 ids); their claims were re-derived independently and are not used to establish current status. Stale files in that folder were replaced by this report.
 
-- No `bun test`, no full check chain, no live model provider.
-- No fixed-seed dispatcher probe: runtime behavior is marked not re-probed.
-- No economics run; profitability not inferred.
+## What was verified
 
-## Evidence classes used
+- Source-verified: owner identity/root role, hire/promote/fire guards, org-chart span, foreman span, owner certification exemption branch, CDL gate, owner fatigue gate, fatigue capacity multiplier, slip coupling, owner hour readouts, payroll separation, injury/illness/recovery for hands, performance/autonomy scoping, observation fields, invariants bounds, and every uncapped/split owner-hour writer listed in OWN-06.
+- Committed-artifact: lat.md claims were checked against source and drift is recorded as OWN-15.
+- Historical: prior OWN-A1..A5 findings; still true in current source where re-derived (OWN-03/05/08/07/13 correspond).
 
-source-verified (all findings); committed-artifact and runtime-probed: none.
+## What was not verified
+
+- No `bun test`, no check chain (explicitly forbidden by the operator).
+- No live model provider, no provider session, no dispatcher probe (no operator authorization for a public-dispatcher probe).
+- Therefore no runtime-probed claims: dispatcher success, a fixed-seed 365-day terminal state, season profitability, and `assertStateInvariants` executing on a real run are all marked *not re-probed*.
+- Source arithmetic can prove an impossibility (for example the owner's order-work proxy cannot exceed 6 h/day for a single held order, so the 90-point fatigue gate is nearly unreachable from field work); it cannot prove a path succeeds at runtime.
+
+## Evidence-class summary
+
+| Class | Count of stages with at least one claim | Notes |
+|---|---|---|
+| source-verified | 12 of 12 | Exact symbols cited in each stage doc |
+| committed-artifact | 1 (Stage 12, plus OWN-15) | lat.md treated as dated evidence |
+| historical | 1 (prior OWN-A report) | Cannot establish current status |
+| runtime-probed | 0 | None authorized |
+
+## Limitations
+
+- Line numbers are from the working tree at the audit date and can drift.
+- The owner is a synthetic entity (`ORG_OWNER_ID`) with no persisted `WorkerState`; statements about "owner state" always mean `extendedSystems.wellbeing` plus work-order bindings.
+- Worker injury/illness were audited as staffing constraints only; owner household life, personal health, retirement, succession and death are out of scope by the prompt.

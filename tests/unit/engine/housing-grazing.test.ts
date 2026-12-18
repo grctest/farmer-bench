@@ -28,7 +28,10 @@ import {
   runHousingPairFixture,
   winterRationForHousing,
 } from '../../../src/farmbench/engine/grazing.ts';
-import { dailyBeddingKg } from '../../../src/farmbench/engine/housing-grazing.ts';
+import {
+  dailyBeddingKg,
+  grazingDaysAvailable,
+} from '../../../src/farmbench/engine/housing-grazing.ts';
 import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import { createSoil } from '../../../src/farmbench/engine/soil.ts';
 import {
@@ -118,6 +121,15 @@ describe('rotation: overgraze degrades, rest recovers', () => {
         ceilingKgHa: 2_500,
       }),
     ).toBeGreaterThan(0);
+  });
+
+  test('grazing days convert pasture acres to hectares', () => {
+    const days = grazingDaysAvailable(
+      { acres: 10, forageKgHa: 1_000, growthStage: 'peak' },
+      { head: 5, animalUnitPerHead: 1, dailyForageKgPerAu: 10 },
+      50,
+    );
+    expect(days).toBeCloseTo((10 * 0.40468564224 * 1_000 * 0.5) / 50, 9);
   });
 });
 

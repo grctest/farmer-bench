@@ -6,6 +6,13 @@
  * settlement runs seventh (after payroll).
  */
 import type { SimClock } from '../clock.ts';
+import {
+  aidFilingFor,
+  disasterEventActiveOnDay,
+  disasterRecoveryCapCents,
+  disasterRecoveryKey,
+  disasterRecoveryPaidCents,
+} from '../disaster-aid.ts';
 import { applyEffects } from '../effects.ts';
 import type { InsurancePolicy } from '../insurance-engine.ts';
 import {
@@ -127,6 +134,46 @@ export function insuranceBillingNight(
   return next;
 }
 
+/**
+ * Room left under the shared per-event recovery ceiling for this policy's
+ * reported loss, or null when no filed disaster event applies.
+ */
+function disasterRecoveryRoomCents(
+  state: FarmState,
+  policy: InsurancePolicy,
+  yearIndex: number,
+): number | null {
+  const lossDay = policy.claimLossDay;
+  if (lossDay === undefined) return null;
+  const eventIds = new Set(
+    state.events
+      .filter((event) => event.yearIndex === yearIndex)
+      .map((event) => event.eventId),
+  );
+  let room: number | null = null;
+  for (const eventId of eventIds) {
+    if (!disasterEventActiveOnDay(state, eventId, lossDay)) continue;
+    const filing = aidFilingFor(state, eventId, yearIndex);
+    const aidPosted =
+      state.programsState?.funds?.[
+        disasterRecoveryKey(eventId, undefined, yearIndex)
+      ] ?? 0;
+    if (
+      filing === undefined &&
+      !(Number.isFinite(aidPosted) && aidPosted > 0)
+    ) {
+      continue;
+    }
+    const remaining = Math.max(
+      0,
+      disasterRecoveryCapCents(filing?.acres ?? policy.insuredAcres) -
+        disasterRecoveryPaidCents(state, eventId, undefined, yearIndex),
+    );
+    room = room === null ? remaining : Math.min(room, remaining);
+  }
+  return room;
+}
+
 /** Settles year-end crop insurance: indemnity on measured shortfall vs APH x coverage. */
 export function insuranceSettlementNight(
   state: FarmState,
@@ -154,15 +201,17 @@ export function insuranceSettlementNight(
     }
     const cropId = policy.cropId ?? 'corn';
     let plantedAcres = 0;
-    let harvestedBu = 0;
     for (const entry of next.harvestLog ?? []) {
       if (entry.cropId === cropId && entry.yearIndex === clock.yearIndex) {
         plantedAcres += entry.acres;
-        harvestedBu += entry.bushels;
       }
     }
     for (const field of next.fields) {
-      if (field.cropStand !== undefined && field.cropStand.cropId === cropId) {
+      if (
+        field.cropStand !== undefined &&
+        field.cropStand.cropId === cropId &&
+        field.cropStand.plantingYear === clock.yearIndex
+      ) {
         plantedAcres += field.acres;
       }
     }
@@ -337,10 +386,39 @@ export function insuranceSettlementNight(
       };
       continue;
     }
+    const recoveryRoom = disasterRecoveryRoomCents(
+      { ...next, insurance: { policies: updatedPolicies } },
+      policy,
+      clock.yearIndex,
+    );
+    const payableIndemnity =
+      recoveryRoom === null ? indemnity : Math.min(indemnity, recoveryRoom);
+    if (payableIndemnity <= 0) {
+      updatedPolicies[pi] = {
+        ...policy,
+        settledYear: clock.yearIndex,
+        settledCents: 0,
+      };
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-INS-RECOVERY-CAP-${clock.yearIndex}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'INSURANCE_CLAIM_BLOCKED',
+            message: `Indemnity blocked for ${policy.policyId}: shared disaster recovery cap exhausted`,
+          },
+        ],
+      };
+      continue;
+    }
     updatedPolicies[pi] = {
       ...policy,
       settledYear: clock.yearIndex,
-      settledCents: indemnity,
+      settledCents: payableIndemnity,
     };
     next = applyEffects(
       next,
@@ -352,12 +430,12 @@ export function insuranceSettlementNight(
             {
               accountId: 'cash',
               direction: 'debit',
-              amountCents: indemnity,
+              amountCents: payableIndemnity,
             },
             {
               accountId: 'other_income',
               direction: 'credit',
-              amountCents: indemnity,
+              amountCents: payableIndemnity,
             },
           ],
         },

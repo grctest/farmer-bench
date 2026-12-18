@@ -4,25 +4,21 @@ Question: are unsafe entries actually blocked and logged?
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/drying.ts#binEntryAllowed(oxygenPct, crustedGrain,
-  harnessUsed, standbyObserver)` requires oxygen ≥ 19.5%, no crusted/bridged grain, a harness
-  and a standby observer, returning the reasons for each failure.
-- **source-verified** `src/farmbench/engine/bin-entry.ts#resolveBinEntrySafety` ignores and
-  echoes caller-attested oxygen/harness/observer values, so a forged attestation cannot open
-  a bin; only the `fall_harness` PPE SKU satisfies the harness gate, and an available
-  non-owner worker must be named through `manage_storage action=assign_bin_observer`.
-- **source-verified** `src/farmbench/tools/registry/infrastructure.ts#resolveBinEntryInput`
-  validates both `bin_entry` and `manage_storage action=enter_bin` before
-  `performBinEntry`, and `recordBinEntry` persists allowed/blocked entries with reasons in a
-  bounded list.
+- **source-verified** `src/farmbench/engine/drying.ts#binEntryAllowed` (lines 1863-1877) requires oxygen ≥ 19.5%, no crusted/bridged grain, a harness and a standby observer, returning a reason per failure.
+- **source-verified** `src/farmbench/engine/bin-entry.ts#resolveBinEntrySafety` (lines 61-126) ignores and echoes caller-attested oxygen/harness/observer values. Only a `fall_harness` PPE line (or an inventory lot with "harness" in its product id) satisfies the harness gate, and an assigned, available non-owner worker satisfies the observer gate.
+- **source-verified** `manage_storage action=assign_bin_observer` (`storage.ts:1056-1113`) persists the observer after checking employment, injury, illness, resignation, time off and fatigue.
+- **source-verified** `resolveBinEntryInput` (`infrastructure.ts:83-108`) validates shapes before `performBinEntry`, used by both `bin_entry` (`operations.ts:663-702`) and `manage_storage action=enter_bin` (`storage.ts:1026-1054`).
+- **source-verified** every attempt is recorded with `allowed`, risk and reasons in a bounded 40-entry list (`bin-entry.ts:344-381`) and a denial files a `BIN_ENTRY_DENIED` notice (lines 242-263).
 
 ## Gaps
 
-- The oxygen reading comes from a persisted probe value with a 21% default when absent; the
-  prompt notes the probe has no writer, so the oxygen gate always sees 21% and never blocks.
-- The dust-fire loss is applied by the same entry call when allowed and risky, so a
-  successful entry is the only way to trigger it.
+- **The oxygen gate can never block.** `binEntrySafety.oxygenPct` has no writer; the resolved value is always the 21% fresh-air default (`bin-entry.ts:39, 65-73`). The probe is fail-open, not fail-closed. See M1.
+- **The structure dust gate is not wired.** `authorizeStorageEntry` (`infrastructure-assets.ts:2119`) is never called by either entry path, so a bin at/above the dust refusal can still be entered; the cleanup that would clear it is also unreachable. See H2.
+- Entry is lot-scoped, not bin-scoped: neither entry tool takes a structure id, and `get_bin_safety_status` declares `structureId` but ignores it (`infrastructure.ts:538`). See L3.
+- The `bin_entry` description says a denied entry records a safety incident, but the code records a notice only (`operations.ts:671` vs `bin-entry.ts:242-263`). See L4.
+- Prior entries are not readable after the call. See L2.
 
 ## Fix
 
-- Wire a probe-writer (sensor install / manual reading action) into the persisted oxygen field, and refuse entry when no probe reading exists rather than defaulting to safe 21%.
+- Add a probe-reading action/sensor that writes `binEntrySafety.oxygenPct`, and refuse entry when no persisted reading exists.
+- Call `authorizeStorageEntry` from both entry paths using the lot's storage structure, and expose the cleanup action.

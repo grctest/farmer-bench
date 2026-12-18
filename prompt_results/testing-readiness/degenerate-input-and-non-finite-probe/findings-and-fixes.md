@@ -1,25 +1,61 @@
 # Findings and fixes - degenerate-input and non-finite probe
 
-Severity-ranked. No guard weakened, no fixture edited.
+Severity-ranked. No guard weakened, no fixture edited, no source changed.
 
-## F1 - LOW: docs say canonical JSON rejects `-0`; it normalizes it (runtime-probed)
+## F1 - LOW (defense in depth): `growingCropValueCents` emits NaN on a 0/0 GDD stand
 
-- Where: `lat.md/provenance-integrity.md#Canonical hashing` ("rejects ... `-0`") vs `src/farmbench/core/canonical.ts` (102-111: `Object.is(value, -0) ? '0' : JSON.stringify(value)`).
-- Why it matters: the actual behaviour is deterministic and correct for comparability (`-0` and `0` hash identically), but the doc implies a rejection that never happens, so a reader could design around a throw that does not exist.
-- Fix: change the doc to "normalizes `-0` to `0`".
+- Evidence: runtime-probed (`/tmp/opencode/probe57.ts`) + source-verified.
+- Where: `src/farmbench/engine/crop-valuation.ts#growingCropValueCents`
+  (42-67, division at 48); propagated by
+  `src/farmbench/engine/realism/zone-nav.ts#zoneCropValues` (63) and caught only
+  by the bucket guard in `src/farmbench/engine/scoring.ts#assembleNav`
+  (1008-1013).
+- Why it matters: `Math.min(1, 0/0)` is `NaN`; the zone-NAV path returned
+  `{ growing: NaN }` and `computeNav` then threw
+  `RangeError: NAV bucket growingCrops must be a safe integer`. Committed state
+  cannot reach it (`phenology.ts` 36 and `invariants.ts` 1082-1085 reject a
+  non-positive `gddTarget`), but a hand-built or legacy stand gets a generic
+  bucket error instead of a specific degenerate-input rejection.
+- Fix: in `growingCropValueCents`, require `Number.isFinite(stand.gddTarget) &&
+  stand.gddTarget > 0` (and finite accrued GDD) and return 0 or throw a typed
+  `RangeError`; mirror the safe-integer check in `zoneCropValues`. Regression:
+  a stand with `gddAccrued: 0, gddTarget: 0` must yield 0 or a typed rejection,
+  never `NaN`.
 
-## F2 - INFO: untyped callers can bypass the bigint contract
+## F2 - LOW (schema boundary): the shared arg vocabulary accepts unsafe-integer and fractional money values
 
-- Where: `src/farmbench/core/money.ts#roundHalfEvenRatio`.
-- Why it matters: with number arguments a zero denominator throws a generic `TypeError` ("Invalid mix of BigInt and other type") instead of the intended `RangeError: denominator must not be zero`. TypeScript callers cannot reach it, but JS callers can.
-- Fix: coerce/check argument types at entry (`typeof numerator !== 'bigint'` -> `TypeError` with a clear message) or accept `number | bigint` and convert.
+- Evidence: runtime-probed + source-verified.
+- Where: `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema`
+  (1841-1859, `NUMERIC_TOOL_ARGS` at 1849) emits plain `{ type: 'number' }`
+  for money/quantity keys; the `borrow_operating_line` schema reuses it via
+  `src/farmbench/tools/registry/schema-extras.ts#schemaWithExtraArgs` (17-43);
+  `src/farmbench/runner/tool-validation.ts#validateToolArgs`
+  (252-327) therefore accepted `2**53` and `1.5`; the handler guard is
+  `src/farmbench/tools/registry/finance.ts` (378-385).
+- Why it matters: the prompt's criterion "unsafe arguments rejected at the
+  schema boundary" is not met literally. Safety depends on every handler
+  repeating `Number.isSafeInteger`, and the vocabulary is shared across
+  hundreds of tools.
+- Fix: emit `Type.Integer({ minimum, maximum: Number.MAX_SAFE_INTEGER })` for
+  cents/head/kilogram keys in the fallback vocabulary, or add one
+  safe-integer refinement applied to all numeric tool schemas. Regression:
+  `validateToolArgs(borrow_operating_line, {amountCents: 2**53})` must return
+  `ok: false`.
 
-## Checks that held
+## F3 - INFO (ergonomics): `roundHalfEvenRatio` with number arguments throws the wrong error
 
-- `canonicalHash` rejects NaN, +/-Infinity and unsafe integers with `TypeError`; no poisoned digest is produced.
-- `-0` normalizes to `0`, so sign flips cannot change a hash.
-- `moneyFromCents(NaN)` and `assertSafeInteger(1.5)` throw `RangeError`; `allocateMoney` rejects zero total weight.
-- `removeHeadAndValue` returns early at zero head and never divides by a zero herd head.
-- `stockingDensityAuHa` rejects non-positive acres before dividing; `weightAtAgeKg` rejects non-finite age.
-- Zero-acre harvests yield zero quantity, which the sale paths refuse as non-positive.
-- `reconcileNavBreakdown`/`assertNavBreakdownReconciles` and the invariant hub keep NAV finite and reconciled; handler state is invariant-checked before commit.
+- Evidence: runtime-probed.
+- Where: `src/farmbench/core/money.ts#roundHalfEvenRatio` (49-71): the guard is
+  `denominator === 0n`, so `(1, 0)` from untyped JS throws
+  `TypeError: Invalid mix of BigInt and other type` before the intended
+  `RangeError: denominator must not be zero`.
+- Why it matters: TypeScript callers cannot reach it, but JS callers get a
+  confusing message.
+- Fix: validate `typeof numerator === 'bigint' && typeof denominator === 'bigint'`
+  first and throw a clear `TypeError`.
+
+## Resolved since the prior report
+
+- The `lat.md/provenance-integrity.md` claim that canonical JSON rejects `-0`
+  now matches the code: it documents normalization to `0`, and the probe
+  confirms `canonicalStringify(-0) === '0'`.

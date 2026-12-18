@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { createRun, createSession } from '../src/benchmark.ts';
+import {
+  competitorArenaSummary,
+  createRun,
+  createSession,
+} from '../src/benchmark.ts';
 import type { SessionView } from '../src/protocol.ts';
 import {
   buildTurnContext,
@@ -1085,6 +1089,7 @@ describe('turn context spatial projection', () => {
       run: {
         state: {
           fields: [],
+          workOrders: [],
           gridQuality: {
             fields: {
               'F-002': {
@@ -1215,6 +1220,7 @@ describe('turn context spatial projection', () => {
       },
       run: {
         state: {
+          workOrders: [],
           fields: [
             {
               id: 'F-001',
@@ -1972,5 +1978,441 @@ describe('nursery and incident desk projection', () => {
       id: 'move_machinery',
       costCents: 3500,
     });
+  });
+});
+
+describe('cure, clamp, grade and premium desk pass-throughs', () => {
+  function contextFor(
+    session: ReturnType<typeof createSession>,
+    state: typeof session.run.state,
+  ) {
+    return buildTurnContext({
+      session: { ...session, run: { ...session.run, state } },
+      sessionView: sessionView('run-ref'),
+      turnId: 'turn-1',
+      round: 0,
+      phase: 'morning',
+    });
+  }
+  interface RawObservation {
+    readonly v6: {
+      readonly rootLotQuality: readonly {
+        readonly sugarPct: number;
+        readonly tarePct: number;
+        readonly storageLossPct: number;
+      }[];
+      readonly rootHolding: readonly {
+        readonly id: string;
+        readonly message: string;
+        readonly severity: string;
+        readonly enablingTool: string;
+      }[];
+    };
+    readonly welfareCertification: {
+      readonly premiumPct: number;
+      readonly herds: readonly { readonly premiumMultiplier: number }[];
+    };
+    readonly herds: readonly {
+      readonly id: string;
+      readonly withdrawal: { readonly ticksRemaining: number };
+    }[];
+    readonly fields: readonly {
+      readonly id: string;
+      readonly runoffPKgHa?: number;
+      readonly runoffKKgHa?: number;
+      readonly leachingKgHa?: number;
+      readonly beneficialReleases: readonly {
+        readonly targetPestIds: readonly string[];
+        readonly daysRemaining: number;
+        readonly suppression: number;
+      }[];
+      readonly weatherOutlook: {
+        readonly settled: {
+          readonly tMinC: number;
+          readonly tMaxC: number;
+          readonly precipMm: number;
+          readonly relativeHumidityPct: number;
+        };
+      };
+    }[];
+  }
+  const rawObservation = (
+    context: ReturnType<typeof buildTurnContext>,
+  ): RawObservation => context.observation as RawObservation;
+
+  test('storage desk carries the cure clock and the root clamp clock', async () => {
+    const run = await createRun({ seed: 'desk-root-clamp' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const rootLot = {
+      ...state.inventory[0],
+      id: 'ROOT-1',
+      productId: 'potato',
+      quantity: 100,
+      unit: 'cwt',
+      storageStructureId: 'barn',
+      grade: 'A',
+      storageQuality: {
+        handlingClass: 'root',
+        cropId: 'potato',
+        storedYearIndex: 0,
+        storedDay: 1,
+        curingDays: 7,
+        storability: 90,
+        storageLossPct: 0.02,
+        clampHoldDays: 20,
+        clampCondition: 'protected',
+        sugarContentPct: 0.12,
+        tarePct: 0.07,
+      },
+    };
+    const patched = {
+      ...state,
+      clock: { ...state.clock, day: 40 },
+      inventory: [...state.inventory, rootLot],
+    } as unknown as typeof state;
+    const context = contextFor(session, patched);
+    const raw = rawObservation(context);
+    const storage = context.desks?.storage;
+    expect(
+      storage?.lots.find((lot) => lot.lotId === 'ROOT-1')?.curingDays,
+    ).toBe(7);
+    const root = storage?.rootLots?.[0];
+    expect(root).toMatchObject({
+      id: 'ROOT-1',
+      cropId: 'potato',
+      grade: 'A',
+      clampDays: 39,
+      clampHoldDays: 20,
+      frostProtected: true,
+    });
+    // The clamp numbers are the engine's, byte for byte.
+    expect(root?.sugarPct).toBe(raw.v6.rootLotQuality[0]!.sugarPct);
+    expect(root?.tarePct).toBe(raw.v6.rootLotQuality[0]!.tarePct);
+    expect(root?.storageLossPct).toBe(
+      raw.v6.rootLotQuality[0]!.storageLossPct,
+    );
+    expect(storage?.clampAlerts?.[0]).toMatchObject({
+      id: 'clamp-overrun:ROOT-1',
+      code: 'CLAMP_HOLD_EXCEEDED',
+      clampDays: 39,
+    });
+    // The catalog holding-window alert is the engine's own row, not a copy.
+    expect(storage?.rootHoldingAlerts?.[0]).toMatchObject({
+      id: raw.v6.rootHolding[0]!.id,
+      message: raw.v6.rootHolding[0]!.message,
+      severity: raw.v6.rootHolding[0]!.severity,
+      enablingTool: raw.v6.rootHolding[0]!.enablingTool,
+    });
+  });
+
+  test('quality desk passes through grades, premiums and withdrawal clocks', async () => {
+    const run = await createRun({ seed: 'desk-quality-premium' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const herdId = state.livestock[0]!.id;
+    const patched = {
+      ...state,
+      livestock: state.livestock.map((herd, index) =>
+        index === 0
+          ? {
+              ...herd,
+              availableEggs: 9,
+              treatments: [
+                ...(herd.treatments ?? []),
+                {
+                  id: 'TR-1',
+                  groupId: herd.id,
+                  product: 'antibiotic',
+                  startedTick: state.clock.ticks,
+                  withdrawalTicks: 24,
+                },
+              ],
+            }
+          : herd,
+      ),
+    } as unknown as typeof state;
+    const context = contextFor(session, patched);
+    const raw = rawObservation(context);
+    const quality = context.desks?.quality;
+    expect(quality?.welfare?.premiumPct).toBe(
+      raw.welfareCertification.premiumPct,
+    );
+    expect(quality?.welfare?.herds?.[0]?.premiumMultiplier).toBe(
+      raw.welfareCertification.herds[0]!.premiumMultiplier,
+    );
+    const rawHerd = raw.herds.find((herd) => herd.id === herdId);
+    expect(quality?.eggs[0]).toMatchObject({
+      herdId,
+      availableEggs: 9,
+    });
+    // The withdrawal clock is the herd row's engine countdown, not a copy.
+    expect(quality?.eggs[0]?.withdrawalTicks).toBe(
+      rawHerd?.withdrawal.ticksRemaining,
+    );
+    expect(quality?.eggs[0]?.withdrawalTicks).toBeGreaterThan(0);
+    expect(quality?.enablingTool).toBe('get_food_safety_status');
+  });
+
+  test('poultry desk carries the engine next actions and flock readouts', async () => {
+    const run = await createRun({ seed: 'desk-poultry' });
+    const session = createSession(run);
+    const context = contextFor(session, session.run.state);
+    const poultry = context.desks?.poultry;
+    expect(poultry?.nextActions[0]?.id).toBe(
+      context.poultryNextActions?.[0]?.id,
+    );
+    expect(poultry?.nextActions[0]?.enablingTool).toBe(
+      context.poultryNextActions?.[0]?.enablingTool,
+    );
+    const flock = poultry?.flocks[0];
+    expect(flock?.herdId).toBe(context.herds[0]?.id);
+    expect(flock?.speciesId).toBe('layer');
+    expect(flock?.flock).toBeDefined();
+    expect(flock?.eggLay).toBeDefined();
+    expect(Array.isArray(flock?.batches)).toBe(true);
+  });
+
+  test('beneficials desk carries active releases with engine suppression', async () => {
+    const run = await createRun({ seed: 'desk-beneficials' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const patched = {
+      ...state,
+      fields: [
+        {
+          ...state.fields[0],
+          beneficials: [
+            {
+              id: 'BR-1',
+              beneficialId: 'lacewing',
+              releasedYearIndex: 0,
+              releasedDay: 1,
+              untilDay: 10,
+            },
+          ],
+        },
+        ...state.fields.slice(1),
+      ],
+    } as unknown as typeof state;
+    const context = contextFor(session, patched);
+    const rawField = rawObservation(context).fields[0]!;
+    const release = context.desks?.beneficials?.releases?.[0];
+    expect(release).toMatchObject({
+      fieldId: rawField.id,
+      id: 'BR-1',
+      beneficialId: 'lacewing',
+      enablingTool: 'release_beneficials',
+    });
+    expect(release?.targetPestIds).toEqual(
+      rawField.beneficialReleases[0]!.targetPestIds,
+    );
+    expect(release?.daysRemaining).toBe(
+      rawField.beneficialReleases[0]!.daysRemaining,
+    );
+    expect(release?.suppression).toBe(
+      rawField.beneficialReleases[0]!.suppression,
+    );
+  });
+
+  test('crop and weather desks pass through runoff and field outlook rows', async () => {
+    const run = await createRun({ seed: 'desk-field-readouts' });
+    const session = createSession(run);
+    const context = contextFor(session, session.run.state);
+    const rawField = rawObservation(context).fields[0]!;
+    expect(context.desks?.crop?.soilBalance?.[0]).toMatchObject({
+      fieldId: rawField.id,
+      runoffPKgHa: rawField.runoffPKgHa,
+      runoffKKgHa: rawField.runoffKKgHa,
+      leachingKgHa: rawField.leachingKgHa,
+    });
+    const outlook = context.desks?.weather?.fieldOutlooks?.[0];
+    expect(outlook?.fieldId).toBe(rawField.id);
+    expect(outlook?.settled).toEqual(rawField.weatherOutlook.settled);
+    expect(outlook?.forecast.basis).toBe('advisory-forecast');
+    expect(outlook?.forecast.settlementInput).toBe(false);
+    expect(context.desks?.weather?.today).toEqual(context.weather.today);
+  });
+
+  test('competitor desk carries the engine arena summary', async () => {
+    const run = await createRun({ seed: 'desk-arena' });
+    const session = createSession(run);
+    const context = contextFor(session, session.run.state);
+    expect(context.desks?.competitors).toEqual(
+      competitorArenaSummary(session.run.state.competitors),
+    );
+  });
+});
+
+describe('second projection pass', () => {
+  function contextFor(
+    session: ReturnType<typeof createSession>,
+    state: typeof session.run.state = session.run.state,
+  ) {
+    return buildTurnContext({
+      session: { ...session, run: { ...session.run, state } },
+      sessionView: sessionView('run-ref'),
+      turnId: 'turn-1',
+      round: 0,
+      phase: 'morning',
+    });
+  }
+
+  test('basis chips separate settlement inputs from advisory projections', async () => {
+    const run = await createRun({ seed: 'basis-chips' });
+    const context = contextFor(createSession(run));
+    expect(context.basis?.settlement?.basis).toBe(
+      'persisted-settlement-input',
+    );
+    expect(
+      context.basis?.settlement?.projectionsExcludedFromSettlement,
+    ).toBe(true);
+    expect(Array.isArray(context.basis?.settlement?.persistedIds)).toBe(true);
+    expect(Array.isArray(context.basis?.settlement?.forecastIds)).toBe(true);
+    expect(context.basis?.advisory?.basis).toBe('advisory-projection');
+    expect(context.basis?.advisory?.settlementInput).toBe(false);
+    expect(context.basis?.advisory?.note.length).toBeGreaterThan(0);
+    expect(context.basis?.advisory?.fieldIds.length).toBeLessThanOrEqual(40);
+    expect(context.basis?.advisory?.herdIds.length).toBeLessThanOrEqual(40);
+  });
+
+  test('v6 desks project calibration, upkeep, security, rotation, storage and feed', async () => {
+    const run = await createRun({ seed: 'second-pass' });
+    const context = contextFor(createSession(run));
+    expect(context.desks?.market?.forecastCalibration).toMatchObject({
+      basis: 'advisory-forecast',
+      settlementInput: false,
+      enablingTool: 'get_forecast_calibration',
+    });
+    expect(
+      context.desks?.market?.forecastCalibration?.subjects.length,
+    ).toBeLessThanOrEqual(40);
+    expect(context.desks?.infrastructure?.upkeep?.enablingTool).toBe(
+      'get_upkeep',
+    );
+    expect(context.desks?.infrastructure?.security).toMatchObject({
+      coverageLost: false,
+      enablingTool: 'service_automation',
+    });
+    expect(context.desks?.crop?.rotation?.enablingTool).toBe(
+      'check_rotation',
+    );
+    expect(context.desks?.crop?.rotation?.fieldCount).toBeGreaterThan(0);
+    expect(context.desks?.crop?.rotation?.crops.length).toBeLessThanOrEqual(
+      40,
+    );
+    expect(context.desks?.storage?.condition?.enablingTool).toBe(
+      'manage_storage',
+    );
+    expect(context.desks?.storage?.condition?.lots.length).toBeLessThanOrEqual(
+      40,
+    );
+    expect(context.desks?.herdWork?.feedHazard).toBeDefined();
+    expect(Array.isArray(context.desks?.herdWork?.procedure)).toBe(true);
+    expect(typeof context.desks?.herdWork?.weanedHeadPremiumCents).toBe(
+      'number',
+    );
+  });
+
+  test('activity and logistics project bounded day rows and counts', async () => {
+    const run = await createRun({ seed: 'activity-logistics' });
+    const context = contextFor(createSession(run));
+    const activity = context.desks?.activity;
+    expect(activity).toBeDefined();
+    expect(activity?.postings.length).toBeLessThanOrEqual(40);
+    expect(activity?.events.length).toBeLessThanOrEqual(40);
+    expect(activity?.postingCount).toBeGreaterThanOrEqual(
+      activity?.postings.length ?? 0,
+    );
+    expect(activity?.eventCount).toBeGreaterThanOrEqual(
+      activity?.events.length ?? 0,
+    );
+    const logistics = context.desks?.logistics;
+    expect(logistics?.fieldCount).toBeGreaterThan(0);
+    expect(logistics?.workOrderCount).toBeGreaterThanOrEqual(0);
+    expect(logistics?.workOrderIds.length).toBeLessThanOrEqual(40);
+    expect(logistics?.queuedWorkOrders).toBeGreaterThanOrEqual(0);
+    expect(logistics?.pendingDeliveries).toBeGreaterThanOrEqual(0);
+    expect(logistics?.enablingTool).toBe('schedule_delivery');
+  });
+
+  test('climate regime and extreme pack reach the weather desk', async () => {
+    const run = await createRun({ seed: 'climate-desk' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const patched = {
+      ...state,
+      climate: {
+        ...(state.climate ?? {}),
+        regime: {
+          regimeId: 'drought-watch',
+          kind: 'drought',
+          severity: 2,
+          endsYearIndex: 0,
+          endsDay: 120,
+        },
+        enabledExtremePack: ['heat', 'dust'],
+      },
+    } as unknown as typeof state;
+    const context = contextFor(session, patched);
+    expect(context.desks?.weather?.climate).toMatchObject({
+      regime: { regimeId: 'drought-watch', kind: 'drought', severity: 2 },
+      enabledExtremePack: ['heat', 'dust'],
+    });
+  });
+
+  test('tmr mixing and quarantined feed project lot condition', async () => {
+    const run = await createRun({ seed: 'tmr-feed' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const baseLot = { unit: 'kg', valueCents: 0, quantity: 10 } as const;
+    const patched = {
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          ...baseLot,
+          id: 'LOT-TMR-1',
+          productId: 'tmr-ration',
+          components: ['silage', 'hay'],
+          grainSharePct: 55,
+          tmrMix: {
+            mixedByMachineId: 'MIX-1',
+            componentKg: { silage: 60, hay: 40 },
+            grainSharePct: 55,
+            calibrationDebitPct: 4,
+            mixingHours: 1,
+            fuelBurnL: 2,
+            wearPoints: 1,
+            frozenSilage: true,
+            pad: {
+              waterFraction: 0.9,
+              temperatureC: 1,
+              trafficOverride: false,
+            },
+          },
+        },
+        { ...baseLot, id: 'LOT-FEED-Q', productId: 'hay', quarantined: true },
+      ],
+    } as unknown as typeof state;
+    const context = contextFor(session, patched);
+    const tmr = context.desks?.herdWork?.tmrMixing;
+    expect(tmr?.lotCount).toBe(1);
+    expect(tmr?.frozenFeedCount).toBe(1);
+    expect(tmr?.untrafficablePadCount).toBe(1);
+    expect(tmr?.enablingTool).toBe('mix_tmr');
+    expect(tmr?.lots[0]).toMatchObject({
+      lotId: 'LOT-TMR-1',
+      components: ['silage', 'hay'],
+      grainSharePct: 55,
+      calibrationDebitPct: 4,
+      frozenSilage: true,
+      waterFraction: 0.9,
+      temperatureC: 1,
+    });
+    const hazard = context.desks?.herdWork?.feedHazard;
+    expect(hazard?.quarantinedLotIds).toContain('LOT-FEED-Q');
+    expect(hazard?.alerts[0]?.severity).toBe('high');
+    expect(hazard?.enablingTool).toBe('manage_livestock');
   });
 });

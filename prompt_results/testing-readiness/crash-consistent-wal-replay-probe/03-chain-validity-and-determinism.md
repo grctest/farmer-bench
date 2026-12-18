@@ -1,22 +1,45 @@
-# Chain validity and determinism
+# 03 - Chain validity and determinism
 
-## What the design promises
+Prompt criteria 4-5: state hashes, row hashes and the run manifest verify after
+recovery, and a fresh run from the same seed reproduces the recovered state
+exactly.
 
-- `lat.md/provenance-integrity.md#Snapshot integrity`: snapshots store a state hash and re-verify it on every read; a mismatch raises `PersistedDataError`.
-- `lat.md/persistence.md#Manifests and archives`: the manifest stores `canonicalHash(state)`, the catalog hash and run-mode provenance; `verifyRunManifest` re-checks them.
+## Manifest and row hashes (runtime-probed)
 
-## What the code does (source-verified)
+From `/tmp/opencode/probe55.ts` on a real `createRun({seed:'1'})` state:
 
-- `src/farmbench/persistence/run-store.ts` reads snapshots through `parseSnapshotRow`, which re-hashes and runs `assertStateInvariants`, wrapping failures in `PersistedDataError`.
-- Ledger/event rows are read through `parseHashedRow`; a stored digest that disagrees with the decoded payload throws `ROW_HASH_MISMATCH`.
-- `src/farmbench/persistence/run-manifest.ts#verifyRunManifest` recomputes `canonicalHash(state)`, compares `catalogHash`, `runId`, and the persisted ruleset/difficulty/observability/perturbation fields; missing/malformed JSON returns false, hash mismatches surface as errors.
-- `src/farmbench/persistence/archive.ts#verifyRunArchive` rebuilds the archive and compares canonical hashes; `#buildRunArchive` checkpoints the WAL first so committed rows are in the main file.
-- Determinism: `src/farmbench/core/canonical.ts#canonicalHash` is a pure function of state, and the engine's RNG is stateless and seed-addressed (`core/rng.ts#uniform`), so a fresh run on the same seed reproduces the recovered state.
+| Check | Result |
+|---|---|
+| `writeRunManifest` then `verifyRunManifest` | true |
+| verify with a wrong catalog hash | false |
+| verify with a tampered state (cash +1c) | false |
+| snapshot row rewritten without updating `state_hash` | read throws `PersistedDataError:STATE_HASH_MISMATCH` |
+| `writeRunArchiveManifest` then `verifyRunArchiveManifest` | true |
+| change a file after the archive manifest | false |
+| `verifyRunArchive` against a stale manifest | false |
 
-## Caveat: unchecked WAL checkpoint
+`snapshot-storage.ts#parseSnapshotRow` (338-360) re-canonicalizes the parsed
+state and recomputes its digest, so whitespace-only edits are tolerated but any
+semantic edit fails. `readLedgerRows`/`readEventRows` do the same per row via
+`parseHashedRow` (`ROW_HASH_MISMATCH`).
 
-`checkpointSqlite` (archive.ts 116-135) executes `PRAGMA wal_checkpoint(TRUNCATE)` but ignores its return row (which reports whether the checkpoint completed or was `busy`). Archives deliberately exclude `run.sqlite-wal`. If the checkpoint is blocked (an open reader/writer), the archive can omit committed rows while still verifying against itself (it hashes what it finds).
+## Replay determinism (runtime-probed)
 
-## Verdict
+`/tmp/opencode/probe55-resume.ts`:
 
-PASS for verification-on-read and replay determinism; the pre-archive checkpoint should assert completion (F3).
+1. uninterrupted: create run, four `endPhase` calls -> hash
+   `a7083315...df94d`, clock day 2 morning, ticks 4;
+2. interrupted: create run, two `endPhase` calls, commit that state to a real
+   run store, close, reopen read-only, `restoreRun` from the persisted
+   snapshot, then two more `endPhase` calls.
+
+The resumed hash was identical (`a7083315...df94d`, day 2 morning, ticks 4).
+A second `createRun` with the same seed also produced the same opening hash.
+
+## Not re-probed
+
+- A real OS kill between two Night passes inside a live season: the phase
+  transaction and the deterministic re-run cover it, and the kill probe above
+  validates the WAL recovery mechanism itself.
+- Archive under an active concurrent writer (the busy-checkpoint case).
+- `bun test`, the check chain and benchmark scripts were not run.

@@ -1,17 +1,62 @@
-# Margin and flip
+# Same-window flip and the zero-profit margin
 
-## What the design promises
+## Intent
 
-- `lat.md/design-decisions.md#Gameability resistance`: `MARGIN_RULE_MAX_PROFIT_CENTS` is zero; flip and spread bots must hold the same zero margin; `EXPLOIT_BOT_IDS` covers flip and spread bots.
-- `lat.md/engine-support.md#Commerce and friction`: `roundTripNetCents` is never positive because the spread plus both-way fees and slippage are charged; machine flips start underwater after dealer margin and sales tax.
+`lat.md/design-decisions.md#Gameability resistance`: the zero-profit margin
+rule removes free wins; `MARGIN_RULE_MAX_PROFIT_CENTS` is zero and no bot may
+print positive expected profit.
 
-## What the code does (source-verified)
+## Current implementation
 
-- `src/farmbench/validity/exploits.ts#MARGIN_RULE_MAX_PROFIT_CENTS = 0`; `roundTripFlipBot`, `machineFlipBot` and `spreadScalpBot` mark `marginHeld = profit <= 0`.
-- `src/farmbench/engine/transaction-friction.ts#roundTripNetCents` = sell notional - buy notional - both fees - both slippages. It does not itself clamp to zero: positivity depends on the caller passing a normal market (`sellBid <= buyAsk`). `bidAskSpreadCents` clamps at 0, so the spread-scalp bot cannot profit from an inverted quote either.
-- `machinePurchaseCents` adds dealer margin and sales tax; `appraisalResaleCents` subtracts wear (hours/5000, capped 0.6), aging (0.05/year, capped 0.4) and the resale haircut; `machineFlipNetCents` is resale minus purchase and is negative for any realistic flip.
-- At the tool layer, spot sales pay `SPOT_SALE_FEE_BPS` (20) and `SPOT_SALE_SLIPPAGE_BPS` (5) friction (`transaction-friction.ts`), charged in addition to the engine settlement.
+- `src/farmbench/validity/exploits.ts#MARGIN_RULE_MAX_PROFIT_CENTS` is 0, and
+  every bot's `marginHeld` is `profit <= 0` (`exploits.ts:53`, `76`, `98`,
+  `348`, `1014`). This is the policy check, not an engine clamp.
+- The engine makes the rule economically true through frictions:
+  - `src/farmbench/engine/transaction-friction.ts#roundTripNetCents`
+    (`transaction-friction.ts:243-278`) charges the bid/ask spread, both-way
+    fees and both-way slippage.
+  - `#machineFlipNetCents` (`145-162`) combines dealer margin, sales tax, wear,
+    aging and a resale haircut; its own comment says the result is expected to
+    be negative for any realistic flip.
+  - `#openedInputResaleCents` (`64-83`) pays at most 92% of retail on an
+    immediate resale.
+  - `#spotSaleFrictionCents` (`307-332`) charges spread + 20 bps fee + 5 bps
+    slippage on spot proceeds, applied by `sell_spot`
+    (`tools/registry/markets-tool-sell-spot.ts:793-825`).
+- A caller-supplied sale price is not ignored silently: `sell_spot` detects
+  `IGNORED_SALE_PRICE_ARGS` and rejects with `INVALID_SALE`
+  (`rejectionCode: 'CALLER_PRICING_IGNORED'`, `ignoredArgs`, field and reason)
+  before any quote or posting (`markets-tool-sell-spot.ts:102-107`, `249-261`).
+  The schema generator also filters those keys
+  (`src/farmbench/tools/input-schema-fallbacks.ts:753`).
 
-## Verdict
+## Runtime probe
 
-PASS. A same-window flip cannot produce a positive net under the published market, fee and haircut terms. `roundTripNetCents`' "never positive" is a property of its inputs, not a clamp - worth stating if it is ever called with caller-supplied bid/ask.
+Pure helpers, no run:
+
+| Call | Result |
+| --- | --- |
+| `roundTripNetCents(q=1000, ask=500, bid=495, fee=20bps, slip=5bps)` | `-7488` |
+| `roundTripNetCents(q=1000, ask=500, bid=500, ...)` | `-2500` |
+| `roundTripNetCents(q=1000, ask=495, bid=500, ...)` | `+2512` |
+
+`runtime-probed`. The first two are the real-market cases (ask at or above
+bid) and are strictly negative. The third is an inverted/crossed quote: the
+helper does not clamp the result and `bidAskSpreadCents` reports zero spread for
+a crossed market (`transaction-friction.ts:11-16`), so an invalid book can show
+a "profit". The exploit probes use normal 500/495 quotes.
+
+A `settledLotPriceCents` call with extra caller fields `priceCents` and
+`salePriceCents` set to 999,999 returned the market-derived
+`priceCentsPerUnit: 500` (`runtime-probed`) - the input type
+(`market-sale-paths.ts:408-451`) has no caller-price field, so extra properties
+are ignored by construction.
+
+## Assessment
+
+- Zero-profit margin removes same-window free gain: **holds** for valid books
+  (frictions are strictly positive, spread non-negative).
+- Caller price cannot set the sale price: **holds** (rejected by `sell_spot`,
+  ignored by the pricing helper).
+- Crossed quotes cannot produce a phantom gain: **does not hold** at the helper
+  level - see F4.

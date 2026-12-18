@@ -1,0 +1,2 @@
+call [{"name":"get_crop_guide","args":{"cropId":"winter_wheat"}},{"name":"get_crop_guide","args":{"cropId":"oats"}}]
+quit

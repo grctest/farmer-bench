@@ -15,6 +15,7 @@ import {
   diversifiedObservationBlock,
   settleDueContractorBookings,
 } from '../../src/farmbench/engine/coop-system.ts';
+import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import { ecosystemPendingClawbackCents } from '../../src/farmbench/engine/ecosystem-markets.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { supplyShockReadContext } from '../../src/farmbench/engine/market-rhythm.ts';
@@ -290,7 +291,9 @@ describe('wave 4 contractor booking settlement', () => {
     const run = await createRun({ seed });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('run has no field');
-    const clock = { ...run.state.clock, phase: 'night' as const };
+    const clock = clockAtTick(
+      (run.state.clock.yearIndex * 365 + run.state.clock.day - 1) * 4 + 3,
+    );
     const state: FarmState = {
       ...run.state,
       clock,

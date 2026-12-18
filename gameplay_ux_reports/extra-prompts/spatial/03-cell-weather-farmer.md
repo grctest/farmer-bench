@@ -1,150 +1,146 @@
 # Cell-weather farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/03-cell-weather-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/03-cell-weather-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the dashboard shows a labelled whole-field weather strip with seeded estimates, band uncertainty and per-field soil water, microclimate and spray-stop context (`weather-strip.tsx:73-180`, `field-desk.tsx:1197-1326`), but no per-cell weather layer, cell inspector, hail-swath card or determinism check reaches the player even though the engine simulates per-cell weather.
+Partially supported. The current dashboard is honest about whole-field weather: the Guided weather strip labels estimates, shows an 80% temperature band, today's work-window verdicts and a 7-day outlook (`src/_astro/src/components/game/weather-strip.tsx:43-68`, `77-191`), while the grid drawer publishes moisture and GDD as bounded layer means with units and a zero-GDD day-close note (`src/_astro/src/components/game/grid-telemetry.tsx:224-234`, `721-842`). There is no per-cell weather layer, no hail swath, no seed/day determinism chip and no "grid weather off in Standard" card. The map shows no weather at all; only the numbers are trustworthy.
 
 ## What the prompt asks for
 
-- Per-cell rain, temperature and hail under Realism, with any map-detail downgrade visible before the player acts.
-- Trust repetition: the same seed and day produce the same deltas, so yesterday's plan still holds.
-- Rain that refills moisture in the cells it hits, shown on the field card.
-- Temperature delta that feeds crop heat and quality rather than a side panel.
-- An honest hail band: a contiguous swath that debits physical quality on the cells it crosses.
-- Live values only: a helper nothing consumes is marked unavailable, not shown as real.
-- Under Standard, the grid weather layer says it is not simulated while the whole-field weather stays available.
+- Per-cell rain, temperature and hail under Realism, with any map-detail downgrade visible before action.
+- Same seed and day producing the same weather deltas, so a plan made yesterday still holds.
+- Rain refilling moisture in the cells it hits, shown on the field card.
+- Temperature delta feeding crop heat and quality rather than sitting in a side panel.
+- A contiguous hail swath that debits physical quality on the cells it crosses.
+- Values sourced from the live tick; an unwired helper marked unavailable rather than shown as real.
+- Under Standard, a grid-weather-off notice with the whole-field weather that is available.
+- A morning briefing, cell inspector, hail swath card, drift card, LOD notice and weather evidence card.
+- A cell grid navigable by keyboard with an equivalent table for screen readers.
+- Units of mm, degrees and acres, with forecasts visually distinct from observations.
+- Spray-dialog deal showing drift cells, hail risk and cost before confirm, and a receipt keeping forecast beside actual.
 - A season report with pass, fail or unavailable for each part of the weather path.
-- A Weather layer, field weather row, morning briefing, drift card, LOD notice and Weather evidence card.
-- A cell inspector with source labels; a hail swath card with affected acres and quality debit; a determinism chip; an unavailable card; a detail selector (1 m / 5 m / 10 m).
-- Before commitment: hail timing and drift warning. After: cells wetted, hail cells and quality delta.
-- Forecasts styled differently from observations; never a plausible number for an unwired helper.
-- A spray deal block (drift cells, hail risk, cost) before Confirm, and a receipt that keeps the forecast beside the actual.
-- A crew that will not spray in high wind without an override that shows drift first.
-- Accessibility: pattern plus icon plus text, keyboard grid navigation, a table view, mm/degrees/acres, reduced motion, and a first-use definition of "drift".
 
 ## Current UX support
 
+Legend: yes = the surface carries the requirement today; partial = a published value or generic surface exists but the core interaction is missing; no = no player-facing affordance.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Whole-field weather with day outlook | yes | yes | no | `weather-strip.tsx:73-180` in the farm summary (`farm-summary.tsx:367`) and `weather-card.tsx:70-158` on the play screen; data `WeatherView`/`WeatherDayView` (`protocol.ts:3210-3237`) |
-| Forecast labelled as estimate | yes | partial | no | `weather-strip.tsx:55-61` marks each day "est." or "settled", `161-164` says "estimate · seeded", `170-173` explains missing bands; `weather-card.tsx:116-136` shows the same days with no per-day estimate label |
-| Same seed and day give the same outlook | partial | partial | no | Future days are generated from the run seed in `observation.ts:4744-4787` (deterministic `dailyWeather`), but the UI never states or checks it; no determinism chip exists |
-| Per-cell rain, temperature and hail | no | no | no | The projection is day-level only (`protocol.ts:3210-3237`); the engine's per-cell field exists (`weather-field.ts:1-14`, `216-345`) and is consumed by the grid tick (`grid-tick.ts:960-1015`) |
-| Cell inspector with value sources | no | no | no | No cell grid exists; the farm map is schematic tiles (`farm-map.tsx:89-121`) |
-| Hail swath card and quality debit | no | no | no | Only a per-field microclimate multiplier (`field-desk.tsx:1288-1293`, from `observe-views.ts:3798`) and hail insurance category (`insurance-plan.ts:48`); no swath, acres or debit |
-| Field weather row / moisture change | yes | partial | no | `field-desk.tsx:204-215` shows rain 24h/48h and ponding; `1232-1283` shows soil water gauge, field capacity, wilting point, drainage and season rain against the regional normal |
-| Thermal effect on crop quality | partial | no | no | Day-close thermal channel and fallback are shown (`grid-telemetry.tsx:744-756`), but the temperature delta is not tied to a visible cell weather read |
-| Standard-season explanation | no | no | no | `grid-telemetry.tsx:373` says no grid has been allocated yet; no copy names the ruleset as the reason (ruleset id only at `farm-summary.tsx:276-281`) |
-| LOD downgrade notice | partial | no | no | Grid telemetry lists degraded fields and reasons (`grid-telemetry.tsx:379-380`, `485-497`); the weather strip never mentions a downgrade |
-| Drift card (forecast versus actual) | no | no | no | Only `sprayStop.driftCode/risk/tolerance` (`field-desk.tsx:1300-1316`); no forecast, no cells, no actual |
-| Weather evidence card | partial | no | no | `season-recap.ts:355-380` reports season rain and gap to normal; `589-756` has no weather-path rows (seeded delta, live wiring, thermal, hail, crop, spray) |
-| Detail selector (1 m / 5 m / 10 m) | no | no | no | No detail control exists anywhere in the frontend; `cellM` appears only in grid telemetry (`grid-telemetry.tsx:41-43`, `104-110`) |
-| Spray deal block with hail risk | no | no | no | The preview is generic (`action-dialog.tsx:467-505`); weather context is not part of the deal |
-
-Legend: yes = the surface carries the requirement today; partial = some published value or a generic surface exists but the requirement's core interaction is missing; no = no player-facing affordance.
+| Whole-field weather with units | yes | yes | no | `src/_astro/src/components/game/weather-strip.tsx:43-68` (°C and mm per day); `src/_astro/src/components/play/weather-card.tsx:92-114` (rain mm, wind m/s, humidity %) |
+| Estimate versus settled | yes | partial | no | `weather-strip.tsx:6-7`, `59-65` ("est." with dotted underline vs "settled"); outlook header at `172-175` |
+| Uncertainty band | yes | partial | no | `weather-strip.tsx:54-58` engine 80% band, `181-184` caveat for days without one |
+| Today's hazards and work windows | yes | partial | no | `weather-strip.tsx:96-101`, `123-151`, `154-170`; cause words at `25-41` |
+| No future-day verdict published | yes | no | no | `weather-strip.tsx:163-169` states "Today only — the engine publishes no future-day verdict" |
+| Field-level rain and microclimate | yes | partial | no | `src/_astro/src/components/game/field-desk.tsx:1193-1316` (season rain vs regional normal, drydown, hail multiplier, mm units) |
+| Grid moisture/GDD as layer means | partial | partial | no | `src/_astro/src/components/game/grid-telemetry.tsx:224-234` maps `moistureMm`→mm and `gddAccum`→GDD; rendered with min/mean/max at `961-1062` |
+| Per-cell weather layer / cell inspector | no | no | no | `src/_elysia/app/src/protocol.ts:4169-4172` publishes field-wide layer means and bounded ranges "Never per-cell"; the farm map is field cards (`farm-board.tsx:128-176`) |
+| Hail swath with contiguous cells | no | no | no | Only a per-field `hailRiskMultiplier` (`field-desk.tsx:1100`, `1292-1293`); no geometry in `src/_elysia/app/src/protocol.ts:4120-4173` |
+| Zero-GDD / thermal fallback note | yes | no | no | `grid-telemetry.tsx:745-757` prints the "No growing degree days today" sentence; type at `src/_elysia/app/src/protocol.ts:4105-4113` |
+| LOD downgrade notice | partial | partial | no | `grid-telemetry.tsx:486-498` lists a degraded field with reason and phase; it is a badge in the grid drawer, not a morning-briefing banner |
+| Ruleset gate ("grid weather off in Standard") | no | no | no | No weather/ruleset disabled copy; ruleset is only an id label (`src/_astro/src/components/game/farm-summary.tsx:273-277`) |
+| Determinism / same-seed chip | no | no | no | No determinism UI in `src/_astro/src/islands/CompareScreen.tsx:136-149` or the weather components |
+| Spray drift forecast vs actual | partial | partial | no | Same-day code/risk/tolerance only (`field-desk.tsx:1302-1316`); no forecast/actual pair and no spray-dialog drift card |
+| Season weather evidence | partial | no | no | `src/_astro/src/game/season-recap.ts:389-448` has Season rain, Gap to regional normal, Regime and Heat dome; no seeded-delta, hail or cell-weather rows |
 
 ## Gaps
 
-- There is no Weather layer or cell inspector; the map has no overlays at all (`farm-map.tsx:89-121`), and the spatial projection publishes no weather fields (`protocol.ts:3765-3794`).
-- Per-cell weather is simulated but not observed: `cellWeatherInputs` is called in `grid-tick.ts:1011`, yet `observation.ts` projects only day-level `weather.today` and the seeded outlook (`4716-4815`).
-- Hail is a multiplier in a microclimate sentence (`field-desk.tsx:1291-1292`), not a band with affected acres and a quality debit; stand-level hail damage exists in the engine (`observe.ts:1260`, `observe-views.ts:3871-3873`) but no card presents it.
-- The determinism guarantee is invisible; nothing lets the player compare two reads of the same seed and day, and there is no history view for weather (only run comparison in `CompareScreen.tsx`).
-- The LOD notice lives on the Grid telemetry card (`grid-telemetry.tsx:485-497`) while the weather strip never says the weather may be smoothed - a player reading the forecast cannot know detail was reduced.
-- Forecast-versus-observation styling is inconsistent between surfaces: Guided labels estimates (`weather-strip.tsx:55-61`), the Manual weather card does not (`weather-card.tsx:116-136`).
-- Drift is a code and a risk number, with no direction, no affected cells and no actual-after-the-pass; the glossary has no "drift" entry.
-- No Standard-season message explains why per-cell weather is absent; the grid card's "first Night tick" copy implies it will appear.
-- Weather evidence is thin: season rain and a regional gap, with no rows for seeded delta, live wiring, thermal, hail, crop or spray outcome (`season-recap.ts:355-380`).
-- There is no detail selector, so a player on a large field cannot trade precision for memory or see the current rung and its cell size.
+- **No cell-weather map layer.** The server deliberately publishes only field-wide means and bounded ranges (`src/_elysia/app/src/protocol.ts:4169-4172`), and the Guided farm map is a card board with field selection (`src/_astro/src/components/game/farm-board.tsx:128-176`). The fantasy of a rain cell crossing three rows has no surface.
+- **No hail swath.** The only hail value is a scalar multiplier on the field microclimate board (`src/_astro/src/components/game/field-desk.tsx:1100`, `1292-1293`); no cells, acres or quality debit by cell are published.
+- **Forecast styling is present but no forecast/actual pair.** The strip distinguishes estimate from settled (`weather-strip.tsx:59-65`) but the spray drift surface is a same-day status (`field-desk.tsx:1302-1316`), not a forecast kept beside an actual in a receipt.
+- **No determinism affordance.** Two reads at the same seed and day cannot be compared in the UI; `CompareScreen.tsx:136-149` compares ruleset labels, not weather values or fingerprints.
+- **No Standard "off" state.** Nothing explains that grid weather is not simulated under Standard; the ruleset is shown as a bare id (`farm-summary.tsx:273-277`), and the grid layer simply says "not settled" or "not published" (`grid-telemetry.tsx:443-445`, `524-527`).
+- **Unwired helper status is not visible as such.** The layer inventory marks layers "seed only" versus "advanced" (`grid-telemetry.tsx:1021-1025`), which is a different concept from a weather helper the tick never consumes; a player could read a "seed only" mean as live weather.
+- **Temperature feeds no visible quality story.** GDD appears as a layer mean and in the day-close note (`grid-telemetry.tsx:745-757`), but there is no field card line connecting today's heat to crop quality.
+- **LOD notice lives in a drawer.** The downgrade list at `grid-telemetry.tsx:486-498` is one level down in the Field desk, not embedded in what the player reads in the morning.
 
 ## Proposed UX
 
-- **Weather layer:** a toggle on the field map with a legend in mm, °C and acres. Rain as drops, temperature as a warm band, hail as a white hatch. A caption names the day and the detail rung ("day 143 · 5 m · from the live tick").
-- **Cell inspector:** a keyboard-navigable grid; the focused cell shows moisture mm, temperature, hail exposure and the source of each value ("live tick", "smoothed at 5 m", "unavailable"). A table view mirrors the values for screen readers.
-- **Hail swath card:** band shape, affected acres, cells crossed and the quality debit once it lands, with the word "estimate" before the day closes and "actual" after.
-- **Determinism chip:** "Same seed and day gives the same weather" plus a check when two reads match; a mismatch keeps both receipts and offers "file a finding".
-- **Unavailable card:** under Standard, "Grid weather is not simulated in Standard seasons" followed by the whole-field weather that is available, rather than a fake grid.
-- **Detail selector:** a labelled 1 m / 5 m / 10 m control with the current rung, cell size and a memory note per rung, defaulting to the last used.
-- **Drift card in the spray dialog:** direction, estimated cells and an "estimate" label that becomes "actual" after the pass; the deal footer adds hail risk and drift cells to cost and cash after.
-- **Receipt:** cells wetted, hail cells and quality delta beside the forecast it replaces; no toast.
-- **Progressive disclosure:** whole-field weather first, the cell layer and inspector under Realism, then hail tracking, drift planning, day comparison and the evidence card.
+- **Morning briefing:** add a one-line weather summary above the farm board — "Rain 6 mm over 3 cells · hail band north · map detail 5 m". Reuse the weather strip's estimate vocabulary and units (`weather-strip.tsx:43-68`) and the existing degraded-field line (`grid-telemetry.tsx:486-498`) so the downgrade is announced before acting.
+- **Weather layer on the farm map:** rain as drops, a warm band, hail as a white hatch, with a legend carrying mm, degrees and acres. When the engine publishes only field-level values, show a single field-wide card and say "Cell weather not simulated in Standard seasons" — never a fake grid.
+- **Cell inspector:** if per-cell data is published, a keyboard-navigable grid with an equivalent table listing moisture in mm, temperature, hail exposure and the source of each value ("from the live tick"). If not published, show "Cell values unavailable at this detail" and offer whole-field values.
+- **Hail swath card:** band shape, affected acres, crossed cells and the quality debit once it lands, labelled estimate before close and actual after.
+- **Drift card in the spray dialog:** direction, estimated exposure, cells it may reach and hail risk beside cost; keep the forecast beside the actual in the in-dialog receipt (reuse `src/_astro/src/components/game/action-dialog.tsx:1061-1129`).
+- **Determinism chip:** two read pickers listing closed days by date, a "same seed and day" check and a copyable short fingerprint; only show a match when both values were actually published, never when one is missing.
+- **Unavailable card:** under Standard, "Grid weather is not simulated in Standard seasons" followed by the whole-field weather that is available; gate the layer with a visible reason rather than a silent empty state.
+- **Evidence card:** add seeded delta, live wiring, thermal, hail, crop and spray rows to Spatial evidence (`src/_astro/src/components/game/season-recap.tsx:186-194`), using real pass/fail/unavailable states instead of only `reported`/`not reported` (`src/_astro/src/game/season-recap.ts:11-23`).
 
 ## Data and server needs
 
-- Project a bounded per-cell weather summary (or sampled cells with rain, temperature, hail and drift) into `SpatialView` or a sibling weather projection; today nothing from `weather-field.ts` reaches the protocol.
-- Publish the hail swath geometry summary (cells, acres, intensity) and the quality debit per field.
-- Publish the detail rung, cell size and a smoothing flag with the weather, plus the LOD notice reason, so the layer can label itself honestly.
-- Add a determinism check field (two digests or a match flag) to the weather projection, or expose the seed/day key so the client can show a check without recomputing.
-- Publish drift forecast and actual per spray order; the current field block carries only a decision code, risk and tolerance (`field-desk.tsx:1108-1124`).
-- Carry a ruleset/grid-enabled reason so the UI can distinguish "not yet allocated" from "not simulated in this season" (`grid-tick.ts:584-588`).
+- Publish per-cell rain, temperature and hail for Realism, each with an explicit source string and units; the current `SpatialFieldView` carries only field-wide `layerMeans`/`layerRanges` (`src/_elysia/app/src/protocol.ts:4169-4172`).
+- Publish the hail swath geometry (cells, acres) and the quality debit per crossed cell; today only a scalar `hailRiskMultiplier` exists in the field projection.
+- Publish the wiring status of the exported weather-inputs helper as a first-class flag; the layer `status` field (`advanced`/`seed only`) is not that concept (`src/_elysia/app/src/protocol.ts:4063-4077`).
+- Publish a ruleset gate for cell weather so the UI can disable the layer with a reason rather than infer it from an id.
+- Publish a weather-delta fingerprint or a deterministic read pair so the determinism chip can compare published values; `CompareScreen.tsx` currently has no such value.
+- Publish drift as forecast and actual per spray order, not just a same-day code/risk/tolerance (`src/_astro/src/components/game/field-desk.tsx:1104-1124`).
+- No private data is involved; fingerprints are short, copyable and expanded only in a details disclosure.
 
 ## Accessibility
 
-- Weather must use pattern, icon and text: rain drops, hail hatch, warm band - never colour alone. The current strip is text chips only (`weather-strip.tsx:97-141`), which is a solid baseline but carries no map meaning.
-- The cell grid needs arrow-key navigation and a table equivalent; no interactive grid exists today.
-- Units mm, °C and acres on every number; the 7-day cells already show mm and degrees (`weather-strip.tsx:44-53`), but the band line prints a p10-p90 ° range without naming which variable it describes (`weather-strip.tsx:50-54`).
-- Forecasts must be visually distinct from observations on every surface, not just the Guided strip.
-- Reduced motion removes falling rain and marching hail; the static layer must carry the same meaning.
-- At 360 px the legend, inspector and drift card stack without overflow; the fixed seven-column grids (`weather-strip.tsx:165-169`, `weather-card.tsx:116`) are the tightest current elements.
-- Axe: overlay accessible names must match the legend words ("hail", "rain", "warm"), never a raw layer id.
-- "Drift" needs a first-use explanation ("spray carried by the wind") - there is no glossary entry today.
+- Rain, hail and warm band use icon and text with colour, never colour alone; the existing weather card glyphs are a starting point (`src/_astro/src/components/play/weather-card.tsx:24-70`).
+- The cell grid is keyboard-navigable with arrows and has a table view listing the same values; no such grid exists today, so this is net-new.
+- Units are mm, degrees and acres; forecasts are visually distinct, matching the dotted "est." treatment (`weather-strip.tsx:59-65`).
+- Reduced motion removes falling rain and marching hail; the static layer carries the same meaning. Existing `prefers-reduced-motion` handling is in `src/_astro/src/styles/global.css:216-235`.
+- "Drift" gets a first-use definition ("spray carried by the wind") linked from the spray dialog; "setback" already has a glossary entry (`src/_astro/src/game/glossary.ts:587-593`).
+- At 360 px the legend, inspector and drift card stack with no horizontal overflow; current grid tables scroll (`grid-telemetry.tsx:377`), so the new views need their own reflow.
+- Axe-clean with the layer open; overlay accessible names match legend words ("hail", "rain", "warm"), never a raw layer id — `layerUnit`/`layerGroups` currently show raw engine names (`grid-telemetry.tsx:224-282`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows weather varies across a field and that wind carries spray.
-- **Likely misconception:** "It rained at the farmhouse, so the field is wet." The correction is the field card separating rainfall from the moisture profile, and the cell inspector showing both.
-- **First success:** opening the Weather layer and finding a dry cell worth spraying.
-- **Teaching order:** whole-field weather, the cell layer, the hail band, drift, then the evidence card.
-- **Safe practice:** a practice season where forecasts are estimates and no spray is committed until confirm.
+- **Likely misconception:** "It rained at the farmhouse, so the field is wet." The field card already separates rainfall from soil water (`field-desk.tsx:1193-1264`); the cell inspector must show rainfall and the moisture profile side by side.
+- **First success:** opening the Weather layer and finding one dry cell worth spraying, with its source labelled.
+- **Teaching order:** whole-field weather, the cell layer, the hail band, drift, the evidence card.
+- **Safe practice:** a practice season where forecasts stay labelled estimates and nothing sprays until Confirm; the practice/scored badge exists (`session-list.tsx:52-56`).
 
 ## Usability risks
 
-- **The forecast is read as settled** - prevention: dotted styling and an "estimate" label on every surface; recovery: the receipt compares forecast against actual.
-- **An LOD downgrade hides a cell** - prevention: a downgrade banner and a "smoothed" label on the layer; recovery: raise detail.
-- **Trust risk: the layer shows values from a helper the tick never uses** - prevention: every value names its source; recovery: unwired sources are marked unavailable in the evidence card.
-- **The hail band is read as a single row** - prevention: the band card shows affected acres and cells; recovery: the cell inspector.
-- **A dry-looking cell is actually wet because the layer is smoothed** - prevention: the "smoothed" label rides on every value at reduced detail; recovery: raise detail or open the inspector.
-- **The detail selector silently changes the numbers** - prevention: the selected rung and cell size stay visible beside the layer; recovery: the history comparison re-reads both days at the same detail.
+- **The forecast is read as settled** - prevention: dotted styling and an "estimate" label as in `weather-strip.tsx:59-65`; recovery: the receipt compares forecast against actual.
+- **An LOD downgrade hides a cell** - prevention: a briefing banner and a "smoothed" label on every value at reduced detail; recovery: raise detail or open the inspector.
+- **Trust risk: the layer shows values from a helper the tick never uses** - prevention: every value names its source, and unwired sources are marked unavailable in the evidence card; recovery: re-read after the day closes.
+- **The hail band is read as one row** - prevention: the band card shows affected acres and cells; recovery: the cell inspector.
+- **A dry-looking cell is actually wet because the layer is smoothed** - prevention: the "smoothed" badge persists from briefing to map; recovery: raise detail.
+- **The detail selector silently changes the numbers** - prevention: the selected rung and its cell size stay visible beside the layer; recovery: compare both days at the same rung.
 
 ## Emotional experience and pacing
 
-- **Before:** anticipation of the sky.
-- **During:** watchfulness - planning around a moving band.
-- **After:** relief when the plan avoids hail; humility when it does not.
+- **Before:** anticipation of the sky; the player wants to read the day before committing.
+- **During:** watchfulness — planning around a moving band, with a calm dialog (level 1).
+- **After:** relief when the plan avoids hail; humility when it does not, with an honest receipt.
 - **Peak and ending:** the hail band crossing the map with its quality receipt is the peak; the ending is a season of weather you can explain. Remove the feeling that weather is random noise.
 
 ## Juice and feedback moments
 
 - **Rain crosses** (level 2): drops sweep the wet cells; reduced motion: static tint; sound: soft rain, opt-in.
-- **Hail lands** (level 3): the hatch marches across and the damage count ticks; reduced motion: static band and count; sound: muffled taps, opt-in.
+- **Hail lands** (level 3): the hatch marches across and the damage count ticks; reduced motion: static band and final count; sound: muffled taps, opt-in. Keep this rare and earned, never on routine days.
 - **Determinism check** (level 1): a small matching fingerprint appears beside both reads; reduced motion: static check; sound: none.
 
 ## Open questions
 
-- Should students see raw mm and degrees, or only "wet", "dry" and "hot" first?
+- Should students see raw mm and degrees first, or only "wet", "dry" and "hot" with numbers on demand?
 - Is the hail band better as a forecast or as a surprise with a clear receipt?
-- How much weather history should the map keep?
+- How much weather history should the map keep before it becomes clutter?
+- Can the engine publish a cell-weather source string, or must the UI mark unwired values unavailable?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The same seed and day show the same weather values on re-read.
+- [ ] Two reads at the same seed and day show the same weather values, or say unavailable.
 - [ ] The Weather layer distinguishes a forecast from an observation.
 - [ ] Hail shows a contiguous band and a quality debit on the cells it hits.
-- [ ] Under Standard the grid weather layer is unavailable with a reason, never a fake grid.
+- [ ] Under Standard the grid layer is unavailable with a reason, never a fake grid.
 - [ ] Every weather value names its source, and an unwired source is marked unavailable.
 - [ ] A map-detail downgrade is visible before the player acts.
-- [ ] Every weather number is bounded and unit-labelled (mm, degrees, acres), and the detail selector shows its current value and default.
-- [ ] The deal (drift cells, hail risk, cost) is visible before the spray commits, and the result ends in a receipt that keeps the forecast beside the actual.
-- [ ] No layer id, helper name or raw enum appears on the map; "unavailable" replaces any value the live tick does not publish.
-- [ ] At 360 px there is no horizontal overflow, the overlay controls are 44 px, and axe is clean with the layer open.
+- [ ] Every number is bounded and unit-labelled (mm, degrees, acres), with a visible detail selector value and default.
+- [ ] The spray deal (drift cells, hail risk, cost) is visible before commit, and the result ends in a receipt keeping forecast beside actual.
+- [ ] No layer id, helper name or raw enum appears on the map; "unavailable" replaces any value the tick does not publish.
+- [ ] At 360 px there is no horizontal overflow, overlay controls are 44 px and axe is clean with the layer open.
 - [ ] A test names the behaviour: two reads at the same seed and day produce identical layer values and the determinism chip shows a match.
 
 ## Core dependencies (out of scope)
 
-- Per-cell weather generation, the hail swath and the grid tick are engine-owned (`farmbench/engine/spatial/weather-field.ts`).
-- The wiring status of the exported weather-inputs helper is engine-owned; the UI does not simulate it.
-- Crop and spray responses to weather are engine-owned; the UI displays the outcome.
+- Per-cell weather generation, the hail swath and the grid tick are engine-owned; the UI does not simulate them.
+- The wiring status of the exported weather-inputs helper is engine-owned; the UI only displays a published status.
+- Crop and spray responses to weather are engine-owned; the UI displays the outcome and never recomputes it.

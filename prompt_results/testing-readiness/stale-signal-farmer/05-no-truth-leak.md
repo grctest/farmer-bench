@@ -1,41 +1,56 @@
-# Path 5 - No truth leak by solving value +/- band across days
+# No truth leak: solving `value ± errorBand`
 
-Claim under test: solving `value +/- errorBand` across days must never recover
-the concealed value exactly (`lat.md/validity.md#Exploits, metamorphic, and
-counterfactual`).
+Design: `lat.md/validity.md#Exploits, metamorphic, and counterfactual` and
+`lat.md/providers.md#Fidelity and perturbation` - hidden truth must not be copied into
+the tool view, and the advice band must not reveal it.
 
-## Reasoning from source (source-verified)
+## Band-only reconstruction: holds
 
-- Day n publishes `v_n = round2(t_n (1+b) + e_n s |t_n|)` and
-  `B_n = ceil0.25((|b| + s) * max(1, |v_n|) * 1.5 * f)` where `s = 1-accuracy`,
-  `e_n` is the hidden noise draw and `t_n` the hidden truth.
-- The interval `I_n = [v_n - B_n, v_n + B_n]` contains `t_n` by the 1.5 slack,
-  but its width depends on `|v_n|`, so intersecting across days narrows the
-  candidate set only as fast as `|b| + s` and `f` allow - and `f >= 0.15`.
-- `e_n` is drawn per request from the seeded advice stream keyed by
-  `(seed, stream, day, phase, index)` (`lat.md/design-decisions.md#Determinism
-  first`); nothing publishes `e_n`, and known parameters `b`, `s` alone leave
-  `e_n * s * |t|` undetermined.
-- Price signals snapshot request-day truth and publish `truthObservedAt`, but
-  the observation value is still the noisy band, not the snapshot.
-- The metamorphic and exploit suites (`lat.md/validity.md#Exploits, metamorphic,
-  and counterfactual`) assert no positive margin from information round trips;
-  the advice source list publishes accuracy 0.55-0.9, never 1.
+From `adviceObservation` the published band is
+`k * max(1, |v|)` with `k = (|bias| + (1-accuracy)) * 1.5 * fidelity`, a constant for a
+known source and fidelity. Intersecting `[v(1-k), v(1+k)]` across days cannot yield a
+point: the true value satisfies `truth = v / (1 + bias + noise*(1-accuracy))` with a
+hidden `noise`, and the worst-case noise range is bounded by the published fidelity and
+lag. Even at the 0.15 fidelity floor the intersection has positive width for the
+published source table, so no exact solution exists from the band alone.
 
-## Observed state changes
+## The actual leak: noise is shared across topics (SS-1)
 
-Paid advice reads persist a bounded entry (`MAX_ADVICE_READS` 16) with its id
-from seed/day/source/topic.
+`src/farmbench/tools/registry/info-advice.ts:580-597` draws the noise as
 
-## Rejection codes
+```
+uniform(seed, 'advice', day, rngPhaseCoordinate(yearIndex, phase, 'advice', source.id), 0)
+```
 
-`DUPLICATE_ADVICE_REQUEST` for the same source/topic key within a day.
+The RNG coordinate (`src/farmbench/core/rng.ts:110-123`) contains the source id but **not
+the topic and not the subject**. `rngPhaseCoordinate` is a pure function of its parts, so
+two reads from the same source on the same day and phase receive the same uniform draw;
+`fidelityMultiplier` and the staleness factor only scale that one draw, and both are
+published (`observationFidelity` is returned).
 
-## Score effect
+Runtime probe (seed 1, programmatic play loop): buying `topic=price` and `topic=yield`
+from `market_analyst` on day 1 in the same phase produced two pending requests with
+identical `noise: -0.2796550085290731` and `fidelity: 0.5`.
 
-Information improves decisions; it cannot be exchanged for exact truth.
+Consequence for a hidden-truth topic:
 
-## Verdict
+- `price` truth is public (the engine market quote). From the published price
+  observation, `accuracy` and `bias`, the agent solves
+  `noise = (value_price / truth_price - 1 - bias) / (1 - accuracy)`.
+- The `yield` observation uses the same `noise`, so
+  `truth_yield = value_yield / (1 + bias + noise * (1 - accuracy))`.
+  Recovery is exact up to the 2-decimal rounding of `value`; repeating on several days
+  removes the rounding ambiguity.
+- The delivered signals keep the same correlation: `advanceAdviceNight`
+  (`market-advice.ts:381-386`) rebuilds each observation from the stored `noise`, and a
+  price request snapshots request-day truth (`market-advice.ts:304-310`), which is public.
 
-PASS (source-verified). Exact recovery would require knowing `e_n`, which is
-never published, or accuracy 1, which the catalog forbids.
+This is a leaked hidden truth through a correlated draw, not through the band. Fix in
+`findings-and-fixes.md` SS-1.
+
+## What held
+
+- The delivered `AdviceObservation` never contains `truth` or the raw noise draw.
+- The band is independent of the noise draw.
+- Accuracy is below 1 for every catalog source (0.55-0.9), so one read alone cannot
+  isolate truth.

@@ -55,4 +55,50 @@ describe('SSE stream', () => {
     expect(text.match(/id: 2/g)?.length).toBe(2);
     expect(text.match(/id: 3/g)?.length).toBe(2);
   });
+
+  test('closes a slow client when queued bytes exceed the budget', async () => {
+    const stream = new SseStream({ heartbeatMs: 0, maxQueuedBytes: 1_000 });
+    for (let index = 0; index < 10; index += 1) {
+      stream.send('tick', { pad: 'x'.repeat(400) });
+    }
+    expect(stream.isClosed).toBe(true);
+    const text = await readAll(stream);
+    expect(text).toContain('event: tick');
+  });
+
+  test('releases the subscriber once when a slow client is closed', async () => {
+    let released = 0;
+    const stream = new SseStream({
+      heartbeatMs: 0,
+      maxQueuedBytes: 1_000,
+      onClose: () => {
+        released += 1;
+      },
+    });
+    for (let index = 0; index < 10; index += 1) {
+      stream.send('tick', { pad: 'x'.repeat(400) });
+    }
+    expect(stream.isClosed).toBe(true);
+    expect(released).toBe(1);
+    stream.end();
+    expect(released).toBe(1);
+    await readAll(stream);
+  });
+
+  test('releases the subscriber once when the reader cancels', async () => {
+    let released = 0;
+    const stream = new SseStream({
+      heartbeatMs: 0,
+      onClose: () => {
+        released += 1;
+      },
+    });
+    stream.send('tick', { n: 1 });
+    const reader = stream.response.body?.getReader();
+    await reader?.read();
+    await reader?.cancel();
+    expect(released).toBe(1);
+    stream.end();
+    expect(released).toBe(1);
+  });
 });

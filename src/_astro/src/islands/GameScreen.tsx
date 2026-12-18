@@ -116,6 +116,7 @@ import type { GameActionView, GameChoice } from '@/game/types';
 import { buildFarmView } from '@/game/view-model';
 import { useEventStream } from '@/hooks/use-event-stream';
 import { useHotkeys } from '@/hooks/use-hotkeys';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useStore } from '@/hooks/use-store';
 import { titleCase } from '@/lib/format';
 import { parsePlayQuery, serializePlayQuery } from '@/lib/route-query';
@@ -154,7 +155,8 @@ function GameScreenInner() {
   const [plan, setPlan] = useState<GamePlan>(emptyPlan);
   const [planPreview, setPlanPreview] = useState<PreviewResult[]>([]);
   const [farmDelta, setFarmDelta] = useState<FarmDelta | undefined>();
-  const juice = juiceLevel('guided');
+  const reducedMotion = useReducedMotion();
+  const juice = reducedMotion ? 0 : juiceLevel('guided');
   const [dayRecap, setDayRecap] = useState<
     { day: number; nextDay: number; delta: FarmDelta } | undefined
   >();
@@ -221,6 +223,11 @@ function GameScreenInner() {
     setLastResult(undefined);
     setActiveAction(undefined);
     setSelection(undefined);
+    setChoice({ values: {} });
+    setPreview([]);
+    setDraftRestored(false);
+    setPlan(clearPlan());
+    setPlanPreview([]);
     if (sessionId === undefined) return;
     setProgress(readProgress(sessionId));
     setJournal(readJournal(sessionId));
@@ -380,7 +387,7 @@ function GameScreenInner() {
         title: 'Milestone earned',
         description: entry.label,
         variant: 'success',
-        celebrate: juiceLevel('guided', true) >= 3,
+        celebrate: !reducedMotion && juiceLevel('guided', true) >= 3,
       });
     }
   }, [achievements]);
@@ -683,7 +690,7 @@ function GameScreenInner() {
   };
 
   const advance = (to: 'phase' | 'day'): void => {
-    if (sessionId === undefined) return;
+    if (sessionId === undefined || busy) return;
     setSleepOpen(false);
     void act(async () => {
       const response = await api.advanceSession(sessionId, to);
@@ -696,7 +703,7 @@ function GameScreenInner() {
     requestedDays: number,
     interrupt: 'critical' | 'none',
   ): void => {
-    if (sessionId === undefined || context === undefined) return;
+    if (sessionId === undefined || context === undefined || busy) return;
     setSleepOpen(false);
     void act(async () => {
       const calls: BatchCall[] = withCallIds(
@@ -741,18 +748,12 @@ function GameScreenInner() {
     }
   };
 
-  const confirmRef = useRef<() => void>(() => {});
-  confirmRef.current = confirmAction;
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         setActiveAction(undefined);
         setPreview([]);
         setHelpOpen(false);
-      }
-      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-        event.preventDefault();
-        confirmRef.current();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -764,6 +765,7 @@ function GameScreenInner() {
     onRest: () => setSleepOpen(true),
     onHelp: () => setHelpOpen(true),
     onTray: (tab) => setTrayTab(tab),
+    inFlight: busy,
   });
 
   if (sessionId === undefined) {
@@ -961,7 +963,7 @@ function GameScreenInner() {
 
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
             <div className="space-y-3">
-              <div key={pulse} className="fb-rise">
+              <div key={pulse} className={reducedMotion ? undefined : 'fb-rise'}>
                 <FarmBoard
                   fields={view?.fields ?? []}
                   herds={view?.herds ?? []}

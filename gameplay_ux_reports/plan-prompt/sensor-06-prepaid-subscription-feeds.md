@@ -1,10 +1,10 @@
 # Prepaid information feeds - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/sensor-06-prepaid-subscription-feeds.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/sensor-06-prepaid-subscription-feeds.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the four feeds are published and a feed can be bought, listed with its term and days left, and warned before expiry, but the products are never compared as a set, no read receipt shows the waived fee or shorter lag they exist to change, and the advice card prints the catalog list price rather than what was charged.
+**Partially supported** - the four feeds are published and a feed can be bought, listed with its term and days left, and warned before expiry, but the products are never compared as a set, no read receipt shows the waived fee or shorter lag they exist to change, and the advice card prints the catalog list price rather than what was charged. The active record exposes its lag reduction on the strip (`info-desk.tsx:1670-1675`), but the prepaid cost and noise it paid for are still hidden (`info-state.ts:45-56`), and the projection still declares `adviceReads.lagDays` as published while filling it from the source's list terms (`observe.ts:4133`, `:4194`, `:185-204`). The shelf also prints the raw noise multiplier ("Noise ×0.72 (lower is clearer)", `info-desk.tsx:1583-1585`) instead of the band it produces.
 
 ## What the prompt asks for
 
@@ -22,34 +22,36 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Four feeds as distinct products with price, term, covered sources | partial | partial | no | The shelf card shows `titleCase(id)`, price, `${durationDays}-day term` and "covers ..." (`info-desk.tsx:1556-1589`) from `subscriptionPlans` (`sensor-plan.ts:200-242`); the catalog's names, descriptions and `lagReductionDays` (`info-subscriptions.ts:31-92`) never reach the card |
-| Coverage scoped per source; uncovered unchanged | partial | partial | no | Per-source multipliers are engine-side (`info-subscriptions.ts:183-270`); the source catalog shows a "covered" badge from active `coveredSourceIds` (`info-desk.tsx:1741-1745`; `observe.ts:4164-4166`); no advice read carries a coverage badge |
-| One expense, unique id, expiry; duplicate refused | partial | partial | no | `subscribe` guards active duplicates before charging (`info-economy.ts:501-512`, `:553-570`); the active strip shows id, term, expiry and days left (`info-desk.tsx:1650-1684`); Subscribe is disabled when owned (`:1590-1613`) |
-| Expiry shown, benefit stops, renewal named | partial | partial | no | A banner appears within 14 days (`info-desk.tsx:1155-1157`, `:1627-1648`); active/expired badges (`:1675-1681`); `daysLeft` drives `active` (`sensor-plan.ts:321-327`); there is no renewal flow beyond re-subscribing |
-| Never discloses hidden truth | partial | partial | no | Reads show value ± band, confidence and a "Withheld" note (`info-desk.tsx:1826-1936`); no truth field is rendered |
-| Read receipt shows waived fee and shorter lag | no | no | no | The advice card labels the source's catalog price as "Source price" (`info-desk.tsx:1906-1910`) from `publishedAdviceTerms` (`observe.ts:181-200`, `:4189-4220`); the actually charged fee is dropped although `PriceSignal.costCents` records it (`market-advice.ts:84-85`) |
-| Renewal decision with a before/after comparison | no | no | no | No renewal panel; the shelf simply sells again after expiry (`info-desk.tsx:1590-1613`) |
-| A hint when advice is paid for repeatedly | no | no | no | Suggestions cover crops, herds, pests, weather, storage and hives (`suggestions.ts:100-269`); no information suggestion |
-| Active strip with term, expiry, days left | partial | partial | no | Text rows with term, expiry, days left and lag reduction (`info-desk.tsx:1650-1684`); no term bar, so no visual countdown |
-| Coverage matrix - sources by feed | no | no | no | Only the advisor catalog table and a subscription-based badge (`info-desk.tsx:1688-1787`) |
-| Advice request with a source picker showing fee and lag | no | partial | no | `get_advice.source` is a text input with a hint (`action-fields.ts:749-755`); the source catalog exists (`info-desk.tsx:1688-1787`) but is not wired as options (`entity-options.ts:141-460` has no advice-source entry) |
-| AI trace of feed choice and post-expiry cost | no | no | partial | Rounds group tool names and error codes (`decision-trace.ts:76-160`; `decision-trace-panel.tsx:165-247`); no fee or lag context |
+| Four feeds as distinct products with price, term, covered sources | partial | partial | no | The shelf card shows `titleCase(id)`, price, `${durationDays}-day term` and "covers ..." (`info-desk.tsx:1557-1618`) from `subscriptionPlans` (`sensor-plan.ts:214-242`); the catalog's names, descriptions and `lagReductionDays` (`info-subscriptions.ts:32-85`) never reach the card |
+| Coverage scoped per source; uncovered unchanged | partial | partial | no | Per-source multipliers are engine-side (`info-subscriptions.ts:211-270`); the source catalog shows a "covered" badge from active `coveredSourceIds` (`info-desk.tsx:1742-1746`; `observe.ts:4142-4144`); no advice read carries a coverage badge |
+| One expense, unique id, expiry; duplicate refused | partial | partial | no | `subscribe` guards active duplicates before charging (`info-economy.ts:515-527`, `:550-558`); the active strip shows id, term, expiry and days left (`info-desk.tsx:1650-1685`); Subscribe is disabled when owned (`:1591-1614`) |
+| Expiry shown, benefit stops, renewal named | partial | partial | no | A banner appears within 14 days (`info-desk.tsx:1156-1158`, `:1628-1649`); active/expired badges (`:1676-1682`); `daysLeft` drives `active` (`sensor-plan.ts:321-327`); there is no renewal flow beyond re-subscribing |
+| Never discloses hidden truth | partial | partial | no | Reads show value ± band, confidence and a "Withheld" note (`info-desk.tsx:1829-1936`); no truth field is rendered |
+| Read receipt shows waived fee and shorter lag | no | no | no | The advice card labels the source's catalog price as "Source price" (`info-desk.tsx:1906-1913`) from `publishedAdviceTerms` (`observe.ts:185-204`, `:4157-4166`); the actually charged fee is dropped although the tool returns `costCents`, `publishedCostCents` and `subscriptionWaiver` (`info-advice.ts:736-738`; `market-advice.ts:82-85`) |
+| Renewal decision with a before/after comparison | no | no | no | No renewal panel; the shelf simply sells again after expiry (`info-desk.tsx:1591-1614`) |
+| A hint when advice is paid for repeatedly | no | no | no | Suggestions cover crops, herds, pests, weather, storage and hives (`suggestions.ts:126-448`); no information suggestion |
+| Active strip with term, expiry, days left | partial | partial | no | Text rows with term, expiry, days left and lag reduction (`info-desk.tsx:1650-1685`); no term bar, so no visual countdown |
+| Coverage matrix - sources by feed | no | no | no | Only the advisor catalog table and a subscription-based badge (`info-desk.tsx:1689-1788`) |
+| Advice request with a source picker showing fee and lag | no | partial | no | `get_advice.source` is a text input with a hint (`action-fields.ts:776-782`); the source catalog exists (`info-desk.tsx:1689-1788`) but is not wired as options (`entity-options.ts:141-481` has no advice-source entry) |
+| AI trace of feed choice and post-expiry cost | no | no | partial | Rounds group tool names and error codes (`decision-trace.ts:94-149`; `decision-trace-panel.tsx:348-409`); no fee or lag context |
 
 Legend: **yes** = the surface exposes the requirement with real state; **partial** = reachable but generic, incomplete or buried; **no** = absent.
 
 ## Gaps
 
-- The shelf sells feeds by machine id (`titleCase(plan.id)`, `info-desk.tsx:1567-1569`) rather than by name and promise; "Market news service", "Premium weather service", "Agronomy service" and "Farm advisory desk" (`info-subscriptions.ts:35-91`) are never shown.
-- `lagReductionDays` is dropped by `subscriptionPlans` (`sensor-plan.ts:200-242`), so the shelf cannot say "1 day faster" even though the catalog and the active record both carry it (`info-subscriptions.ts:40`, `:55`).
-- There is no coverage matrix. The "covered" badge on an advisor row reflects any active subscription (`info-desk.tsx:1741-1745`), not which feed covers which source, and the four feeds are not columns anywhere.
-- No read shows the waiver. The advice card prints the catalog list fee as "Source price" (`info-desk.tsx:1906-1910`) because the projection publishes list terms (`observe.ts:181-200`) instead of the charged fee (`market-advice.ts:84-85`), so a $0 covered read still reads as if it cost the list price.
-- The lag shown on a read is the source's list lag (`info-desk.tsx:1878-1886`), not the delivered lag after the subscription reduction.
+- The shelf sells feeds by machine id (`titleCase(plan.id)`, `info-desk.tsx:1568-1570`) rather than by name and promise; "Market news service", "Premium weather service", "Agronomy service" and "Farm advisory desk" (`info-subscriptions.ts:34-84`) are never shown.
+- `lagReductionDays` is dropped by `availableSubscriptions` (`observe.ts:4145-4152`) and therefore by `subscriptionPlans` (`sensor-plan.ts:214-242`), so the shelf cannot say "1 day faster" even though the catalog and the active record both carry it (`info-subscriptions.ts:42`, `:55`; `info-state.ts:56`).
+- There is no coverage matrix. The "covered" badge on an advisor row reflects any active subscription (`info-desk.tsx:1742-1746`), not which feed covers which source, and the four feeds are not columns anywhere.
+- No read shows the waiver. The advice card prints the catalog list fee as "Source price" (`info-desk.tsx:1906-1913`) because the projection publishes list terms (`observe.ts:185-204`, `:4194`) instead of the charged fee (`info-advice.ts:736-738`; `market-advice.ts:82-85`), so a $0 covered read still reads as if it cost the list price.
+- The lag shown on a read is the source's list lag (`info-desk.tsx:1900-1905`), not the delivered lag after the subscription reduction - even though the projection's own field list says `adviceReads.lagDays` is projected (`observe.ts:4133`).
 - An uncovered source gets no "standard fee and lag apply" message; the player must infer it from a missing badge.
-- The advice source is free text (`action-fields.ts:749-755`); a typo becomes an engine rejection instead of a disabled or explained option.
-- Expiry is a 14-day banner with no before/after renewal comparison and no named renewal verb other than the shelf's Subscribe button (`info-desk.tsx:1645-1646`); the prompt's "renewal nudge" is only half built.
-- The active row hides the prepaid cost and noise it paid for, although the record carries both (`info-state.ts:44-56`), so the player cannot judge whether the feed earned its price.
-- There is no suggestion when the player keeps paying visit fees (`suggestions.ts:100-269`), and no plan-queue chain "buy feed -> request advice -> review".
-- The expiry banner names feeds by raw id (`info-desk.tsx:1641-1642`) instead of their names.
+- The advice source is free text (`action-fields.ts:776-782`); a typo becomes an engine rejection instead of a disabled or explained option.
+- Expiry is a 14-day banner with no before/after renewal comparison and no named renewal verb other than the shelf's Subscribe button (`info-desk.tsx:1628-1649`, `:1591-1614`); the prompt's "renewal nudge" is only half built.
+- The active row hides the prepaid cost and noise it paid for, although the record carries both (`info-state.ts:45-56`; `info-desk.tsx:1650-1685`), so the player cannot judge whether the feed earned its price.
+- There is no suggestion when the player keeps paying visit fees (`suggestions.ts:126-448`), and no plan-queue chain "buy feed -> request advice -> review" (`plan-tray.tsx:36-128` is a generic chore queue).
+- The expiry banner names feeds by raw id (`info-desk.tsx:1642-1643`) instead of their names.
+- (new) The shelf prints a raw noise multiplier rather than a band ("Noise ×0.72 (lower is clearer)", `info-desk.tsx:1583-1585`), exposing an engine internal while the promised effect - a tighter advice band - is never shown.
+- (new) The projected subscription plans now carry `enablingTool: 'subscribe'` (`observe.ts:4151`; `sensor-plan.ts:236-238`), but no surface uses it to name the renewal action at expiry.
 
 ## Proposed UX
 
@@ -66,19 +68,19 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 
 ## Data and server needs
 
-- Publish `lagReductionDays` and the display name through `subscriptionPlans` (`sensor-plan.ts:200-242`) from the catalog (`info-subscriptions.ts:21-92`).
-- Publish the actually charged fee and delivered lag on `adviceReads`, or both list and charged (`observe.ts:181-200`, `:4189-4220`); the engine already stores the charged fee (`market-advice.ts:84-85`).
-- A per-source, per-feed coverage join for the matrix; `availableSubscriptions.coveredSourceIds` exists (`observe.ts:4167-4175`) and the source list exists (`:4179-4186`), but names and a stable mapping are missing.
-- Wire `get_advice.source` to `adviceSources` as a picker (`action-fields.ts:749-755`; `observe.ts:4179-4186`) and show the fee and lag per option.
-- Surface the active record's prepaid `costCents` and `noiseMultiplier` in the strip (`info-state.ts:44-56`).
-- The renewal action is the existing `subscribe` after expiry (`info-economy.ts:501-512`); the UI needs a named Renew verb and the before/after comparison, not a new route.
-- Type `DeskViews.information` (`protocol.ts:2438` is `unknown`) so the matrix and receipt are not built by re-sniffing.
+- Publish `lagReductionDays` and the display name through `availableSubscriptions` (`observe.ts:4145-4152`) and `subscriptionPlans` (`sensor-plan.ts:214-242`) from the catalog (`info-subscriptions.ts:32-85`).
+- Publish the actually charged fee and delivered lag on `adviceReads`, or both list and charged (`observe.ts:4167-4204`); the engine already stores the charged fee (`market-advice.ts:82-85`) and the tool returns it (`info-advice.ts:736-738`).
+- A per-source, per-feed coverage join for the matrix; `coveredSourceIds` exists (`observe.ts:4142-4144`) and the source list exists (`:4157-4166`), but names and a stable mapping are missing.
+- Wire `get_advice.source` to `adviceSources` as a picker (`action-fields.ts:776-782`; `observe.ts:4157-4166`) and show the fee and lag per option.
+- Surface the active record's prepaid `costCents` and `noiseMultiplier` in the strip (`info-state.ts:45-56`).
+- The renewal action is the existing `subscribe` after expiry (`info-economy.ts:469-580`); the UI needs a named Renew verb and the before/after comparison, not a new route.
+- Type `DeskViews.information` (`protocol.ts:2788` is `unknown`) so the matrix and receipt are not built by re-sniffing.
 
 ## Accessibility
 
 - Fees, lag days and bands are numbers with units and tabular figures; a zero fee prints as "$0", never as a blank.
 - Coverage badges are text + icon + colour, and the matrix is a real table with row and column headers.
-- The term bar has a text equivalent ("expires day 210, 34 days left"), and the expiry banner is `role="status"`.
+- The term bar has a text equivalent ("expires day 210, 34 days left"), and the expiry banner is `role="status"` (`info-desk.tsx:1629-1631`).
 - The purchase dialog traps focus, Escape closes it, focus returns to the card, and receipts are announced politely.
 - At 360 px the coverage matrix reflows to stacked rows without horizontal overflow and every target is 44 px; Tab order is feed card -> confirm -> receipt.
 - The shop and subscription panel are axe-clean for serious/critical violations, and the term bar's accessible name matches its visible text.
@@ -132,10 +134,11 @@ Legend: **yes** = the surface exposes the requirement with real state; **partial
 - [ ] No raw tool name, JSON or feed id appears on the marketplace or read receipt; feeds are named in words with their covered sources.
 - [ ] The advice source is a picker and every fee, lag and band is unit-labelled with the coverage applied visibly.
 - [ ] The coverage matrix marks covered and uncovered sources explicitly; an uncovered read keeps its standard fee and lag.
+- [ ] The 365-day term, expiry day and days left are visible before purchase and on the active strip.
 - [ ] A test names the expiry behaviour: on the expiry day the benefit stops, the banner offers renewal, and the old term cannot be reused.
 
 ## Core dependencies (out of scope)
 
-- Source coverage, multipliers, lag reductions, fee waivers and expiry arithmetic are engine-owned; the UI displays what the catalog and state publish.
+- Source coverage, multipliers, lag reductions, fee waivers and expiry arithmetic are engine-owned. The UI displays what the catalog and state publish.
 - Subscription catalog rows are content; the UI reads them.
 - Advice truth and noise come from the advice system; the feed changes fidelity, not facts.

@@ -1,36 +1,52 @@
-# The stone picker (stone_picker) - entity readiness audit
+# The stone picker (`stone_picker`) — entity-readiness audit
 
 **Overall verdict: Partially functional**
 
+**Evidence classes used:** source-verified (current `src/`), committed-artifact (catalog JSON). No runtime probe was performed and no live model/LLM provider was called. A fixed-seed public-dispatcher probe was deliberately skipped per operator instruction, so no stage claims runtime success.
+
 | Result | Summary |
 |---|---|
-| Technical support | Stone-pick work order, stone-ceiling refusal, dockage effect, wear, repair, lay-up, auction and recovery are source-wired; stone does not reach the potato blight-quality path and cold exposure is uncapped. |
-| Economic viability | Not established: a used purchase mints NAV about 59% below its 787,500c price, and no fixed-seed stone-picking year was executed. |
+| Technical support | The catalog identity, zero-day buy/lease path, work-order gate and stone ceiling, tractor/operator binding, fuel/wear/service/breakdown, repair, lay-up/cold-start, field-stone settlement, resale/auction and recovery paths are all source-wired to live callers. Gaps: a worn picker does not scale its own `stone_pick` rate; stone does not reach `potatoBlightQuality`/storability at harvest settlement; zoned `stone_pick` skips the whole-field compaction/trample consequences. |
+| Economic viability | **Not established.** No fixed-seed 365-day run was executed. A used purchase books ~326,250¢ of resale NAV against 787,500¢ paid (≈59% instant NAV drop) before any work; profitability cannot be inferred from the scripted reference or one seed. |
 
-One machine entity: `stone_picker`, T1 tractor-drawn implement, `stone_pick`, 75 hp required, 2.4 m, 3 ac/h, 0-day lead, absent from the opening fleet. Stone class, potato bruising and stone-ingestion damage are in scope only as the picker depends on them. No runtime probe was performed.
+## Persona and audit frame
 
-No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Medium 3.
+- Seed recorded for evidence: `stone-audit-20261218` (analytical only — no dispatcher run).
+- Ruleset: `standard`; opening scenario: default opening fleet including `utility_tractor_75` (75 hp, condition 65, 3,200 h, 70 L tank, 7 L/h) and a stony potato field; horizon: 365 crop-year days / 1,460 ticks / four phases per day.
+- Persona: an agent that buys or leases the picker, checks power/operator fit, respects the stone ceiling, refuels, services, repairs, lays up, and decides keep/relist/auction. No other enterprise is audited except where stone picking needs it.
 
 ## Stage index
 
 | # | Stage document | Stage verdict |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
-| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+| 1 | [Identity, catalog and discovery](01-identity-catalog-discovery.md) | Fully functional |
+| 2 | [Acquisition: cash, lease and used condition](02-acquisition-cash-lease-used.md) | Partially functional |
+| 3 | [Work enabled and compatibility](03-work-enabled-compatibility.md) | Partially functional |
+| 4 | [Best and worst field conditions](04-field-conditions.md) | Fully functional |
+| 5 | [Settings and calibration](05-settings-calibration.md) | Fully functional |
+| 6 | [Operation, capacity, buffers and refuel](06-operation-capacity-refuel.md) | Fully functional |
+| 7 | [Wear, service and breakdown](07-wear-service-breakdown.md) | Fully functional |
+| 8 | [Repair and parts](08-repair-parts.md) | Fully functional |
+| 9 | [Winter lay-up and cold start](09-winter-layup-cold-start.md) | Fully functional |
+| 10 | [Interaction with the crop and enterprise served](10-enterprise-interaction.md) | Partially functional |
+| 11 | [Resale, auction and NAV](11-resale-auction-nav.md) | Partially functional |
+| 12 | [Failure modes and recovery](12-failure-modes-recovery.md) | Fully functional |
+| 13 | [Profit, invariants and repeatability](13-profit-invariants-repeatability.md) | Not verifiable |
+
+## Findings by severity
+
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 3 |
+| Low | 2 |
+
+Top findings: **ST-RATE-IMPLEMENT** (picker condition ignored by `stone_pick` rate), **STONE-01** (stone reaches the potato grade forecast but not settled storability), **ST-USED-NAV** (used purchase instant NAV drop).
 
 ## Companion documents
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
-- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and "Resolved since prior audit".
+- [verification.md](verification.md) — evidence classes, inspected sources, probes and limits.
 
-
+Back to top.

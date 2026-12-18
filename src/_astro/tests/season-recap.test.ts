@@ -9,8 +9,8 @@ import type {
 import { SeasonRecap } from '../src/components/game/season-recap.tsx';
 import {
   buildSeasonRecap,
-  seasonRecapDue,
   type SeasonRecapInput,
+  seasonRecapDue,
 } from '../src/game/season-recap.ts';
 
 // @lat: [[unit-dashboard-web#Web dashboard tests#season-recap]]
@@ -634,6 +634,286 @@ describe('pasture attribution', () => {
       ),
     ).toBe(false);
     expect(recap.inputs.some((row) => row.label === 'Pasture')).toBe(false);
+  });
+});
+
+describe('enterprise sections', () => {
+  test('splits money by enterprise and marks each side settled or estimated', () => {
+    const recap = buildSeasonRecap(
+      fullInput({
+        context: {
+          ...context(),
+          machines: [
+            {
+              machineId: 'M-1',
+              name: 'Tractor',
+              condition: 90,
+              resaleValueCents: 600_000,
+            },
+            {
+              machineId: 'M-2',
+              name: 'Sprayer',
+              condition: 40,
+              resaleValueCents: 200_000,
+              outOfService: true,
+            },
+          ],
+          desks: {
+            pasture: {
+              paddocks: [],
+              stocking: [],
+              leases: [
+                {
+                  leaseId: 'PASTURE-1',
+                  acres: 40,
+                  annualRentCents: 200_000,
+                  annualRentCentsPerAcre: 5_000,
+                  installments: [],
+                  noticeDay: 185,
+                  renewalDay: 185,
+                  terminated: false,
+                },
+              ],
+              pastureAcres: 40,
+              acresPerAum: 1,
+              grazingCapacityAum: 40,
+              enablingTool: 'manage_pasture',
+            },
+            labour: {
+              assessedPenaltyCents: 12_000,
+              penaltyNoticeCount: 2,
+              unfiledMarkers: [],
+              reserveBondCents: 50_000,
+              onCallHead: 1,
+              reserveConfigured: true,
+              freshAsOfDay: 300,
+            },
+          },
+        } as unknown as TurnContext,
+      }),
+    );
+    const byId = new Map(
+      recap.enterprises.map((enterprise) => [enterprise.id, enterprise]),
+    );
+    expect(
+      byId.get('finance')?.money.settled.map((row) => [row.label, row.state]),
+    ).toEqual([
+      ['Cash', 'settled'],
+      ['Debt', 'settled'],
+      ['Operating line', 'settled'],
+      ['NAV', 'settled'],
+    ]);
+    expect(
+      byId
+        .get('equipment')
+        ?.money.estimated.find((row) => row.label === 'Fleet resale'),
+    ).toMatchObject({
+      state: 'estimated',
+      cents: 800_000,
+      detail: 'Catalog condition value today; not a sale offer',
+    });
+    expect(
+      byId
+        .get('land')
+        ?.money.estimated.find((row) => row.label === 'Grazing rent (annual)'),
+    ).toMatchObject({ state: 'estimated', cents: 200_000 });
+    expect(
+      byId
+        .get('people')
+        ?.money.settled.find((row) => row.label === 'Labour penalties'),
+    ).toMatchObject({ state: 'settled', cents: 12_000 });
+  });
+
+  test('attributes decisions by journal category and leaves the rest unattributed', () => {
+    const recap = buildSeasonRecap(fullInput());
+    const byId = new Map(
+      recap.enterprises.map((enterprise) => [enterprise.id, enterprise]),
+    );
+    expect(byId.get('crops')?.decisions).toMatchObject({
+      state: 'reported',
+      value: '2 decisions',
+      detail: '1 blocked · journal category "crops"',
+    });
+    expect(byId.get('animals')?.decisions).toMatchObject({
+      state: 'reported',
+      value: '1 decision',
+      detail: '1 blocked · journal category "animals"',
+    });
+    expect(byId.get('finance')?.decisions).toMatchObject({
+      state: 'reported',
+      value: '1 decision',
+      detail: '1 blocked · journal category "money"',
+    });
+    for (const id of ['apiary', 'equipment', 'land', 'people'] as const) {
+      expect(byId.get(id)?.decisions.state).toBe('not reported');
+      expect(byId.get(id)?.decisions.detail).toContain('does not split');
+    }
+  });
+
+  test('reads apiary colonies and engine coverage from the served context', () => {
+    const recap = buildSeasonRecap(
+      fullInput({
+        context: {
+          ...context(),
+          desks: {
+            apiary: [
+              { colonyId: 'H-1', honeyKg: 12, withdrawalActive: true },
+              { colonyId: 'H-2', honeyKg: 4, withdrawalActive: false },
+            ],
+            domainCoverage: {
+              rows: [
+                {
+                  domain: 'livestock',
+                  active: true,
+                  state: 'present',
+                  note: 'herd state present',
+                  tools: 3,
+                  opportunities: 1,
+                },
+              ],
+              activeCount: 1,
+              toolsBasis: 'available tools by domain tag',
+              unpublished: [],
+            },
+          },
+        } as unknown as TurnContext,
+      }),
+    );
+    const apiary = recap.enterprises.find((entry) => entry.id === 'apiary');
+    expect(apiary?.rows.find((row) => row.label === 'Colonies')).toMatchObject({
+      state: 'reported',
+      value: '2',
+      detail: '16 kg honey in store · 1 on a withdrawal',
+    });
+    const animals = recap.enterprises.find((entry) => entry.id === 'animals');
+    expect(animals?.active).toBe(true);
+    expect(
+      animals?.rows.find((row) => row.label === 'Engine coverage')?.value,
+    ).toBe('present · 3 tool(s) · 1 lever(s)');
+  });
+
+  test('keeps every enterprise when no context was kept, without inventing money', () => {
+    const recap = buildSeasonRecap({ session: session() });
+    expect(recap.enterprises.map((entry) => entry.id)).toEqual([
+      'crops',
+      'animals',
+      'apiary',
+      'equipment',
+      'finance',
+      'land',
+      'people',
+    ]);
+    for (const enterprise of recap.enterprises) {
+      expect(enterprise.rows.length).toBeLessThanOrEqual(6);
+      expect(enterprise.decisions.state).toBe('not reported');
+      for (const row of enterprise.money.settled) {
+        expect(['settled', 'not reported']).toContain(row.state);
+        if (row.state === 'not reported') expect(row.cents).toBeUndefined();
+      }
+      for (const row of enterprise.money.estimated) {
+        expect(['estimated', 'not reported']).toContain(row.state);
+        if (row.state === 'not reported') expect(row.cents).toBeUndefined();
+      }
+    }
+    const apiary = recap.enterprises.find((entry) => entry.id === 'apiary');
+    expect(apiary?.money.estimated[0]?.state).toBe('not reported');
+  });
+
+  test('renders every enterprise section in the dialog with settled and estimated money labels', () => {
+    const recap = buildSeasonRecap(fullInput());
+    const html = renderToStaticMarkup(
+      createElement(SeasonRecap, {
+        recap,
+        onDismiss: () => {},
+        onNewSeason: () => {},
+      }),
+    );
+    expect(html).toContain('Enterprises');
+    for (const label of [
+      'Crops',
+      'Animals',
+      'Apiary',
+      'Equipment',
+      'Finance',
+      'Land',
+      'People',
+    ]) {
+      expect(html).toContain(`>${label}<`);
+    }
+    expect(html.match(/Money · settled/g)?.length ?? 0).toBeGreaterThanOrEqual(
+      7,
+    );
+    expect(
+      html.match(/Money · estimated/g)?.length ?? 0,
+    ).toBeGreaterThanOrEqual(7);
+  });
+
+  test('labels an enterprise money row as estimated in the dialog', () => {
+    const recap = buildSeasonRecap(
+      fullInput({
+        context: {
+          ...context(),
+          machines: [
+            {
+              machineId: 'M-1',
+              name: 'Tractor',
+              condition: 90,
+              resaleValueCents: 600_000,
+            },
+          ],
+        } as unknown as TurnContext,
+      }),
+    );
+    const html = renderToStaticMarkup(
+      createElement(SeasonRecap, {
+        recap,
+        onDismiss: () => {},
+        onNewSeason: () => {},
+      }),
+    );
+    expect(html).toContain('Fleet resale');
+    expect(html).toContain('$6,000.00');
+    expect(html).toContain('estimated');
+    expect(html).toContain('Catalog condition value today; not a sale offer');
+  });
+
+  test('bounds the enterprise rows the dialog renders', () => {
+    const recap = buildSeasonRecap(fullInput());
+    const first = recap.enterprises[0];
+    expect(first).toBeDefined();
+    if (first === undefined) return;
+    const padded = {
+      ...first,
+      rows: Array.from({ length: 10 }, (_, index) => ({
+        label: `Evidence ${index}`,
+        state: 'reported' as const,
+        value: String(index),
+      })),
+    };
+    const html = renderToStaticMarkup(
+      createElement(SeasonRecap, {
+        recap: { ...recap, enterprises: [padded] },
+        onDismiss: () => {},
+        onNewSeason: () => {},
+      }),
+    );
+    expect(html).toContain('Evidence 5');
+    expect(html).not.toContain('Evidence 6');
+    expect(html).not.toContain('Evidence 9');
+  });
+
+  test('never claims a counterfactual the engine did not run', () => {
+    const recap = buildSeasonRecap(fullInput());
+    const text = recap.enterprises
+      .flatMap((enterprise) => [
+        enterprise.decisions,
+        ...enterprise.money.settled,
+        ...enterprise.money.estimated,
+        ...enterprise.rows,
+      ])
+      .flatMap((row) => [row.label, row.value ?? '', row.detail ?? ''])
+      .join(' ');
+    expect(text).not.toMatch(/would have|could have|if you had|instead of/i);
   });
 });
 

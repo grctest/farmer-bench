@@ -50,6 +50,192 @@ function assertVaccinationRecords(herd: FarmState['livestock'][number]): void {
   }
 }
 
+/** Structural caps mirrored from the herd writers (kept local to avoid cross-domain imports). */
+const MAX_HERD_CONDITION_HISTORY = 14;
+/** `livestock-nutrition` retains only the latest copper dose stamps. */
+const MAX_HERD_COPPER_STAMPS = 16;
+const MAX_HERD_PRODUCT_BUCKETS = 64;
+
+/**
+ * Validates the recently added milking, wage and stamp seams on a herd.
+ * Every check is structural: absent optional fields stay valid, while a
+ * present field must be a bounded value the writers can actually produce.
+ */
+function assertHerdMilkingAndStamps(
+  herd: FarmState['livestock'][number],
+): void {
+  // A day ordinal is `yearIndex * 365 + day`, so it is always >= 1; the wage
+  // marker records the herd-day already paid, never 0 or a fraction.
+  if (
+    herd.milkingWagePaidOrdinal !== undefined &&
+    (!Number.isSafeInteger(herd.milkingWagePaidOrdinal) ||
+      herd.milkingWagePaidOrdinal < 1)
+  ) {
+    throw new TypeError(
+      `herd ${herd.id} milkingWagePaidOrdinal must be a positive day ordinal`,
+    );
+  }
+  if (
+    herd.lastMilkingOrdinal !== undefined &&
+    (!Number.isSafeInteger(herd.lastMilkingOrdinal) ||
+      herd.lastMilkingOrdinal < 1)
+  ) {
+    throw new TypeError(
+      `herd ${herd.id} lastMilkingOrdinal must be a positive day ordinal`,
+    );
+  }
+  if (!validOptionalDate(herd.lastGrazeYearIndex, herd.lastGrazeDay)) {
+    throw new TypeError(
+      `herd ${herd.id} lastGrazeYearIndex/lastGrazeDay stamps are invalid`,
+    );
+  }
+  if (
+    (herd.milkingsPerDay !== undefined &&
+      herd.milkingsPerDay !== 2 &&
+      herd.milkingsPerDay !== 3) ||
+    (herd.missedMilkings !== undefined &&
+      (!Number.isSafeInteger(herd.missedMilkings) ||
+        herd.missedMilkings < 0)) ||
+    (herd.milkingsToday !== undefined &&
+      (!Number.isSafeInteger(herd.milkingsToday) || herd.milkingsToday < 0)) ||
+    (herd.milkingQueued !== undefined &&
+      typeof herd.milkingQueued !== 'boolean') ||
+    (herd.bulkTankUsedL !== undefined &&
+      (!Number.isFinite(herd.bulkTankUsedL) || herd.bulkTankUsedL < 0)) ||
+    (herd.tankTempC !== undefined &&
+      (!Number.isFinite(herd.tankTempC) ||
+        herd.tankTempC < -50 ||
+        herd.tankTempC > 100)) ||
+    (herd.milkingParlorMachineId !== undefined &&
+      (typeof herd.milkingParlorMachineId !== 'string' ||
+        herd.milkingParlorMachineId.trim().length === 0)) ||
+    (herd.tankMachineId !== undefined &&
+      (typeof herd.tankMachineId !== 'string' ||
+        herd.tankMachineId.trim().length === 0)) ||
+    (herd.lactationDay !== undefined &&
+      (!Number.isSafeInteger(herd.lactationDay) || herd.lactationDay < 0)) ||
+    (herd.scc !== undefined && (!Number.isFinite(herd.scc) || herd.scc < 0)) ||
+    (herd.mastitis !== undefined &&
+      (!Number.isSafeInteger(herd.mastitis) || herd.mastitis < 0)) ||
+    (herd.antibioticScreenPositive !== undefined &&
+      typeof herd.antibioticScreenPositive !== 'boolean') ||
+    (herd.milkHoldUntilTick !== undefined &&
+      (!Number.isSafeInteger(herd.milkHoldUntilTick) ||
+        herd.milkHoldUntilTick < 0))
+  ) {
+    throw new TypeError(`herd ${herd.id} has invalid milking state`);
+  }
+  if (
+    !validOptionalDate(herd.lastFarrowingYearIndex, herd.lastFarrowingDay) ||
+    !validOptionalDate(herd.fedTMRUntilYear, herd.fedTMRUntilDay) ||
+    !validOptionalDate(herd.lastMilkYear, herd.lastMilkDay) ||
+    (herd.woolLastShearYearIndex !== undefined &&
+      (!Number.isSafeInteger(herd.woolLastShearYearIndex) ||
+        herd.woolLastShearYearIndex < 0))
+  ) {
+    throw new TypeError(`herd ${herd.id} has invalid dated stamps`);
+  }
+  if (
+    (herd.housing !== undefined &&
+      herd.housing !== 'confined' &&
+      herd.housing !== 'range') ||
+    (herd.workingAnimal !== undefined &&
+      typeof herd.workingAnimal !== 'boolean')
+  ) {
+    throw new TypeError(`herd ${herd.id} has invalid housing/working flags`);
+  }
+  const yard = herd.yardSiting;
+  if (
+    yard !== undefined &&
+    (typeof yard !== 'object' ||
+      yard === null ||
+      typeof yard.secured !== 'boolean' ||
+      typeof yard.sheltered !== 'boolean' ||
+      typeof yard.water !== 'boolean')
+  ) {
+    throw new TypeError(`herd ${herd.id} has invalid yard siting`);
+  }
+  const history = herd.conditionScoreHistory;
+  if (
+    history !== undefined &&
+    (!Array.isArray(history) ||
+      history.length > MAX_HERD_CONDITION_HISTORY ||
+      history.some(
+        (score) => !Number.isFinite(score) || score < 1 || score > 5,
+      ))
+  ) {
+    throw new TypeError(`herd ${herd.id} has invalid condition history`);
+  }
+  const copperStamps = herd.copperDoseStamps;
+  if (
+    copperStamps !== undefined &&
+    (!Array.isArray(copperStamps) ||
+      copperStamps.length > MAX_HERD_COPPER_STAMPS ||
+      new Set(copperStamps).size !== copperStamps.length ||
+      copperStamps.some(
+        (stamp) => typeof stamp !== 'string' || stamp.trim().length === 0,
+      ))
+  ) {
+    throw new TypeError(`herd ${herd.id} has invalid copper dose stamps`);
+  }
+  const byProduct = herd.productUnitsByProductId;
+  if (byProduct !== undefined) {
+    if (
+      typeof byProduct !== 'object' ||
+      byProduct === null ||
+      Array.isArray(byProduct) ||
+      Object.keys(byProduct).length > MAX_HERD_PRODUCT_BUCKETS
+    ) {
+      throw new TypeError(`herd ${herd.id} has invalid product buckets`);
+    }
+    for (const [productId, units] of Object.entries(byProduct)) {
+      if (
+        productId.trim().length === 0 ||
+        !Number.isFinite(units) ||
+        units < 0
+      ) {
+        throw new TypeError(`herd ${herd.id} has invalid product buckets`);
+      }
+    }
+  }
+  if (
+    (herd.litterAccumulator !== undefined &&
+      (!Number.isFinite(herd.litterAccumulator) ||
+        herd.litterAccumulator < 0 ||
+        herd.litterAccumulator > 1)) ||
+    (herd.ventilationAirflowHours !== undefined &&
+      (!Number.isFinite(herd.ventilationAirflowHours) ||
+        herd.ventilationAirflowHours < 0)) ||
+    (herd.newbornHead !== undefined &&
+      (!Number.isSafeInteger(herd.newbornHead) || herd.newbornHead < 0)) ||
+    (herd.avgWeightKg !== undefined &&
+      (!Number.isFinite(herd.avgWeightKg) ||
+        herd.avgWeightKg < 0 ||
+        herd.avgWeightKg > 5_000)) ||
+    (herd.daysSinceBirth !== undefined &&
+      (!Number.isSafeInteger(herd.daysSinceBirth) ||
+        herd.daysSinceBirth < 0)) ||
+    (herd.ageDays !== undefined &&
+      (!Number.isFinite(herd.ageDays) || herd.ageDays < 0)) ||
+    (herd.sireId !== undefined && herd.sireId.trim().length === 0) ||
+    (herd.damId !== undefined && herd.damId.trim().length === 0)
+  ) {
+    throw new TypeError(`herd ${herd.id} has invalid scalar seam values`);
+  }
+  const projection = herd.sireGrowthProjection;
+  if (
+    projection !== undefined &&
+    (!Number.isFinite(projection.multiplier) ||
+      projection.multiplier < 0 ||
+      !Number.isSafeInteger(projection.daysToMarket) ||
+      projection.daysToMarket < 0 ||
+      !Number.isSafeInteger(projection.valueCents) ||
+      projection.valueCents < 0)
+  ) {
+    throw new TypeError(`herd ${herd.id} has invalid growth projection`);
+  }
+}
+
 /** Validates optional husbandry-depth fields retained on a herd. */
 function assertHerdDepth(herd: FarmState['livestock'][number]): void {
   if (
@@ -375,6 +561,7 @@ export function assertLivestock(state: FarmState): void {
     }
     assertVaccinationRecords(herd);
     assertHerdDepth(herd);
+    assertHerdMilkingAndStamps(herd);
   }
   for (const apiary of state.apiary) {
     const { colony } = apiary;
@@ -447,6 +634,26 @@ export function assertLivestock(state: FarmState): void {
     }, 0);
     if (!Number.isSafeInteger(highWater) || highWater < highestId) {
       throw new TypeError('apiary colony high-water mark is behind live ids');
+    }
+  }
+  const herdHighWater = state.extendedSystems?.herdIdHighWater;
+  if (herdHighWater !== undefined) {
+    const highestHerdId = [
+      ...state.livestock.map((herd) => herd.id),
+      ...(state.genetics?.records ?? []).map((record) => record.herdId),
+    ].reduce((highest, id) => {
+      const match = /^H-(\d+)$/.exec(id);
+      const sequence = match?.[1] === undefined ? 0 : Number(match[1]);
+      return Number.isSafeInteger(sequence)
+        ? Math.max(highest, sequence)
+        : highest;
+    }, 0);
+    if (
+      !Number.isSafeInteger(herdHighWater) ||
+      herdHighWater < 0 ||
+      herdHighWater < highestHerdId
+    ) {
+      throw new TypeError('herd id high-water mark is behind live ids');
     }
   }
 }

@@ -2,10 +2,10 @@ import type { EntityRecordView } from '@/api/types.ts';
 
 // @lat: [[web-client#Web client#Game logic#Ticket reconciliation]]
 export interface TicketReconciliation {
-  readonly netCents: number;
-  readonly postedCents: number;
-  readonly differenceCents: number;
-  readonly matches: boolean;
+  readonly netCents?: number;
+  readonly postedCents?: number;
+  readonly differenceCents?: number;
+  readonly matches?: boolean;
   readonly postedTo?: string;
 }
 
@@ -53,15 +53,7 @@ export function reconcileTicket(
     /status|pct|percent/i,
   );
   if (netCents === undefined || postedCents === undefined) {
-    return postedTo === undefined
-      ? undefined
-      : {
-          netCents: 0,
-          postedCents: 0,
-          differenceCents: 0,
-          matches: true,
-          postedTo,
-        };
+    return postedTo === undefined ? undefined : { postedTo };
   }
   const differenceCents = postedCents - netCents;
   return {

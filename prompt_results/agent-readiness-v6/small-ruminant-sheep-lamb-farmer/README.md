@@ -1,30 +1,68 @@
-# Small-ruminant sheep/lamb farmer - v6 readiness audit
+# Small-ruminant sheep / lamb farmer — agent-readiness v6 audit
 
-Prompt: `prompts/scenario-prompts/12-small-ruminant-sheep-lamb-farmer.md`.
+Scenario prompt: `prompts/scenario-prompts/12-small-ruminant-sheep-lamb-farmer.md`
+Audit root: `prompt_results/agent-readiness-v6/small-ruminant-sheep-lamb-farmer/`
+Mode: **source-only** (operator constraints: no tests, no full check chain, no live model
+provider, no fixed-seed dispatcher probe). Every material claim below is labelled
+`source-verified`, `committed-artifact`, `historical`, or explicitly `not re-probed`.
 
-## Recorded setup
-
-- Seed: `12`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual` (the only default).
-- Persona: sheep (plus one guardian-dog herd), pasture, shearing, hoof/parasite care, predator control; sells wool, lamb and culls; no cow/pig/bee/crop-for-sale enterprise except forage.
-- Runtime: **not re-probed** - no dispatcher run, no provider, no test suite.
-
-Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+Note: the referenced `/tmp/opencode/audit-run-instructions.md` was not present in this
+environment; this audit follows the instructions embedded in the scenario prompt itself
+(sections 1–6).
 
 ## Overall verdict
 
-- Technical support: **Fully functional** on the traced seams (every stage has a registered tool, a live handler and a Night/daily caller; the two prior findings F12-01/F12-02 are not reproduced).
-- Economic result: **Not established** - a source-only audit cannot show the sheep enterprise is profitable over 365 days on a fixed seed.
+**Partially functional.**
 
-## Documents
+- **Technical support: Partially functional.** The sheep / small-ruminant branch is
+  registered, phase-gated and state-gated, and most of the loop has live handlers and
+  shared engine authorities in current source: buy, pasture assign/rotate/graze, species
+  chores, routine procedures, mustered herd-work, FEC-directed drench, wool clip, product
+  and live/cull/processor sale, predation and barn hygiene, Night wiring and observation.
+  But the species growth authority omits sheep entirely, so a bought flock never ages and
+  never gains weight; the weaning and `process_livestock` lamb chain is therefore
+  permanently unreachable. Several outlets also disagree on sheep value (live weight,
+  flat per-head processor price, wool priced from carcass weight).
+- **Economic result: Not established (and doubtful as a growth enterprise).** No
+  sheep-only fixed-seed margin exists in the repository, and no run was executed. The
+  committed scripted reference year is a mixed farm and is unprofitable on all three
+  published seeds (`committed-artifact`: `lat.md/validity-evidence.md#Baselines`:
+  −23,045,970 / −27,508,202 / −16,597,981 cents). A source-derived arithmetic sketch
+  (see `07-sale-and-profit.md`) is loss-making for a growth-based flock at published
+  constants: the only material revenue is per-head processor money that does not depend
+  on a lamb ever growing. Neither generic reference profitability nor one seed
+  establishes persona profitability.
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 Acquisition | [stage-2-acquisition.md](stage-2-acquisition.md) | Fully functional |
-| 3 Registration and chores | [stage-3-registration-and-chores.md](stage-3-registration-and-chores.md) | Fully functional |
-| 4 Routine procedures | [stage-4-routine-procedures.md](stage-4-routine-procedures.md) | Fully functional |
-| 5 Health and shearing | [stage-5-health-and-shearing.md](stage-5-health-and-shearing.md) | Fully functional |
-| 6 Predation/pasture | [stage-6-predation-pasture.md](stage-6-predation-pasture.md) | Fully functional |
-| 7 Sale and profit | [stage-7-sale-and-profit.md](stage-7-sale-and-profit.md) | Fully functional technically; economics not established |
-| - | [findings-and-fixes.md](findings-and-fixes.md) | No new findings reproduced |
-| - | [verification.md](verification.md) | Symbols checked and limits |
+## Persona configuration (declared, not executed)
+
+| Knob | Value | Basis |
+| --- | --- | --- |
+| Seed | `7` (declared) | Chosen for the record only; **no run executed** |
+| Ruleset | `realism_v1` | Source-fixed: `src/farmbench/engine/run-config.ts#resolveRunConfig` |
+| Livestock detail | `individual` | Source-fixed default: `src/farmbench/engine/run-config.ts#resolveLivestockDetail` |
+| Opening scenario | standard opening (40 ac field `F-001`, 10,000,000c cash, layer herd `H-001`) | `src/farmbench/engine/scenario.ts#buildStartingState` |
+| Enterprise | sheep flock (+ guardian-dog herd); buys hay/silage/sheep-mineral/feed; no cows, pigs, bees or crop-for-sale | Persona prompt §2 |
+| Horizon | 365 days / 1,460 ticks | `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR` |
+
+## Index
+
+| Document | Contents |
+| --- | --- |
+| [01-orientation.md](01-orientation.md) | Stage 1: discovery reads, status tools, due-date visibility |
+| [02-acquisition.md](02-acquisition.md) | Stage 2: buy sheep / guardian dog, feed, pasture, housing |
+| [03-registration-and-chores.md](03-registration-and-chores.md) | Stage 3: species detail registration and chore actions |
+| [04-routine-procedures.md](04-routine-procedures.md) | Stage 4: direct procedures vs mustered herd-work days |
+| [05-health-and-shearing.md](05-health-and-shearing.md) | Stage 5: vaccine, treat, FEC/drench, wool clip |
+| [06-predation-and-pasture.md](06-predation-and-pasture.md) | Stage 6: predation controls, guardians, paddock rotation |
+| [07-sale-and-profit.md](07-sale-and-profit.md) | Stage 7: product / live / auction / processor outlets, margin sketch |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
+| [verification.md](verification.md) | Named-symbol verification ledger |
+
+## Evidence legend
+
+- **source-verified** — read directly in current source at the cited file/symbol.
+- **committed-artifact** — from committed docs/artifacts (`lat.md/`, `docs/reference/`, tests).
+- **historical** — from an earlier audit; used only as a lead, re-checked against source.
+- **runtime-probed** — none. No dispatcher probe was authorized or performed.
+
+No source, test, catalog, configuration or `lat.md/` file was modified by this audit.

@@ -4,19 +4,24 @@ Prompt: `prompts/testing_prompts/05-multi-year-continuity-farmer.md` (file 5 of 
 
 ## Scenario
 
-- Fixed seed: `1`; 2-3 consecutive crop years via `farmbench run --years 2` / `runScriptedFarmYears` (`src/farmbench/runner/scripted.ts:232`).
-- Carried across the boundary: cover crop, stored grain, perennial block, certification, lease, deferred upkeep.
-- Evidence labels: **source-verified** (read this session), **historical** (`CHANGELOG.md`). No **runtime probe**: this environment lacks Bun, so no multi-year run was executed.
+- Fixed seed `1`; re-run against the current refactored tree.
+- Multi-year horizon: `runScriptedFarmYears(seed, years)` / `farmbench run --years N` (`src/farmbench/runner/scripted.ts#runScriptedFarmYears`, `src/farmbench/runner/scripted-day-loop.ts#runScriptedFarmYearDays`).
+- Across the boundary: cover crop, stored grain, perennial block, certification, lease, deferred upkeep.
+- No full 2-year scored run was executed: the brief forbids full multi-year scored runs unless the prompt cannot be answered otherwise, and the tree documents the realism grid year as impractically slow. Instead a targeted year-boundary probe was executed against the real engine (`createRun` + the day-365 evening/night ticks, then a full day-1 Night close in year 2), and every remaining claim is source-verified.
+- Evidence labels: `runtime-probed`, `source-verified (file:line)`, `committed-artifact`, `historical`.
 
 ## Documents
 
 | Document | Covers |
 |---|---|
-| [clock-and-rollover.md](clock-and-rollover.md) | absolute day arithmetic, year rollover, climate regimes |
-| [stored-assets-and-perennials.md](stored-assets-and-perennials.md) | stored quality, perennials, work-order carry-over |
-| [leases-debt-stewardship-persistence.md](leases-debt-stewardship-persistence.md) | leases, upkeep debt, tax, certification, stewardship, persistence |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
+| [clock-and-rollover.md](clock-and-rollover.md) | `absoluteRunDay`, `clockAtTick`, tick rollover, climate/weather year addressing |
+| [stored-assets-and-perennials.md](stored-assets-and-perennials.md) | stored crop quality, perennial bearing/horizon, work-order carry-over |
+| [leases-debt-stewardship-persistence.md](leases-debt-stewardship-persistence.md) | leases, upkeep debt, property tax, certification/programs, stewardship, persistence and retention |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes and regression scenarios |
+| [verification.md](verification.md) | what was run, what was only read, commands |
 
-## Headline
+## Overall verdict
 
-Rollover arithmetic is absolute-day based in the core (clock, stored quality, certification, property tax) and work-order carry-over tracks the year index. Two multi-year seams still use day-of-year only: deferred-upkeep accrual age resets at rollover (`upkeep.ts#upkeepTimeWeightedDebtPoints`), and the perennial horizon is pinned to one crop year (`perennial-blocks.ts#PERENNIAL_RUN_HORIZON_YEARS`). Base weather draws also repeat each year because the RNG coordinate has no year component (`weather.ts#dailyWeather`).
+**Technically: mostly guarded, with one real year-boundary defect.** The clock, absolute-day arithmetic, stored-quality aging, certification/program ordinals, lease term stamping, property tax and work-order pause aging all carry the year across correctly. The deferred-upkeep debt clock does not: it is stored as a day-of-year (bounded 1..365 by the invariant hub) and consumed as a day-of-year, so an item deferred before the boundary restarts its time-weighted accrual at day 1 (runtime-probed). Two further continuity gaps are advisory: the perennial payback/horizon view is hard-wired to one crop year, and base weather is a pure function of day-of-year, so year 2 repeats year 1's base draws except for regime shifts.
+
+**Economically: not settled here.** A 2-3 year farm run is unprofitable by the committed reference evidence for one year already (all three scripted reference seeds are negative), and multi-year NAV cannot be claimed from source review. The upkeep defect biases multi-year NAV *upward* (under-charged deferred debt and haircut), so a multi-year result should not be compared with a one-year result until it is fixed.

@@ -4,44 +4,21 @@
 
 ## Verdict
 
-Partially supported - the harvest order accepts a machine, operator, header and combine settings with an engine dry run, and the desk already shows header/loss rows, tank and fuel readings, field conditions, a booking board and repair with order resume, but there is no harvest dashboard tying field, tank, truck and bin together, no curated unload action, no per-setting loss/dockage preview and no wet-holding clock on the lot card.
+Partially supported - the harvest order still accepts a field, machine and operator, with a header and five bounded combine settings reachable only through the generic argument adder, and the Equipment dossier still shows header/loss rows, field conditions, calibration and repair with order resume. But there is no harvest dashboard, no curated unload action, no pairing card and no per-setting loss preview, and the grain tank the protocol publishes is not rendered anywhere in the dashboard.
 
-<!-- test-run-evidence:start -->
-## Test run evidence
+## Since the last report
 
-> 2026-12-16 · `ux_playwright/specs/consequences/equipment/04-combines-and-headers.e2e.ts` · 10 expected · 4 unexpected · 0 flaky · 220 s · seed per test, Guided Farm, slot 1
+Previous findings re-checked statically against the current tree; no tests were run this pass.
 
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| A header mismatch is refused before dispatch with the crop scope named | gap holds | gap: the header is a generic select in the harvest form with no crop-scope filter; scope is validated only when the configure tool runs, and no pairing card names the crop before dispatch (report; V5 refuses or prices the mismatch engine-side, V6 refuses a header on a non-combine) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Combine settings show expected loss and dockage before harvest | gap holds | gap: headerLoss lists whatever setting keys the machine reports after the fact; there is no per-setting expected loss or dockage estimate before harvest (report; V7 proves combineLossFromSettings reduces the lot once, clamped to 25% rotor loss) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The dashboard shows tank, truck and bin capacity together, and a pause names the… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/grainTank/i).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--5e669-e-names-the-blocking-cause-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--5e669-e-names-the-blocking-cause-/error-context.md) |
-| Moisture and wet holding are per lot and reach drying cost and buyer grade | gap holds | gap: wet hours appear only on storage lot rows and the lot passport; no single lot card ties moisture and wet holding to a drying cost and the buyer grade (report; V12 stamps the wet-holding clock at harvest and gate 8 regrades wet lots at Night) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Rock ingestion posts damage, downtime and repair once | gap holds | gap: a rock strike appears only as a journal alert; no receipt posts damage, downtime and repair once, and the repair quote carries parts, labour, total and days only (report; V9 posts 25,000c + 2-day downtime once, V10 fails because the rock trap cannot be engaged) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Lot creation and sale reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--9f2dc-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--9f2dc-concile-once-in-the-ledger-/error-context.md) |
-| Combine and header are pickers, and a header outside the crop scope is disabled with… | gap holds | gap: the fleet picker lists machines, but the header picker in the harvest form is a generic field with no crop-scope filter and no disabled row carrying the crop name (report; V5/V6 prove the engine refuses the mismatch, but the picker never pre-disables it) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Every setting is bounded, has a preset default, and shows its expected loss and dockage… | gap holds | gap: the settings are raw bounded numbers in the form with no preset default, and headerLoss reads them only after the fact - no expected loss or dockage is labelled as an estimate before harvest (report; gate 3 clamps rotor loss to 0..25%, lodging loss to 6% and header mismatch to 18% + 5% dockage) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The harvest dialog shows tank and destination capacity before dispatch, and the receipt… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/grainTank/i).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--96e5f-uantity-moisture-and-grade-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--96e5f-uantity-moisture-and-grade-/error-context.md) |
-| The harvest dashboard fits 360 px without horizontal overflow; axe reports no serious… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 4 (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--f211f-ous-or-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--f211f-ous-or-critical-violations-/error-context.md) |
-| Moisture and wet holding are per lot on the receipt and reach the drying cost | gap holds | gap: the harvest receipt is the shared money-line ticket - it shows no per-lot moisture or wet holding and no drying cost (report; V12 stamps the wet-holding clock on the minted lot) [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The dashboard shows tank, truck and bin capacity together, and a pause names the…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/grainTank/i).first() · Expected: visible · Timeout: 20000ms.
-- **New truth** - `Lot creation and sale reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
-- **New truth** - `The harvest dialog shows tank and destination capacity before dispatch, and the receipt…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/grainTank/i).first() · Expected: visible · Timeout: 20000ms.
-- **New truth** - `The harvest dashboard fits 360 px without horizontal overflow; axe reports no serious…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 4.
-
-
-
-### Notes
-
-- Axe at 360 px reports `color-contrast` and `label-content-name-mismatch`.
-- `getByText(/grainTank/i)` finds no element in the `Farm office` dialog (2 tests); the snapshot lists `FuelTankL` as a term.
-- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
-<!-- test-run-evidence:end -->
+- **Fixed** - none of the previous report's nine gaps is closed.
+- **Partly fixed** - harvest form shape: `harvest_field` is curated with field, machine and operator only (`action-catalog.ts:264-272`), so header and settings are reachable only through the generic "More arguments" disclosure (`action-dialog.tsx:672-749`). They are still the raw bounded schema fields (`field-work.ts:656-678`) with no picker, preset or estimate.
+- **Partly fixed** - header scope: the configure tool still refuses a mismatch with the crop named (`machinery-configure.ts:330-340`) and the order still runs `headerMismatchAtOrder` (`registry-work-order-harvest.ts:481-496`), but the harvest header input is a free string and `mismatchOverride` is only a bare optional boolean in the generic argument list, with no loss or dockage figure attached to the choice.
+- **Remains** - no harvest dashboard (no component, and the tank is unread `protocol.ts:3490-3491`); `unload_grain` uncurated (`action-catalog.ts` has only `store-grain` `:748-753` and `dry-grain` `:833-840`); header not filtered to crop (`field-work.ts:656-658`); settings raw with no preset or per-setting loss (`:665-678`); `headerLoss` post-hoc only (`machine-dossier.ts:1204-1236`); no single lot card tying wet holding to drying cost and grade (`storage-desk.tsx:811-885`); no truck slots or position (`destination-board.tsx:89-196`); no rock-trap or lodging readout; no pause banner beside harvest (`work-orders-desk.tsx:137-139`); drying a generic action (`action-catalog.ts:833-840`).
+- **Remains** - the previous pass's strict-mode failure on "Year boundary" is a locator ambiguity, not a missing panel: the heading and the "No carryover is reported yet; it appears after the first crop-year boundary." paragraph both match (`finance-desk.tsx:1467-1473`).
+- **Remains** - the previous pass's axe failure on the 360 px check (`color-contrast`, `label-content-name-mismatch`) is not re-tested; there is still no harvest dashboard, and id-bearing meter labels elsewhere on the storage surfaces (`storage-desk.tsx:476`, `:701`) keep the mismatch plausible.
+- **Newly found** - the grain tank is invisible. `MachineView` publishes `grainTankBu` and `grainTankCapacityBu` (`protocol.ts:3490-3491`), but no file under `src/_astro` reads either key, and the machine dossier only knows fuel (`machine-dossier.ts:103-104`).
+- **Newly found** - the alert row prints the raw enabling tool in a mono chip or button (`components/common/game-ui.tsx:103-115`), matching the previous pass's probe annotation that `get_elevator_slots` appears on the Guided Farm surface (`journal-panel.tsx:741-784`).
+- **Newly found** - lodging and stone load are engine harvest inputs (`crop-completion-harvest.ts:499-541`, `:911-927`, `:1035-1052`) but neither `lodgingPct` nor `stoneLoad` appears in `protocol.ts`, so the field card cannot warn before the pass.
 
 ## What the prompt asks for
 
@@ -67,57 +44,59 @@ Partially supported - the harvest order accepts a machine, operator, header and 
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Baseline pairing, tank, field, storage | partial | partial | partial | `MachineView` tank fields `protocol.ts:2982-2983`; `headerLoss` `machine-dossier.ts:1223-1251`, `equipment-desk.tsx:1340-1354`; field conditions `:1356-1389`; storage `storage-desk.tsx:540-886`; destinations `destination-board.tsx:45-157`; no rock-trap or lodging readout |
-| Name the limit | partial | partial | no | Catalog `equipment.json:196-247`, `:776-836`; hp/width badges `equipment-desk.tsx:1171-1199`; tank `:941-969`; no per-job limit panel; header scope not in the picker |
-| First effect (header, rock, full tank) | partial | partial | partial | Header scope checked by the configure tool `machinery-configure.ts:207`; paused orders `work-orders-desk.tsx:137-143`, `:384-445`; rock alerts in the journal |
-| Compounding loss and spoilage | partial | partial | no | `headerLoss` rows only `machine-dossier.ts:1223-1251`; lot passport moisture flags `lot-quality.ts:375`; no loss per setting |
-| Spread across tank, truck and bin | partial | partial | partial | Destination board `destination-board.tsx:90-131`; storage risk table `storage-desk.tsx:814-885`; no truck slots beside harvest |
-| Year boundary | partial | partial | partial | Carryover `finance-desk.tsx:1332-1437`; lot grade in storage; settings persistence not shown |
-| First warning | partial | partial | partial | Alerts `journal-panel.tsx:487-542`; paused reason `work-orders-desk.tsx:137-143`; no harvest card |
-| Recover at a real cost | partial | partial | partial | Repair/resume `equipment-desk.tsx:1565-1598`; dry `action-catalog.ts:830-836`; dispose `:822-828`; unload is only an uncurated specialist tool |
+| Baseline pairing, tank, field, storage | partial | partial | partial | Tank fields published and unread `protocol.ts:3490-3491`; `headerLoss` `machine-dossier.ts:1204-1236`; header section `equipment-desk.tsx:1527-1541`; field conditions `:1543-1576`; storage `storage-desk.tsx:650-885`; destinations `destination-board.tsx:89-196` |
+| Name the limit | partial | partial | no | Catalog `equipment.json:250-302`; power/width badges `equipment-desk.tsx:1357-1388`; tank not shown; no per-job limit panel; header scope absent from the picker |
+| First effect (header, rock, full tank) | partial | partial | partial | Configure scope refusal `machinery-configure.ts:330-340`; order mismatch gate `registry-work-order-harvest.ts:481-496`; paused orders `work-orders-desk.tsx:382-445`; rock strikes engine-only `crop-completion-harvest.ts:1074-1076` |
+| Compounding loss and spoilage | partial | partial | no | `headerLoss` rows only `machine-dossier.ts:1204-1236`; lot moisture/holding `storage-desk.tsx:241-366`; engine loss curve `harvest.ts:354-395`; settled notice `crop-completion-harvest.ts:1735-1749` |
+| Spread across tank, truck and bin | partial | partial | partial | Destination board `destination-board.tsx:89-196`; storage risk table `storage-desk.tsx:811-885`; no truck slots beside harvest |
+| Year boundary | partial | partial | partial | Carryover panel `finance-desk.tsx:1467-1567`; lot grade in storage; combine settings persistence not shown |
+| First warning | partial | partial | partial | Alerts tab `journal-panel.tsx:741-795` (raw tool chip); paused reason `work-orders-desk.tsx:137-139`; no harvest card |
+| Recover at a real cost | partial | partial | partial | Repair/resume `equipment-desk.tsx:1750-1783`; dry `action-catalog.ts:833-840`; dispose `:825-832`; `unload_grain` engine tool `machinery-logistics.ts:613-793`, uncurated |
 | Face the buyer | partial | partial | partial | Grain sale wizard `grain-sale-wizard.tsx:120-166`; sale gate; lot quality |
-| Reconcile once | partial | partial | partial | Settlement receipt board `settlement-desk.tsx:389-391`; dedupe line `journal-panel.tsx:204-208` |
-| Header picker filtered to crop | partial | partial | partial | Header is a generic field in the harvest schema `field-work.ts:655-659`; the configure tool validates scope `machinery-configure.ts:172-215` |
-| Settings bounded with presets and loss estimates | partial | partial | no | Schema bounds `field-work.ts:663-703`; no presets or per-setting loss in the UI; `headerLoss` reads settings after the fact |
-| Harvest dialog shows tank and destination capacity; receipt shows lot | partial | partial | partial | Engine dry run `action-dialog.tsx:457-511`; destination board lives in Settlement, not the harvest dialog |
-| One dashboard with tank, truck, bin and pause cause | partial | partial | partial | Machine tank `equipment-desk.tsx:941-969`; pause reason `work-orders-desk.tsx:137-143`; no combined harvest view |
+| Reconcile once | partial | partial | partial | Settlement receipt board `market-depth.tsx:856-926`; dedupe line `journal-panel.tsx:354-356` |
+| Header picker filtered to crop | partial | partial | partial | Header is a generic string in the harvest schema `field-work.ts:656-658`; scope checked by the configure tool `machinery-configure.ts:330-340` |
+| Settings bounded with presets and loss estimates | partial | partial | no | Bounds `field-work.ts:665-678`; no presets or per-setting loss in the UI; `headerLoss` reads settings after the fact |
+| Harvest dialog shows tank and destination capacity; receipt shows lot | partial | partial | partial | Dry run `action-dialog.tsx:470-487`; destination board only in Settlement `settlement-desk.tsx:407-411`; receipt `action-dialog.tsx:1043-1133` |
+| One dashboard with tank, truck, bin and pause cause | partial | partial | partial | Tank unread `protocol.ts:3490-3491`; pause reason `work-orders-desk.tsx:137-139`; no combined harvest view |
 
 Legend: yes = shipped and reachable; partial = a readout or one path exists but the flow is incomplete; no = absent from the dashboard.
 
 ## Gaps
 
-- No harvest dashboard: the field's acres left, moisture and stones, the tank level, truck positions and bin free space never appear together; the destination board is in the Settlement desk (`destination-board.tsx:45-157`) and the paused order is in the Work Orders desk (`work-orders-desk.tsx:137-143`).
-- `unload_grain` is a real engine tool with capacity and once-only checks (`machinery-logistics.ts:645-740`), but it is not curated in `action-catalog.ts`; at best it appears as an uncurated specialist tool with no prefilled combine, bin or free-capacity context.
-- The header is a generic select in the harvest form (`field-work.ts:655-659`); there is no crop-scope filter, so a wrong header is caught only by the engine preview or configure tool.
-- Combine settings are five raw bounded numbers (`field-work.ts:663-703`); the form has no preset, no per-setting loss or dockage estimate and no stop-time warning for a mid-pass change.
-- `headerLoss` lists whatever setting keys the machine reports (`machine-dossier.ts:1223-1251`), but it is a post-hoc readout, not a pre-harvest estimate with a source label.
-- The grain lot card does not carry the wet-holding clock: the storage risk table shows wet hours (`storage-desk.tsx:876-878`) and the lot passport flags moisture (`lot-quality.ts:375`), but the single lot card the prompt asks for does not exist.
+- No harvest dashboard: acres left, moisture and stones, tank level, truck positions and bin free space never appear together. The destination board lives in Settlement (`settlement-desk.tsx:407-411`) and the paused order in Work Orders (`work-orders-desk.tsx:382-445`).
+- `unload_grain` is a real engine tool with capacity, onboard-lot and once-only checks (`machinery-logistics.ts:613-793`; codes `GRAIN_TANK_EMPTY`, `TANK_CAPACITY`, `NO_GRAIN_TO_UNLOAD`), but it is not curated in `action-catalog.ts`.
+- The grain tank is not shown even as a number. `MachineView` carries it (`protocol.ts:3490-3491`) and nothing in `src/_astro` reads it, so a full tank is only discoverable when the work order pauses.
+- The header is a generic select in the harvest form (`field-work.ts:656-658`); there is no crop-scope filter, so a wrong header is caught only by the engine preview or the configure tool.
+- Combine settings are five raw bounded numbers (`field-work.ts:665-678`); the form has no preset, no per-setting loss or dockage estimate and no stop-time warning for a mid-pass change.
+- `headerLoss` lists whatever setting keys the machine reports (`machine-dossier.ts:1204-1236`), a post-hoc readout rather than a pre-harvest estimate with a source label.
+- The grain lot card does not carry the wet-holding clock: storage rows show wet hours (`storage-desk.tsx:811-885`) and the passport hints carry moisture and holding (`:241-366`), but the single lot card the prompt asks for does not exist.
 - Truck slots and truck position are absent from the harvest decision; the player can start a pass without knowing whether a truck will be free before the tank fills.
-- Rock-trap state and lodging are not displayed though they change the pass and the breakdown.
+- Rock-trap state and lodging are not displayed though they change the pass and the breakdown (`crop-completion-harvest.ts:1074-1076`, `:1269`; `harvest.ts:396-404`).
 - There is no pause banner next to harvest naming the blocking cause and the next action; the player must go to another desk to find it.
-- Drying is a generic `manage_storage` action (`action-catalog.ts:830-836`) with no batch capacity, moisture target advice or cost preview on the harvest side.
+- Drying is a generic `manage_storage` action (`action-catalog.ts:833-840`) with a target-moisture field (`action-fields.ts:751-763`) but no batch capacity, air temperature or cost preview on the harvest side.
+- The harvest dialog exposes no tank or destination capacity; its preview is the generic dry-run banner list (`action-dialog.tsx:506-529`).
 
 ## Proposed UX
 
 - **Harvest dashboard** on the field and Equipment desk: three columns - **Field** (acres left, crop moisture, lodging and stones, weather), **Tank** (gauge against 350/420 bu, an Unload button), **Logistics** (truck slots with position, bin free capacity, drying queue). A pause banner sits above with the blocking cause and one next action.
-- **Pairing card:** combine and header with a crop-scope verdict and a plain reason when mismatched; the header picker disables the wrong scope with the crop named.
-- **Settings panel:** concave, fan, rotor, sieve and speed, each bounded with a preset default ("balanced", "aggressive", "gentle") and expected loss and dockage as labelled estimates. A mid-pass change shows the stop time or is disabled with its reason.
-- **Curated unload action** built from `unload_grain`: combine and bin prefilled, the bin's free capacity and the tank's held bushels shown before confirm.
+- **Pairing card:** combine and header with a crop-scope verdict and a plain reason when mismatched; the header picker disables the wrong scope with the crop named, and a mismatch that can be priced offers "Harvest anyway - 18% loss + 5% dockage" instead of a dead end.
+- **Settings panel:** concave, fan, rotor, sieve and speed, each bounded with a preset default ("balanced", "aggressive", "gentle") and expected loss and dockage as labelled estimates from `combineLossFromSettings` (`harvest.ts:354-395`). A mid-pass change shows the stop time or is disabled with its reason.
+- **Curated unload action** built from `unload_grain`: combine and bin prefilled, the bin's free capacity and the tank's held bushels shown before confirm, and the refusal codes translated to plain copy.
 - **Grain lot card:** quantity, moisture, grade, cracked-kernel dockage, contamination chips, storage location and a wet-holding clock with heating risk.
-- **Drying card:** bin capacity, moisture per lot, heating risk, dryer batch capacity, cost and aeration.
+- **Drying card:** bin capacity, moisture per lot, heating risk, dryer batch capacity, air temperature against 60 C, cost and aeration.
 - **Primary flow:** notice the harvest card -> choose header, settings and the next action -> confirm with acres, expected loss and dockage, fuel, tank fill and destination capacity -> see the lot, tank drop, truck move and journal line -> adjust before the tank fills or the grain heats.
 - **Progressive disclosure:** the pairing verdict first; settings collapsed to a preset with one expanded slider; lot detail and dockage on demand. Never open four panels of settings at once.
 - **Manual:** combine, header, truck and settings pickers in a dense form. **AI cockpit:** the harvest call, tank and lot deltas, and any rejected header or unload with its code.
 
 ## Data and server needs
 
-- `MachineView` already publishes `grainTankBu` and `grainTankCapacityBu` (`protocol.ts:2982-2983`) plus fuel, attachment and header ids; the dashboard should read them directly.
-- `unload_grain` needs `machineId`, `structureId` (or `binId`) and optional `bushels`, and returns `GRAIN_TANK_EMPTY` or `TANK_CAPACITY` with the numbers (`machinery-logistics.ts:648-740`); curate it and prefill from the paused harvest.
-- Header crop scope comes from the catalog rows (`equipment.json:776-836`) and the engine's `headerCoversCrop` check (`machinery-configure.ts:172-215`).
-- Per-setting loss and dockage must come from the engine harvest model; if it cannot publish them, the panel says "preview not available" rather than estimating.
-- Storage lots already carry moisture, grade, wet-holding hours and limits, and heating risk (`storage-desk.tsx:294-320`, `:814-885`); the lot card should reuse them.
-- Truck slots and destination capacity come from `destinationBoard` (`haul-plan.ts` via `destination-board.tsx:58`) and the storage structures.
-- Lot creation, fuel, repair, drying and sales settle once; the receipt shows the settled lot and the journal keeps the dedupe line (`journal-panel.tsx:204-208`).
+- `MachineView` already publishes `grainTankBu` and `grainTankCapacityBu` (`protocol.ts:3490-3491`); the dashboard should read them directly. Header and attachment ids are there too (`:3475-3476`).
+- `unload_grain` needs `machineId`, `structureId` (or `binId`) and optional `bushels`, and returns `GRAIN_TANK_EMPTY`, `TANK_CAPACITY` or `NO_GRAIN_TO_UNLOAD` with the numbers (`machinery-logistics.ts:613-793`); curate it and prefill from the paused harvest.
+- Header crop scope comes from the catalog rows (`equipment.json:250-302`) and the engine's `headerCoversCrop` check (`machinery.ts:984`, used at `machinery-configure.ts:330`).
+- Per-setting loss and dockage can come from the engine's pure `combineLossFromSettings` (`harvest.ts:354-395`) and `headerMismatchAtOrder` (`:482`); if the dry run cannot publish them, the panel says "preview not available" rather than estimating.
+- Storage lots already carry moisture, grade, wet-holding hours and limits, and heating risk (`protocol.ts:1550-1592`, `storage-desk.tsx:811-885`); the lot card should reuse them.
+- Truck slots and destination capacity come from `destinationBoard` (`haul-plan.ts:154-214`) and the storage structures.
+- Lot creation, fuel, repair, drying and sales settle once; the receipt shows the settled lot and the journal keeps the dedupe line (`journal-panel.tsx:354-356`).
 
 ## Accessibility
 
@@ -128,6 +107,7 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - Plain-language tooltips for concave, sieve, dockage, wet holding and mycotoxin via `glossary.ts`.
 - At 360 px the dashboard stacks field, tank, truck and bin as four labelled rows, and the settings sliders keep a number input; no horizontal scroll.
 - Harvest and Unload are at least 44 px; axe should report no serious or critical violations on the harvest dashboard and settings panel.
+- Every alert chip uses the player label, not the raw tool id rendered by `AlertRow` today (`game-ui.tsx:103-115`).
 
 ## Player mental model and learnability
 
@@ -141,10 +121,11 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 
 - **A student harvests with a mismatched header** - prevention: the pairing card refuses before dispatch with the crop scope shown; recovery: reconfigure and resume.
 - **The tank overflows because the truck was late** - prevention: the dashboard shows tank fill and truck position together; recovery: pause with the blocking cause and the unload action.
-- **Wet grain is blended into a dry lot** - prevention: the lot card separates moisture per lot and the unload destination shows the receiving lot's moisture; recovery: dry the wet lot and keep the lots separate.
+- **Wet grain is blended into a dry lot** - prevention: the lot card separates moisture per lot and the unload destination shows the receiving lot's moisture; recovery: dry the wet lot, keep the lots separate.
 - **Loss and dockage numbers are trusted without a source** - prevention: each readout is labelled estimate or settled lot value; recovery: the lot card and journal show the settled dockage.
 - **A setting is changed mid-pass without a shown cost** - prevention: the panel shows the stop time or disables the change with its reason while harvesting; recovery: the loss readout shows the effect afterwards.
 - **A full bin is discovered when the truck arrives** - prevention: the destination picker shows free capacity beside each bin and truck; recovery: the pause names the full bin and offers another.
+- **The tank reading is missing and read as zero** - prevention: "not published - no tank sensor" in the gauge, never 0 bu; recovery: the unload dialog reads the settled onboard lots.
 
 ## Emotional experience and pacing
 
@@ -158,7 +139,7 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - **Field harvested** (level 3): the field strip clears and the lot card lands with quantity and grade counting up to the settled values; reduced motion: final card; sound: a rich engine fade, opt-in.
 - **Rock strike** (level 2): the combine tile holds a down badge and the repair chip appears; reduced motion: static badge; sound: one hard knock, opt-in.
 - **Truck unload** (level 2): grain flows from tank to truck and the tank gauge drains; reduced motion: final gauge; sound: a soft pour, opt-in.
-- **Lot sale** (level 3): grade, dockage and net settle on one ticket; reduced motion: final ticket; sound: a quiet stamp.
+- **Lot sale** (level 3): the grade, dockage and net settle on one ticket; reduced motion: final ticket; sound: a quiet stamp.
 
 ## Open questions
 
@@ -180,11 +161,12 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - [ ] Combine and header are pickers, and a header outside the crop scope is disabled with the crop named.
 - [ ] Every setting is bounded, has a preset default, and shows its expected loss and dockage as labelled estimates before harvest.
 - [ ] The harvest dialog shows tank and destination capacity before dispatch, and the receipt shows the lot's quantity, moisture and grade.
+- [ ] The grain tank is visible wherever a harvest can pause, and unload is one click from the pause.
 - [ ] The harvest dashboard fits 360 px without horizontal overflow; axe reports no serious or critical violations.
 
 ## Core dependencies (out of scope)
 
-- Loss, dockage, moisture, heating and mycotoxin are engine harvest and drying models; the UI displays them.
-- Header compatibility, grain grades and settled lot prices are engine/catalog truth.
-- Truck scheduling and bin capacity are engine state; the UI can only show what is projected.
+- Loss, dockage, moisture, heating and mycotoxin are engine harvest and drying models (`harvest.ts:354-395`, `crop-completion-harvest.ts:1735-1749`); the UI displays them.
+- Header compatibility, grain grades and settled lot prices are engine/catalog truth (`machinery.ts:984`, `equipment.json:250-302`).
+- Tank and bin capacity are engine state; the UI can only show what is projected, and `unload_grain` is the engine's own move.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.

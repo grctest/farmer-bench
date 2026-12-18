@@ -38,7 +38,7 @@ export const MARKETING_PLAN_MAX_CROPS = 15;
 export const MARKETING_PLAN_NOTES_LIMIT = 1_000;
 
 /** Maximum submitted forecasts retained for calibration. */
-export const FORECAST_SUBMISSION_LIMIT = 500;
+export const FORECAST_SUBMISSION_LIMIT = 400;
 
 /** Maximum daily closes replayed for one price-forecast verification. */
 export const PRICE_HISTORY_MAX_DAYS = 3650;

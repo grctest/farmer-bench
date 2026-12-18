@@ -1,27 +1,28 @@
-# lime - stage trace
+# lime — stage gate index
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+Evidence class: source-verified (no runtime probe). Gates: **E**xposed, **R**eachable,
+e**X**ecuted, **E**ffective (F), **O**bservable/recoverable, **S**ettled/durable,
+**P**repeatable/economical. Full traces and evidence matrices live in the per-stage
+documents linked from [README.md](README.md).
 
-## Stage 1 - Identity and catalog
-All gates pass. `lime` is a row of the five-product soil-amendment catalog; price from the catalog; caller price not trusted.
+| # | Stage | E | R | X | F | O | S | P | Result |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Identity and catalog | pass | pass | pass | pass | pass | pass | n/a | fully functional |
+| 2 | Purchase and inventory | pass | pass | pass | pass | pass | pass | pass | fully functional |
+| 3 | Application mechanics | pass | pass | pass | partial | pass | pass | pass | partially functional (L-1) |
+| 4 | Best and worst use | pass | pass | pass | partial | pass | pass | pass | partially functional (L-9, L-11) |
+| 5 | Enterprise interaction | pass | pass | pass | pass | pass | pass | pass | fully functional |
+| 6 | Observation and alerts | pass | pass | pass | pass | pass | pass | pass | fully functional |
+| 7 | Failure modes and recovery | pass | pass | pass | pass | pass | pass | pass | fully functional (L-8 resolved) |
+| 8 | Profit, invariants and repeatability | pass | pass | pass | pass | pass | pass | not probed | not verifiable |
 
-## Stage 2 - Purchase and inventory
-All gates pass. Order debits cash once and delivers tonnage; a rejected order posts nothing.
+`n/a` means the gate is not applicable to that stage (catalog identity has no
+repeatability loop of its own). `not probed` means the source supports the path but
+no fixed-seed run was executed, so runtime success is not claimed.
 
-## Stage 3 - Application mechanics
-All gates pass. `soil.ts#applyLime` raises pH; a surface pass earns the 30% curve until tillage incorporation gives full credit.
-
-## Stage 4 - Best and worst use
-All gates pass. Over-application is capped by `LIME_PH_CEILING`; stale lime carries a ceiling drag (`limeStaleStatus`, `limeStalenessYieldFactor`); a lime booking reports sufficiency-band and stale warnings as advisory only.
-
-## Stage 5 - Enterprise interaction
-All gates pass. pH sufficiency feeds `phQualityFactor` and crop growth.
-
-## Stage 6 - Observation and alerts
-All gates pass. Field status shows pH, target band, lime rate and spreader state; the lime card prefills purchase/spread actions.
-
-## Stage 7 - Failure modes and recovery
-Gates: E/R/X/F/O pass; S partial; P pass. `LIME_AGRONOMIC_WINDOW_CLOSED` is emitted but unregistered (L-8), so it can classify as a harness error.
-
-## Stage 8 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. No fixed-seed lime response run executed.
+Documents:
+[01](stage-01-identity-and-catalog.md) · [02](stage-02-purchase-and-inventory.md) ·
+[03](stage-03-application-mechanics.md) · [04](stage-04-best-and-worst-use.md) ·
+[05](stage-05-enterprise-interaction.md) · [06](stage-06-observation-and-alerts.md) ·
+[07](stage-07-failure-modes-and-recovery.md) ·
+[08](stage-08-profit-invariants-repeatability.md)

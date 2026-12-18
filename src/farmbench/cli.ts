@@ -44,8 +44,8 @@ Usage:
  farmbench models [--provider <all|mock|openrouter|opencode|ollama>] [--model <id>]
  farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--report <path>]
  farmbench human-baseline <capture|report|scenarios> [...]
- farmbench validity <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>]
- farmbench publish <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>]
+ farmbench validity <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>] [--attempts <season-manifest.json>] [--profile <strict|default>] [--collect-harness]
+ farmbench publish <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>] [--attempts <season-manifest.json>] [--profile <strict|default>] [--collect-harness]
 
 Commands:
  smoke Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
@@ -274,10 +274,15 @@ export async function runCli(
   }
   if (args[0] === 'validity' || args[0] === 'publish') {
     const publishing = args[0] === 'publish';
+    const profileIndex = args.indexOf('--profile');
+    const requestedProfile =
+      profileIndex >= 0 ? args[profileIndex + 1] : undefined;
+    const profile = requestedProfile === 'default' ? 'default' : 'strict';
     try {
       const decision = await evaluatePublicationGate(
         args.slice(1),
         environment,
+        profile,
       );
       if (!decision.allowed) {
         writeError(

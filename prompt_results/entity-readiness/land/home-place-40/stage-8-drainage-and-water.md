@@ -1,14 +1,22 @@
 # Stage 8 — Drainage and water interaction (`home_place_40`)
 
-Verdict: **Fully functional**. Evidence class: **source-verified**.
+Verdict: **Fully functional**. Tile installation, persisted drainage relief, trafficability gain, blowout/repair and the Night drainage pass are all wired for `F-001`; a failed outlet or blowout is visible and repairable. Evidence: **source-verified**. Runtime **not re-probed** (seed 1, standard opening, 365 days).
 
-| Gate | Evidence | Result |
-|---|---|---|
-| Install | `installTile` with `DEFAULT_TILE_SYSTEM` (15 m spacing, 1.1 m depth, 12 mm/day, 95,000¢/acre) | Pass |
-| Drains water | `tileDrainageForSoilWater`, `drainedWaterloggingFactor` (WFPS 0.55–0.8) | Pass |
-| Trafficability gain | `drainageTrafficabilityGain` capped at 0.25 | Pass |
-| Failure | `tileBlowoutProbability`, `applyTileBlowout`, `repairTileBlowout` at 8% of install | Pass |
-| Night | `drainageNightEffects` mutates persisted water state | Pass |
-| Visibility/recovery | `get_drainage_status` and `repair_tile` registered by `tools/registry/infrastructure.ts` | Pass |
+## Evidence matrix
 
-Trace: `src/farmbench/engine/tile-drainage.ts`. No finding.
+| Gate | Tool/schema | Registration/availability | Handler | Engine mutation | Night/scheduler | Persisted state/invariants | Observation | Ledger/NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `install_tile` (`field_work`, order 19, `M/A/E`) | always available | inline handler | writes `field.drainage` with the conventional design | none | `assertFieldDrainage`; invariant `assertDrainageState` bounds design to the envelope and gain to 0..0.25 | `get_field_status.drainage` echoes the record | debit `structures`, credit `cash` 95,000¢/acre × 40 = 3,800,000¢ | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `src/farmbench/engine/tile-drainage.ts#installTile`, `#DEFAULT_TILE_SYSTEM` (15 m, 1.1 m, 12 mm/day, 95,000¢/acre) | source-verified |
+| Reachable | install gates | requires a real field, no existing tile, unfrozen ground, enough cash (`INSUFFICIENT_FUNDS` with `borrow_operating_line`) | `install_tile` | ignores caller spacing/depth/coefficient (echoed) | — | `tileCondition: 1` at install | result reports cost, system, ignored args | same-day cash post | `field-work.ts#fieldWorkToolEntries` | source-verified |
+| Effective | daily drainage | no tool gate | `tileDrainageForSoilWater` | excess above retention is drained up to the effective coefficient (condition × blowout 0.15 × outlet 0.25 × control × asset derate) | agronomy weather pass (`agronomy-field-weather.ts`) and `drainageNightEffects` in `automation.ts#advanceDrainageNight` | `effectiveDrainageCoefficientMmPerDay` never exceeds design | pond depth, WFPS | drained water changes denitrification/leaching and trafficability | `tile-drainage.ts#tileDrainageForSoilWater`, `#dailyTileDrainageMm`, `#effectiveDrainageCoefficientMmPerDay` | source-verified |
+| Effective | yield relief | no gate | `drainedWaterloggingFactor` | WFPS 0.55 onset to 0.8 full, scaled by relief share | agronomy pass | pure | WFPS published in field status | improves quality/yield | `tile-drainage.ts#drainedWaterloggingFactor` | source-verified |
+| Effective | trafficability | no gate | `drainageTrafficabilityGain` | `min(0.25, 0.25 × effective/design)`, persisted by the Night pass as `trafficabilityGain` | `drainageNightEffects` writes the decayed field | `tileReopensField` clamps a stale persisted gain to 0.25 and to the live coefficient | field status drainage record | earlier field work after saturation | `tile-drainage.ts#drainageTrafficabilityGain`, `#tileReopensField` | source-verified |
+| Executed | blowout | Night weather pass | `tileBlowoutProbability` / `stormTileBlowoutProbability`; seeded `uniform(seed,'weather',absoluteDay,'tile-blowout:<field>')` | `applyTileBlowout` sets `tileBlowout`, drops condition ×0.6 and waterway ×0.7; queues a `repair_tile` work order | agronomy night (`agronomy-field-weather.ts`) | `tileBlowout` persisted; no second order while a repair is pending | `TILE_BLOWOUT` notice with field id | repair cost = 8% of install (`tileBlowoutRepairCostCents`) | `tile-drainage.ts#tileBlowoutProbability`, `#applyTileBlowout`, `#tileBlowoutRepairCostCents` | source-verified |
+| Executed | repair | `repair_tile` (`operations`) / `get_drainage_status` (`infrastructure.ts`) | `repairTileBlowout` also reached through crop interventions | clears blowout/outlet, restores condition ≥0.9 | work-order completion | sealed record after repair | status reports tile condition and effective capacity | repair bill posted once | `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`; `tile-drainage.ts#repairTileBlowout` | source-verified |
+| Executed | outlet | `manage_water_ops` block/unblock | `setOutletBlocked` | outlet blocked cuts drainage to 25% | water-ops Night | persisted `outletBlocked` | status view | no posting | `tile-drainage.ts#setOutletBlocked` | source-verified |
+| Settled | Night pass | `runNightAutomations` → `advanceDrainageNight` | `drainageNightEffects` | persists pond depth, decayed tile condition, trafficability gain; posts annual tile/waterway maintenance on day 1 | Night composer | pure seam returns `decayed`; the caller does the single write | `get_field_status.drainage` | maintenance ledger entry when due | `tile-drainage.ts#drainageNightEffects`; `src/farmbench/engine/automation.ts#advanceDrainageNight` | source-verified |
+
+## Notes
+
+- Yard-runoff routing is dormant by default (`yardRunoffTowardDitch: false`, `contained: true`) and byte-identical unless the optional containment input is threaded. That matches `lat.md/land-water.md`.
+- No finding: every named helper has a live caller and a repairable, visible failure path.

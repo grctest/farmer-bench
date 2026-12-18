@@ -1,18 +1,18 @@
 /** Night tax-audit subsystem: resolves the force-majeure waiver into the
  * context and runs the once-per-year audit comparing filed income against
  * ledger-measured cash income. Deterministic by design. */
+import { PHASES_PER_DAY, TICKS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { nightForceMajeureGranted } from '../compliance.ts';
 import { applyEffects } from '../effects.ts';
-import { accountBalanceCents } from '../ledger.ts';
 import type { FarmState } from '../state/types.ts';
 import {
   estimatedTaxDue,
   TAX_FILED_PREFIX,
   taxElectionState,
+  taxYearIncomeCents,
   unsupportedDeductionAssessmentCents,
 } from '../tax.ts';
 import type { FinanceNightContext } from './night-context.ts';
-import { taxableIncomeIncludingPatronageCents } from './transfers-night.ts';
 
 // @lat: [[finance-night#Night finance internals#Tax and obligations]]
 /** Resolves the force-majeure waiver and runs the annual tax audit. */
@@ -40,14 +40,14 @@ export function taxAuditNight(
       filed.yearIndex === clock.yearIndex &&
       next.finance.taxAuditedYear !== clock.yearIndex
     ) {
-      const measuredCents = Math.max(
-        accountBalanceCents(next.ledger, 'crop_sales') +
-          accountBalanceCents(next.ledger, 'livestock_sales') +
-          accountBalanceCents(next.ledger, 'other_income') +
-          accountBalanceCents(next.ledger, 'gov_payments') +
-          accountBalanceCents(next.ledger, 'custom_work'),
-        taxableIncomeIncludingPatronageCents(next),
+      // Compare against income as of the filing day: sales booked after the
+      // return was filed are not under-reporting.
+      const filingTick = Math.min(
+        clock.ticks,
+        clock.yearIndex * TICKS_PER_CROP_YEAR +
+          (filed.day - 1) * PHASES_PER_DAY,
       );
+      const measuredCents = taxYearIncomeCents({ ...next, clock }, filingTick);
       const filedMarker = [...(next.programsState?.applications ?? [])]
         .reverse()
         .find(

@@ -1,40 +1,72 @@
-# Alias normalization and schema behavior under malformed input
+# Alias and schema probe
 
-Docs: `lat.md/tool-domains.md#Schema fallbacks`, `#Argument normalization`, `#Ignored argument policy`; `lat.md/error-model.md#Validation boundaries`.
-Source: `src/farmbench/tools/registry-types.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/runner/tool-validation.ts`, `src/farmbench/runner/dispatcher.ts`.
+Docs basis: `lat.md/tool-domains.md`, `lat.md/tools.md`, `lat.md/error-model.md`,
+`lat.md/public-api.md`, `lat.md/runner-internals.md`, `lat.md/tool-catalog.md`.
+Source: `src/farmbench/tools/registry.ts`, `registry-types.ts`, `input-schema-fallbacks.ts`,
+`input-schema-fallbacks.json`, `src/farmbench/runner/tool-validation.ts`.
+Runtime: `/tmp/opencode/probe-fuzz.ts`, `probe-fuzz2.ts`, `probe-fuzz3.ts` (Bun 1.4.5).
 
-## Inputs attempted
+## Registry census (runtime)
 
-No arguments; only `action`; snake_case vs camelCase; wrong types; out-of-range numbers; unknown enums; oversized strings/arrays; duplicate keys; blank required alternatives; and comparison of `exportToolSchemas` (provider view) with dispatch acceptance.
+| Measure | Value |
+|---|---|
+| `TOOL_REGISTRY` entries (`listTools`) | 517 |
+| provider-visible names (`providerVisibleTools`, `exportToolSchemas`) | 524 (7 aliases: `request_consultation`, `get_field_weather`, `get_planting_thermal_advice`, `get_rain_exposure`, `pause_spray`, `resume_spray`, `set_field_layout`) |
+| tools whose provider schema is only `['action']` | **0** |
+| schema rollout | hand-written 85, generated 432, permissive 0, unknown 0 |
+| tools with `properties` in `inputSchema` | 517/517 |
+| tools with `additionalProperties: false` | 513/517 (see F-1) |
 
-## Observed
+`exportToolSchemas` is the provider-facing projection; `validateToolArgs` uses
+`tool.validationInputSchema ?? tool.inputSchema` at dispatch. The two agree on instance
+shapes because generated schemas are built from the same key inventory.
 
-### Alias normalization - guarded (runtime-probed + source-verified)
+## Alias normalization
 
-`normalizeToolArgKeys` mirrors a snake_case value to its camelCase alias only when the snake value is a non-empty string or finite number and the camel value is absent, empty or mistyped. The original key is kept. It also maps `lot_id` -> `inventoryLotId` and a bare numeric `quantity` -> `quantityL` for the `water` action, otherwise `quantityKg`. Explicit camelCase strings/numbers always win. Probed output above confirms all five mirrors and zero deletions.
+`TOOL_ARG_ALIASES` has 590 entries (snake -> camel, plus generated ones). Runtime:
 
-Because the snake key remains, a hand-written closed schema that declares only the camel spelling can still reject the call. This is a predictable rejection, not silent acceptance; generated tools use the broad migration schema that tolerates both.
+- every alias mirrors to its camelCase key and the original snake key is retained
+  (0 failures over the whole table);
+- an explicit camelCase value wins (`{field_id:'A', fieldId:'B'}` -> `fieldId:'B'`);
+- a mistyped camel value (`noiseMultiplier: NaN`) is replaced by the finite alias (0.5);
+- `lot_id` also maps to `inventoryLotId`; a bare `quantity` maps to `quantityKg`
+  (or `quantityL` for the `water` action).
 
-### Fallback schemas - guarded
+`normalizeToolArgKeys` is applied in `validateToolArgs` and again in `invokeToolCore`
+immediately before the handler. With correctly typed values, a legacy snake alias is
+**not** rejected by any tool's own closed schema (0 of 390 checked pairs), so the
+documented "aliases do not become validation failures" contract holds.
 
-Tools without hand-written schemas get a closed fallback from `fallbackArgKeysFor`, which merges the per-tool key table with `COMMON_TOOL_ARG_KEYS` (a large published list, probed) and filters rejected caller-price keys. `toolArgSchema` gives best-effort types. Read-only tools keep identity/filter/paging keys only; mutation tools keep described arguments plus `action`/`verb`. Provider schemas are therefore narrower than the dispatch validation schema by design (`lat.md/tool-domains.md#Schema fallbacks`).
+## Per-tool fuzz sweep (517 tools)
 
-### Wrong types, ranges, enums, missing alternatives - guarded
+Args sent to `validateToolArgs` per tool: `{}`, `undefined`, `null`, `[1,2]`, a bare
+string, a wrong-typed value on the first declared property, an unknown enum member, a
+70,000-character string, and a 10,000-element array.
 
-`validateToolArgs` compiles each schema once with the shared strict Ajv instance and returns `{ok:false, issues:[{path,message}]}`. Required-argument alternatives from `withRequiredArgs` are enforced, so an empty native call to `buy_water_right`, `test_well` or `release_beneficials` fails with a named path instead of reaching a handler.
+| Outcome | Result |
+|---|---|
+| crashes / thrown errors | 0 |
+| empty args accepted / rejected | 451 / 66 |
+| declared property with wrong type accepted | 0 |
+| unknown enum member accepted | 0 |
+| 10,000-element array accepted | 0 |
+| 70,000-char string accepted by schema | 168 (F-4: dispatcher payload cap rejects at 64 KiB) |
 
-### Oversized payload - guarded
+Required-argument alternatives produce named paths instead of a bare failure, e.g.
+`buy_water_right {}` reports `must have required property 'fieldId'`,
+`... 'field_id'`, `must match a schema in anyOf`, `... 'sourceId'`;
+`test_well` and `release_beneficials` behave the same. `retire_enterprise {}` passes its
+hand-written schema and is refused in the handler.
 
-The dispatcher serializes args and rejects above `MAX_ARGS_BYTES` (64 KiB) with `PAYLOAD_TOO_LARGE` and `{bytes, limit}`; a non-serializable argument object is rejected as `VALIDATION_ERROR` (dispatcher.ts:1108-1137). `MAX_CALL_ID_CHARS` is 256.
+`hasValidArgShape` (`tool-validation.ts:330`) accepts only objects, `null`/`undefined`; the
+dispatcher rejects an array argument with `VALIDATION_ERROR` (runtime).
 
-### Duplicate keys
+## Schema fallbacks
 
-Duplicate JSON object keys are already collapsed by `JSON.parse` before the dispatcher sees them (last value wins) - a client-side concern, not a session one. Within the object, both alias spellings can coexist, which normalization tolerates.
-
-### Undefined values - guarded
-
-`hasUndefinedArg` recursively rejects `undefined` values with a structured issue, because canonical hashing cannot represent them.
-
-## Verdict
-
-**Guarded** with the documented double-key caveat.
+`fallbackArgKeysFor(name)` merges the generated `TOOL_ARG_KEYS_BY_NAME` table with
+`COMMON_TOOL_ARG_KEYS` and per-tool handler aliases, filters rejected price keys except
+those a tool genuinely reads, and sorts the result. `toolArgSchema(key)` types known keys
+(integer 2-3 for `timesPerDay`, 0.5-2 for `noiseMultiplier`, at most 6 VRI `rates`).
+`toolSchemaStatus`/`schemaRolloutReport` report the migration state above - no tool is
+`permissive` any more, so `FARMBENCH_STRICT_SCHEMAS=1`'s schema-presence rejection has
+nothing left to reject; it still narrows the accepted handler surface for generated tools.

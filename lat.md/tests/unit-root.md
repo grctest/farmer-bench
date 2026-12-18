@@ -40,7 +40,7 @@ Covers [[tests/byproduct-sale.test.ts]] with 5 tests.
 
 Verifies care stamps and welfare evidence: pen_cleaning is a priced feedlot routine claimed once; pen cleaning due work is alerted from the persisted stamp; guardian deterrence ignores the retired legacy control.
 
-Covers [[tests/care-welfare-evidence.test.ts]] with 10 tests.
+Covers [[tests/care-welfare-evidence.test.ts]] with 11 tests.
 
 ## collateral-receipt
 

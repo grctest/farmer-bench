@@ -1,20 +1,9 @@
-# Stage 6 - Settled and durable
+# Gate roll-up — Settled and durable (superseded index)
 
-**Gate:** cash, receivables, inventory and NAV post once; invariants and snapshots survive the next tick, phase and year boundary; scoring includes the relevant assets and liabilities.
+Refreshed from the prior packet. Authoritative detail: [06-equity-patronage-settlement.md](06-equity-patronage-settlement.md), [12-economics-invariants-repeatability.md](12-economics-invariants-repeatability.md), [13-event-durability.md](13-event-durability.md).
 
-## Evidence matrix
+**Result: Source-supported; runtime not re-probed.** Cash, equity, receivables/payables and inventory post once through balanced `postLedgerEntry` calls with id-derived once keys, and `scoring.ts#defaultPricers.coopEquity` folds haircut-valued equity into NAV/`scoreFarmRun`. `assertCoopState` requires `coop.equityCents === coop_equity` ledger balance, `patronizedBushels ≤ deliveredBushels`, at most one patronage notice per year, and matched default/payable markers; the dispatcher commits only after invariants pass.
 
-| Check | Evidence | Class |
-|---|---|---|
-| 365-day run | not executed | not verified |
-| Second season | equity and membership persist | source-verified |
-| Economics | priced terms only | source-verified for prices only |
+Every co-op field lives in persisted `FarmState` seams with no year-boundary reset; `coopCallDebtKey` is constant and legacy year-keyed debt is consolidated, so call history and default debt survive rollover (COOP-M5 resolved). Structural durability is established; survival of an actual next tick/phase/year was not re-run.
 
-## Trace
-
-- Ledger: `scoreFarmRun`
-- Class: not verified at runtime
-
-## Assessment
-
-Not verifiable source-only. Probe: join, deliver, receive a day-30 capital call, exit.
+Evidence class: source-verified structural. No runtime claim.

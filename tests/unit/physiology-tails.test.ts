@@ -7,7 +7,10 @@ import {
   winterFeedRationKg,
 } from '../../src/farmbench/engine/bees.ts';
 import { settleApiaryWinterAndStorage } from '../../src/farmbench/engine/bees-winter-storage.ts';
-import { winterLossFraction } from '../../src/farmbench/engine/calibrated-livestock.ts';
+import {
+  calibratedWinterRationKg,
+  winterLossFraction,
+} from '../../src/farmbench/engine/calibrated-livestock.ts';
 import {
   COOLER_DEFAULT_CAPACITY_C_PER_TICK,
   requiredCoolerCapacityCPerTick,
@@ -276,8 +279,8 @@ describe('bee winter and smoke tails', () => {
   test('one ration basis is shared by engine and feed tool', async () => {
     expect(
       winterFeedRationKg(catalog.apiary.colony.winter_feed_target_kg),
-    ).toBe(15);
-    expect(winterFeedRationKg(undefined)).toBe(15);
+    ).toBe(calibratedWinterRationKg());
+    expect(winterFeedRationKg(undefined)).toBe(calibratedWinterRationKg());
     const state = beeState();
     const colony = state.apiary[0];
     expect(colony).toBeDefined();

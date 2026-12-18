@@ -427,7 +427,7 @@ describe('honey-bee entity-readiness fixes', () => {
   test('HB-07 crop pollination sensitivity matches the published vector', () => {
     expect(pollinationSensitivity('canola')).toBe(0.5);
     expect(pollinationSensitivity('sunflower')).toBe(0.5);
-    expect(pollinationSensitivity('potato')).toBe(0.5);
+    expect(pollinationSensitivity('potato')).toBe(0);
     expect(pollinationSensitivity('alfalfa')).toBe(0.5);
     expect(pollinationSensitivity('pumpkin')).toBe(1);
     expect(pollinationSensitivity('corn')).toBe(0);
@@ -606,7 +606,8 @@ describe('honey-bee entity-readiness fixes', () => {
     );
     expect(good.code).toBe('OK');
     expect(dataOf(good)['newWaterL']).toBe(4);
-    expect(dataOf(good)['freeStockChore']).toBe(true);
+    expect(dataOf(good)['costCents']).toBeGreaterThan(0);
+    expect(dataOf(good)['waterHaulCostCents']).toBe(dataOf(good)['costCents']);
     for (const quantityL of [-100, 1e12, Number.NaN]) {
       const bad = manageBees(
         depleted,

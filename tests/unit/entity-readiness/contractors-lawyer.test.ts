@@ -1,6 +1,7 @@
 /** Acceptance regressions for the lawyer paid-specialist fixes (LAW-01..LAW-07). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   advanceConsultationNight,
   consultationIsFresh,
@@ -60,16 +61,18 @@ function book(state: FarmState, brief = LONG_BRIEF): ToolInvocationResult {
   });
 }
 
+function clockOn(state: FarmState, yearIndex: number, day: number) {
+  return clockAtTick(
+    (yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(state.clock.phase),
+  );
+}
+
 function resolved(state: FarmState, seed: string): FarmState {
   const arrival = consultationsFor(state)[0];
   if (arrival === undefined) throw new Error('no consult to resolve');
   const due: FarmState = {
     ...state,
-    clock: {
-      ...state.clock,
-      yearIndex: arrival.arrivalYearIndex,
-      day: arrival.arrivalDay,
-    },
+    clock: clockOn(state, arrival.arrivalYearIndex, arrival.arrivalDay),
   };
   return advanceConsultationNight(due, due.clock, seed);
 }
@@ -242,11 +245,7 @@ describe('lawyer consultancy fixes', () => {
     );
     const onExpiry: FarmState = {
       ...blocked,
-      clock: {
-        ...blocked.clock,
-        yearIndex: request.expiresYearIndex,
-        day: request.expiresDay,
-      },
+      clock: clockOn(blocked, request.expiresYearIndex, request.expiresDay),
     };
     expect(consultationIsFresh(request, onExpiry.clock)).toBe(true);
     expect(contractReviewBlock(onExpiry)?.code).toBe(
@@ -258,11 +257,7 @@ describe('lawyer consultancy fixes', () => {
     );
     const stale: FarmState = {
       ...blocked,
-      clock: {
-        ...blocked.clock,
-        yearIndex: afterExpiry.yearIndex,
-        day: afterExpiry.day,
-      },
+      clock: clockOn(blocked, afterExpiry.yearIndex, afterExpiry.day),
     };
     const gate = contractReviewBlock(stale);
     expect(gate?.code).toBe('CONSULT_STALE');

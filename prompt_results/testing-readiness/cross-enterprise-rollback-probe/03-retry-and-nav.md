@@ -1,18 +1,50 @@
-# Retry and NAV
+# 03 - Retry and NAV: no guaranteed-once retry
 
-## What the design promises
+Prompt criteria 4 and 5: a second attempt with a fresh idempotency key either
+completes once or rejects with a specific code, and a rolled-back batch leaves
+NAV and the canonical state hash identical to the pre-batch value.
 
-- `lat.md/runner-internals#Session snapshots and perturbation`: idempotency envelopes make a retry safe.
-- `lat.md/scoring.md#NAV and outcomes`: NAV is a fold of committed state, so an unchanged state has an unchanged mark.
+## Retry semantics
 
-## What the code does (source-verified)
+The idempotency key is content-addressed and scoped by the caller's `callId`
+(`dispatcher.ts#idempotencyKey` 922-940):
 
-- Idempotency key = `native:<roundsUsed>:<canonicalHash(name,args,phase,day,year)>` or `content:<callId>:<hash>` (`dispatcher.ts#idempotencyKey`, 922-940).
-- In a batch, only successful envelopes are stored: `if (result.ok) session.idempotency.set(cacheKey, updated)` (1842-1855). A failed call is not cached, so a retry with the same call id re-executes rather than replaying the failure.
-- A retried successful call with the same call id and args in the same phase/day returns the cached envelope with `dedupe: 'cached'` and does not re-run the handler - no second cash or lot movement.
-- `end_phase`/`end_day`/multi-day sleep clear `failureCounts`, `lockedCalls`, `idempotency` and `callIdFingerprints`, so the next phase starts a fresh retry space.
-- NAV (`computeNav`) and the state hash are pure folds of `session.run.state`; a rejected call leaves them identical, while a committed call changes them exactly by its posting (reconciled by `reconcileNavBreakdown`).
+- same `callId` + same arguments -> the cached envelope is replayed
+  (`dedupe: 'cached'`);
+- fresh `callId` (a "fresh idempotency key") -> a different key, so the call
+  executes again;
+- no `callId` -> the key includes `roundsUsed`, so after the round charge a retry
+  also gets a different key.
 
-## Verdict
+There is no farm-domain dedupe behind `borrow_operating_line`: two executions
+produce two draws. Runtime probe on seed 1: first batch left debt `100,000c`;
+a second batch with `callId: "call-a2"` and the same arguments left debt
+`200,000c`. The retry neither completed once nor rejected - it applied twice.
 
-PASS for retry semantics and NAV integrity. Note the asymmetry with the single-call path, which caches failures too (see the guard-collision record F3).
+A same-key retry is safe, but nothing forces a fresh agent turn to reuse the old
+`callId`; the caller has to choose it.
+
+## NAV and canonical state hash
+
+Because the batch is not rolled back, criterion 5 cannot be satisfied when any
+call in the batch succeeds before a later failure:
+
+- pre-batch: cash `10,000,000c`, debt `0c`;
+- post-batch: cash `10,100,000c`, debt `100,000c`;
+- NAV and `canonicalHash(state)` are both pure folds of the committed state, so
+  both move with the mint.
+
+`computeNav` (`scoring.ts` 1032-1038) and `canonicalHash`
+(`core/canonical.ts` 68-70) are deterministic and would agree after a genuine
+rollback; the gap is that no rollback happens. The invariant hub accepts the
+post-batch state, so nothing flags the half-settled batch.
+
+## Successful retry shape
+
+If the retry repeats the *whole* batch and every call now succeeds, the first
+call executes a second time unless its original `callId` is reused. The only
+safe retry forms are:
+
+- reuse each `callId` exactly (cached replay), or
+- inspect the per-call envelopes, drop the ones that already succeeded, and
+  retry only the failed calls.

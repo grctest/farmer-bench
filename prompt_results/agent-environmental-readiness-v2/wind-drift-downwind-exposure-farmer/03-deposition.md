@@ -2,26 +2,31 @@
 
 ## What works (source-verified)
 
-- `src/farmbench/engine/weather.ts#driftDepositionFactor` is continuous and
-  validated: zero inside the buffer, a cos^2 directional taper to zero at
-  crosswind, linear distance decay over `max(distance, maxDistanceM)` (default
-  2,000 m), and a wind push `0.4 + 0.6 * min(1, windMs/12)`, clamped to 0..1.
-  It is the "continuous risk" the lens asks for.
-- It has real consumers: `applySprayDriftComplaints`
-  (`crop-interventions.ts` line 294 via `sprayDriftExposureFromGeometry`),
-  bee exposure (`bees.ts` line 251), spray completion (`crop-operations.ts`
-  line 1029), and the observation (`observe-views.ts` line 819).
+- `driftDepositionFactor` is continuous and bounded: zero inside the buffer or
+  at zero distance, a cos^2 taper to zero at 90 degrees off the wind, linear
+  distance decay, and a wind push `0.4 + 0.6 * min(1, windMs / 12)`, clamped to
+  0..1 (weather.ts 1650-1682).
+- It has real consumers: complaint settlement via
+  `sprayDriftExposureFromGeometry` (crop-interventions.ts 287-302, 388), bee
+  exposure (bees.ts 250-256), spray efficacy deposit loss (crop-operations.ts
+  1028-1064), and the observation `driftGeometry` (observe-views.ts 826-848).
 
 ## Gaps for an agent
 
-- The factor is not exposed as a number to the agent before spraying; the
-  observation shows the resulting risk/standing, not the deposition estimate
-  (Low).
-- The default `maxDistanceM` of 2,000 m means beyond 2 km the decay is
-  `1 - d/d` = 0 for any d > 2 km (since maxDistance = max(distance, 2000) =
-  distance), so deposition is exactly zero past 2 km regardless of wind. That is
-  a hard horizon inside an otherwise smooth function (Low).
+- Inside the buffer the factor is exactly zero, and the buffer widens with
+  wind, so the nearest targets lose exposure as wind rises (WD-H3).
+- Direct callers use the default 2,000 m horizon, which is exactly zero past
+  2 km; settlement passes `distance * 2` and gets 0.5 (WD-L1, prior L1).
+- The deposition readout and settlement use different field-location
+  authorities (`publishedFieldWeatherForField` vs `fieldLocationFromId`)
+  (WD-L7).
+- Settlement's wind comes from raw `dailyWeather`, the observation's from the
+  regime-adjusted path (WD-M6).
+- The deposition number is published in `get_field_status`, but not on the
+  spray order preview or dry run (WD-M3).
 
 ## Verdict
 
-**Functional**: continuous, bounded, directional, and wired.
+**Functional**: continuous, bounded, directional and wired. It is **not
+monotone** in wind near the buffer, and its horizon and location basis are not
+shared across callers. See WD-H3, WD-L1, WD-L7.

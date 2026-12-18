@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
@@ -125,7 +126,7 @@ describe('transcript evidence', () => {
     try {
       const ticked: FarmState = {
         ...state,
-        clock: { ...state.clock, ticks: 4 },
+        clock: clockAtTick(4),
       };
       store.commitPhase('run-1', 1, 'morning', 0, {}, state);
       store.commitPhase('run-1', 2, 'morning', 4, {}, ticked);

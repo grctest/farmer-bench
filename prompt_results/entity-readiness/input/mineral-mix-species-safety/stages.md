@@ -1,21 +1,22 @@
-# mineral-mix / sheep-mineral - stage trace
+# stages.md — consolidated stage index (superseded by per-stage documents)
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+This file is retained as a compatibility index. The authoritative, complete traces and
+evidence matrices are the per-stage documents:
 
-## Stage 1 - Catalog identity
-All gates pass. Both rows load with distinct copper levels and species scope; a caller-declared composition is not trusted. Finding MIN-03 (Low): composition and species scope are engine-only constants rather than catalog-driven.
+| # | Stage | Result | Document |
+|---|---|---|---|
+| 1 | Catalog identity | fully functional (MIN-03 caveat) | [stage-1-catalog-identity.md](stage-1-catalog-identity.md) |
+| 2 | Purchase | fully functional | [stage-2-purchase.md](stage-2-purchase.md) |
+| 3 | Species gate | fully functional | [stage-3-species-gate.md](stage-3-species-gate.md) |
+| 4 | Toxicity and withdrawal | fully functional (MIN-02 caveat) | [stage-4-toxicity-withdrawal.md](stage-4-toxicity-withdrawal.md) |
+| 5 | Recovery | partially functional (MIN-01 caveat) | [stage-5-recovery.md](stage-5-recovery.md) |
+| P | Profit and repeatability | not verifiable at runtime | [stage-6-profit-repeatability.md](stage-6-profit-repeatability.md) |
 
-## Stage 2 - Purchase
-All gates pass. Each purchase posts one expense and creates a uniquely identified mineral lot.
+Gate key: **E** Exposed · **R** Reachable · **X** Executed · **F** Effective ·
+**O** Observable and recoverable · **S** Settled and durable · **P** Repeatable and
+economical.
 
-## Stage 3 - Species gate
-All gates pass. Cattle mineral on sheep is assessed against the published copper limit (or refused) rather than silently accepted.
-
-## Stage 4 - Toxicity and withdrawal
-All gates pass. `assessCopperPoisoning` changes herd health and records `COPPER_TOXICITY_WITHDRAWAL_DAYS` (28); `livestockSaleGate` blocks the sale. Finding MIN-02 (Medium): copper deaths lower herd value without a matching livestock write-off entry.
-
-## Stage 5 - Recovery
-Gates: E/R/X/F/O pass; S partial. `sheep-mineral` resolves the deficiency without a second toxicity charge, and withdrawal expiry is observable. Finding MIN-01 (Medium): the same-day copper dose can be re-applied.
-
-## Stage 6 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. No fixed-seed mineral run executed.
+Overall: **Partially functional**. Technical support: **Partially functional**.
+Economic viability: **Not established**. All claims are **source-verified**; no dispatcher
+probe, test run or live provider call was performed. See [README.md](README.md),
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

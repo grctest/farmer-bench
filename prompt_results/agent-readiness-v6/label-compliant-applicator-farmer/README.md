@@ -1,36 +1,38 @@
-# Label-compliant applicator farmer — agent readiness audit (v6)
+# Audit index — The label-compliant applicator farmer
 
-**Persona:** label lawyer. Edge is legality of every application: rate, crop, stage, buffer, drift, pollinator, re-entry, resistance.
-**Verdict: Partially functional.** Technical support: the label table, public gate, per-zone blocks and downstream PHI/REI/drift consequences are wired; caller-only legal inputs and a default-strict policy contradict the advertised behavior. Economic result: not established (source-only, no authorized probe).
+**Verdict: Partially functional.** The label gate is live end-to-end (booking → activation → scheduler completion → settlement → observation), but its published policy, its legal-context provenance, and its drift-direction arithmetic do not agree with each other. **Technical support: partial. Economic viability: not verifiable** (source-only audit; no authorized fixed-seed 365-day persona run).
 
-## Audit basis
+Evidence basis used throughout: **seed not drawn** (source-only audit; the fixed-seed public-dispatcher probe is skipped per operator instruction — **runtime behavior was not re-probed**) · **rulesetId: `realism_v1`** (single mode) · **opening scenario: `standard`** · **horizon: 365 days / 1,460 ticks**. Every material claim is tagged **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No `bun test`, no check chain, no live model provider, no source/test/catalog/config/`lat.md/` modification.
 
-- Standard ruleset, default opening, 365-day horizon; no fixed-seed dispatcher probe authorized.
-- Docs: all non-test `lat.md` (structural pass) with targeted compliance-trade, precision-agronomy, crops, community-welfare, environmental-systems, scheduler, machinery-labor, finance, scoring, tool-catalog, tool-plumbing sections; root `README.md`, `CHANGELOG.md`.
-- Trace: `get_crop_protection_label`/`spray_field`/`scout_field` → `createSprayWorkOrder` → `sprayLegalContextWithBuffer` → `checkZoneSprayBlocks`/`checkStandardSprayBlocks` → `applySprayLabelChecks` → activation REI gate → Night/crop settlement → drift/community → ledger.
+## Stage documents
 
-## Stages
+| Stage | Document | Gate result |
+| --- | --- | --- |
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Partial — label table and field facts readable, but `labelGateInputs.strict: true` contradicts the published `sprayLabelPolicy.mode: 'standard'` on the same observation surface. |
+| 2. Label table | [02-label-table.md](02-label-table.md) | Partial — all five catalog SKUs have coherent engine labels; L/ac numbers are published into `lb` fields without conversion. |
+| 3. Gate checks | [03-gate-checks.md](03-gate-checks.md) | Partial — checker is pure and live, but the gate defaults to strict while the advertised default is standard/priced. |
+| 4. Zone blocks | [04-zone-blocks.md](04-zone-blocks.md) | Partial — whole-field/zoned parity exists, but caller timing/buffer fallbacks have no engine floor (still-open L-02). |
+| 5. Rejection taxonomy | [05-rejection-taxonomy.md](05-rejection-taxonomy.md) | Partial — current blocking reasons are a superset of {PHI, REI, PLANT_BACK, BUFFER}; `STAGE_WINDOW` has no path. |
+| 6. Consequences | [06-consequences.md](06-consequences.md) | Partial — REI, drift, resistance, efficacy and ledger settle, but drift direction is opposite the label gate and owner-operated overrides lose the illness consequence. |
+| 7. Profit and repeatability | [07-profit-and-repeatability.md](07-profit-and-repeatability.md) | Not verifiable — no authorized persona run; committed reference seeds are unprofitable and are not persona evidence. |
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Label table | partially functional | [stage-2-label-table.md](stage-2-label-table.md) |
-| 3 | Gate checks | partially functional | [stage-3-gate-checks.md](stage-3-gate-checks.md) |
-| 4 | Zone blocks | partially functional | [stage-4-zone-blocks.md](stage-4-zone-blocks.md) |
-| 5 | Rejection taxonomy | partially functional | [stage-5-rejection-taxonomy.md](stage-5-rejection-taxonomy.md) |
-| 6 | Consequences | fully functional | [stage-6-consequences.md](stage-6-consequences.md) |
-| 7 | Profit and repeatability | partially functional | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
+## Cross-cutting documents
 
-## Findings
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, positive/negative regression scenarios, and the "Resolved since prior audit" subsection.
+- [verification.md](verification.md) — what was and was not verified, evidence-class ledger, and explicit non-claims.
 
-| Id | Rank | Finding | Owner symbol |
-|---|---|---|---|
-| LA-1 | High | Caller-supplied `bufferM` replaces the product label setback instead of being floored by it (prior L-02, still open) | `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks`, `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` |
-| LA-2 | Medium | Tool text says standard is the default and strict is opt-in, but `strictLabelPolicy` returns true when unconfigured and no public setter selects standard | `src/farmbench/tools/work-order-label-checks.ts#strictLabelPolicy` |
-| LA-3 | Medium | Activation rebuilds the legal context from caller args only for harvest day / hours since application; creation derives them from state | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` |
-| LA-4 | Low | L/acre values flow through fields named lb/acre (`maxRateLbPerAcre`, `rateLbPerAcre`); internally consistent only because all crop-protection products are per-L | `src/farmbench/engine/application-constraints.ts#protectionProductLabel` |
-| LA-5 | Low | Public blocking taxonomy is PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED, plus nine strict extras; the documented four-reason set is incomplete | `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS`, `#STRICT_BLOCKING_LABEL_REASONS` |
-| LA-6 | Low | `bufferM` means "distance to sensitive" in one argument path and "required setback" in another | `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` |
-| LA-7 | Low | `reiEntryOutcome` has no production caller; `reiEntryBlocked`/`reiOverrideConsequence` do | `src/farmbench/engine/crop-interventions.ts#reiEntryOutcome` |
+## Severity counts
 
-Prior L-01 is resolved (strict policy reads `legal.labelPolicy` then `runConfig.labelPolicy`) with the caveat that nothing configures it. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| Severity | Count | IDs |
+| --- | --- | --- |
+| Critical | 0 | — |
+| High | 4 | LAB-01, LAB-02, LAB-03, LAB-04 |
+| Medium | 3 | LAB-05, LAB-06, LAB-07 |
+| Low | 2 | LAB-08, LAB-09 |
+
+## Top findings (short form)
+
+1. **LAB-01 (High, still-open L-02)** — `sprayLegalContextWithBuffer` accepts caller `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays`, `distanceToSensitiveM` as fallbacks where no state stamp exists, and `checkZoneSprayBlocks` lets caller `bufferM*` *replace* the label buffer; no engine floor.
+2. **LAB-02 (High)** — `strictLabelPolicy()` returns `true` with nothing configured, while `sprayLabelPolicy()` (published by `get_field_status` and `scout_field`) and the `spray_field` description advertise standard/priced behavior; `strict: false` cannot restore it, so the advertised priced pollinator/rate path is unreachable. The L-01 config-reading fix itself is confirmed resolved and is not re-reported.
+3. **LAB-03 (High)** — the label drift gate treats `windDirectionDeg` as the direction wind comes *from* (`+180` downwind), while settlement deposition and neighbour complaints treat it as travel direction; the neighbour the gate protects is not the neighbour charged with standing/efficacy loss.
+4. **LAB-04 (High)** — `get_drift_risk` publishes a PROCEED/HOLD verdict from buffer-mitigated risk, while the hard-blocking `spray_field` gate computes risk with no buffer, so the advisory can disagree with the refusal.

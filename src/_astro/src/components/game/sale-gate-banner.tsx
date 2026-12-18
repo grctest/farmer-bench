@@ -1,12 +1,24 @@
+import { Clock, type ClockKind } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import type { SaleGateStatus, SaleGateView } from '@/game/herd-plan';
+import type {
+  SaleGateBlockId,
+  SaleGateStatus,
+  SaleGateView,
+} from '@/game/herd-plan';
 import type { GameActionView } from '@/game/types';
 
 // @lat: [[web-client#Web client#Components#Sale gate banner]]
 const HEADING =
   'mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 const MUTED = 'text-muted-foreground';
+
+/** Gate checks that are a countdown clock, with the clock they render. */
+const CLOCK_KIND: Partial<Record<SaleGateBlockId, ClockKind>> = {
+  withdrawal: 'withdrawal',
+  'milk-hold': 'withdrawal',
+  phi: 'phi',
+};
 
 const STATUS_LABEL: Record<SaleGateStatus, string> = {
   blocked: 'Blocked',
@@ -57,6 +69,31 @@ export function SaleGateBanner({
       <ol className="space-y-1 text-xs">
         {gate.blocks.map((block) => {
           const action = remedyAction(block.remedy);
+          const clockKind = CLOCK_KIND[block.id];
+          const clock =
+            clockKind === undefined ||
+            (block.daysRemaining === undefined && block.status === 'open') ? (
+              undefined
+            ) : (
+              <Clock
+                kind={clockKind}
+                remaining={block.daysRemaining}
+                unit="day"
+                {...(block.id === 'milk-hold' ? { label: 'Milk hold' } : {})}
+                {...(block.remedy === undefined ||
+                (action !== undefined && onOpenAction !== undefined)
+                  ? {}
+                  : { detail: `Next step: ${block.remedy}` })}
+                {...(action === undefined || onOpenAction === undefined
+                  ? {}
+                  : {
+                      action: {
+                        label: action.label,
+                        onOpen: () => onOpenAction(action.id, {}),
+                      },
+                    })}
+              />
+            );
           return (
             <li
               key={block.id}
@@ -69,22 +106,26 @@ export function SaleGateBanner({
               {block.detail === undefined ? null : (
                 <span className={MUTED}>{block.detail}</span>
               )}
-              {block.daysRemaining === undefined ? null : (
-                <span className="tabular-nums">
-                  {block.daysRemaining} day(s) left
-                </span>
-              )}
-              {block.remedy === undefined ? null : action === undefined ||
-                onOpenAction === undefined ? (
-                <span className={MUTED}>Next step: {block.remedy}</span>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onOpenAction(action.id, {})}
-                >
-                  {action.label}
-                </Button>
+              {clock ?? (
+                <>
+                  {block.daysRemaining === undefined ? null : (
+                    <span className="tabular-nums">
+                      {block.daysRemaining} day(s) left
+                    </span>
+                  )}
+                  {block.remedy === undefined ? null : action === undefined ||
+                    onOpenAction === undefined ? (
+                    <span className={MUTED}>Next step: {block.remedy}</span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onOpenAction(action.id, {})}
+                    >
+                      {action.label}
+                    </Button>
+                  )}
+                </>
               )}
             </li>
           );

@@ -32,7 +32,9 @@ Plugin modules live under [[src/_elysia/app/src/plugins]].
 
 #### Serve flags
 
-[[src/_elysia/app/src/serve-args.ts]] parses the `farmbench serve` flags (`--port`, `--host`, `--data-dir`, `--token`, `--token-ttl`, `--session-idle`, `--secure-cookies`, `--api-only`, `--dev`, `--no-open`) into defaults and renders the help text.
+[[src/_elysia/app/src/serve-args.ts]] parses the `farmbench serve` flags into defaults and renders the help text.
+
+The supported flags are `--port`, `--host`, `--data-dir`, `--token`, `--token-ttl`, `--session-idle`, `--secure-cookies`, `--api-only`, `--dev` and `--no-open`. `--token` must be at least [[src/_elysia/app/src/auth/token.ts#MIN_OPERATOR_TOKEN_LENGTH]] (32) characters, and the same secret signs the printed exchange JWT.
 
 #### Serve startup
 
@@ -54,19 +56,19 @@ Plugin modules live under [[src/_elysia/app/src/plugins]].
 
 The printed dashboard token is exchanged for a revocable HttpOnly cookie session; no token is stored by the browser.
 
-[[src/_elysia/app/src/auth/token.ts#signOperatorToken]] signs the one-time exchange JWT printed by `farmbench serve`, and [[src/_elysia/app/src/auth/operator-sessions.ts#OperatorSessionStore]] keeps hashed opaque session ids in memory with a sliding seven-day idle timeout. [[src/_elysia/app/src/routes/auth.ts#createAuthRoutes]] serves the exchange, status/keepalive, and logout endpoints, [[src/_elysia/app/src/auth/cookies.ts#operatorCookie]] serializes the HttpOnly SameSite cookie, and [[src/_elysia/app/src/plugins/security.ts#securityPlugin]] accepts it alongside bearer tokens. The web client captures the fragment token in memory, strips it from the URL, and exchanges it once through [[src/_astro/src/api/operator-session.ts#createOperatorSession]].
+[[src/_elysia/app/src/auth/token.ts#signOperatorToken]] signs the one-time exchange JWT printed by `farmbench serve`, and [[src/_elysia/app/src/auth/operator-sessions.ts#OperatorSessionStore]] keeps hashed opaque session ids in memory with a sliding seven-day idle timeout. The exchange JWT is single-use: it carries a `jti`, and [[src/_elysia/app/src/plugins/security.ts#securityPlugin]] records that id on the first `POST /api/auth/session`, prunes it at expiry, and refuses a replay as already used. [[src/_elysia/app/src/routes/auth.ts#createAuthRoutes]] serves the exchange, status/keepalive, and logout endpoints, [[src/_elysia/app/src/auth/cookies.ts#operatorCookie]] serializes the HttpOnly SameSite cookie, and [[src/_elysia/app/src/plugins/security.ts#securityPlugin]] accepts it alongside bearer tokens. The web client captures the fragment token in memory, strips it from the URL, and exchanges it once through [[src/_astro/src/api/operator-session.ts#createOperatorSession]].
 
 ### Operator authentication
 
 The local dashboard exchanges a one-time URL token for an HttpOnly cookie session.
 
-[[src/_elysia/app/src/auth/token.ts#signOperatorToken]] signs the JWT printed by `farmbench serve`, [[src/_elysia/app/src/auth/cookies.ts#OPERATOR_COOKIE]] names the opaque session cookie (bounded parsing, malformed entries ignored), and [[src/_elysia/app/src/auth/operator-sessions.ts#DEFAULT_OPERATOR_SESSION_IDLE_MS]] sets the seven-day sliding idle timeout for the in-memory, revocable store. [[src/_elysia/app/src/routes/auth.ts#createAuthRoutes]] serves the exchange and logout; the browser half is [[src/_astro/src/api/operator-session.ts#OperatorSessionError|operator session]].
+[[src/_elysia/app/src/auth/token.ts#signOperatorToken]] signs the JWT printed by `farmbench serve`, [[src/_elysia/app/src/auth/cookies.ts#OPERATOR_COOKIE]] names the opaque session cookie (bounded parsing, malformed entries ignored), and [[src/_elysia/app/src/auth/operator-sessions.ts#DEFAULT_OPERATOR_SESSION_IDLE_MS]] sets the seven-day sliding idle timeout for the in-memory, revocable store. The exchange JWT is single-use: its `jti` is consumed by the first `POST /api/auth/session`, so a replayed bearer token is rejected. [[src/_elysia/app/src/routes/auth.ts#createAuthRoutes]] serves the exchange and logout; the browser half is [[src/_astro/src/api/operator-session.ts#OperatorSessionError|operator session]].
 
 ## Server entry and HTTP
 
 The server's module barrel, HTTP helpers and SSE transport keep route handlers thin.
 
-[[src/_elysia/app/src/index.ts]] is the server module barrel, and [[src/_elysia/app/src/http.ts#RouteContext]] carries the typed request context every route handler receives. [[src/_elysia/app/src/sse.ts#SseStream]] owns event framing, heartbeats, the replay ring and slow-client closure for every streaming route.
+[[src/_elysia/app/src/index.ts]] is the server module barrel, and [[src/_elysia/app/src/http.ts#RouteContext]] carries the typed request context every route handler receives. [[src/_elysia/app/src/sse.ts#SseStream]] owns event framing, heartbeats, the replay ring and byte-budgeted slow-client closure for every streaming route.
 
 ### Module barrel
 
@@ -88,9 +90,11 @@ The server's module barrel, HTTP helpers and SSE transport keep route handlers t
 
 [[src/_elysia/app/src/sse.ts#SseStream]] frames named events, sends heartbeats, replays missed events from a bounded ring by `Last-Event-ID`, and closes slow clients instead of buffering without bound.
 
+The stream body is a `ReadableStream` whose high-water mark is a byte budget (2 MiB default, overridable via `maxQueuedBytes`) with chunk sizes measured by `byteLength`; once queued bytes exceed it (`desiredSize < 0`) the stream is closed rather than growing.
+
 #### SSE stream
 
-[[src/_elysia/app/src/sse.ts]] frames named events, sends heartbeats, replays missed events from a bounded ring by `Last-Event-ID`, and closes slow clients instead of buffering without bound.
+[[src/_elysia/app/src/sse.ts]] frames named events, sends heartbeats, replays missed events from a bounded ring by `Last-Event-ID`, and closes slow clients instead of buffering without bound: queued bytes are capped by a 2 MiB default byte budget, after which the stream closes.
 
 ## Provider configuration
 
@@ -212,7 +216,7 @@ Routes declare request schemas in Elysia route options, sourced from [[src/_elys
 
 [[src/_elysia/app/src/run-ref.ts#encodeRunRef]] and [[src/_elysia/app/src/run-ref.ts#decodeRunRef]] carry run identities as base64url JSON. Segments reject separators, dot segments, control characters, empty values, and overlong values; [[src/_elysia/app/src/run-ref.ts#assertContained]] rejects paths outside a root.
 
-[[src/_elysia/app/src/paths.ts#resolveRunDirectory]] canonicalizes an identity through `runDirectoryPath` and re-checks containment. `listRunIdentities` and `listSeasonIds` enumerate the data directory without accepting client paths.
+[[src/_elysia/app/src/paths.ts#resolveRunDirectory]] canonicalizes an identity through `runDirectoryPath` and re-checks containment. `listRunIdentities` and `listSeasonIds` enumerate the data directory without accepting client paths: they decode `~`-prefixed directory names with `decodeURIComponent`, validate each decoded segment, and skip entries that do not resolve back to the same directory.
 
 [[src/_elysia/app/src/redact.ts#configView]] exposes provider key state as configured flags, last-four masks, and sources but never key values. Manifest, score, season-attempt, leaderboard, and provenance projections drop seeds, archive paths, and unlisted provenance fields.
 
@@ -228,9 +232,11 @@ Routes declare request schemas in Elysia route options, sourced from [[src/_elys
 
 [[src/_elysia/app/src/paths.ts#resolveRunDirectory]] canonicalizes an identity through `runDirectoryPath` and re-checks containment; `listRunIdentities` and `listSeasonIds` enumerate the data directory without accepting client paths.
 
+Listing decodes `~`-prefixed directory names with `decodeURIComponent`, validates each decoded segment, and drops entries that do not resolve back to the same directory.
+
 #### Run and season paths
 
-[[src/_elysia/app/src/paths.ts]] canonicalizes a run identity and re-checks containment, enumerates run and season ids without accepting client paths, and offers safe JSON reads and path redaction.
+[[src/_elysia/app/src/paths.ts]] canonicalizes a run identity and re-checks containment, enumerates run and season ids without accepting client paths (decoding `~`-prefixed directory names with `decodeURIComponent`), and offers safe JSON reads and path redaction.
 
 ### Redaction
 
@@ -292,9 +298,9 @@ No shell, glob, or client path is involved; the data directory is added as an ex
 
 The bounds shared by the job-request schemas and the cockpit form, such as [[src/farmbench/providers/job-limits.ts#JOB_DAYS_MAX]] and [[src/farmbench/providers/job-limits.ts#SESSION_SPAN_DAYS]], live in [[src/farmbench/providers/job-limits.ts]] so the browser and server agree on job limits without importing the protocol.
 
-[[src/_elysia/app/src/jobs/registry.ts#JobRegistry]] owns bounded job records, a 500-event ring, a 5000-line/2 MB log ring, status transitions, cancellation requests, and subscriber fan-out. [[src/_elysia/app/src/jobs/runner.ts#JobRunner]] enforces the concurrency and queue caps, spawns children with `Bun.spawn`, inherits only an allowlisted environment, pumps stdout/stderr, parses optional progress lines, and escalates cancellation from `SIGTERM` to `SIGKILL`.
+[[src/_elysia/app/src/jobs/registry.ts#JobRegistry]] owns bounded job records (the newest [[src/_elysia/app/src/jobs/persistence.ts#MAX_PERSISTED_JOBS]] = 50 retained), a 500-event ring, a 5000-line/2 MB log ring, status transitions, cancellation requests, and subscriber fan-out. [[src/_elysia/app/src/jobs/runner.ts#JobRunner]] enforces the concurrency and queue caps, spawns children with `Bun.spawn`, inherits only an allowlisted environment, pumps stdout/stderr, parses optional progress lines, and escalates cancellation from `SIGTERM` to `SIGKILL`.
 
-[[src/_elysia/app/src/routes/jobs.ts#createJobRoutes]] exposes start, list, detail with logs, cancel, and an SSE stream that replays missed events by `Last-Event-ID`. [[src/_elysia/app/src/sse.ts#SseStream]] implements event framing, heartbeats, a replay ring, and slow-client closure.
+[[src/_elysia/app/src/routes/jobs.ts#createJobRoutes]] exposes start, list, detail with logs, cancel, and an SSE stream that replays missed events by `Last-Event-ID`. [[src/_elysia/app/src/sse.ts#SseStream]] implements event framing, heartbeats, a replay ring, and byte-budgeted slow-client closure.
 
 Job modules live under [[src/_elysia/app/src/jobs]].
 
@@ -312,7 +318,7 @@ Job modules live under [[src/_elysia/app/src/jobs]].
 
 ### Job registry and runner
 
-[[src/_elysia/app/src/jobs/registry.ts#JobRegistry]] owns bounded records, a 500-event ring, a 5000-line/2 MB log ring and subscriber fan-out; [[src/_elysia/app/src/jobs/runner.ts#JobRunner]] enforces concurrency caps, spawns `Bun.spawn` children and escalates cancellation from `SIGTERM` to `SIGKILL`.
+[[src/_elysia/app/src/jobs/registry.ts#JobRegistry]] owns bounded records (newest [[src/_elysia/app/src/jobs/persistence.ts#MAX_PERSISTED_JOBS]] = 50 retained), a 500-event ring, a 5000-line/2 MB log ring and subscriber fan-out; [[src/_elysia/app/src/jobs/runner.ts#JobRunner]] enforces concurrency caps, spawns `Bun.spawn` children and escalates cancellation from `SIGTERM` to `SIGKILL`.
 
 #### Job registry
 
@@ -324,11 +330,11 @@ Job modules live under [[src/_elysia/app/src/jobs]].
 
 ### Job persistence and progress
 
-[[src/_elysia/app/src/jobs/persistence.ts#JOB_HISTORY_FILE]] bounds the reloaded job records across restarts, and [[src/_elysia/app/src/jobs/progress-tailer.ts#tailSeasonProgress]] follows a season's `progress.jsonl` into attempt counts.
+[[src/_elysia/app/src/jobs/persistence.ts#JOB_HISTORY_FILE]] bounds the reloaded job records across restarts to the newest [[src/_elysia/app/src/jobs/persistence.ts#MAX_PERSISTED_JOBS]] = 50, and [[src/_elysia/app/src/jobs/progress-tailer.ts#tailSeasonProgress]] follows a season's `progress.jsonl` into attempt counts.
 
 #### Job history persistence
 
-[[src/_elysia/app/src/jobs/persistence.ts]] writes and reloads the bounded job history across restarts, keeping records but not logs, so the jobs list survives a server restart.
+[[src/_elysia/app/src/jobs/persistence.ts]] writes and reloads the bounded job history across restarts, retaining the newest [[src/_elysia/app/src/jobs/persistence.ts#MAX_PERSISTED_JOBS]] = 50 records but not logs, so the jobs list survives a server restart without growing without bound.
 
 #### Season progress tailer
 

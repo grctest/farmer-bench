@@ -37,6 +37,8 @@ export const GREENHOUSE_FAULT_CHANCE_PER_NIGHT = 0.004;
 export const GREENHOUSE_FAULT_DURATION_DAYS = 7;
 /** Engine-quoted parts and labour price for one controller service. */
 export const GREENHOUSE_SERVICE_COST_CENTS = 2_500;
+/** Notice code when a Night's greenhouse energy bill cannot be paid from cash. */
+export const GREENHOUSE_ENERGY_UNPAID_CODE = 'GREENHOUSE_ENERGY_UNPAID';
 /** Days a greenhouse biological-control release remains active. */
 export const GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS = 28;
 
@@ -317,6 +319,52 @@ function chargeGreenhouseEnergy(
   };
 }
 
+/**
+ * Charges one Night energy bill, or emits a priced notice when cash is short.
+ * `paid` is false only when a positive bill was skipped, so callers can keep
+ * the climate record unheated instead of accruing free degree-hours.
+ */
+function chargeGreenhouseEnergyOrNotice(
+  state: FarmState,
+  clock: SimClock,
+  description: string,
+  energyCents: number,
+  subjectId: string,
+): { readonly state: FarmState; readonly paid: boolean } {
+  if (
+    Number.isFinite(energyCents) &&
+    energyCents > 0 &&
+    state.finance.cashCents < energyCents
+  ) {
+    const id = uniqueNoticeId(
+      `NOTICE-${GREENHOUSE_ENERGY_UNPAID_CODE}-${clock.yearIndex}-${clock.day}-${subjectId}`,
+      state.notices,
+    );
+    return {
+      paid: false,
+      state: {
+        ...state,
+        notices: [
+          ...state.notices,
+          {
+            id,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: GREENHOUSE_ENERGY_UNPAID_CODE,
+            message: `Greenhouse energy on ${subjectId} skipped: ${energyCents} cents due, cash ${state.finance.cashCents}; free cash or switch to a cheaper mode`,
+            enablingTool: 'manage_greenhouse action=status',
+          },
+        ],
+      },
+    };
+  }
+  return {
+    paid: true,
+    state: chargeGreenhouseEnergy(state, clock, description, energyCents),
+  };
+}
+
 /** Posts the bounded residual debit for a fault that expired unrepaired. */
 function postGreenhouseFaultResidual(
   state: FarmState,
@@ -439,7 +487,7 @@ export function advanceGreenhouseNight(
           (faulted ? 6 : 0),
       ),
     );
-    next = chargeGreenhouseEnergy(
+    const energy = chargeGreenhouseEnergyOrNotice(
       next,
       clock,
       `Greenhouse energy: ${field.id}`,
@@ -447,14 +495,18 @@ export function advanceGreenhouseNight(
         CLIMATE_ENERGY_CENTS[climate.mode] *
           greenhouseEnergyFactorForDay(seed, clock.day, climate),
       ),
+      field.id,
     );
+    next = energy.state;
     const { fault: _expiredFault, ...withoutFault } = climate;
     void _expiredFault;
     next = withClimate(next, field.id, {
       ...withoutFault,
       ...(fault === undefined ? {} : { fault }),
       humidityPct: humidity,
-      degreeHours: climate.degreeHours + Math.max(0, inside - 10),
+      // Degree-hours are a per-night heat integral: the day boundary resets
+      // them so heat-carry pressure tracks tonight, not the whole season.
+      degreeHours: energy.paid ? Math.max(0, inside - 10) : climate.degreeHours,
       beneficialReleases: beneficialReleaseRecords.length,
       beneficialReleaseRecords,
     });
@@ -471,12 +523,13 @@ export function advanceGreenhouseNight(
   if (!aggregatedEnergyPostedThisNight) {
     for (const structure of state.extendedSystems?.protectedStructures ?? []) {
       if (climateFieldIds.has(structure.fieldId)) continue;
-      next = chargeGreenhouseEnergy(
+      next = chargeGreenhouseEnergyOrNotice(
         next,
         clock,
         `Protected-structure energy: ${structure.id}`,
         PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ?? 0,
-      );
+        structure.id,
+      ).state;
     }
   }
   return next;

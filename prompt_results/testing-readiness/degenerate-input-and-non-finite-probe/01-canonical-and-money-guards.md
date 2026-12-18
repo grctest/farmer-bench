@@ -1,25 +1,54 @@
-# Canonical hash and money guards
+# 01 - Canonical hash and money guards
 
-## Runtime probe (this session)
+Prompt criterion 4: `canonicalHash` refuses or neutralises non-finite values
+rather than producing a stable poisoned hash.
 
-`bun -e` against `src/farmbench/core/canonical.ts` and `src/farmbench/core/money.ts`:
+## `core/canonical.ts#canonicalHash` (68-70) via `#encode` (88-215)
+
+Runtime probe (`/tmp/opencode/probe57.ts`):
 
 | Input | Result |
 |---|---|
-| `canonicalHash({v: NaN})` | throws `TypeError: Canonical JSON does not allow non-finite numbers` |
-| `canonicalHash({v: Infinity})` | same `TypeError` |
-| `canonicalHash({v: -Infinity})` | same `TypeError` |
-| `canonicalHash({v: Number.MAX_SAFE_INTEGER + 2})` | throws `TypeError: Canonical JSON integer values must be safe integers` |
-| `canonicalHash({v: -0})` | **hashes** (`a7f0600597db...`) - `-0` serializes as `0` |
-| `moneyFromCents(NaN)` | throws `RangeError: cents must be a safe integer` |
-| `assertSafeInteger(1.5)` | throws `RangeError: value must be a safe integer` |
-| `allocateMoney(100, [0, 0])` | throws `RangeError: money allocation requires a positive total weight` |
-| `roundHalfEvenRatio(1, 0)` (number args, untyped caller) | throws `TypeError` from BigInt mixing - a typed caller cannot reach this; with bigint args it is `RangeError: denominator must not be zero` |
+| `{v: NaN}` | `TypeError: Canonical JSON does not allow non-finite numbers` |
+| `{v: Infinity}` | same `TypeError` |
+| `{v: 2**53}` | `TypeError: Canonical JSON integer values must be safe integers` |
+| `-0` | serialized as `"0"` (normalized, not rejected) |
+| `{v: 42}` | stable digest |
 
-## What the code does (source-verified)
+`encode` also rejects circular references, sparse arrays, accessor properties,
+symbol keys, non-plain prototypes, non-string `Map` keys and the reserved
+`$farmbenchType` key; object keys, `Map` entries and `Set` values are sorted by
+UTF-16 code units (`compareCodeUnits`). The digest is prefixed with
+`farmbench-canonical-json-v1\0` (`hashCanonicalBody`, 54-58), so a value from
+another format cannot be mistaken for one of these.
 
-`src/farmbench/core/canonical.ts` (102-111) rejects non-finite numbers and unsafe integers, and maps `-0` to `'0'` before `JSON.stringify`. `src/farmbench/core/money.ts` brands integer cents, validates safe integers, uses `bigint` intermediates for half-even ratios and largest-remainder allocation, and re-asserts the safe range after rounding.
+## `core/money.ts`
 
-## Verdict
+Runtime probe:
 
-PASS. No probe produced a stable "poisoned" hash: invalid values throw; `-0` is normalized deterministically (the same digest as `0`), which is the correct comparability behaviour. `lat.md/provenance-integrity.md` says canonicalization rejects `-0`; it actually normalizes it (doc fix, F1).
+| Call | Result |
+|---|---|
+| `moneyFromCents(NaN)` | `RangeError: cents must be a safe integer` |
+| `moneyFromCents(1.5)` | same `RangeError` |
+| `assertSafeInteger(2**53)` | `RangeError: value must be a safe integer` |
+| `roundHalfEvenRatio(1n, 0n)` | `RangeError: denominator must not be zero` |
+| `roundHalfEvenRatio(1, 0)` (untyped) | `TypeError: Invalid mix of BigInt and other type` |
+| `allocateMoney(100c, [0, 0])` | `RangeError: requires a positive total weight` |
+| `allocateMoney(100c, [])` | `RangeError: requires at least one weight` |
+
+`#assertSafeInteger` (15-20) is the shared gate; `#assertNonNegativeInteger`
+(27-35) additionally rejects negatives for physical quantities;
+`#addSafeIntegers` (38-46) checks both operands and the sum;
+`#applyRatioHalfEven` (74-92) re-asserts the result; `#allocateMoney` (95-154)
+uses a `bigint` intermediate with largest-remainder allocation.
+
+The untyped `roundHalfEvenRatio(1, 0)` path is an INFO-level ergonomics gap:
+the zero-denominator guard is `denominator === 0n`, which is false for the
+number `0`, so the later bigint arithmetic throws a generic `TypeError` first.
+TypeScript callers cannot reach it.
+
+## `-0` documentation
+
+`lat.md/provenance-integrity.md#Canonical hashing` now says the encoder
+"normalizes `-0` to `0`", matching the code (`encode` 111). The previously
+reported doc mismatch is resolved.

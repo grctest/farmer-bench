@@ -1,12 +1,40 @@
-# Findings and fixes - lime
+# Findings and fixes — lime
 
-| ID | Severity | Finding | Exact fix | Positive / negative regression |
-|---|---|---|---|---|
-| L-8 | Medium | `LIME_AGRONOMIC_WINDOW_CLOSED` is unregistered, so it classifies as a harness error. | Register it in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` and `#DOMAIN_REJECTION_CODES`. | Positive: an out-of-window booking is a domain rejection. Negative: a valid booking unaffected. |
-| L-2 | Low | No lime-order inventory reservation. | Reserve tonnage at booking or document the risk. | Positive: two bookings cannot oversell stock. Negative: single booking unchanged. |
-| L-1 | Low | Surface-then-incorporate pH credit is a 30% curve; verify it is disclosed. | Publish the pending-incorporation state on the field read. | Positive: agent sees the pending state. Negative: incorporated field unchanged. |
-| L-3 | Low | Ton unit is not resolved end to end. | Normalize the unit at purchase and application. | Positive: one unit authority. Negative: no silent conversion. |
-| L-6 | Low | Economics not evidenced. | Add a lime-payback lens. | Positive: limed arm outyields the acidic control. Negative: over-limed arm is capped. |
+Re-derived from current source; evidence class **source-verified** unless noted.
+No tests were run. Severity: Critical (core-loop blocker/state corruption/harness crash/
+money mint) > High (dead advertised capability, materially misleading, economically
+exploitable, major compliance gap) > Medium (partial mechanic, hidden state, material
+agent friction) > Low (localized schema/document/helper drift).
 
-## Not re-reported (resolved in current source)
-Lime is gated by the spreader kit, hopper capacity and pH ceiling; ton inventory is consumed and the posting is balanced.
+| ID | Severity | Finding | Exact fix (file/symbol) | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| L-1 | Medium | Till incorporation of a surface lime pass adds a **fixed 20% pH step toward 6.8** (`crop-operations.ts:1963-1969`; zoned form `scheduler/zone-commit.ts:137-148`). `LimeIncorporationState` (`foundation-seams.ts:213-218`) stores no rate, so the credit cannot use the booked `tonsPerAcre`. A 0.05 t/ac surface pass + one till gets nearly the same step as 2 t/ac; a 2 t/ac surface+till reaches only ~half of neutral, contradicting the "full credit after incorporation" claim in `lat.md/crops.md:19,140`. | Add `readonly tonsPerAcre?: number` (and optionally `surfaceRateTonsPerAcre`) to `engine/state/foundation-seams.ts#LimeIncorporationState`; stamp it in `engine/crop-operations.ts#applyLimeWorkOrder` where `field.lime` is written (`:779-789`); in `engine/crop-operations.ts#applyFieldOperationCompletion` (`:1957-1995`) and `engine/scheduler/zone-commit.ts` (`:115-153`) replace the fixed `(6.8-ph)*0.2` step with `applyLime(field.soil, storedRate)` (the remaining incorporated rate) and keep the final-zone-only status flip; add the same stored rate to the booking warning in `tools/registry-work-order-lime.ts:263-267` so the disclosure matches settlement. Update `lat.md/crops.md:140` to describe the actual composed curve. | 2 t/ac surface pass then till reaches the same pH as a 2 t/ac `incorporationPlanned:true` pass. | 0.05 t/ac surface pass then till leaves pH within ~0.01 of its starting value. |
+| L-9 | Low | Booking discloses `expectedPhDelta` using `max(0.05, rate*0.3)` (`tools/registry-work-order-lime.ts:205-211`), but settlement uses `rate*0.3` with no floor (`engine/crop-operations.ts:745-752`). For rates below ~0.1667 t/ac the told pH step exceeds the posted step. | Use one shared helper (e.g. `effectiveSurfaceRate(rate)` exported from `engine/soil.ts` beside `applyLime`) in both `createLimeWorkOrder` and `applyLimeWorkOrder`; remove the local floor divergence. | Booking `expectedPhDelta` equals the actual pH delta after a surface-only settlement for rate 0.1 t/ac. | A caller-supplied rate of 0 or a non-finite rate is still refused with `VALIDATION_ERROR` before the helper is reached. |
+| L-3 | Low | The catalog row notes "The source writes t; its intended ton conversion is unresolved" (`catalog/data/products/soil_amendment.json#lime.notes`), while all live code uses `t` consistently (booking product check `:50`, inventory filter `:105`, scheduled unit `input-market.ts:915`). No silent conversion bug exists; the residual is unit-authority/provenance ambiguity. | Keep code on `t`; in `catalog/data/products/soil_amendment.json#lime` either resolve the provenance note to an explicit metric-ton statement or record it in `catalog/provisional.ts#PROVISIONAL_REGISTER` with its owner/issue/tolerance so it is not read as an unresolved live unit. | `order_input product=lime` of 1 `t` creates one delivered lot with `unit:'t'` and a `apply_lime` rate in `t/ac`. | A call declaring `unit:'ton'` or a caller price remains refused/echoed as `ignoredArgs`. |
+| L-10 | Low | `lat.md/crops.md:19` describes `LIME_STALE_DAYS_WITHIN_HORIZON` as `round(1.5 × 365)` (548); source `engine/soil-grading.ts:397-399` is `round(365 × 0.75)` (274). (`lat.md/enterprise-economics.md:57` states the conceptual within-horizon rule but no number.) | Correct `lat.md/crops.md:19` to quote `LIME_AUDIT_HORIZON_DAYS * 0.75` = 274 days, or (if 548 was intended) change `soil-grading.ts#LIME_STALE_DAYS_WITHIN_HORIZON` and its test-pinned expectations together. | A field limed on day 1 is reported stale on day 274 without a re-test. | A re-test on day 200 clears the stamp through day 365. |
+| L-11 | Low | `LIME_PH_CEILING = 7` (`tools/registry-work-order-lime.ts:24`) allows a booking at pH 6.8–7.0, but `soil.ts#applyLime:743` moves pH *toward* 6.8, so liming an already-sufficient field lowers its pH. `phQualityFactor` stays 1, so no yield harm; the tool message is agronomically misleading. | In `createLimeWorkOrder` use the lower sufficiency edge as the no-net-benefit gate, or in `soil.ts#applyLime` clamp `ph = Math.max(soil.ph, …)` so lime never decreases pH; keep the existing warning text consistent with the chosen rule. | A field at pH 6.9 either refuses the order with `LIME_AGRONOMIC_WINDOW_CLOSED` or keeps pH ≥ 6.9 after the pass. | An acidic field at pH 5.6 still rises toward 6.8 at a sufficient incorporated rate. |
+| L-6 | Low | No fixed-seed lime-vs-control payback evidence: `runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES` has no lime lens and `docs/reference/scripted-year-baseline.json` has no lime counterfactual; the canonical opening pH 6.5 already yields `phQualityFactor = 1` (`engine/scenario.ts:109`). Economics is not established. | Add a `LensCounterfactualSpec` for lime (careful = limed acidic arm, control = unlimed acidic arm) in `runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES`, publish it through `runner/scenario-library.ts#runV6PersonaCounterfactuals`, and record the paired NAV/cash delta in the reference artifact; optionally surface it via `get_profit_levers`. | On the chosen fixed seed the carefully limed arm has strictly higher terminal NAV/cash than the unlimed acidic control. | The over-limed arm is capped by `LIME_PH_CEILING` and cannot exceed the careful arm by forging rate/price args. |
+
+## Resolved since prior audit
+
+These were open in the historical report in this folder; current source re-derivation
+does **not** re-report them as defects.
+
+| Prior ID | Prior claim | Current source evidence | Status |
+|---|---|---|---|
+| L-8 | `LIME_AGRONOMIC_WINDOW_CLOSED` unregistered → `HARNESS_ERROR` | `tools/tool-codes.ts:670` (in `TOOL_RESULT_CODE_LITERALS`) and `:909` (in `DOMAIN_REJECTION_CODES`); `envelope` calls `requireToolResultCode` (`runner/dispatcher.ts:725`) which now accepts it; `toolStatusForCode` (`registry-types.ts:434-452`) returns `rejected`. | **Resolved** |
+| L-2 | No lime-order inventory reservation | `tools/registry-work-order-lime.ts#createLimeWorkOrder:107-115` calls `reservedInventoryQuantity(state, effect => effect.kind === 'lime_soil' ? effect.tonsPerAcre : null)` (`registry-work-orders.ts:389-407`) and refuses oversubscription; `engine/crop-operations.ts#applyLimeWorkOrder:702-738` consumes exactly the reserved tons. | **Resolved** |
+| L-1 | "surface-then-incorporate pH credit is a 30% curve; verify disclosed" | Pending state is now published (`observe.ts:1106`, booking warning `:265`), and the till path has live whole-field and zoned callers (`crop-operations.ts:1957-1995`, `scheduler/zone-commit.ts:115-153`). The remaining issue is the fixed, rate-independent incorporated step, re-reported above at Medium. | **Partially resolved / reframed** |
+| L-3 | "ton unit unresolved end to end" | Unit is `t` from catalog → scheduled delivery → inventory filter → booking check; no silent conversion exists. Residual is a catalog provenance note only, re-reported as Low above. | **Behaviorally resolved; documentation caveat remains** |
+| — | "lime gated by spreader kit, hopper capacity and pH ceiling; posting balanced; observation and invariant coverage present" | Confirmed: `registry-work-order-lime.ts:23-27,117-179`, `crop-operations.ts:753-772`, `observe.ts:1093-1124`, `state/invariants.ts:962-1033`. | **Confirmed present, not re-reported** |
+
+## Explicitly not findings
+
+- Caller-supplied lime rate on `apply_lime` is the agent's decision, bounded `(0,10]`;
+  the VRA path deliberately derives the rate from state and ignores caller rate aliases.
+- The in-band advisory recommending a positive rate is test-pinned
+  (`tests/unit/engine/lime-advice-observation.test.ts:70-75`), so it is intended, not a
+  hidden-state defect.
+- No lime over-application *waste* penalty exists, but the current design makes
+  sufficiency/staleness advisory and the only hard block the pH ceiling
+  (`lat.md/machinery-labor.md:67`); this is documented intent, not a defect.

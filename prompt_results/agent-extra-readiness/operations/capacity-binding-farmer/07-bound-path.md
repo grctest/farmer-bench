@@ -1,27 +1,47 @@
-# Stage 7 — Bound path
+# Stage 7 — Bound path: is seed deducted exactly once at the right moment?
 
-Question: does an activated order deduct seed exactly once at the right moment?
+**Verdict: WORKS for "exactly once at binding"; BROKEN for cancellation (seed is stranded).**
 
-## What works
+## Works
 
-- **source-verified** the planting tool consumes seed only for a bound order
-  (registry-work-order-planting.ts:1598-1620) through
-  `engine/input-market.ts#consumeSeedInventoryForPlantOrder` (:1489), which:
-  - re-checks availability (`requireSeedInventoryForPlantOrder`),
-  - records `workOrderIds` in `extendedSystems.inputMarketSeedConsumption`, and
-  - returns `ALREADY_CONSUMED` for a second attempt with the same work-order id.
-- **source-verified** the ledger entry is posted once in `postPlantingSeedExpense`
-  (registry-work-order-planting.ts:526-560), debiting `seed` and crediting `inventory` (or cash
-  on the provisional path).
-- **source-verified** the scheduler path shares the same consume function and posts its own
-  balanced `seed`/`inventory|cash` entry only when `seedSettled !== true`
-  (scheduler/index.ts:1449-1510), then stamps `seedSettled: true`.
+Two distinct consumers, both reachable and once-only:
 
-## Gaps
+1. **At tool binding.** `createPlantingWorkOrder` calls `maybeActivateCropWorkOrder(...,
+   requireRunnable: true)` and, only if `isBoundWorkOrder(result)` (`active`/`reserved`), calls
+   `consumeSeedInventoryForPlantOrder` (`registry-work-order-planting.ts:1661-1682`), posts the
+   seed expense (`:1717-1726`) and stamps `effectData.seedSettled = true` via
+   `markPlantingSeedSettled` (`:226-241`, `:1704-1716`, `:1734-1736`).
+2. **At scheduler binding.** For orders still unsettled, `runScheduler` reserves and activates the
+   order (`scheduler/index.ts:1416-1417`) **before** consuming seed (`:1441-1503`), so a capacity
+   shortfall (`:1378-1403`) or seed shortage (`:1465-1475`) leaves the order queued with no charge.
+   It stamps `seedSettled: true` on the dispatched order (`:1500-1503`).
 
-- The consumption marker is keyed by work-order id, not by a seed-lot/ledger reversal key; there
-  is no path that reverses it (see stage 8 and F1).
+`src/farmbench/engine/input-market.ts#consumeSeedInventoryForPlantOrder` (`:1489-1548`) is
+idempotent per work-order id: `inputMarketSeedConsumption.workOrderIds` (`:1495-1506`, `:1534-1536`)
+returns `ALREADY_CONSUMED` on a second call, so the two paths above cannot double-charge.
+
+## Broken / missing for an AI agent — the stranded-seed seam
+
+`src/farmbench/engine/scheduler/work-orders.ts#cancelWorkOrder` (`:865-874`) only calls
+`withReleasedBindings` — it sets `status: 'cancelled'` and clears machine/operator. It does **not**:
+- restore the consumed seed lot quantity/value (no reversal of `consumeSeedInventoryForPlantOrder`);
+- post a reversing ledger entry for the `seed`/`cash` or `seed`/`inventory` pair
+  (`scheduler/index.ts:1484-1495`, `registry-work-order-planting.ts:1717-1726`);
+- remove the id from `inputMarketSeedConsumption.workOrderIds`, which the invariant hub keeps
+  append-only (`state/invariants-extra.ts:2758-2764`).
+
+`ALLOWED.active` includes `'cancelled'` (`work-orders.ts:566-574`), and the public tool
+`registry/scheduler.ts#cancel_work_order` (`:500-546`) calls `cancelWorkOrder` directly, only
+restoring transplant batches (`restoreTransplantBatchAfterAbandonedPlanting`, `:534`) — never seed.
+The Night auto-cancel paths also call it (`scheduler/index.ts:2360` stale paused, `:2412` overdue;
+`carry-over.ts:757`). **Result:** a bound plant order cancelled before any field effect lands
+leaves seed gone and cash/inventory debited; replanting the field charges a second lot. This is the
+suspected seam in the audit prompt, confirmed.
 
 ## Fix
 
-- Record the consumed lot ids and ledger amount on the order (`seedConsumption: { lotId, quantity, valueCents, ledgerKey }`) so cancellation can reverse exactly.
+Persist the consumed lot ids/value on the order (`effectData.seedConsumption`), and on
+`cancelWorkOrder`/`failWorkOrder` (or a dedicated refund helper called by all three cancel call
+sites) restore inventory and post a keyed reversing entry
+(`postOnceKeyedLedgerEntry`, key `seed:plant:<orderId>`), removing the id from
+`inputMarketSeedConsumption.workOrderIds`. Add a create→bind→cancel→replant inventory test.

@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { splitGate } from '../../../src/farmbench/engine/apiary-gates.ts';
 import {
   activePollinationContractColonyIds,
   beeDriftExposureFactor,
@@ -9,7 +10,6 @@ import {
   COLONY_WATER_L_PER_TICK,
   colonyWaterHaulCostCents,
   createApiarySystem,
-  deriveSplitReady,
   deriveWinterRisk,
   effectiveHives,
   forageWeatherFactor,
@@ -378,9 +378,9 @@ describe('pollination', () => {
       {
         completedClock: {
           yearIndex: 0,
-          day: 1,
+          day: 30,
           phase: 'morning',
-          ticks: 1,
+          ticks: 29 * PHASES.length + 1,
         },
         seed: 'queen-failure',
       },
@@ -728,7 +728,7 @@ describe('pollination', () => {
   });
 });
 
-describe('derived split readiness and winter risk', () => {
+describe('split gate readiness and winter risk', () => {
   const readyEntry = {
     colony: {
       id: 'B-SPLIT',
@@ -744,14 +744,14 @@ describe('derived split readiness and winter risk', () => {
   };
 
   test('splitReady requires queenright, population, stores and no withdrawal', () => {
-    expect(deriveSplitReady(readyEntry, 40)).toBe(true);
-    expect(deriveSplitReady(readyEntry, 41)).toBe(true);
-    expect(deriveSplitReady(readyEntry, 39)).toBe(false);
+    expect(splitGate(readyEntry, 40).ready).toBe(true);
+    expect(splitGate(readyEntry, 41).ready).toBe(true);
+    expect(splitGate(readyEntry, 39).ready).toBe(false);
     expect(
-      deriveSplitReady({ ...readyEntry, queenStatus: 'queenless' }, 40),
+      splitGate({ ...readyEntry, queenStatus: 'queenless' }, 40).ready,
     ).toBe(false);
     expect(
-      deriveSplitReady(
+      splitGate(
         {
           ...readyEntry,
           colony: {
@@ -760,13 +760,17 @@ describe('derived split readiness and winter risk', () => {
           },
         },
         40,
-      ),
+      ).ready,
     ).toBe(false);
     expect(
-      deriveSplitReady(
-        { ...readyEntry, syrupReserveKg: SPLIT_MIN_SYRUP_KG - 1 },
+      splitGate({ ...readyEntry, syrupReserveKg: SPLIT_MIN_SYRUP_KG - 1 }, 40)
+        .ready,
+    ).toBe(false);
+    expect(
+      splitGate(
+        { ...readyEntry, colony: { ...readyEntry.colony, healthPct: 40 } },
         40,
-      ),
+      ).ready,
     ).toBe(false);
   });
 

@@ -227,6 +227,55 @@ describe('09 gaps: repair as scheduled downtime', () => {
       late.notices.some((notice) => notice.code === 'REPAIR_COMPLETED'),
     ).toBe(true);
   });
+
+  test('repair completion clears downtime fields exactly once across replay', () => {
+    const state = buildStartingState(catalog);
+    const machine = state.machinery.machines[0];
+    if (machine === undefined) throw new Error('missing machine');
+    const readyTick = readyTickAfterDays(state.clock.ticks, 2);
+    const down: typeof state = {
+      ...state,
+      machinery: {
+        machines: state.machinery.machines.map((candidate) =>
+          candidate.machineId === machine.machineId
+            ? {
+                ...candidate,
+                outOfService: true,
+                readyTick,
+                repairTimeDays: 2,
+                repairVendor: 'dealer',
+                partsStatus: 'ordered',
+                workshopJobId: `WS-R-${machine.machineId}-0`,
+                repairResumeWorkOrderIds: [],
+              }
+            : candidate,
+        ),
+      },
+    };
+    const lateClock = { ...down.clock, ticks: readyTick };
+    const first = createMachinerySystem().run(down, {
+      completedClock: lateClock,
+      seed: 'repair-replay-test',
+    });
+    const second = createMachinerySystem().run(first, {
+      completedClock: lateClock,
+      seed: 'repair-replay-test',
+    });
+    const returned = first.machinery.machines.find(
+      (candidate) => candidate.machineId === machine.machineId,
+    );
+    expect(returned?.outOfService).toBe(false);
+    expect(returned?.readyTick).toBeUndefined();
+    expect(returned?.repairTimeDays).toBeUndefined();
+    expect(returned?.partsStatus).toBeUndefined();
+    expect(second.machinery.machines).toEqual(first.machinery.machines);
+    expect(
+      second.notices.filter((notice) => notice.code === 'REPAIR_COMPLETED'),
+    ).toHaveLength(
+      first.notices.filter((notice) => notice.code === 'REPAIR_COMPLETED')
+        .length,
+    );
+  });
 });
 
 // @lat: [[unit-engine#Engine unit tests#09 gaps: calibration debits bite over time, not as cost-only]]

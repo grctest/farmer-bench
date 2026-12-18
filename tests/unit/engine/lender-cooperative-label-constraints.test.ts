@@ -35,6 +35,8 @@ import {
 } from '../../../src/farmbench/engine/coop.ts';
 import { createLedgerState } from '../../../src/farmbench/engine/ledger.ts';
 import {
+  COVENANT_CHECK_DAY,
+  CURE_WINDOW_DAYS,
   collateralAdvanceCents,
   covenantBreached,
   covenantRemedy,
@@ -150,7 +152,8 @@ describe('lender engine', () => {
     const remedy = covenantRemedy(2);
     expect(remedy.waiverFeeCents).toBe(50_000);
     expect(remedy.rateStepUpPts).toBe(1);
-    expect(remedy.cureByDay).toBe(306);
+    // The cure deadline is the check day plus the published cure window.
+    expect(remedy.cureByDay).toBe(COVENANT_CHECK_DAY + CURE_WINDOW_DAYS);
   });
 
   test('pledged collateral needs a lien release and the line rolls at Day 275', () => {
@@ -398,7 +401,12 @@ describe('lender and co-op tool wiring', () => {
       ledger: createLedgerState(),
       clock: { day: 15, yearIndex: 0, phase: 'morning', ticks: 56 },
       programsState: { applications: [], funds: {} },
+      // FarmCore arrays are always present in a valid state; only extended
+      // systems are optional seams.
       land: { parcels: [] },
+      inventory: [],
+      livestock: [],
+      fields: [],
       // Obligation projection walks scheduled items and work orders.
       scheduled: [],
       workOrders: [],

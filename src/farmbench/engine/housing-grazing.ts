@@ -1,4 +1,5 @@
 /** Models housing capacity, pasture growth, stocking density, and forage chains. */
+import { acresToHectares } from '../core/units.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published standing-forage ceiling for a grazed paddock or pasture acre. */
@@ -85,7 +86,10 @@ export function grazingDaysAvailable(
   ) {
     throw new RangeError('utilization must be within 0-100');
   }
-  const usableKg = pasture.acres * pasture.forageKgHa * (utilizationPct / 100);
+  const usableKg =
+    acresToHectares(pasture.acres) *
+    pasture.forageKgHa *
+    (utilizationPct / 100);
   const dailyNeedKg =
     herd.head * herd.animalUnitPerHead * herd.dailyForageKgPerAu;
   if (dailyNeedKg <= 0) return Number.POSITIVE_INFINITY;

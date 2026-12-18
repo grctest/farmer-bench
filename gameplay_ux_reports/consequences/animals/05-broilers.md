@@ -4,10 +4,12 @@
 
 ## Verdict
 
-Partially supported - the poultry herd page has a batch-finish panel, a batch lifecycle timeline, species chores and a generic sale gate, but feed conversion, the mortality trend, the phase switch, brooder and litter cards, the processor queue, the late-sale discount and disposal charges are not surfaced.
+Partially supported - the poultry herd page has a batch lifecycle timeline, species chores and a generic sale gate, but feed conversion, the mortality trend, the phase switch, brooder and litter readouts, the processor queue, the late-sale discount and disposal charges are still not surfaced. This pass also found that the batch-finish card is unreachable on a broiler house page, because the poultry tab set has no batch tab.
 
 <!-- test-run-evidence:start -->
 ## Test run evidence
+
+> Carried from the previous pass (2026-12-16) - **not re-run this pass**, per the no-tests constraint. Treat the outcomes below as prior evidence, not current truth.
 
 > 2026-12-16 · `ux_playwright/specs/consequences/animals/05-broilers.e2e.ts` · 14 expected · 1 unexpected · 0 flaky · 248 s · seed per test, Guided Farm, slot 1
 
@@ -32,18 +34,30 @@ Partially supported - the poultry herd page has a batch-finish panel, a batch li
 - **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
 - **New truth** - `The house page at 360 px has no horizontal overflow and 44 px action targets` fails before its gap marker: Error: expect(received).toBe(expected) // Object.is equality · Expected: "HOUSING_CAP_EXCEEDED" · Received: "TOOL_FAILED" · 247 | ]);.
 
-
-
 ### Notes
 
 - Buying 6 beef head through the turn API is refused with `TOOL_FAILED` -> `VALIDATION_ERROR` -> `INVARIANT_VIOLATION: farm state embeds 6 catalog object reference(s)`; reproduced on a fresh server with no browser.
 - The 360 px test expects `HOUSING_CAP_EXCEEDED` but receives `TOOL_FAILED`; the same mismatch appears on the feedlot, layer, broiler, sheep, swine and guardian-dog specs, so the cap refusal is not reachable behind the invariant.
 <!-- test-run-evidence:end -->
 
+## Since the last report
+
+- **Remains** - feed conversion, the prompt's teaching number, is modelled (`SpeciesGrowthCurve.feedConversionRatio` `livestock-growth.ts:30`; calibrated baselines `calibrated-livestock.ts:55-121`, helper `calibrated-livestock.ts:273-287`) but no dashboard file reads it (no `feedConversion`/`fcr` match under `src/_astro/src`).
+- **Remains** - mortality has no trend. It is computed in the tick (`mortalityHeadLost` `livestock-tick.ts:1556-1557`, `mortalityRate` `livestock-tick.ts:1636-1637`) but the player sees only a global alert-count delta (`feedback.ts:77-115`), so a spike reads as noise.
+- **Remains** - no phase card and no phase switch verb: phases are derived from age (`BROILER_PHASES` `livestock-ration.ts:103-133`) and `feed` is the only pen action (`action-catalog.ts:392-400`). `broilerPhaseReadout` is now published by `get_herd_status` (`foundation.ts:709-711`) but no client reads it.
+- **Remains** - brooder temperature is never shown even though `assessBrooder` prices a cold or hot brooder (`livestock-ration.ts:650-686`); `speciesDetail` is not in `HerdObservation` (`observe.ts:1402`), so the brooder chore's reading cannot reach the desk.
+- **Partly fixed** - the litter chore now exists as a species chore (`manage_litter` `species-husbandry.ts:184-190`, rendered by `SpeciesChores` `animals-desk.tsx:1685-1760`), but litter condition is still only a bedding chip (`animals-desk.tsx:2263-2266`) with no ammonia reading (`ammoniaPpmForHerd` `livestock-husbandry.ts:1904-1926`) and no nightly-debit explanation.
+- **Remains** - the minimum market age and the late-sale window are enforced by the gate (`BROILER_MIN_MARKET_DAYS` `livestock-sale-gate.ts:112`, `BROILER_LATE_SALE_AFTER_DAYS` `livestock-sale-gate.ts:114`, logic `livestock-sale-gate.ts:713-753`) but the header shows no late-window badge and the delivery preview shows no discount.
+- **Remains** - no processor queue: booked slots, remaining capacity and pickup windows are engine-side (`livestock-processing.ts:51-163`, `livestock-processing.ts:807`) and the delivery form is a bare `pickupDay` number (`action-fields.ts:910-920`).
+- **Remains** - disposal compounding is only in the Market engine slice (`market-desk.tsx:1339-1343`); the mortality pickup chore does not show tonight's charge or the trend that caused it (`disposalClock` `livestock-husbandry.ts:1446-1506`, `disposalCompoundingPreview` `livestock-husbandry.ts:1588-1622`).
+- **Partly fixed** - density: the housing gauges are now per housing with assigned/cap (`animals-desk.tsx:3197-3207`, rendered `animals-desk.tsx:3295-3309`) and the herd board shows a headroom badge (`animals-desk.tsx:2268-2270`), but there is still no per-house density against the broiler cap with the welfare cost of crowding priced at placement (`HERD_HOUSING_CAPS` `livestock-constants.ts:51`; `capacityHead` published `observe-views.ts:4060-4062`, `observe-views.ts:4122-4124`).
+- **Newly found** - the poultry tab set is `home, feed, eggs, health, lifecycle, sell, history` (`herd-plan.ts:1049-1055`), so the `Batch` tab never exists for a broiler and `BatchPanel` (`animals-desk.tsx:1341-1386`) never renders on the broiler house page.
+- **Newly found** - processor pickup risk and the next pickup date are computed for `get_herd_status` (`foundation.ts:348-367`, `foundation.ts:697-706`) but no client surface reads them.
+
 ## What the prompt asks for
 
 - See the baseline: batch id, head, age, weight, phase, feed and water reserves, litter condition, brooder temperature, density against the cap, health and mortality state, withdrawal and quarantine.
-- Name the trigger: an overcrowded pen, wet or ammonia-laden litter, a missed brooder check, a water failure, a skipped phase switch, heat exposure without mitigation, or a sick bird.
+- Name the trigger: an overcrowded pen, wet or ammonia-laden litter, a missed brooder check, a water failure, a skipped phase switch, heat exposure with no mitigation, or a sick bird.
 - Feel the first effect: litter condition, reserve share, intake, health, disease severity and the care stamp change visibly.
 - Watch it compound: nightly litter decay and health debit, heat-intake loss, the phase-switch penalty, poor feed conversion, mortality and a compounding disposal charge under clear bounds.
 - See it spread: one sick bird reaches pen-mates through litter, brooder air, feed and water; the whole batch shares one processing load, so a contaminated batch can reject the load and delay other lots.
@@ -59,61 +73,62 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| House header: head, age, weight, phase, mortality, withdrawal | partial | partial | no | `BatchPanel` `animals-desk.tsx:1240-1285`; `SpeciesHeader` `herd-plan.ts:1826-1852`; `herdSections` `herd-plan.ts:227-334` |
-| Brooder and litter card | partial | partial | no | Bedding chip `animals-desk.tsx:2155-2159`; `assessBrooder` `livestock-ration.ts:662-690`; `ammoniaPpmForHerd` `livestock-husbandry.ts:1919`; no card |
-| Phase card and switch penalty | partial | partial | no | Broiler phases `livestock-ration.ts:113-144`; ration switch clock `animals-desk.tsx:544-556`; no phase verb in `action-catalog.ts` |
-| Feed conversion | no | no | no | Calibrated FCR `calibrated-livestock.ts:37-90`, `livestock-growth.ts:27-28`; no readout in the desk |
-| Mortality and health card | partial | partial | no | Mortality computed per tick `livestock-tick.ts:1589-1599`; only global alert delta in the journal `feedback.ts:13-21`; disease chip `animals-desk.tsx:2149-2154` |
-| Processor queue, minimum and late market window | partial | partial | no | `BROILER_MIN_MARKET_DAYS` `livestock-sale-gate.ts:111`, `BROILER_LATE_SALE_AFTER_DAYS` `livestock-sale-gate.ts:113`, gate logic `livestock-sale-gate.ts:718`, `livestock-sale-gate.ts:741`; capacity `livestock-processing.ts:75-247`; no queue card |
-| Mortality pickup and disposal | partial | partial | no | `species-chore` verb `action-catalog.ts:1026-1034`; disposal compounding `livestock-husbandry.ts:1601-1643`; only an `EngineSlice` in Market `market-desk.tsx:1051` |
-| Sale gate and grade estimate | partial | partial | partial | `saleGate` `herd-plan.ts:853-916`; `SaleGateBanner` `sale-gate-banner.tsx:35-99`; `beefCarcassGrade` `livestock-processing.ts:296` is beef, broiler grade sits in processing |
-| Density against the cap | partial | partial | no | Housing gauge `animals-desk.tsx:3070-3105`; `capacityHead` `observe-views.ts:4133-4139`; `HERD_HOUSING_CAPS` `livestock-constants.ts:56` |
-| Heat and water failure | partial | no | no | THI and heat danger `observe-views.ts:4180-4204`; `GrazingPanel` `animals-desk.tsx:1655-1711`; `stockWaterOutage` `livestock-husbandry.ts:1881`; frozen fraction `observe-views.ts:4205-4224` |
-| Batch lifecycle | yes | partial | no | `LifecyclePanel` `animals-desk.tsx:936-976`; `poultryBatchTimeline` `herd-plan.ts:1747-1811`; `BROILER_GROWOUT_DAYS` `poultry.ts:32` |
-| Year-boundary carry-over | no | no | no | History tab is current-session records only `animals-desk.tsx:2022-2028` |
-| Receipt and reconciliation | partial | partial | no | Preview/receipt stages `action-dialog.tsx:86`, `action-dialog.tsx:427-443` |
+| House header: head, age, weight, phase, mortality, withdrawal | partial | partial | no | `SpeciesHeader` `animals-desk.tsx:779-803`; poultry header facts `herd-plan.ts:1827-1853`; `herdSections` `herd-plan.ts:229-335` |
+| Brooder and litter card | partial | partial | no | Bedding chip `animals-desk.tsx:2263-2266`; `LitterPanel` `animals-desk.tsx:1388-1430`; `assessBrooder` `livestock-ration.ts:650-686`; `ammoniaPpmForHerd` `livestock-husbandry.ts:1904-1926`; no brooder card |
+| Phase card and switch penalty | partial | partial | no | Broiler phases `livestock-ration.ts:103-133`; ration switch clock `animals-desk.tsx:647-659`; no phase verb in `action-catalog.ts`; phase readout only in `foundation.ts:709-711` |
+| Feed conversion | no | no | no | Calibrated FCR `calibrated-livestock.ts:55-121`, `livestock-growth.ts:30`; no readout in the desk |
+| Mortality and health card | partial | partial | no | Mortality computed per tick `livestock-tick.ts:1556-1557`, `livestock-tick.ts:1636-1637`; only global alert delta in the journal `feedback.ts:77-115`; disease chip `animals-desk.tsx:2257-2261` |
+| Processor queue, minimum and late market window | partial | partial | no | `BROILER_MIN_MARKET_DAYS` `livestock-sale-gate.ts:112`, `BROILER_LATE_SALE_AFTER_DAYS` `livestock-sale-gate.ts:114`, gate logic `livestock-sale-gate.ts:713-753`; capacity `livestock-processing.ts:51-163`; no queue card |
+| Mortality pickup and disposal | partial | partial | no | `species-chore` verb `action-catalog.ts:1026-1035`; disposal compounding `livestock-husbandry.ts:1446-1506`, `livestock-husbandry.ts:1588-1622`; only an `EngineSlice` in Market `market-desk.tsx:1339-1343` |
+| Sale gate and grade estimate | partial | partial | partial | `saleGate` `herd-plan.ts:855-918`; `SaleGateBanner` `sale-gate-banner.tsx:48-141`; `meatChickenGrade` `livestock-processing.ts:892` |
+| Density against the cap | partial | partial | no | Per-housing gauge `animals-desk.tsx:3197-3207`, `animals-desk.tsx:3295-3309`; headroom badge `animals-desk.tsx:2268-2270`; `capacityHead` `observe-views.ts:4122-4124`; `HERD_HOUSING_CAPS` `livestock-constants.ts:51` |
+| Heat and water failure | partial | no | no | THI and heat danger `observe-views.ts:4160-4172`; `GrazingPanel` `animals-desk.tsx:1763-1820`; `stockWaterOutage` `livestock-husbandry.ts:1866-1886`; frozen fraction `observe-views.ts:4178-4185` |
+| Batch lifecycle | yes | partial | no | `LifecyclePanel` `animals-desk.tsx:1037-1077`; `poultryBatchTimeline` `herd-plan.ts:1746-1812`; `BROILER_GROWOUT_DAYS` `poultry.ts:32` |
+| Year-boundary carry-over | no | no | no | History tab is current-session records only `animals-desk.tsx:2130-2136` |
+| Receipt and reconciliation | partial | partial | no | `ToolReceipt` `action-dialog.tsx:1082-1094`; "Do another" `action-dialog.tsx:1128-1130` |
 
 ## Gaps
 
-- Feed conversion - the prompt's teaching number - is modelled (`livestock-growth.ts:27-28`, `calibrated-livestock.ts:143-159`) but never shown. `BatchPanel` lists weight, market readiness, product units and reserve days only (`animals-desk.tsx:1240-1285`).
-- Mortality has no trend. It is computed in the tick (`livestock-tick.ts:1589-1599`) but the player sees only a global alert-count delta (`feedback.ts:13-21`), so a spike reads as noise.
-- No phase card and no phase switch verb: phases are derived from age (`livestock-ration.ts:113-144`) and the `feed` verb is the only pen action (`action-catalog.ts:388-394`), so the abrupt-switch penalty cannot be chosen or previewed.
-- Brooder temperature is never shown even though `assessBrooder` prices a cold or hot brooder (`livestock-ration.ts:662-690`); the brooder chore exists in the species-chore list but not its reading.
-- Litter condition is a chip (`animals-desk.tsx:2155-2159`) with no ammonia reading despite `ammoniaPpmForHerd` (`livestock-husbandry.ts:1919`), no nightly debit explanation and no dedicated litter action.
-- The minimum market age and the late-sale window are enforced by the gate (`livestock-sale-gate.ts:718`, `livestock-sale-gate.ts:741`) but the header shows no late-window badge and the delivery preview shows no discount.
-- No processor queue: booked slots, remaining capacity and pickup windows are engine-side (`livestock-processing.ts:75-247`) and the delivery form is a bare `pickupDay` number (`action-fields.ts:878`).
-- Disposal compounding is only in the Market engine dump (`market-desk.tsx:1051`); the mortality pickup chore does not show tonight's charge or the trend that caused it.
-- Density is shown as a farm-wide housing gauge (`animals-desk.tsx:3070-3105`), not per house against the broiler cap with the welfare cost of crowding.
+- Feed conversion - the prompt's teaching number - is modelled (`livestock-growth.ts:30`, `calibrated-livestock.ts:273-287`) but never shown. The poultry page lists eggs, laying head, lay multiplier, photoperiod, molt and production units (`animals-desk.tsx:978-1035`, `herd-plan.ts:1827-1853`).
+- Mortality has no trend. It is computed in the tick (`livestock-tick.ts:1556-1557`, `livestock-tick.ts:1636-1637`) but the player sees only a global alert-count delta (`feedback.ts:77-115`), so a spike reads as noise.
+- No phase card and no phase switch verb: phases are derived from age (`livestock-ration.ts:103-133`) and `feed` is the only pen action (`action-catalog.ts:392-400`), so the abrupt-switch penalty cannot be chosen or previewed. The only phase readout is in the `get_herd_status` tool (`foundation.ts:709-711`).
+- Brooder temperature is never shown even though `assessBrooder` prices a cold or hot brooder (`livestock-ration.ts:650-686`); the brooder chore exists in the species-chore list but not its reading.
+- Litter condition is a chip (`animals-desk.tsx:2263-2266`) and the Litter tab shows bedding dry/stale plus cold-wet risk (`animals-desk.tsx:1388-1430`), with no ammonia reading despite `ammoniaPpmForHerd` (`livestock-husbandry.ts:1904-1926`) and no nightly-debit explanation.
+- The minimum market age and the late-sale window are enforced by the gate (`livestock-sale-gate.ts:713-753`) but the header shows no late-window badge and the delivery preview shows no discount.
+- No processor queue: booked slots, remaining capacity and pickup windows are engine-side (`livestock-processing.ts:51-163`, `livestock-processing.ts:807`) and the delivery form is a bare `pickupDay` number (`action-fields.ts:910-920`).
+- Disposal compounding is only in the Market engine dump (`market-desk.tsx:1339-1343`); the mortality pickup chore does not show tonight's charge or the trend that caused it.
+- The batch-finish card is unreachable for broilers: the poultry tab set omits `batch` (`herd-plan.ts:1049-1055`), so `BatchPanel` (`animals-desk.tsx:1341-1386`) never renders there.
 
 ## Proposed UX
 
-- **Entry:** Animals desk -> Herd board -> the broiler house card -> Herd page. The card shows head, age, a weight chip and one care badge.
+- **Entry:** Animals desk -> Herd board -> the broiler house card -> Herd page. The card shows head, age, a weight chip and one care badge (`animals-desk.tsx:3031-3145`).
 - **House header:** head, age in days, average weight, phase chip, feed conversion with its target band, mortality today and to date, withdrawal chip.
-- **Brooder and litter card:** brooder temperature against the 24-35 °C band with the `assessBrooder` verdict, litter condition, ammonia in ppm with its band, and the litter and brooder chore buttons.
-- **Phase card:** current phase against age, the ration components, and the switch choice with the age each phase fits and the penalty priced beside it.
+- **Brooder and litter card:** brooder temperature against the 24-35 °C band with the `assessBrooder` verdict, litter condition, ammonia in ppm with its band, and the litter and brooder chore buttons (`species-husbandry.ts:176-240`).
+- **Phase card:** current phase against age, the ration components, and the switch choice with the age each phase fits and the penalty priced beside it (`livestock-ration.ts:103-133`, `livestock-ration.ts:444`).
 - **Mortality and health card:** deaths today, a small trend, disease severity, vaccination coverage, the compounding disposal charge and a pickup button bounded to today's deaths.
-- **Water and heat card:** reserve days, frozen fraction, THI band and whether shade, shelter and water mitigation are active, with the mitigation action.
-- **Processor queue:** booked slots, remaining capacity, the minimum market age, the late-sale window, and the discount in dollars before delivery confirms.
-- **Sale gate:** weight and grade estimate labelled as an estimate, deductions, refusal code in words and the release action as a button.
-- **Receipt:** a phase switch, a mortality pickup and a delivery each end on a receipt with the weight and FCR delta, the cost and the grade; a refused load keeps the code and release action until dismissed.
+- **Water and heat card:** reserve days, frozen fraction, THI band and whether shade, shelter and water mitigation are active, with the mitigation action (`livestock-ration.ts:1076-1184`).
+- **Processor queue:** booked slots, remaining capacity, the minimum market age, the late-sale window, the pickup risk, and the discount in dollars before delivery confirms (`livestock-sale-gate.ts:713-753`, `livestock-processing.ts:807`).
+- **Sale gate:** weight and grade estimate labelled as an estimate, deductions, refusal code in words and the release action as a button (`herd-plan.ts:855-918`).
+- **Receipt:** a phase switch, a mortality pickup and a delivery each end on a receipt with the weight and FCR delta, the cost and the grade; a refused load keeps the code and release action until dismissed (`action-dialog.tsx:1082-1133`).
 
 ## Data and server needs
 
-- Publish feed conversion per batch and its delta in the herd observation; the calibrated FCR exists in `calibrated-livestock.ts:143-159`.
-- Carry the mortality trend, not just today's rate, from `livestock-tick.ts:1589-1599` into the batch view.
-- Add brooder temperature, ammonia, litter condition and pen-condition band to the flock observation (`assessBrooder` `livestock-ration.ts:662`, `ammoniaPpmForHerd` `livestock-husbandry.ts:1919`).
-- Publish the processor slot ledger, minimum and late market days and the discount preview to `TurnContext` (`livestock-processing.ts:75-247`, `livestock-sale-gate.ts:111-113`).
-- Add the phase switch penalty preview from the ration seam (`livestock-ration.ts:454-489`).
-- Keep the autonomy label; `farm-summary.tsx:305` renders `Guided Farm · <autonomy>`.
+- Publish feed conversion per batch and its delta in the herd observation; the calibrated FCR exists in `calibrated-livestock.ts:273-287`.
+- Carry the mortality trend, not just today's rate, from `livestock-tick.ts:1556-1557` and `livestock-tick.ts:1636-1637` into the batch view.
+- Add brooder temperature, ammonia, litter condition and pen-condition band to the flock observation (`assessBrooder` `livestock-ration.ts:650`, `ammoniaPpmForHerd` `livestock-husbandry.ts:1904`).
+- Publish the processor slot ledger, minimum and late market days and the discount preview to `TurnContext` (`livestock-processing.ts:51-163`, `livestock-sale-gate.ts:112-114`).
+- Surface `processorPickupRisk`/`processorPickupDue` from `get_herd_status` (`foundation.ts:348-367`, `foundation.ts:697-706`).
+- Add the phase switch penalty preview from the ration seam (`livestock-ration.ts:438-472`).
+- Keep the autonomy label; `farm-summary.tsx:303` renders `Guided Farm · <autonomy>`.
 
 ## Accessibility
 
-- Keyboard: house board -> Herd page -> tablist (Arrow/Home/End, `animals-desk.tsx:1853-1871`) -> action -> confirm; focus is trapped in the dialog and Escape backs out (`action-dialog.tsx:217-224`).
-- Phase, disease, withdrawal and standstill are icon + text, never colour alone (`animals-desk.tsx:180-186`).
-- Numbers carry kg, g, °C, days and dollars with `tabular-nums` (`animals-desk.tsx:214-223`).
-- The mortality trend and phase table must stack at 360 px without horizontal scroll; the shared `LineTable` is currently two columns (`animals-desk.tsx:326-367`).
+- Keyboard: house board -> Herd page -> tablist (Arrow/Home/End, `animals-desk.tsx:1964-1970`) -> action -> confirm; focus is trapped in the dialog (`action-dialog.tsx:76`) and Escape backs out (`action-dialog.tsx:264`).
+- Phase, disease, withdrawal and standstill are icon + text, never colour alone (e.g. the disease chip `animals-desk.tsx:2257-2261`).
+- Numbers carry kg, g, °C, days and dollars with `tabular-nums` (`animals-desk.tsx:252-261`).
+- The mortality trend and phase table must stack at 360 px without horizontal scroll; the shared `LineTable` is currently two columns (`animals-desk.tsx:364-405`).
 - Action and chore buttons are `size="sm"` at 28 px (`button.tsx:25`), below the 44 px target.
-- Reduced motion: the growth gauge settles instantly; no flashing on a mortality or heat event.
+- Reduced motion is global (`global.css:216-236`, `global.css:263-274`); the growth gauge settles instantly and no mortality or heat event flashes.
 
 ## Player mental model and learnability
 
@@ -121,15 +136,15 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - **Likely misconception:** "more feed makes more meat." Feed conversion must be visible, because a missed phase or a heat spike makes the number worse even when the bunk is full.
 - **First success:** a batch that reaches market weight with a good grade.
 - **Teaching order:** brooder -> water and feed -> phases -> litter -> heat -> mortality -> processing -> disposal.
-- **Safe practice:** practice mode; a phase switch is previewed with its penalty; a delivery is previewed.
+- **Safe practice:** practice mode; a phase switch is previewed with its penalty; a delivery is previewed (`action-dialog.tsx:470-489`).
 
 ## Usability risks
 
 - **A late batch looks the same as an on-time one** - prevention: the header shows the late window and the discount preview; recovery: deliver now or accept the discount.
 - **Mortality is read as noise** - prevention: the mortality card shows the trend and the compounding disposal charge; recovery: pick up and dispose.
-- **A withdrawal block reads as a bug** - prevention: the sell button names the product and the days remaining; recovery: link to the health board.
-- **Trust risk: the grade quote is an estimate until the processor settles** - prevention: label the estimate; recovery: the ticket shows the final grade.
-- **The phase penalty is discovered after the switch** - prevention: the preview compares current and new phase and prices the abrupt change; recovery: the receipt keeps the penalty and its date on the record.
+- **A withdrawal block reads as a bug** - prevention: the sell button names the product and the days remaining (`sale-gate-banner.tsx:17-21`); recovery: link to the health board.
+- **Trust risk: the grade quote is an estimate until the processor settles** - prevention: label the estimate (`MetricGauge` supports an `estimate` tag, `game-ui.tsx:138-207`); recovery: the ticket shows the final grade.
+- **The phase penalty is discovered after the switch** - prevention: the preview compares the current and new phase and prices the abrupt change; recovery: the receipt keeps the penalty and its date on the record.
 - **A mortality spike is dismissed as noise** - prevention: the pickup card pins the trend and the compounding charge; recovery: dispose and watch the charge stop on the next receipt.
 
 ## Emotional experience and pacing
@@ -155,20 +170,20 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Density above the cap refuses placement and prices welfare.
-- [ ] A missed or abrupt phase switch shows the penalty and the feed-conversion loss.
-- [ ] Heat and water failure reduce intake and raise mortality visibly.
-- [ ] A rejected load is refused at every outlet and the batch stays inspectable.
-- [ ] Late delivery shows the discount before the confirm.
-- [ ] Disposal charges are visible and do not compound unseen.
-- [ ] HPAI standstill and depopulation are shown with their limits and the history kept.
-- [ ] The phase switch is a labelled choice with each phase's age range and the abrupt-change penalty priced before confirm.
-- [ ] Mortality pickup and thinning are bounded counts; the processor slot picker disables a booked slot and shows its booking.
-- [ ] The delivery receipt shows weight, grade, deductions and cash; a refusal keeps the code and the release path.
-- [ ] The house page at 360 px has no horizontal overflow and 44 px action targets.
-- [ ] Axe reports no serious/critical violations with the phase and delivery dialogs open.
+- [ ] Every expensive or irreversible action has a preview and a confirmation - the shared dialog does (`action-dialog.tsx:470-489`); the phase switch does not exist.
+- [ ] The result is visible in the journal/inbox and can be inspected - the receipt is (`action-dialog.tsx:1055-1133`); the journal shows only farm-wide deltas (`feedback.ts:77-115`).
+- [ ] Density above the cap refuses placement and prices welfare - per-housing gauges exist (`animals-desk.tsx:3197-3207`), but the crowding welfare cost is not priced at placement.
+- [ ] A missed or abrupt phase switch shows the penalty and the feed-conversion loss - no phase card, no switch verb.
+- [ ] Heat and water failure reduce intake and raise mortality visibly - heat rows exist (`animals-desk.tsx:1763-1820`), but intake and mortality are not shown against them.
+- [ ] A rejected load is refused at every outlet and the batch stays inspectable - no outlet list consumes the refusal.
+- [ ] Late delivery shows the discount before the confirm - the window is enforced engine-side (`livestock-sale-gate.ts:713-753`) but never shown.
+- [ ] Disposal charges are visible and do not compound unseen - only the Market slice (`market-desk.tsx:1339-1343`).
+- [ ] HPAI standstill and depopulation are shown with their limits and the history kept - standstill is a chip and a gate row; no HPAI card.
+- [ ] The phase switch is a labelled choice with each phase's age range and the abrupt-change penalty priced before confirm - no control exists.
+- [ ] Mortality pickup and thinning are bounded counts; the processor slot picker disables a booked slot and shows its booking - the chore form has no count field (`action-catalog.ts:1026-1035`); no slot picker.
+- [ ] The delivery receipt shows weight, grade, deductions and cash; a refusal keeps the code and the release path - the shared receipt shows tool data (`action-dialog.tsx:1082-1094`); no processor delivery ticket.
+- [ ] The house page at 360 px has no horizontal overflow and 44 px action targets - carried from the previous pass as an unexpected failure; not re-run this pass; buttons are 28 px (`button.tsx:25`).
+- [ ] Axe reports no serious/critical violations with the phase and delivery dialogs open - previous pass reported colour-contrast violations; no phase dialog exists; not re-run this pass.
 
 ## Core dependencies (out of scope)
 

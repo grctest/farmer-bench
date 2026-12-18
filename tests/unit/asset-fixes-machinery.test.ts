@@ -93,7 +93,11 @@ describe('asset fixes: loader attachment capability', () => {
   }
 
   test('SLB-004 a loader attachment cannot bind without an operation', () => {
-    const state = withLoader();
+    const boughtForks = invoke('buy_machine', withLoader(), {
+      equipmentId: 'skid_loader_forks',
+    });
+    expect(boughtForks.code).toBe('OK');
+    const state = boughtForks.state;
     const loader = state.machinery.machines.find(
       (candidate) => candidate.equipmentId === 'skid_loader',
     );

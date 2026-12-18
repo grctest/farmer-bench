@@ -1,40 +1,28 @@
-# Stage 3 - Automation rules
+# Stage 3 — Automation rules
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
+**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days (1,460 ticks) · **evidence class: source-verified** (static only; runtime not re-probed).
 
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `set_automation`, `buy_automation assetKind=irrigation_controller`, `activate_work_order` registered |
-| Reachable | Pass - asset bound, power available |
-| Executed | Pass (source) - `runNightAutomations` is called in the scheduler Night pass |
-| Effective | Pass (source) - irrigation timer proposes an order; other kinds execute bound assets |
-| Observable/recoverable | Pass - `needs_activation` notice, `no_execution_seam`, `power_unavailable` |
-| Settled/durable | Pass (source) - throttled once per night |
-| Repeatable/economical | Not established |
+**Stage verdict: Partially functional (one Low schema gap — RPA-05).** `set_automation` writes bounded standing rules, the controller asset is a real priced install with a scale/pivot gate, Night rules propose real `irrigate_run` work orders (auto-activating when a pivot and qualified operator are free), stale proposals are cancelled, and completed work orders actually settle water through the shared rights authority. Only explicit `assetId` binding is undiscoverable to a schema-driven provider.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Irrigation timer proposes a work order and notice | `src/farmbench/engine/automation.ts#runNightAutomations` | SV |
-| Other rules require a powered, bound asset | `src/farmbench/engine/automation-assets.ts#boundAssetIdsForRules`, `#assetForRule` | SV |
-| Asset effects are real Night effects | `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` | SV |
-| Rule kinds are a closed list | `src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS` | SV |
-| Night scheduler runs automations first | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` | SV |
+| Claim | Public tool / action | Registration & availability | Handler → engine mutation | Observation / alert | Ledger/NAV | Evidence class |
+|---|---|---|---|---|---|---|
+| Set/cancel a bounded standing Night rule | `set_automation`, phase `'M/A/E'` | `operations.ts` order 59.5 (L420–555); generated schema; unguarded | Validates rule kind, `triggerPct 0..100`, `amount 0..24`, field/herd existence, `assetId` rule-kind match and conflict; writes `state.automation.rules` | `get_automation_status.rules`, observation `projectAutomationView.rules` | None at set time (free intent) | source-verified |
+| Buy irrigation controller | `buy_automation assetKind=irrigation_controller` | `operations.ts` order 76 | `buyAutomationAsset`: `minScale 40 acres`, `needsPivot` (a field with `pivotUniformityPct`), cash ≥ 1,200,000c; `equipment`/`cash` posting; no `installGenerator` | `get_automation_status` asset/service rows | 1,200,000c balanced posting; NAV residual = capital × condition | source-verified |
+| Night rule executes / proposes work | Night-only engine path | `runNightAutomations` (`automation.ts:547–876`) called once from `runScheduler` when `phase === 'night'` (`scheduler/index.ts:2307–2314`) | For `irrigation_timer`: tunes controller, checks field/threshold/stale/power/pending, creates `irrigate_run` order with `effectData {kind:'irrigate_field', mm: rule.amount ?? 6}`, auto-activates if `autoActivateIrrigationEnabled` + pivot + free qualified operator | `lastAutomationNight.executions`, `AUTOMATION_EXECUTED` notices carrying `needs_activation` + `enablingTool: 'activate_work_order'` (`scheduler/index.ts:2315–2339`) | Work-order completion posts water/energy through `applyIrrigateCompletion` | source-verified |
+| Qualified activation | `activate_work_order`, phase `'M/A/E'` | `scheduler.ts` order 12 (L388–449) | `activateOperationWorkOrder` re-derives capacity, checks machine/implement capability and operator certification; paused orders re-validate first | Work order becomes active/reserved with machine+operator ids | Ledger at completion, not activation | source-verified |
+| Actual water settlement | Night scheduler completion | `crop-completion.ts:1769–1770` dispatches `irrigate_field` | `water-rights.ts#applyIrrigateCompletion` (L1726+): burst/water-right gates, resolve caller inputs against persisted truth, clamp depth to rights/well capacity, write soil water and ledger | `get_field_status` water budget; notices for blocked rights/burst | Balanced energy/water-right postings | source-verified |
 
-## Trace
+## Complete trace
 
-- Tool: `set_automation` (M/A/E).
-- Availability: bound asset id.
-- Handler mutation: rule records.
-- Night: automations → carry-over → dispatch.
-- Persisted state: rule list validated.
-- Observation: status effects.
-- Ledger/NAV: annual maintenance and labour charges.
-- Rejection/recovery: invalid binding refused.
+1. `set_automation` handler (operations.ts:425–554) accepts `ruleType`/`rule_type`/`kind`, `ruleId`, `cancel`/`enabled:false`, `triggerPct`, `amount`, `fieldId`/`field_id`, `herdId`/`herd_id`, `assetId`/`asset_id`. It refuses non-published kinds, out-of-range numerics, unknown field/herd, a mismatched asset rule kind, and an asset already bound to another enabled rule (L448–531). The persisted rule carries `createdYearIndex`/`createdDay` and survives carry-over in `state.automation.rules`.
+2. **RPA-05:** the generated provider schema drops `assetId` because the description never says "asset"; `fallbackArgKeysFor` contains it but `registry.ts#mutationToolArgKeys` doesn't retain it. Single-controller farms still resolve via `assetForRule` (`automation-assets.ts:345–369`); ambiguous bindings produce `AUTOMATION_RULE_ADVISORY` (`automation.ts:757–765`).
+3. `buyAutomationAsset` (automation-assets.ts:147–240) scales on pivot acres only (`scaleForAsset` L116–138, profile `needsPivot:true`), refuses duplicates/cap/insufficient funds, posts capital, and stores `conditionPct:100`. The controller's Night effect is pivot-uniformity tuning only (`automation-effects.ts:609–657`), explicitly **not** field water — that arrives through the work order.
+4. `runNightAutomations` (automation.ts:564–739) gates the timer on `powerAvailable(next) && automationLoadWithinBackup(next)`, cancels proposed `irrigate_run` orders older than the auto-cancel threshold (L609–634), refuses when the grid is down with `IRRIGATION_POWER_UNAVAILABLE`, and refuses when a pending order already exists (L662–678). It creates an `irrigate_run` order (L691–700) and auto-activates only when `autoActivateIrrigationEnabled(state.runConfig)`, a free pivot and a qualified operator are present (L701–717); otherwise the execution reason names `activate_work_order` and an activation target (L722–737).
+5. `runScheduler` turns every execution into a `NOTICE-AUTO-<year>-<day>-<index>` with `code:'AUTOMATION_EXECUTED'` and the execution's `enablingTool`/`activationTargetId`/`fieldId` (scheduler/index.ts:2315–2339), so `needs_activation` reaches the agent's notice wall and the `lastAutomationNight` view (`observe-views.ts:2762–2774`).
+6. `activate_work_order` (scheduler.ts:388–449) re-validates paused orders through `autoResumeDecision` and otherwise binds machine/operator through `activateOperationWorkOrder` with engine-derived capacity and certification checks. Completion dispatches `effectData.kind === 'irrigate_field'` to `applyIrrigateCompletion` (crop-completion.ts:1769), which trusts persisted rights/well/burst state, not caller labels (water-rights.ts:1740–1815).
 
-## Notes
+## Findings at this stage
 
-A proposed irrigation order still needs activation, which is the correct agency boundary.
+- **RPA-05 [Low]** — `set_automation` provider schema omits `assetId`: explicit controller binding is handler-supported but not schema-discoverable.

@@ -1,5 +1,8 @@
 import { DEFAULT_OPERATOR_SESSION_IDLE_MS } from './auth/operator-sessions.ts';
-import { DEFAULT_OPERATOR_TOKEN_TTL_SECONDS } from './auth/token.ts';
+import {
+  DEFAULT_OPERATOR_TOKEN_TTL_SECONDS,
+  MIN_OPERATOR_TOKEN_LENGTH,
+} from './auth/token.ts';
 
 // @lat: [[operator-dashboard#Operator dashboard#Server composition#Serve command]]
 export const SERVE_HELP = `farmbench serve [options]
@@ -10,7 +13,7 @@ Options:
   --port <n>        Port to listen on (default: 4310)
   --host <addr>     Interface to bind (default: 127.0.0.1)
   --data-dir <p>    Data directory (default: FarmBench settings)
-  --token <value>   Require an operator token for /api
+  --token <value>   Require an operator token for /api (min ${MIN_OPERATOR_TOKEN_LENGTH} chars)
   --token-ttl <h>   Hours the printed exchange token stays valid (default: 168)
   --session-idle <h>
                     Hours of inactivity before a dashboard session expires
@@ -83,9 +86,16 @@ export function parseServeArgs(args: readonly string[]): ServeOptions {
       case '--data-dir':
         dataDir = takeValue();
         break;
-      case '--token':
-        token = takeValue();
+      case '--token': {
+        const value = takeValue();
+        if (value.length < MIN_OPERATOR_TOKEN_LENGTH) {
+          throw new RangeError(
+            `--token must be at least ${MIN_OPERATOR_TOKEN_LENGTH} characters.`,
+          );
+        }
+        token = value;
         break;
+      }
       case '--token-ttl':
         tokenTtlSeconds = hoursToSeconds(takeValue(), '--token-ttl');
         break;

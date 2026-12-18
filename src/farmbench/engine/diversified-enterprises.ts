@@ -375,9 +375,53 @@ export type EnterpriseResult =
       readonly data?: Record<string, unknown>;
     };
 
-export function energyPaybackYears(technology: EnergyTechnology): number {
+/**
+ * Payback of an energy installation. A settled site prices annual revenue from
+ * its metered kWh through the same contracted floor, buy price and export
+ * tariff the settlement posts, so the figure follows the resource and structure
+ * condition; an unmetered site quotes the published per-acre advisory.
+ */
+export function energyPaybackYears(
+  technology: EnergyTechnology,
+  site?: EnergySite,
+  conditionPct?: number,
+): number {
   const economics = ENERGY_ECONOMICS[technology];
-  return economics.capitalCentsPerAcre / economics.annualRevenueCentsPerAcre;
+  const advisory =
+    economics.capitalCentsPerAcre / economics.annualRevenueCentsPerAcre;
+  if (site === undefined) return advisory;
+  const meteredKwh = site.lastSettledKwhGenerated;
+  if (
+    meteredKwh === undefined ||
+    !Number.isFinite(meteredKwh) ||
+    meteredKwh <= 0
+  ) {
+    return advisory;
+  }
+  const settledFactor = site.lastSettledConditionFactor ?? 1;
+  const currentFactor =
+    conditionPct === undefined
+      ? settledFactor
+      : energyCapacityFactor(conditionPct);
+  const kwh =
+    settledFactor > 0
+      ? Math.round(meteredKwh * (currentFactor / settledFactor))
+      : 0;
+  if (kwh <= 0 || site.capitalCents <= 0) return advisory;
+  const prices = catalogPowerPrices();
+  const exportKwh = Math.round(kwh * ENERGY_GRID_EXPORT_SHARE);
+  const contractedKwh = Math.max(0, kwh - exportKwh);
+  const floorCents = Math.round(
+    site.annualRevenueCents *
+      ENERGY_CONTRACTED_FLOOR_SHARE *
+      (1 - ENERGY_GRID_EXPORT_SHARE),
+  );
+  const annualRevenueCents =
+    Math.max(floorCents, Math.round(contractedKwh * prices.buyCentsPerKwh)) +
+    Math.round(exportKwh * prices.exportCentsPerKwh);
+  return annualRevenueCents > 0
+    ? site.capitalCents / annualRevenueCents
+    : advisory;
 }
 
 export function energyNavDeltaCentsPerAcre(
@@ -872,6 +916,19 @@ export function settleEnergyContracts(
           data: { enablingTool: 'convert_field_to_energy' },
         }
       : { ok: false, code: 'ALREADY_SETTLED' };
+  }
+  // Settlement is annual: the published settlement day must arrive before a
+  // site-year is priced, so day-1 hindsight cannot bank a season of weather.
+  if (clock.day < ENERGY_SETTLEMENT_DAYS) {
+    return {
+      ok: false,
+      code: 'NOT_DUE',
+      data: {
+        settlementDueDay: ENERGY_SETTLEMENT_DAYS,
+        currentDay: clock.day,
+        enablingTool: 'settle_energy_contracts',
+      },
+    };
   }
   const weather: EnergySettlementWeather =
     typeof solarMjSeasonTotalOrWeather === 'number'

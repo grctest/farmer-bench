@@ -1,26 +1,40 @@
 # Stage 5 - NAV check
 
-## Is the recomputed NAV compared to the supplied NAV?
+## Contract (docs)
 
-**Yes.** The same comparison at baselines.ts:266 covers `measured.navCents`
-against `baseline.navCents`.
+`lat.md/validity-evidence.md#Baselines` (line 11): supplied evidence is recomputed "before it can
+pass", and `lat.md/scoring.md#NAV and outcomes` defines NAV as the single farm-value authority with
+both holding and forced-liquidation bases.
 
-## Heuristic NAV
+## What the code does
 
-`recomputeHeuristicNavs` (baselines.ts:294-332):
+`src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate` (lines 265-277)
+compares the rerun's `navCents` with the supplied `navCents` exactly (`!==`, no tolerance) and
+also compares `outcome` exactly. The measured NAV is `snapshot(session.run).navCents`
+(`src/farmbench/runner/lifecycle-drivers.ts#runPhaseLoop`, line 1726), which is the basis-tagged
+NAV from `src/farmbench/engine/facade.ts#snapshot` (lines 397-402, 431-437): forced basis when
+bankrupt, holding otherwise.
 
-- skips a seed not present in the supplied map (line 321-323) - it is simply not
-  copied into `verifiedNav`, so the beatability check later reports "missing
-  heuristic" for baselines on that seed;
-- fails when the recompute is unavailable (`null` or non-finite);
-- compares supplied vs measured with `HEURISTIC_NAV_TOLERANCE_CENTS = 1`
-  (baselines.ts:104) and pushes a mismatch string beyond that;
-- stores the **measured** value in `verifiedNav`, so the final beatability check
-  uses recomputed NAV, not the supplied claim (line 330).
+The heuristic NAV is compared separately in `recomputeHeuristicNavs` (lines 320-329) with the
+one-cent tolerance described in [04-hash-check.md](04-hash-check.md), and the verified (measured)
+value - not the supplied one - is what `evaluateBaselineReleaseGate` uses for beatability
+(lines 279-284).
+
+The committed NAVs themselves are the problem: see [03-committed-seed-rerun.md](03-committed-seed-rerun.md)
+for the 15,075,711c vs 17,243,161c contradiction.
 
 ## Verdict
 
-A favorable supplied NAV cannot pass: it must be within one cent of a rerun, and
-the rerun's value is what is compared against the baseline. The one-cent
-tolerance is a deliberate float-free integer allowance, not slack for
-fabrication.
+**NAV verification is implemented correctly and fails closed.** A favorable supplied NAV cannot
+pass unless it equals the rerun, and the beatability check consumes the measured value. The
+committed data, not the comparison logic, is broken.
+
+## Findings
+
+- No independent NAV finding beyond **H1** (committed values) and **L7** (heuristic tolerance).
+
+## Fix
+
+Same as H1: regenerate the committed values, and add a NAV-basis assertion to the baseline row
+(`navBasis` is currently not recorded) so a holding/forced mix-up would be visible in the mismatch
+string.

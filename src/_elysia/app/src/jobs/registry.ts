@@ -14,6 +14,12 @@ import { MAX_PERSISTED_JOBS, type PersistedJob } from './persistence.ts';
 const MAX_LOG_LINES = 5_000;
 const MAX_LOG_BYTES = 2_097_152;
 const MAX_EVENT_RING = 500;
+const MAX_RETAINED_JOBS = MAX_PERSISTED_JOBS;
+const TERMINAL_JOB_STATUSES: ReadonlySet<JobStatus> = new Set([
+  'completed',
+  'failed',
+  'canceled',
+]);
 
 export interface JobEventEntry {
   readonly id: number;
@@ -256,6 +262,7 @@ export class JobRegistry {
     };
     this.emit(record, event);
     record.listeners.clear();
+    this.evictTerminal();
   }
 
   requestCancel(jobId: string): JobRecord {
@@ -313,6 +320,28 @@ export class JobRegistry {
       } catch {
         // a broken subscriber must not break the job
       }
+    }
+  }
+
+  private evictTerminal(): void {
+    const terminal = [...this.jobs.values()]
+      .filter((record) => TERMINAL_JOB_STATUSES.has(record.status))
+      .sort((left, right) =>
+        left.createdAt < right.createdAt
+          ? -1
+          : left.createdAt > right.createdAt
+            ? 1
+            : 0,
+      );
+    for (const record of terminal.slice(
+      0,
+      Math.max(0, terminal.length - MAX_RETAINED_JOBS),
+    )) {
+      this.jobs.delete(record.jobId);
+      record.listeners.clear();
+      record.logs.length = 0;
+      record.events.length = 0;
+      record.logBytes = 0;
     }
   }
 }

@@ -2,18 +2,40 @@
 
 ## What works (source-verified)
 
-- `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor` is the shared pollination path: it sanitises non-finite weather inputs, derives forage weather with `forageWeatherFactor` and crop benefit with `pollinationFactor`, and both the flowering-stage tick and harvest completion call it, so a placed hive yields identical service at either gate.
-- `effectiveHives` and `requiredHivesPerAcre` bound the service, and pollination contracts reserve colonies (`requireStandPlan`, `activePollinationContractColonyIds`).
+- `agronomy-field-weather.ts#canonicalPollinationFactor` is the shared live path:
+  it sanitises non-finite weather, derives forage weather with
+  `bees.ts#forageWeatherFactor` and crop benefit with `#pollinationFactor`.
+  It is called by the flowering-stage agronomy tick (`agronomy.ts` 1403), by
+  harvest completion (`crop-completion-harvest.ts#harvestPollinationValueFactor`
+  230-245, and `crop-zone-commit.ts` 553-560) and by the field observation
+  (`observe-views.ts` 3127-3141).
+- `effectiveHives` and `requiredHivesPerAcre` bound service, and pollination
+  contracts reserve colonies (`activePollinationContractColonyIds`,
+  `isColonyReservedForPollination`).
+- Contract settlement is real: `bees.ts#createApiarySystem` tracks bloom
+  overlap, delivered colonies, forage, coordination, bloom-spray evidence,
+  settlement risk and coverage, posts the fee under a once-key, and reconciles
+  cancelled contracts after colony loss with a once-keyed deposit refund.
+- The field decision projection publishes the last realized pollination factor
+  and shortfall with enabling tools (`observe-alerts.ts` 4051-4065).
 
 ## Gaps for an agent
 
-- **`pollinationForWeather` (agronomy) is a dead helper**: no production caller (grep-verified) - the live path is `canonicalPollinationFactor`. It is still published as an authority, which can mislead an agent reading the docs (Medium - the prompt's caveat).
-- Contract efficacy is not reported per colony-day, so the agent cannot see which day's weather cost the contract (Low).
-
-## Fix
-
-Delete `pollinationForageWeather` or make it delegate to `canonicalPollinationFactor`, and stop referencing it as the authority.
+- **Medium - BEE-04:** the flowering gate uses field-resolved, regime-aware
+  weather; both harvest gates use `dailyWeather(seed, day)` (no regime, no
+  field microclimate). `lat.md/weather.md` claims they use the same field
+  weather.
+- **Medium - BEE-03:** the prompt-cited `pollinationForageWeather` (and its new
+  `resolvePollinationForageWeather` / private `pollinationForageGrade`) has no
+  production caller; the live path is `canonicalPollinationFactor`.
+- **Medium - BEE-12:** derived buyer standing counts booking-only settlements as
+  delivered contracts, and is overwritten farm-wide every phase.
+- **Low - BEE-25:** contract efficacy is retrospective and field-level, not per
+  colony-day; `deliveryBasis` is a summary string.
+- **Low:** `accept_contract` takes `hiveCount` only - colony identity is the
+  first N in apiary order, so the agent cannot choose which hives are rented.
 
 ## Verdict
 
-**Functional** on the live path.
+**Functional on the live path**, but the two gates do not read the same
+weather and the dead helper still looks authoritative.

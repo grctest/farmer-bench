@@ -1,10 +1,10 @@
 # Auto feeder - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/automation-01-auto-feeder.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/automation-01-auto-feeder.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the Equipment desk now has an installed-automation card with a condition gauge and 10% service marker, kW badge, rule state and labour split, a rule catalogue with a plain-language auto-feeder summary, a nightly farm log and a power panel; but the feeder has no Guided Farm purchase or target-herd flow, no feed-inventory link, no herd-labelled picker, and the asset card's last-run join misses rule-bound nights.
+Partially supported - the Equipment desk now carries a real automation surface: an installed-automation card with a condition gauge and 10% service marker, kW badge, rule state, labour split, Service/Sell verbs, a rule catalogue with a plain-language feeder summary and Edit/Cancel, a nightly farm log that labels `AUTOMATION_NO_FEED` and `AUTOMATION_NO_HERD` as No-op, and a power seam panel with automation load, backup reserve, paused assets and Refuel/Report outage verbs. The engine side also moved: the delivered notice now names kilograms (`automation-effects.ts:203-209`), feed-safety holds are respected (`:138-141`), and the 40-head gate is published with the profile on refusal (`operations.ts:741-762`). What is still missing is the player-facing half: there is no Guided Farm purchase or target-herd flow, no herd-labelled picker, no feed-inventory remainder or link, no combined status chip, no labour line in the crew panel, and no empty state with cost and the labour trade. Two surfaces also disagree: the Controllers list and its rule drawer say "No rule" for a bound feeder because the generic asset record carries no rule field (`equipment-desk.tsx:2222-2226`, `:2255-2306`; `automation-plan.ts:195-239`), and the asset card's last run still joins on `asset:<id>` while rule nights record the rule id (`observe-views.ts:2731-2734`; `automation.ts:797-802`).
 
 ## What the prompt asks for
 
@@ -34,66 +34,69 @@ Partially supported - the Equipment desk now has an installed-automation card wi
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Automation card with condition, 10% marker, kW, rule, target, labour | partial | partial | no | `automationStatusSlice` (`automation-plan.ts:420-488,505-667`) rendered at `equipment-desk.tsx:2134-2277`; condition gauge (`equipment-desk.tsx:2204-2215`) |
-| Rule binding and target herd | partial | partial | no | rule catalogue (`equipment-desk.tsx:2279-2411`); raw target id (`equipment-desk.tsx:2355-2357`); bind button (`equipment-desk.tsx:2316-2330`) |
-| Nightly ran / did-not-run log | partial | partial | no | `automationLogEntries` (`automation-plan.ts:320-418`) at `equipment-desk.tsx:2413-2478`; notice codes from `automation.ts:690-800` |
-| Honest no-op labelling | partial | partial | no | no-op codes (`automation-plan.ts:335-343`), label "No-op" (`automation-plan.ts:367-372`); the asset card prints the engine reason verbatim (`equipment-desk.tsx:2229-2234`) |
-| Last-run join per asset | no | no | no | the slice looks for `asset:<id>` (`observe-views.ts:2748-2755`) while rule-driven executions are keyed by the rule id (`automation.ts:743`) |
-| Purchase with cost, power and 40-head preview | partial | partial | no | `buy_automation` (`operations.ts:674-735`); gate appears only on refusal (`operations.ts:700-717`); no catalog chore (`action-catalog.ts`) |
-| Service with fee and sell/resale | partial | partial | no | Service and Sell buttons with fee (`equipment-desk.tsx:2241-2269`); `service_automation` (`operations.ts:788-842`); `sell_automation` (`operations.ts:737-786`) |
-| Labour saved and still required | partial | partial | no | automation header and card (`equipment-desk.tsx:2149-2159,2221-2228`); no line in `workforce-panel.tsx` |
-| Feed inventory / kg delivered | no | no | no | the engine note is quantity-free in the card (`automation-effects.ts:160-190`); no inventory link |
-| Power load and reserve | partial | partial | no | `PowerPanel` (`equipment-desk.tsx:2480-2486`; `power-panel.tsx:124-266`); HUD grid line (`farm-summary.tsx:344-362`) |
-| Empty state naming cost, head and labour | no | no | no | generic "No automation, controller or transfer records reported." (`equipment-desk.tsx:2009-2012`) |
-| Warnings as persistent state | partial | partial | no | "No rule" badge (`equipment-desk.tsx:2188`), service badge (`2198-2202`), power alerts (`power-panel.tsx:435-457`); no combined status chip |
-| AI purchase/bind/service/outcome | no | no | partial | decision trace names tools only (`decision-trace-panel.tsx:70-90,135`) |
+| Automation card with condition, 10% marker, kW, rule, target, labour | partial | partial | no | installed card `equipment-desk.tsx:2310-2452`; gauge with `target={10}` `:2379-2390`; rule badge `:2358-2364`; kW `:2370-2372`; target `:2394`; labour `:2396-2403` |
+| Rule binding and target herd | partial | partial | no | drawer bind `equipment-desk.tsx:2243-2307`; catalogue rows `:2454-2583`; raw target `:2527-2529`; generic `set_automation` `operations.ts:417-556`; feeder must bind one herd `:488-494` |
+| Nightly ran / did-not-run log | partial | partial | no | `automationLogEntries` `automation-plan.ts:381-421` rendered `equipment-desk.tsx:2585-2647`; feeder notices `automation-effects.ts:105-211` |
+| Honest no-op labelling | partial | partial | no | no-op set `automation-plan.ts:336-345`, labels `:369-374`; card prints engine reason `equipment-desk.tsx:2404-2409`; rule reason `automation.ts:797-802` |
+| Last-run join per asset | no | no | no | slice matches `asset:<id>` `observe-views.ts:2731-2734` while rule nights record `rule.id` `automation.ts:797-802` |
+| Purchase with cost, power and 40-head preview | partial | partial | no | `buy_automation` `operations.ts:703-765`; gate only on refusal `:741-762`; no automation entry in `action-catalog.ts` |
+| Service with fee and sell/resale | partial | partial | no | Service/Sell `equipment-desk.tsx:2414-2446`; `service_automation` `operations.ts:817-874`; `sell_automation` `:766-815`; annual charge separate `automation-assets.ts:435-493` |
+| Labour saved and still required | partial | partial | no | header `equipment-desk.tsx:2318-2337`; card `:2396-2403`; no line in `workforce-panel.tsx:47-177`; credited for all assets `automation-assets.ts:401-429` |
+| Feed inventory / kg delivered | partial | no | no | delivered notice `automation-effects.ts:170-210`; held-lot notice `:160-169`; no remaining stock or feed-lot link in the view |
+| Power load and reserve | partial | partial | no | power seam block `power-panel.tsx:162-285`; paused assets `:242-261`; HUD line `farm-summary.tsx:342-362` |
+| Empty state naming cost, head and labour | no | no | no | generic "No automation, controller or transfer records reported." `equipment-desk.tsx:2184-2187` |
+| Warnings as persistent state | partial | partial | no | rule/service badges `equipment-desk.tsx:2358-2377`; condition alerts in the feed `observe-views.ts:5080-5083`, `automation-assets.ts:766-792`; no combined status chip |
+| AI purchase/bind/service/outcome | no | no | partial | trace parses tool names only `decision-trace-panel.tsx:86-103`, `:142-160` |
 
 Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The last-run join is broken for a working feeder: the card looks for an execution keyed `asset:<assetId>` (`observe-views.ts:2748-2755`) while the rule loop records `ruleId: rule.id` (`automation.ts:743`), so a bound, running feeder can read "Last run: Not published" (`equipment-desk.tsx:2229-2234`).
-- The same asset appears twice with different truths: the Controllers list is built from generic records with no rule or power fields (`automation-plan.ts:168-191`; `equipment-desk.tsx:2014-2065`) and shows a "No rule" badge, while the installed slice below shows it bound (`equipment-desk.tsx:2183-2189`).
-- No target-herd picker with human labels: the rule catalogue prints `target <id>` (`equipment-desk.tsx:2355-2357`) and the bind form is the generic schema, not "North herd · 24 head · pen B".
-- No feed-inventory line and no kg delivered: the nightly log prints the engine message (`equipment-desk.tsx:2466`) but does not parse the kilograms or link to the feed lot; the engine does compute delivered kg and delivery share (`automation-effects.ts:100-190`).
-- The no-op honesty is split: the log labels `AUTOMATION_NO_FEED` as "No-op" (`automation-plan.ts:335-343,367-372`), but the asset card's last-run reason is the generic `asset_executed:auto_feeder:0.5h_hands_required` (`automation.ts:743`), not the no-op cause.
-- No Guided Farm purchase entry: `buy_automation` has no catalog chore (`action-catalog.ts` has no automation entry), so the only path is the Manual tool index; the Machinery card in Holdings does not exist.
-- The 40-head gate, the 20-asset cap and the 3 kW load are absent from the purchase form until a refusal; the refusal data exists (`operations.ts:700-717`) but is not shown inline.
-- The empty state is generic (`equipment-desk.tsx:2009-2012`), with no cost, head requirement or labour trade.
-- No service-due alert on the Guided Farm HUD: the asset card has a badge (`equipment-desk.tsx:2198-2202`) and the engine posts alerts (`automation-assets.ts:836-849`), but the HUD only shows a paused-automation count inside Run details (`farm-summary.tsx:344-362`).
-- Labour saved and kept are not in the crew panel (`workforce-panel.tsx` has no automation line), only in the Equipment desk header.
-- No AI view of the feeder's nightly outcome beyond a tool name in the trace (`decision-trace-panel.tsx:70-90,135`).
+- The last-run join still misses rule-bound nights: the card looks for an execution keyed `asset:<assetId>` (`observe-views.ts:2731-2734`) while the feeder rule records `ruleId: rule.id` (`automation.ts:797-802`), so a bound, running feeder reads "Last run: Not published" (`equipment-desk.tsx:2404-2409`).
+- The same asset appears twice with different truths: the Controllers list (`equipment-desk.tsx:2189-2240`) and its rule drawer (`:2243-2307`) are built from the generic asset record, which has no rule field (`records.ts:245-306`), so `automationPlan` warns "No rule bound - nothing will run" (`automation-plan.ts:195-239`) even when the installed card below shows it bound (`equipment-desk.tsx:2358-2364`). Pressing Bind then collides with the enabled-rule conflict check (`operations.ts:518-530`).
+- No target-herd picker with human labels: the catalogue prints `target <id>` (`equipment-desk.tsx:2527-2529`) and the bind form is the generic schema, not "North herd · 24 head · pen B".
+- Feed delivered now appears in kilograms in the engine message (`automation-effects.ts:203-209`) - partially fixed - but there is still no feed-inventory remainder and no link to the feed lot; the no-feed line (`:172-185`) has no enabling action.
+- The no-op honesty is split: the nightly log labels `AUTOMATION_NO_FEED`/`AUTOMATION_NO_HERD` as No-op (`automation-plan.ts:336-345`), but the asset card's last-run reason is the generic `asset_executed:auto_feeder:0.5h_hands_required` (`automation.ts:797-802`) and the day recap prints it verbatim (`day-recap-dialog.tsx:92-140`).
+- (new) The frontend no-op set is out of sync with the engine: `AUTOMATION_FEED_HELD` is a deliberate no-op in `automation.ts:150-164` but is not in `automation-plan.ts:336-345`, so a held-feed night reads "Notice" instead of "No-op".
+- No Guided Farm purchase entry: `buy_automation` has no catalog chore (`action-catalog.ts` contains no automation verb), so the only path is the Manual tool index.
+- (new) Even that form cannot complete a feeder purchase: the provider schema is narrowed to described argument words (`registry.ts:435-465`), which drops `linkedId`, while `buyAutomationAsset` refuses an auto feeder without a linked herd (`automation-assets.ts:155-157`). The player can pick the kind but not the herd, so the buy is refused with `VALIDATION_ERROR`.
+- The 40-head gate, the 20-asset cap and the 3 kW load are still absent from the purchase form until a refusal; the refusal data exists (`operations.ts:741-762`) and the cap is published, but the cap header only renders once an asset exists (`equipment-desk.tsx:2310-2317`).
+- The empty state is generic (`equipment-desk.tsx:2184-2187`), with no cost, head requirement or labour trade.
+- Service-due alerts now reach the observation alert feed (`observe-views.ts:5080-5083`; `automation-assets.ts:766-792`) - partially fixed - but the farm HUD header still shows only the power line (`farm-summary.tsx:342-362`), no service count.
+- Labour saved and kept are not in the crew panel (`workforce-panel.tsx:47-177` has no automation line), only in the Equipment desk header (`equipment-desk.tsx:2318-2337`).
+- (new) The labour figure credits the full saved hours for every installed asset regardless of condition or rule binding (`automation-assets.ts:401-429`), while the 0.5 h residual is charged every night (`automation.ts:271-314`) - the header overstates the benefit of an idle or worn feeder.
+- No AI view of the feeder's nightly outcome beyond a tool name in the trace (`decision-trace-panel.tsx:86-103`, `:142-160`).
 
 ## Proposed UX
 
-- **Automation card** in Equipment, promoted to a Holdings Machinery strip: a feeder glyph, "Automated feed delivery · North herd", a `3 kW` chip, a condition bar with the 10% marker, a status chip that derives from rule + target + power + condition ("Running", "No target", "No power", "Service due", "Worn out"), "Last night: fed 480 kg · 0.5 h hands needed" and "1.5 h/day saved".
-- **Rule drawer**: a rule picker with plain names ("Auto feeder - daily feed for one herd"), a herd picker with head and pen, an explainer ("Feeds the bound herd 2 kg/head from inventory each Night"), and the enabling tool when no asset matches.
+- **Automation card** in Equipment, promoted to a Holdings Machinery strip: a feeder glyph, "Automated feed delivery · North herd", a `3 kW` chip, a condition bar with the 10% marker, a status chip derived from rule + target + power + condition ("Running", "No target", "No power", "Service due", "Worn out"), "Last night: fed 480 kg · 0.5 h hands needed" and "1.5 h/day saved".
+- **Rule drawer** fed from the rule rows, not the generic asset record: a rule picker with plain names ("Auto feeder - daily feed for one herd"), a herd picker with head and pen, an explainer ("Feeds the bound herd 2 kg/head from inventory each Night"), the asset it binds, and the enabling tool when no asset matches.
 - **Nightly log**: one line per night with day, outcome chip and a parseable sentence: "Day 12 · Auto feeder fed North herd 480 kg from inventory · 0.5 h hands"; failures read "did not run: no power -> Check power", "no feed -> Open feed inventory", "no herd -> Bind a herd"; a true no-op reads "ran - delivered 0 kg".
 - **Buy dialog**: asset kind, target herd, capital, annual upkeep, 3 kW load, 1.5 h saved and 0.5 h kept, current head versus 40, cash before -> after, and a receipt with the asset id and next nightly run.
-- **Service dialog**: condition before, fee, condition after 100, cash before -> after, and a receipt.
-- **Power card**: grid up/down, generator kW, total automation load, a reserve gauge in nights, and the paused assets list with a "Report outage" verb (already `power-panel.tsx:250-263`).
+- **Service dialog**: condition before, fee, condition after 100, the annual maintenance stated separately, cash before -> after, and a receipt.
+- **Power card**: keep the new seam block (`power-panel.tsx:162-285`); add the feeder's own kW to the asset list, not only to the paused list.
 - **Empty state**: "No automation yet. An auto feeder costs 2,500,000¢ (25,000.00) and needs 40+ head; it saves 1.5 h/day but still needs 0.5 h." with "Browse automation" and "Why 40 head?".
 
 ## Data and server needs
 
-- Fix the last-run join in `projectAutomationView` (`observe-views.ts:2748-2755`) so a rule-bound execution maps to its asset, or publish a per-asset last run.
-- Publish the bound herd's display name, head and pen on the automation asset row (`AutomationAssetDeskView`, `protocol.ts:1967-1990`), not only `linkedId`.
-- Publish feed delivered and remaining feed inventory for the last night, or a structured `lastRun` with `deliveredKg`, `requiredKg` and `feedProductId`.
-- Publish the purchase profile (capital, annual maintenance, power kW, labour saved/required, min scale) to the buy form as current state, not only on refusal.
-- Publish the asset cap and current count so "N of 20" is visible before purchase.
-- Expose `buy_automation`, `set_automation`, `service_automation` and `sell_automation` as catalog actions with `assetKind`, `herdId` and `assetId` pickers; `action-fields.ts` has no automation overrides today.
+- Fix the last-run join in `projectAutomationView` (`observe-views.ts:2731-2734`) so a rule-bound execution maps to its asset, or publish a per-asset last run.
+- Publish the bound herd's display name, head and pen on the automation asset row (`AutomationAssetDeskView`, `protocol.ts:2136-2157`), not only `linkedId`.
+- Publish feed delivered and remaining feed inventory for the last night, or a structured `lastRun` with `deliveredKg`, `requiredKg` and `feedProductId` (the engine already computes them at `automation-effects.ts:122-171`).
+- Publish the purchase profile (capital, annual maintenance, power kW, labour saved/required, min scale, current scale) to the buy form as current state, not only on refusal (`operations.ts:741-762`).
+- Publish the asset cap and current count so "N of 20" is visible before purchase (`observe-views.ts:2761` has the cap; the form does not read it).
+- Add `assetId` to the `set_automation` provider schema, or stop prefilling it invisibly from the rule drawer (`equipment-desk.tsx:2296-2299`; `registry.ts:435-465`).
 - Add a `lastRun` no-op reason to the asset slice that mirrors the notice code (`AUTOMATION_NO_FEED`), so the card and the log cannot disagree.
-- Add the labour saved/required to the crew panel's labour slice (`AutomationDeskView.labour`, `protocol.ts:2009-2044`).
+- Add the labour saved/required to the crew panel's labour slice (`AutomationDeskView.labour`, `protocol.ts:2189-2194`), and make the saved hours follow actual asset condition/binding (`automation-assets.ts:401-429`).
 
 ## Accessibility
 
-- Keyboard path: Holdings -> Machinery -> Automation card -> rule drawer; dialogs must trap focus and return it to the card (`action-dialog.tsx:137`).
-- Condition and power must be text plus bar plus icon; `MetricGauge` already exposes `aria-valuetext` with the target marker (`game-ui.tsx:188-196`), and the card should say "82%, service due at 10%".
-- kW, hours and kilograms need tabular figures and units; the automation header mixes `kW`, `h/day` and a raw autonomy label (`equipment-desk.tsx:2143-2160`).
-- The nightly log must be a readable list, not a canvas; it is a `ul` today (`equipment-desk.tsx:2423`), which is good.
+- Keyboard path: Office -> Equipment -> Automation card -> rule drawer; the action dialog traps focus (`action-dialog.tsx:166`) and must return it to the card.
+- Condition and power are text plus bar plus icon; `MetricGauge` exposes `aria-valuetext` with the target marker (`game-ui.tsx:190-198`), so the card reads "82% of 100 (target 10%)" - it should also say "service due at 10%".
+- kW, hours and kilograms need tabular figures and units; the automation header mixes `kW`, `h/day` and a raw autonomy label (`equipment-desk.tsx:2318-2337`).
+- The nightly log is a readable `ul` (`equipment-desk.tsx:2595`), which is good; it must stay a list, not a canvas.
 - Reduced motion: no machine-running animation; status chips update in place.
-- At 360 px the rule drawer and nightly log must wrap without horizontal overflow; the automation header and asset rows use `flex-wrap` (`equipment-desk.tsx:2180`), but the rule rows put action buttons on the same line (`equipment-desk.tsx:2373-2400`).
-- Axe: the condition bar's name must include "82%, service due at 10%" rather than colour alone; the "No rule" badge must be announced with the asset name.
+- At 360 px the card and action rows wrap (`equipment-desk.tsx:2355`, `:2415`), but the rule rows put Edit/Cancel on one line (`:2546-2571`); the rule drawer and nightly log need to stack without horizontal overflow.
+- Axe: the "No rule" badge must be announced with the asset name, and the condition bar's name must include the service threshold rather than colour alone.
 
 ## Player mental model and learnability
 
@@ -108,9 +111,9 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - **Buying before the herd is big enough** - prevention: the purchase dialog shows current head against 40; recovery: the refusal links to holdings.
 - **Leaving the rule unbound** - prevention: the card shows "no target" and the log says nothing ran; recovery: "Bind a rule" is the primary button.
 - **Reading a no-op as success** - prevention: a no-op night reads "ran, delivered 0 kg - no feed in inventory"; recovery: the line links to feed inventory.
-- **Missing the service threshold** - prevention: the condition bar marks 10% with an alert; recovery: one-click service for the annual fee.
+- **Missing the service threshold** - prevention: the condition bar marks 10% with an alert; recovery: one-click service for the prorated fee, with the annual fee stated separately.
 - **A "running" chip while no rule is bound** - prevention: the chip derives from rule + target + power + condition and names the missing one; recovery: "Bind a rule" from the chip.
-- **The nightly no-op logged as "applied"** - prevention: the log says "delivered 0 kg" with the reason; recovery: the line links to feed inventory or the rule.
+- **Trusting the labour figure** - prevention: saved hours follow condition and binding, and the residual 0.5 h is shown beside them; recovery: the crew panel shows the same numbers.
 
 ## Emotional experience and pacing
 
@@ -144,7 +147,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - [ ] The labour saved and still required are shown in the crew panel.
 - [ ] Resale removes the asset from NAV and returns cash once.
 - [ ] The card shows condition, power, rule, target and last outcome as text, and a no-op is never labelled applied.
-- [ ] Buy, bind and service dialogs show cash before -> after and the labour trade before commitment.
+- [ ] Buy, bind and service dialogs show cash before -> after and the labour trade (1.5 h saved, 0.5 h kept) before commitment.
 - [ ] Nightly outcomes end on an in-log receipt line and reach the inbox when something did not run.
 - [ ] The herd picker shows human labels; no raw rule name or asset id appears on a player surface.
 - [ ] A test would fail if an unbound feeder fed any herd or if power loss stopped being reported.

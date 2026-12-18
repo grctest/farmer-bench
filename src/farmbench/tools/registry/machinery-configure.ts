@@ -11,6 +11,10 @@ import {
   factoryOptionsAdjustments,
   fullConditionValueCents,
   headerCoversCrop,
+  machineDelivered,
+  machineGrounded,
+  machineLaidUpForYear,
+  machineServiceOverdue,
   quotedBurnWithWeightL,
   repairQuoteBreakdown,
   resolveFactoryOptions,
@@ -22,12 +26,119 @@ import {
   COMBINE_BOUNDS,
   MACHINE_PHYSICS_BOUNDS,
 } from '../../engine/state/foundation-seams.ts';
+import type { MachineState } from '../../engine/state/land-state.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+
+type FleetBinding =
+  | { readonly ok: true; readonly machine: MachineState }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data: Record<string, unknown>;
+    };
+
+function resolveFleetBinding(
+  state: FarmState,
+  id: string,
+  label: 'attachmentId' | 'headerId',
+): FleetBinding {
+  const machine = state.machinery.machines.find(
+    (candidate) => candidate.machineId === id || candidate.equipmentId === id,
+  );
+  if (machine === undefined) {
+    return {
+      ok: false,
+      code: 'UNKNOWN_MACHINE',
+      data: { machineId: id, [label]: id, enablingTool: 'buy_machine' },
+    };
+  }
+  if (machine.condition <= 0 || machine.outOfService === true) {
+    return {
+      ok: false,
+      code: 'MACHINE_OUT_OF_SERVICE',
+      data: {
+        machineId: machine.machineId,
+        [label]: id,
+        enablingTool: 'repair_machine',
+      },
+    };
+  }
+  if (
+    machine.leased === true &&
+    machine.leaseExpiryYearIndex !== undefined &&
+    machine.leaseExpiryDay !== undefined &&
+    (machine.leaseExpiryYearIndex < state.clock.yearIndex ||
+      (machine.leaseExpiryYearIndex === state.clock.yearIndex &&
+        machine.leaseExpiryDay <= state.clock.day))
+  ) {
+    return {
+      ok: false,
+      code: 'MACHINE_NOT_DELIVERED',
+      data: {
+        machineId: machine.machineId,
+        [label]: id,
+        reason: 'lease_expired',
+        enablingTool: 'buy_machine',
+      },
+    };
+  }
+  if (machineLaidUpForYear(machine, state.clock.yearIndex)) {
+    return {
+      ok: false,
+      code: 'MACHINE_LAID_UP',
+      data: {
+        machineId: machine.machineId,
+        [label]: id,
+        layUpYearIndex: machine.layUpYearIndex ?? null,
+        enablingTool: 'unlay_machine',
+      },
+    };
+  }
+  if (machineGrounded(machine)) {
+    return {
+      ok: false,
+      code: 'MACHINE_OUT_OF_SERVICE',
+      data: {
+        machineId: machine.machineId,
+        [label]: id,
+        reason: 'grounded_until_serviced',
+        condition: machine.condition,
+        enablingTool: 'repair_machine',
+      },
+    };
+  }
+  if (!machineDelivered(machine, state.clock.yearIndex, state.clock.day)) {
+    return {
+      ok: false,
+      code: 'MACHINE_NOT_DELIVERED',
+      data: {
+        machineId: machine.machineId,
+        [label]: id,
+        availableDay: machine.availableDay ?? null,
+        availableYearIndex: machine.availableYearIndex ?? null,
+        enablingTool: 'buy_machine',
+      },
+    };
+  }
+  if (machineServiceOverdue(machine)) {
+    return {
+      ok: false,
+      code: 'DUE_SERVICE',
+      data: {
+        machineId: machine.machineId,
+        [label]: id,
+        enablingTool: 'schedule_maintenance',
+      },
+    };
+  }
+  return { ok: true, machine };
+}
 
 // @lat: [[tool-plumbing#Tool plumbing#Machinery and operations tools]]
 /** Shared configure machine tool entry constant used across machinery configure calculations. */
@@ -139,10 +250,15 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
       let attachmentEquipmentId: string | undefined;
       let attachmentRec: CatalogMachine | undefined;
       if (attachmentArg !== undefined) {
-        const fleetMachine = state.machinery.machines.find(
-          (candidate) => candidate.machineId === attachmentArg,
+        const binding = resolveFleetBinding(
+          state,
+          attachmentArg,
+          'attachmentId',
         );
-        attachmentEquipmentId = fleetMachine?.equipmentId ?? attachmentArg;
+        if (!binding.ok) {
+          return { state, code: binding.code, data: binding.data };
+        }
+        attachmentEquipmentId = binding.machine.equipmentId ?? attachmentArg;
         const found = catalogMachines?.find(
           (entry) => entry.id === attachmentEquipmentId,
         );
@@ -171,7 +287,14 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
 
       let headerRec: CatalogMachine | undefined;
       if (headerArg !== undefined) {
-        const found = catalogMachines?.find((entry) => entry.id === headerArg);
+        const binding = resolveFleetBinding(state, headerArg, 'headerId');
+        if (!binding.ok) {
+          return { state, code: binding.code, data: binding.data };
+        }
+        const headerEquipmentId = binding.machine.equipmentId ?? headerArg;
+        const found = catalogMachines?.find(
+          (entry) => entry.id === headerEquipmentId,
+        );
         if (catalogMachines !== undefined && found === undefined) {
           return {
             state,
@@ -343,9 +466,13 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           };
         }
       }
+      const installedOptionIds = machine.configure?.installedOptions ?? [];
+      const newOptionIds = [...new Set(optionIds)].filter(
+        (optionId) => !installedOptionIds.includes(optionId),
+      );
       const optionsAdjust =
-        optionIds.length > 0
-          ? factoryOptionsAdjustments(optionIds)
+        newOptionIds.length > 0
+          ? factoryOptionsAdjustments(newOptionIds)
           : { weightKg: 0, priceCents: 0 };
       // Implement weight stamps the planting compaction input directly
       // (machinePhysicsForOrder reads configure.implementWeightKg first).
@@ -370,7 +497,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
       let stampedWeightKg: number | undefined;
       if (typeof weightRaw === 'number') {
         stampedWeightKg = weightRaw + optionsAdjust.weightKg;
-      } else if (optionIds.length > 0) {
+      } else if (newOptionIds.length > 0) {
         stampedWeightKg = optionsAdjust.weightKg;
       }
       if (optionsAdjust.priceCents > state.finance.cashCents) {
@@ -545,13 +672,10 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
             : {}),
           ...(headerRec?.id !== undefined ? { headerId: headerRec.id } : {}),
           ...(seedPlateRaw !== undefined ? { seedPlateId: seedPlateRaw } : {}),
-          ...(optionIds.length > 0
+          ...(newOptionIds.length > 0
             ? {
                 installedOptions: [
-                  ...new Set([
-                    ...(machine.configure?.installedOptions ?? []),
-                    ...optionIds,
-                  ]),
+                  ...new Set([...installedOptionIds, ...newOptionIds]),
                 ],
               }
             : {}),
@@ -574,7 +698,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         priced = applyEffects(state, [
           {
             type: 'post',
-            memo: `Factory options for ${machineId} (${optionIds.join(', ')})`,
+            memo: `Factory options for ${machineId} (${newOptionIds.join(', ')})`,
             entries: [
               {
                 accountId: 'equipment',
@@ -690,9 +814,9 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
           ...(cropArg !== undefined
             ? { cropId: cropArg, headerCoversCrop: true }
             : {}),
-          ...(optionIds.length > 0
+          ...(newOptionIds.length > 0
             ? {
-                optionsApplied: optionIds,
+                optionsApplied: newOptionIds,
                 optionsWeightKg: optionsAdjust.weightKg,
                 optionsPriceCents: optionsAdjust.priceCents,
               }

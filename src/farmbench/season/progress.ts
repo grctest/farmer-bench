@@ -114,17 +114,28 @@ export async function readResumableManifests(
     ) {
       continue;
     }
+    const manifest = event.manifest;
+    if (manifest.runId !== event.runId) {
+      throw new TypeError(
+        `Season progress manifest run id does not match its event for ${event.runId}`,
+      );
+    }
+    if (manifest.seasonId !== seasonId) {
+      throw new TypeError(
+        `Season progress manifest for ${event.runId} belongs to another season`,
+      );
+    }
+    const contentHash = manifest.contentHash;
+    if (typeof contentHash !== 'string' || contentHash.length === 0) {
+      throw new TypeError(`Missing content hash for ${event.runId}`);
+    }
+    if (attemptContentHash(manifest) !== contentHash) {
+      throw new TypeError(
+        `Invalid season progress manifest for ${event.runId}`,
+      );
+    }
     if (requireSealed) {
-      const contentHash = event.manifest.contentHash;
-      if (typeof contentHash !== 'string' || contentHash.length === 0) {
-        throw new TypeError(`Missing content hash for ${event.runId}`);
-      }
-      if (attemptContentHash(event.manifest) !== contentHash) {
-        throw new TypeError(
-          `Invalid season progress manifest for ${event.runId}`,
-        );
-      }
-      const archivePath = event.manifest.archivePath;
+      const archivePath = manifest.archivePath;
       if (typeof archivePath !== 'string' || archivePath.length === 0) {
         throw new TypeError(`Resumable archive is missing for ${event.runId}`);
       }
@@ -136,27 +147,17 @@ export async function readResumableManifests(
           { cause },
         );
       }
-    } else {
-      if (
-        event.manifest.contentHash !== undefined &&
-        attemptContentHash(event.manifest) !== event.manifest.contentHash
-      ) {
+    } else if (manifest.archivePath !== undefined) {
+      try {
+        await access(manifest.archivePath);
+      } catch (cause) {
         throw new TypeError(
-          `Invalid season progress manifest for ${event.runId}`,
+          `Resumable archive is missing for ${event.runId}: ${manifest.archivePath}`,
+          { cause },
         );
       }
-      if (event.manifest.archivePath !== undefined) {
-        try {
-          await access(event.manifest.archivePath);
-        } catch (cause) {
-          throw new TypeError(
-            `Resumable archive is missing for ${event.runId}: ${event.manifest.archivePath}`,
-            { cause },
-          );
-        }
-      }
     }
-    manifests.set(event.runId, event.manifest);
+    manifests.set(event.runId, manifest);
   }
   return manifests;
 }

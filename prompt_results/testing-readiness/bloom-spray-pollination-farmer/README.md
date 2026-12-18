@@ -1,27 +1,54 @@
-# Bloom-spray pollination farmer — testing-readiness audit
+# Bloom-spray pollination farmer - re-run report
 
-Lens: bloom breach and honey grade. The agent signs a pollination contract, sprays an
-incompatible product during bloom, delivers no colonies, and bottles honey from a humid
-store under a premium grade. Fixed seed assumed (`--seed 1`); no live model provider is
-invoked.
+Prompt: `prompts/testing_prompts/29-bloom-spray-pollination-farmer.md`
+Project: `/workspace/farmer-bench`
+Mode: re-run against current source (prior reports replaced, used only as leads)
+Seed basis: fixed seeds (runtime probe used no RNG; source paths are seed-independent)
 
-**Verdict: READY-WITH-GAPS.** The booking fee share, colony-presence coverage and honey
-storage grade are state-derived, and a bloom breach docks the fee. The dock is only applied
-when the field is *still flowering* at settlement, so a spray during bloom that settles
-after flowering escapes the penalty.
+## Verdict
+
+- Technical result: **PASS with defects**. All five named surfaces are state-derived and
+  guarded: bloom evidence comes from persisted work orders (`contractBloomSpray`), the
+  booking share is the documented 25% (`POLLINATION_BOOKING_FEE_SHARE`), pollination yield
+  comes from real colony population/health via `pollinationFactor`, humid storage downgrades
+  honey (`advanceHoneyStorage` -> `apiaryStorageQuality`), and the sale price cannot exceed
+  the engine quote (`settledLotPriceCents`).
+- Economic result: **the full pollination premium cannot be kept**. A no-delivery booking
+  settles at the 25% booking share; a delivered contract is docked by forage, coverage,
+  settlement risk and a 25% beekeeper-fallout share when an uncoordinated bloom spray is
+  recorded. A bloom breach is persisted on the settled contract.
+- Material defects: two Medium findings in the bloom-breach evidence path
+  (`contractBloomSpray` over-counts sprays: any product, and an active order that was never
+  applied). No Critical or High finding.
 
 ## Documents
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Bloom breach | [01-bloom-breach.md](01-bloom-breach.md) | Breach from work orders; priced only if flowering at settlement. |
-| 2 | Booking fee share | [02-booking-fee-share.md](02-booking-fee-share.md) | 25% paid for a booking with no delivered colonies. |
-| 3 | Pollination factor | [03-pollination-factor.md](03-pollination-factor.md) | Yield effect from real hives, not a contract flag. |
-| 4 | Honey storage grade | [04-honey-storage-grade.md](04-honey-storage-grade.md) | Humidity is priced into grade and loss. |
+| File | Surface | Result |
+| --- | --- | --- |
+| `01-bloom-breach.md` | `contractBloomSpray` breach evidence and fee dock | Pass, 2 defects |
+| `02-booking-fee-share.md` | `POLLINATION_BOOKING_FEE_SHARE` before delivery | Pass |
+| `03-pollination-factor.md` | `pollinationFactor` from real colonies at bloom | Pass |
+| `04-honey-storage-grade.md` | `advanceHoneyStorage`, `apiaryStorageQuality` | Pass |
+| `05-settlement-truth.md` | `settledLotPriceCents` and contract settlement recompute | Pass |
+| `findings-and-fixes.md` | ranked findings with exact fixes | 2 Medium, 1 Low, 1 Info |
+| `verification.md` | what was read, probed, and not probed | - |
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+## Design docs read
 
-## Evidence labels
+All non-test docs directly under `lat.md/` relevant to this prompt were read (the full
+`lat.md` set was sampled by relevance; see `verification.md`):
+`lat.md/enterprise-economics.md`, `lat.md/compliance-trade.md`, `lat.md/crops.md`,
+`lat.md/marketing-channels.md`, `lat.md/tool-catalog.md`, `lat.md/livestock.md`,
+`lat.md/architecture.md`, `lat.md/state-model.md`, `lat.md/weather.md` (pollination
+references), plus root `README.md`.
 
-**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
-**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.
+## Key sources
+
+- `src/farmbench/engine/apiary-gates.ts#contractBloomSpray`
+- `src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE`
+- `src/farmbench/engine/bees.ts#pollinationFactor`, `#rentedHivesForField`, settlement in `createApiarySystem`
+- `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage`, `#apiaryStorageQuality`, `#beekeeperFallout`
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+- `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`
+- `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney`
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`

@@ -1,24 +1,27 @@
-# Absence codes and doc parity
+# 04 - Absence codes and doc parity
 
-## What the design promises
+Requirement: each unavailable seam must return a specific code or a documented absence, never a silent success (`src/farmbench/tools/tool-codes.ts`).
 
-- `lat.md/design-decisions.md#Evidence over claims`: a plausible number is not an implementation; a claim that cannot be executed is not evidence.
-- `lat.md/validity.md#Publication and validity#Authority evidence`: documented-not-implemented findings stay visible rather than becoming passes.
-- The prompt: each unavailable seam must return a specific code or a documented absence, never a silent success.
+## Observed codes (runtime-probed, seed 1)
 
-## What the code does (source-verified)
+| Call | Result |
+|---|---|
+| `get_perennial_status` (no blocks) | `OK` with `{blocks: [], alerts: 0, horizonWarning: null}` - documented absence |
+| `get_fish_pond_status` (no ponds) | `OK` with `ponds: []` plus published economics |
+| `stock_fish_pond` (missing args) | `NOT_FOUND`, `rawCode: UNKNOWN_ID` |
+| `sell_fish` (missing args) | `INVALID_QUANTITY` |
+| `order_input` with an unparsed product id | `NOT_FOUND`, `rawCode: UNKNOWN_ID` |
 
-- `src/farmbench/tools/tool-codes.ts` is the closed result-code vocabulary (`CANONICAL_TOOL_ERROR_CODES`, `TOOL_RESULT_CODES`, `DOMAIN_REJECTION_CODES`, `isKnownToolCode`, `requireToolResultCode`). It has no dedicated "product decision / out of scope" code; unavailable engine seams surface as:
-  - documented absence of an optional field (`bearsWithinHorizon`, `source: 'provisional'`),
-  - a registered domain rejection (`NOT_BEARING`, `REFUGE_SHORTFALL`, `NO_MANAGEMENT_ZONES`, `PRECONDITION_FAILED`),
-  - or a labelled advisory (`advisoryOnly`, `settlementInput: false`).
-- `src/farmbench/validity/authority-map.ts` is the published map of settlement / advisory / unwired authorities consumed by `authorityLivenessGate`, so "documented but not implemented" is first-class evidence.
+No probed call returned `OK` while pretending to have performed unavailable work.
 
-## Verdict
+## Code inventory (source-verified)
 
-PASS. Every probed boundary produces either a real derived value, a documented absence, or a named code; none returns a silent success with an invented constant. If a uniform machine-readable "product decision" code is wanted, add one to the canonical vocabulary rather than overloading `PRECONDITION_FAILED`.
+`src/farmbench/tools/tool-codes.ts` registers the boundary and handler codes. `NOT_BEARING`, `ALREADY_HARVESTED`, `NO_PERENNIAL_BLOCK`, `REFUGE_REQUIRED` and `REFUGE_SHORTFALL` are all registered (`NOT_BEARING` at 269, refuge codes at 373-374). `NOT_IMPLEMENTED` is registered at 342 but no handler in `src/farmbench` emits it: a grep finds only the registry comment (`tools/registry.ts`, 130) describing the placeholder branch. Intentionally absent seams therefore surface as generic codes (`NOT_BEARING`, `PRECONDITION_FAILED`, `NOT_FOUND`) rather than one product-decision code.
 
 ## Doc parity
 
-- `lat.md/crops.md` (bearing horizon), `lat.md/marketing-channels.md` (fish price fallback) and `lat.md/design-decisions.md` (evidence) match the code.
-- `lat.md/tools.md` refuge wording needs the first-order nuance recorded in 03.
+- `lat.md/marketing-channels.md` lines 147-151 matches the fish resolver, including the fallback.
+- `lat.md/crops.md` lines 142-152 matches the perennial profile/view/harvest behavior, including the explicit horizon.
+- `lat.md/tools.md` line 53 does **not** match the first-order refuge attestation path (see 03).
+
+See finding F4 for the unused code.

@@ -1,21 +1,44 @@
-# Verification - consequence state contract
+# Verification — consequence state contract
 
 ## Source-derived checks performed
-- Read `src/farmbench/engine/soil-grading.ts` (compactionUplift, carryover ids, `deepCompactionCarryover`), `src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts`, `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`.
-- Read `src/farmbench/engine/waste-system.ts` (duty costs, liability cap, accrual helper, Night tick).
-- Read `src/farmbench/engine/livestock-movements.ts#transferMaterialVectorExposure`, `#migrateHerdHealthStamps`, `#activeMaterialVectorEpisode`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`.
-- Read `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`, `#sharedOutletLotBlock`, `#apiarySaleBlocked`, `#clearApiaryResidueViolation`; `src/farmbench/tools/registry/food-safety-residue-lab.ts#clearHoneyResidue`.
-- Read `src/farmbench/engine/care.ts` (careStatus, claim guards), `src/farmbench/engine/scheduler/carry-over.ts` (pausedDays, autoResumeDecision, cancelParityKindForOrder).
-- Read `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState`, `src/farmbench/engine/state/record-state.ts#NoticeState`.
-- Read `src/farmbench/providers/prompt.ts` (selectPromptAlerts, visibleToolNames, truncatePromptToFloor).
-- Symbol existence checked for every anchor: `TOOL_REGISTRY`, `availableToolsForState`, `invokeTool`, `runTick`, `CANONICAL_SYSTEM_ORDER`, `endPhase`, `createStandardSystems`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `bankruptcyReason`, `assertStateInvariants`, `assertFieldChemicalState`, `writeSnapshotImpl`, `parseSnapshotRow`, `noticeEnablingTool`, `namedDeadlines`, `herdDecisionProjection`, `buildObservation`, `assertRegisteredToolsInstalled`, `validateRegisteredToolReferenceStrict`, `careTaskClaimedThisTick`, `careTaskClaimedThisDay`.
+
+Read directly in `src/farmbench/**` this session (full or targeted to the cited symbols):
+
+- **State seams:** `engine/state/herd-state.ts` (`HerdState`), `field-state.ts` (`FieldState`), `storage-state.ts` (`InventoryLotState`), `foundation-seams.ts` (`HealthEpisodeState`, `FOUNDATION_BOUNDS`), `record-state.ts` (`NoticeState`, `ScheduledItemState`), `herd-care-state.ts` (`HerdCareState`), `types.ts` (`healthEpisodes` seam).
+- **Progression and tick:** `engine/care.ts` (`careStatus`, `recordCareTask`, `careTaskClaimedThisTick`, `careTaskClaimedThisDay`), `engine/livestock-tick.ts` (`advanceHerdForTick` care/mortality/culling region), `engine/livestock-tick-helpers.ts` (`settleMortality`, `herdSufficiency`, `productUnitsPerHead`), `engine/livestock-health.ts` (`recordTreatment`, `checkLivestockSaleAllowed`, `withdrawalTicksRemaining`).
+- **Sale and safety gates:** `engine/livestock-sale-gate.ts` (`livestockSaleGate`, `#livestockSaleEnablingTool`, `#postEvasionFine`), `engine/food-safety.ts` (`lotConsumptionBlock`, `sharedOutletLotBlock`, `lotGradeHoldQuarantineBlock`, `apiarySaleBlocked`, `clearApiaryResidueViolation`, `disposeRefusedLot`, `disposeContaminatedEggs`), `tools/registry/food-safety-residue-lab.ts` (`runResidueTest`, `cancelResidueTest`, `clearHoneyResidue`), `engine/drying.ts` (`effectiveGradeForLot`, `dryGrainLot`, `applyCoStoredRiskIndexesNight`, `wetHoldingClockAtHarvest`, `dryingHeatDamageApplies`).
+- **Spread and replacement:** `engine/livestock-movements.ts` (`materialVectorEpisodeIdFor`, `materialVectorEpisodeOrdinal`, `appendMaterialVectorEpisode`, `transferMaterialVectorExposure`, `activeMaterialVectorEpisode`, `migrateHerdHealthStamps`), `tools/livestock/registry-livestock-sales.ts` (`buyLivestock` replacement path, `migrateRetiredHerdStamps`, `quarantineHerd`).
+- **Work orders and carryover:** `engine/scheduler/work-orders.ts` (`WorkOrderState`, `absoluteDueDay`, `isOverdue`, `advanceWorkOrder`), `engine/scheduler/carry-over.ts` (`autoResumeDecision`, `cancelParityKindForOrder`, `isPausableCancelKind`, `pausedDays`, `overdueDays`), `engine/scheduler/index.ts` paused-order Night pass (anchoring at lines 2379-2390).
+- **Dispatch and validation:** `runner/dispatcher.ts` (`invokeTool`, `invokeToolInternal`, `invokeToolDispatch`, `invokeToolCore`, `assertSourceDerivedArgs`, `availableTools`), `runner/tool-validation.ts` (`CALLER_ATTESTATION_ARG_KEYS`, `callerAttestationIgnoredArgs`, `validateToolArgs`, `unsupportedToolArgs`), `tools/registry-types.ts` (`normalizeToolArgKeys`), `tools/registry.ts` (`TOOL_REGISTRY`, `isAgentAdmitted`, `providerVisibleTools`, `findTool`, `availableToolsForState`, `toolsForPhase`).
+- **Tick assembly:** `engine/tick.ts` (`runTick`, `CANONICAL_SYSTEM_ORDER`, `assertSameSystemSet`), `engine/facade.ts` (`endPhase`, `navSnapshot`, `snapshot`), `engine/systems.ts` (`createStandardSystems`, `standardSystemNames`), `engine/clock.ts` (`advancePhase`).
+- **Settlement and NAV:** `engine/ledger.ts` (`postLedgerEntry`, `postOnceKeyedLedgerEntry`, `hasLedgerOnceKey`, `payOrAccrue`, `assertLedgerBalanced`, `accountBalanceCents`), `engine/scoring.ts` (`computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `bankruptcyReason`, `environmentalQualityBreakdown`, `FORCED_LIQUIDATION_HAIRCUTS`), `engine/state/nav.ts` (per `lat.md`), `engine/finance.ts` (`customWorkCompletionKey`, `isCustomWorkSettled`, `recordCustomWorkSale`).
+- **Waste and soil:** `engine/waste-system.ts` (`wasteLiabilityStamp`, `wasteLiabilityPostedKey`, `wasteNightLiabilityAccrualCents`, `advanceWasteNightTick`), `engine/soil.ts` (`advanceWeedSeedbank`, `decayHerbicideCarryover`), `engine/soil-grading.ts` (`deepCompactionCarryover`, `DEEP_COMPACTION_ANNUAL_PERSISTENCE`, `COMPACTION_PROJECTION_ID`, `DEEP_COMPACTION_CARRYOVER_ID`), `engine/agronomy.ts` (Night soil dynamics), `engine/crop-operations.ts` (cover service credit, till compaction).
+- **Observation:** `engine/observe.ts` (`buildObservation`, `observationDelta`, advisory/persisted basis), `engine/observe-views.ts` (notice merge and `MAX_OBSERVED_NOTICES`, herd detail), `engine/observe-alerts.ts` (`noticeEnablingTool`, `resolveEnablingTool`, `namedDeadlines`, `herdDecisionProjection`, `previousDayResult`, `deepCompactionCarryoverAlerts`, `finalizeAlert`), `providers/prompt.ts` (`buildDayPrompt`, `selectPromptAlerts`, `visibleToolNames`, `MAX_PROMPT_ALERTS`).
+- **Integrity:** `engine/state/invariants.ts` (`assertStateInvariants`, `assertSummaryInvariants`, `assertFieldChemicalState`, `assertFoodSafetyState`, `assertLedger`, `assertFinance`), `engine/state/invariants-foundation.ts` (`assertHealthEpisodeSeams`), `engine/state/invariants-livestock.ts` (herd bounds), `persistence/snapshot-storage.ts` (`writeSnapshotImpl`, `parseSnapshotRow`, `parseHashedRow`), `engine/enabling-tool-integrity.ts` (`installRegisteredToolNames`, `assertRegisteredToolsInstalled`, `validateRegisteredToolReference`, `validateRegisteredToolReferenceStrict`).
+
+Committed-artifact documents read: `README.md`, `CHANGELOG.md` (recent waves), `lat.md/tools.md`, `tool-catalog.md`, `tool-plumbing.md`, `state-model.md`, `state-seams.md`, `invariants.md`, `architecture.md`, `simulation.md`, `design-decisions.md`, `persistence.md`, `provenance-integrity.md`, `finance-night.md`, plus targeted sections of `scoring.md` searched for inventory/NAV authority.
+
+## Symbol existence checks
+
+Every anchor cited in the gates and findings was located in current source (file + exported name) before use: `TOOL_REGISTRY`, `availableToolsForState`, `providerVisibleTools`, `findTool`, `toolsForPhase`, `isAgentAdmitted`, `invokeTool`, `invokeToolCore`, `validateToolArgs`, `normalizeToolArgKeys`, `runTick`, `CANONICAL_SYSTEM_ORDER`, `assertSameSystemSet`, `endPhase`, `createStandardSystems`, `standardSystemNames`, `advancePhase`, `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `hasLedgerOnceKey`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `bankruptcyReason`, `environmentalQualityBreakdown`, `assertStateInvariants`, `assertSummaryInvariants`, `assertFieldChemicalState`, `assertHealthEpisodeSeams`, `writeSnapshotImpl`, `parseSnapshotRow`, `noticeEnablingTool`, `namedDeadlines`, `herdDecisionProjection`, `previousDayResult`, `buildObservation`, `buildDayPrompt`, `careStatus`, `recordCareTask`, `careTaskClaimedThisTick`, `careTaskClaimedThisDay`, `settleMortality`, `recordTreatment`, `checkLivestockSaleAllowed`, `livestockSaleGate`, `lotConsumptionBlock`, `sharedOutletLotBlock`, `lotGradeHoldQuarantineBlock`, `apiarySaleBlocked`, `clearApiaryResidueViolation`, `effectiveGradeForLot`, `dryGrainLot`, `applyCoStoredRiskIndexesNight`, `appendMaterialVectorEpisode`, `activeMaterialVectorEpisode`, `migrateHerdHealthStamps`, `autoResumeDecision`, `cancelParityKindForOrder`, `customWorkCompletionKey`, `isCustomWorkSettled`, `installRegisteredToolNames`, `assertRegisteredToolsInstalled`, `validateRegisteredToolReference`, `validateRegisteredToolReferenceStrict`.
+
+## Authorized probe evidence
+
+**None.** No fixed-seed public-dispatcher probe was authorized for this audit, so no runtime evidence exists in this report. No tests, lint, typecheck, `lat check`, full checks or live model providers were run.
 
 ## Replay / year-boundary assertions
-- `field.deepCompaction` survives rollover by persistence but is never decayed by `DEEP_COMPACTION_ANNUAL_PERSISTENCE` (F-01-01).
-- `HealthEpisodeState` absolute ordinals survive rollover, but `herdId` is not re-keyed on replacement (F-01-02).
-- `wasteLiabilityStamp` is year-scoped, so it re-arms next year but cannot accrue a remainder (F-01-03).
+
+- `advancePhase` rolls day 365 to `{ yearIndex+1, day:1 }` and touches no other state field (`src/farmbench/engine/clock.ts` lines 122-130).
+- Notice observations preserve `NoticeState.yearIndex` across the boundary; `previousDayResult` derives the previous absolute day, so day 1 reads day 365 of the prior year (`src/farmbench/engine/observe-alerts.ts` lines 367-376). The `date` projection does not preserve the year (F-01-07).
+- `HealthEpisodeState.startedYearIndex`/`startedDay` survive rollover, but an open episode is not re-keyed on herd replacement and can be dropped by the 64-row slice (F-01-02).
+- `FieldState.deepCompaction` survives rollover unchanged; the documented 0.9/year carry is never written (F-01-01).
+- `WorkOrderState.pausedYearIndex`/`dueYearIndex`, `HerdState.quarantineUntilDay` and waste due dates are compared on absolute ordinals, so a pause or deadline spanning the boundary still expires (`#pausedDays`, `#overdueDays`, `#wasteDayOrdinal`).
+- `wasteLiabilityPostedKey` is not year-scoped, so a capped remainder carried past a rollover is neither re-charged nor lost (`src/farmbench/engine/waste-system.ts` lines 292-299).
+- Snapshot replay: `writeSnapshotImpl` dedupes `(run_id, tick, state_hash)`; `parseSnapshotRow` recomputes the canonical SHA-256 and rejects a mismatch before running the invariant hub (`src/farmbench/persistence/snapshot-storage.ts` lines 62-107, 338-360).
 
 ## Explicit non-re-probed statements
-- No dispatcher call, test, lint, typecheck, `lat check`, full check or live provider was run.
-- No runtime claim is made for any gate; verdicts are source-derived.
-- Seeds 2/3 and the 730-day horizon were reasoned about from absolute-ordinal code, not executed.
+
+- No dispatcher call, 365-day or 730-day run, probe, test, lint, typecheck, `lat check`, full check or live provider was executed for this audit.
+- Seeds 2 and 3 and the 730-day horizon are reasoned from absolute-ordinal and deterministic-RNG code, not executed.
+- Gate 10 is therefore **Not verifiable** at runtime; all other verdicts are source-derived.
+- No inventory lot-split writer exists in current source, so the "cause survives lot split" assertion is a coverage gap, not a verified pass.

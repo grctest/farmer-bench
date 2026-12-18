@@ -1,22 +1,63 @@
-# Stage 3 — Zone means
+# Stage 3 — Zone means (`qDayRollup`)
 
-Question: are zone means weighted by worked area or acreage rather than a plain arithmetic mean of cells?
+**Question (prompt §3.3):** drive `qDayRollup`; are zone means weighted by worked area or
+acreage rather than a plain arithmetic mean of cells?
 
-## What works
+**Docs consulted:** `lat.md/spatial-internals.md#Cell nutrient and spray health` —
+"`qDayRollup` averages cells per zone then weights zone means by acres, defaulting empty
+inputs to 1"; `lat.md/spatial-realism.md#Parallel determinism and caching` — "Empty zone
+strips are neutral (1) in `layers.ts#zoneMean`, matching `qDayRollup`";
+`lat.md/engine-support.md#Zones and spatial readers`.
 
-- **source-verified** `qDayRollup` (spatial-nutrients-spray-health.ts:1203-1227) computes each
-  zone mean as the arithmetic mean of its cells, rounded to 1e-6, then aggregates the field as
-  `sum(mean * zoneAcres) / totalZoneAcres` - acreage-weighted at the zone level, with an empty
-  zone neutral at 1 and a zero-acre field neutral at 1.
-- **source-verified** the cells in a zone strip are equal-area (same `cellM`), so the plain cell
-  mean is already an area-weighted mean within a zone.
-- **source-verified** the live caller is the grid Night close (`grid-tick.ts:1421`), whose
-  `cellsByZone` are the zone strip cell indexes and whose `zoneAcres` come from the field zones.
+## What works (source-verified)
 
-## Gaps
+- `qDayRollup` (`src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup:1203-1227`)
+  does exactly what the docs say: for each zone it takes the **arithmetic mean** of the cell
+  values (`cells.reduce(...)/cells.length`, `:1214-1217`, rounded to 6 dp at `:1218`), and
+  the **field** mean is `Σ(zoneMean × zoneAcres) / Σ zoneAcres` (`:1219-1225`). Empty inputs
+  default to 1 (`:1215-1216`, `:1225`), so a small high-quality zone cannot outweigh a large
+  low-quality one at the field level — the acreage weighting the persona checks is present.
+- It is **live**, not a test helper. Call chain:
+  `tick.ts#runTick → agronomy.ts:2261 → grid-tick.ts#applyGridTickToState:1570 →
+  closeNightChunks:1326 → qDayRollup:1482`, whose `byZone`/`field` are committed to
+  `state.gridQuality.fields[field.id].qDayByZone` / `.qDay` at `grid-tick.ts:1733-1740`.
+- The acreage-weighted field mean is also consumed:
+  `gridQualityFactorFor(state, fieldId)` (`grid-tick.ts:274-287`) reads `.qDay` and is used by
+  settlement explain paths (`crop-completion.ts:1429`, `crop-completion-harvest.ts:658`,
+  `observe-views.ts:3003`), while per-zone reads use `.qDayByZone`.
 
-- `workedFraction` is not part of the denominator: never-worked cells keep qDay 1 and are averaged with worked cells, so a half-worked zone reads as a blend rather than the worked mean. That matches the "neutral untouched cell" design but is not "worked-area weighted".
+## What is broken or missing for an agent
 
-## Fix
+- **Zone means are full-footprint arithmetic means, not worked-area means.** The live caller
+  builds `cellsByZone[zone.id]` by mapping **every cell of the zone strip**
+  (`grid-tick.ts:1473-1481`, from `zoneCells` built at `:1354-1380`). Because
+  `layers.ts#allocFieldGrid` initialises `qDay` to `1` (`:189`) and the Night close skips
+  cells with no samples (`:1430-1432`), untouched cells enter the mean at the neutral value
+  1 and dilute the mean of worked cells. The helpers that *could* compute a worked-area mean
+  exist — `coverage.ts#workedFraction` / `io.ts#workedMean` (`spatial-internals.md:57-59`) —
+  but neither `qDayRollup` nor `closeNightChunks` calls them. A half-worked zone therefore
+  reports a quality near 1 regardless of how badly the worked half burned, and the agent
+  cannot see a "worked share" with the quality.
+- **The `?? 0` fallback at `grid-tick.ts:1478` is misleading.** `qDay` is a `Float32Array`
+  always filled with 1, so the fallback never fires in practice; a restored/partial snapshot
+  would silently score missing cells as 0, not as the documented neutral 1.
+- **Burn and nutrient summaries use the same full zone cells** (`burnReceiptForZones` at
+  `grid-tick.ts:1383-1387`, `nutrientSums` at `:1390-1401`), so the "worked fraction" the
+  agent could reconcile is not surfaced anywhere in the quality record.
 
-- If worked-area means are intended, pass per-zone worked cell counts and average over worked cells; otherwise document the neutral-cell semantics in `lat.md/spatial-internals.md#Cell nutrient and spray health`.
+## How to fix
+
+1. Decide and document the contract: either (a) zone means must be worked-area means —
+   pass only worked cells (or weights from `workedFraction`) into `qDayRollup`, extending its
+   input with an optional `workedCellsByZone`/`weightsByZone`; or (b) keep the footprint mean
+   but publish `workedCells`, `totalCells` and `workedFraction` per zone in
+   `GridQualityField.qDayByZone` so the dilution is explicit and the agent can reweight.
+2. Change `grid-tick.ts:1478` fallback from `?? 0` to `?? 1` (neutral) and add a comment that
+   `qDay` is prefilled with 1 by `allocFieldGrid`.
+3. Add a `get_grid_status` per-zone quality row carrying `{ qDay, workedFraction,
+   burnedCells, closedCells }` so a zone change can be traced to the rollup inputs.
+
+**Evidence:** source-verified — `qDayRollup:1203-1227`, live caller `closeNightChunks:1326 →
+cellsByZone:1473-1481 → qDayRollup:1482 → state.gridQuality:1733-1740`, cell init
+`layers.ts:189`, worked-area helpers `coverage.ts#workedFraction`, `io.ts#workedMean` (no live
+rollup caller). No runtime probe.

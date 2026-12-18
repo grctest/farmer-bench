@@ -158,6 +158,7 @@ export function settleFieldWeatherAndSoil(input: {
   const slopePct = slopePctForField(field);
   let drainage = field.drainage;
   if (
+    context.completedClock.phase === 'night' &&
     drainage?.tileInstalled === true &&
     drainage.tile !== null &&
     drainage.tileBlowout !== true
@@ -313,6 +314,7 @@ export function settleFieldWeatherAndSoil(input: {
           waterMm: field.soil.waterMm + precipitationMm,
           fieldCapacityMm: field.soil.fieldCapacityMm,
           drainageRetentionFactor,
+          hours: 6,
         });
   const soilWeatherFlux = updateSoilWithFlux(field.soil, {
     precipMm: precipitationMm,

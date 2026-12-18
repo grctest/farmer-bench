@@ -1,10 +1,10 @@
 # Wind turbine site - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/energy-02-wind-turbine.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/energy-02-wind-turbine.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported. A field can be converted to a wind site and the site's capacity, performance ratio, capital, annual revenue and decommission appear in the Water & Energy desk, with the export share settleable - but the wind multiplier, the generation breakdown, the solar-versus-wind comparison and the settlement receipt the prompt centres on are absent from every player surface.
+Partially supported. A field can be converted to a wind site and the installation then appears in the Water & Energy office desk with technology, field, condition gauge, capacity, performance ratio, capital, annual revenue, decommission liability and last settled kWh (`water-desk.tsx:1296-1366`, `water-plan.ts:1267-1337`), while export settles from a real meter (`water-desk.tsx:1371-1426`, `power-system.ts:597-618,632-757`). Since the previous report, refusal copy now exists for `ALREADY_CONVERTED`, `FIELD_HAS_CROP`, `NO_ENERGY_SITES`, `ALREADY_SETTLED` and `SCALE_NOT_MET` (`language.ts:396-397,419,589-592,797-798,894-895`), storm damage raises a `STRUCTURE_STORM_DAMAGE` notice with `repair_structure` (`infrastructure-assets.ts:1428-1441`), and `retire_enterprise` discharges the decommission payable (`diversification.ts:641-726`). The wind multiplier, the generation formula, the solar-versus-wind compare, the settlement due date and receipt, and a wind resource indicator are still absent from every player surface.
 
 ## What the prompt asks for
 
@@ -23,71 +23,73 @@ Partially supported. A field can be converted to a wind site and the site's capa
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Convert a field to wind | partial | partial | partial | `action-catalog.ts:1258-1265` defines "Convert a field to energy" over `convert_field_to_energy`; `diversification.ts:190-256` owns the tool; `technology` is a schema enum select (solar/wind), the field target is the generic picker |
-| Energy shop card with wind economics | no | partial | no | `shop-dialog.tsx:14-21` has no Energy tab; the `office-dialog.tsx:146-150` "Water & Energy" category routes tools only |
-| Compare solar vs wind | no | no | no | No compare component reads `ENERGY_ECONOMICS` (`diversified-enterprises.ts:86-95`) |
-| Build preview: capital, decommission, kWh band, payback | partial | partial | partial | Dry-run details render as raw receipt rows in `outcome-banner.tsx:596-607`; "The deal" has no energy case (`action-summary.ts:449-486`) and prints "No cash moves" (`action-dialog.tsx:695-699`) |
-| Ineligible fields listed with a reason | no | no | no | `fieldTargets` (`action-catalog.ts:1583-1618`) lists every field equally; `energyUse`/`cropStand` are never read in `_astro` |
-| Site card: condition, capacity, PR, kWh, multiplier | partial | partial | no | `water-desk.tsx:1295-1366` shows condition, capacity, PR, capital, annual revenue, decommission, last settled kWh; no multiplier, no settlement due |
-| Settlement due date and one-click settle | partial | partial | partial | `settle_energy_contracts` (`diversification.ts:258-297`); `ALREADY_SETTLED` has no copy in `language.ts`, so `explainCode` prints "Already settled." |
-| Export meter with share, price, quote, sell | partial | partial | partial | `water-desk.tsx:1370-1420` shows metered kWh, tariff, credit and "Settle export"; no 50% share line, no quote on the button face |
-| Settlement receipt with floor applied | partial | partial | partial | Generic receipt renders cents keys only (`action-dialog.tsx:883-940`); `settleEnergyContracts` returns aggregate data (`diversified-enterprises.ts:1005-1017`) |
-| Storm damage, alert, repair path | partial | partial | no | Structure condition shows (`water-desk.tsx:1316-1326`); flood/winter cards cover machines (`equipment-desk.tsx:1085-1125`), not energy structures |
-| Map energy overlay | no | no | no | `farm-board.tsx` renders fields, herds and buildings; `buildingTiles` maps only housings (`view-model.ts:300-318`) |
-| Wind regime in accessible names | no | no | no | No wind chip anywhere; `weather-strip.tsx:67-170` never prints wind speed |
+| Convert a field to wind | partial | partial | partial | `action-catalog.ts:1262-1270` over `convert_field_to_energy`; `diversification.ts:187-257` owns the tool, the technology is an enum select and the field target is the generic picker. |
+| Energy shop card with wind economics | no | no | no | `shop-dialog.tsx:17-32` has no Energy tab; `ENERGY_ECONOMICS` (`diversified-enterprises.ts:82-91`) is unread in `src/_astro`. |
+| Compare solar vs wind | no | no | no | No component reads either profile; the technology select shows bare words (`action-catalog.ts:2187-2201`). |
+| Build preview: capital, decommission, kWh band, payback | partial | partial | partial | Review dry run returns capital, annual revenue, payback, NAV delta and decommission (`diversified-enterprises.ts:824-843`) as raw rows (`outcome-banner.tsx:596-609`); no kWh band, no wind-resource note, and the Deal section shows only the selected field (`action-summary.ts:452-465`) because there is no energy case (`445-485`). |
+| Ineligible fields listed with a reason | no | no | no | `fieldTargets` lists every field equally (`action-catalog.ts:1605-1640`); `energyUse`/stand are never read in `src/_astro`. |
+| Site card: condition, capacity, PR, kWh, multiplier | partial | partial | no | `water-desk.tsx:1296-1366` shows condition, capacity, PR, capital, annual revenue, decommission and last settled kWh; no multiplier, no resource, no due date. |
+| Settlement due date and one-click settle | partial | partial | partial | `settle_energy_contracts` (`diversification.ts:258-297`) has no curated verb; a generic specialist button can appear in the Water desk Quick actions (`water-desk.tsx:561-570,2216-2237`) and always under More tools (`action-catalog.ts:2694-2716`); `ALREADY_SETTLED` copy exists but is generic (`language.ts:419`). |
+| Export meter with share, price, quote, sell | partial | partial | partial | `water-desk.tsx:1371-1426` shows metered kWh, tariff, credit and "Settle export"; no 50% share line and no amount on the button; quote is `power-system.ts:597-618`. |
+| Settlement receipt with floor applied | partial | partial | partial | Receipt lines keep only `SETTLEMENT_KEY` matches (`settlement-preview.ts:37-50,63-64`), dropping `kwhGenerated`, `windMultiplier`, `exportKwh` and `contractedFloorShare`; engine data at `diversified-enterprises.ts:1066-1078`. |
+| Storm damage, alert, repair path | partial | partial | no | Condition shows on the row (`water-desk.tsx:1311-1328`); the generic notice and `repair_structure` exist (`infrastructure-assets.ts:1428-1441`, `machinery-repair.ts:502`), but nothing ties them to the site. |
+| Map energy overlay | no | no | no | `view-model.ts:163-221` and `302-321` render fields, herds and housing only. |
+| Wind regime in accessible names | no | no | no | The weather card prints wind m/s only (`weather-card.tsx:77-103`); no regime or multiplier appears anywhere in `src/_astro`. |
 
-Legend: `yes` = present on that surface; `partial` = reachable but incomplete; `no` = absent. Guided Farm is the `/game` dashboard (`GameScreen.tsx`); Manual is the same dashboard plus the full tool form (`action-dialog.tsx`, "Open full tool form"); AI cockpit is the agent run view (`AIScreen.tsx`, `RunDetail.tsx` decision trace).
+Legend: `yes` = present on that surface; `partial` = reachable but incomplete; `no` = absent. Guided Farm is the `/game` dashboard (`GameScreen.tsx`); Manual is the same dashboard plus the full tool form (`action-dialog.tsx`, "Open full tool form"); AI cockpit is the agent run view (`RunDetail.tsx` decision trace).
 
 ## Gaps
 
-- There is no Energy card at all. Wind lives inside the Water & Energy desk (`water-desk.tsx:1282-1425`) beside irrigation and water rights, and the Shop (`shop-dialog.tsx`) has no Energy tab.
-- The wind multiplier is never shown. The engine stores `lastSettledWindMultiplier` on the site (`diversified-enterprises.ts:990-994`) and even exposes it in `get_enterprise_status` (`diversification.ts:498-500`), but the observation projects neither.
-- The generation formula is invisible: `capacityKw * performanceRatio * 8760 * seasonWindMultiplier` (`diversified-enterprises.ts:895-902`) has no player-facing rendering.
-- `action-summary.ts:449-486` has no case for energy conversion, export or digester, so the dialog says "No cash moves" (`action-dialog.tsx:698`) before a five-figure capital posting.
-- The field picker cannot show "has a standing crop" or "already an energy site", although the engine refuses with `FIELD_HAS_CROP` (`diversified-enterprises.ts:653-660`) and `ALREADY_CONVERTED`.
-- The compare sheet does not exist, and the technology select shows bare words "solar"/"wind" instead of per-acre economics.
-- There is no settlement due date, no "already settled this year" chip, and no per-site payment on the receipt.
-- Export settlement does not state the 50% export share (`ENERGY_GRID_EXPORT_SHARE`, `diversified-enterprises.ts:284`) or preview the quote in the button.
-- No storm alert or repair verb exists for energy structures; condition can only fall.
-- No energy site appears on the farm map, so the turbine never becomes a place.
-- `language.ts` has no entry for `SCALE_NOT_MET`, `ALREADY_SETTLED`, `NO_ENERGY_SITES`, `ALREADY_CONVERTED` or `FIELD_HAS_CROP`.
-- Glossary covers NAV (line 347) but not performance ratio, capacity factor, wind multiplier, export meter or contracted floor.
+- There is no Energy card at all. Wind lives inside the Water & Energy office desk (`water-desk.tsx:1282-1428`) beside irrigation and water rights, and the Shop has no Energy tab (`shop-dialog.tsx:17-32`).
+- The wind multiplier is never shown. The engine stores `lastSettledWindMultiplier` (`diversified-enterprises.ts:1049-1051`) and exposes it in `get_enterprise_status` (`diversification.ts:498-499`), but `EnergySiteRow` projects neither it nor the reference speed (`water-plan.ts:1267-1280`).
+- The generation formula is invisible: `capacityKw * performanceRatio * 8760 * seasonWindMultiplier` (`diversified-enterprises.ts:956-959`) has no player-facing rendering, and `ENERGY_WIND_REFERENCE_MS` (`140-147`) appears only in the tool payload (`diversification.ts:500`).
+- The compare sheet does not exist, and the technology select shows bare `solar`/`wind` instead of per-acre economics (`action-catalog.ts:2187-2201`).
+- The field picker cannot show "has a standing crop" or "already an energy site": `fieldTargets` reads only acres, crop, stage and pH (`action-catalog.ts:1605-1640`), although the engine refuses with `FIELD_HAS_CROP` and `ALREADY_CONVERTED` (`diversified-enterprises.ts:695-704`).
+- No settlement due date, no "already settled this year" chip and no per-site payment: `EnergySiteRow` drops `lastSettledYearIndex` (`water-plan.ts:1267-1280`), and `settlementDueDay` exists only in the tool payload (`diversification.ts:496`).
+- Export settlement does not state the 50% export share (`diversified-enterprises.ts:282-283`) or put the quote on the button; the block prints meter, tariff and credit only (`water-desk.tsx:1380-1403`).
+- The export block has no zero state: at meter 0 the slice is omitted (`observe-views.ts:1790-1801`) and the card prints "Not published - the market desk slice carries no metered export or digester credit" (`water-desk.tsx:1373-1377`).
+- Fixed (partly): storm damage now posts a generic `STRUCTURE_STORM_DAMAGE` notice with a `repair_structure` path (`infrastructure-assets.ts:1428-1441`) and retirement discharges the liability (`diversified-enterprises.ts:1407-1548`), but the notice carries raw cents and tool names (`infrastructure-assets.ts:1439`), and the site row has no alert, inspect or repair verb.
+- No energy site appears on the farm map, so the turbine never becomes a place (`view-model.ts:163-221,302-321`).
+- Fixed: `language.ts` now has entries for `ALREADY_SETTLED`, `NO_ENERGY_SITES`, `ALREADY_CONVERTED`, `FIELD_HAS_CROP` and `SCALE_NOT_MET` (`language.ts:396-397,419,589-592,797-798,894-895`); `SCALE_NOT_MET` however describes a power-scale shortfall, not a herd gate (`894-895`).
+- Glossary covers NAV (`glossary.ts:346-353`) and digestate (`601-607`) but not performance ratio, capacity factor, wind multiplier, export meter or contracted floor.
+- (new) The site record is capped at 14 fields (`records.ts:15,167,216-231`). A settled wind site has 16 primitive keys (`diversified-enterprises.ts:731-745,1035-1054`), so `lastSettledKwhGenerated` and `lastSettledConditionFactor` are dropped; the card's "Last settled kWh" row (`water-desk.tsx:1360-1365`) will read "Not published - no settlement yet" forever on a wind site.
+- (new) The Settle export button is `size="sm"` (`water-desk.tsx:1416-1422`), 28 px tall (`button.tsx:21-26`), below the prompt's 44 px target.
 
 ## Proposed UX
 
-- One Energy card in the Water & Energy desk that is a compact roster, not a second dashboard. Each site is one row: technology icon (☀/wind glyph), field id, `12 kW` or `6 kW`, condition band, a season-resource chip, a settlement chip and one primary verb.
-- Wind rows carry a resource chip: `1.05 wind · cool` with a sparkline drawn from the season wind mean. Solar rows carry `solar 18.2 MJ/m²` from the same projection. Missing reading prints `no reading`, never `0.00`.
-- The card header is a single line of settled truth: `2 sites · 1 settlement due · meter 1,240 kWh`, with the export meter as a second row rather than a separate card.
-- Convert flow, step by step: the dock's "Convert a field to energy" opens a dialog whose first section is *Where* - a field picker that keeps every field, greys the ineligible ones and writes the reason inline (`has a crop - terminate first`, `already a wind site · ENERGY-3`), with the eligible field preselected.
-- Second section is *What*: two option cards side by side, Solar and Wind, each with `12 kW/ac · PR 0.80 · $9,000/ac` versus `6 kW/ac · PR 0.35 · $14,000/ac`, expected annual revenue and a one-line weather note ("wind is seasonal; solar follows daylight"). This is the compare sheet, in place, before commitment.
-- Third section is *The deal*: acres (bounded 1..field acres, default whole field), capital, decommission liability, expected annual kWh as a labelled band, payback years and "replaces crop land for the year".
+- One Energy card in the Water & Energy desk that is a compact roster, not a second dashboard. Each site is one row: technology glyph, field id, `12 kW` or `6 kW`, condition band, a season-resource chip and one primary verb.
+- Wind rows carry `1.05 wind · cool` with a sparkline drawn from the season wind mean; solar rows carry `solar 18.2 MJ/m²` from the same weather projection. A missing reading prints `no reading`, never `0.00`.
+- The card header is one line of settled truth: `2 sites · 1 settlement due · meter 1,240 kWh`, with the export meter as a second row rather than a separate card.
+- Convert flow: *Where* is a field picker that keeps every field, greys the ineligible ones and writes the reason inline (`has a crop - terminate first`, `already a wind site · ENERGY-3`), with the eligible field preselected.
+- *What* is two option cards side by side, Solar and Wind, each with `12 kW/ac · PR 0.80 · $9,000/ac` versus `6 kW/ac · PR 0.35 · $14,000/ac`, expected annual revenue and one weather note ("wind is seasonal; solar follows daylight"). This is the compare sheet, in place, before commitment.
+- *The deal*: acres (bounded 1..field acres, default whole field), capital, decommission liability, expected annual kWh as a labelled band, payback years and "replaces crop land for the year".
 - The wind-resource note reads "Long-run assumption: 6 m/s reference wind; this season settles on the measured mean." It is styled as an estimate, not a promise.
-- After conversion, the new site row expands in place with a receipt: cash before/after, NAV delta, capital, decommission, and a "Settle" button if due.
-- Settlement: the button reads `Settle 2026 contract · due day 365`; when paid it becomes a quiet `settled Y1 · $4,320` chip. The confirm stage repeats kWh, multiplier, floor and payment; the receipt stage ends inside the dialog with per-site rows (metered kWh, multiplier applied, floor applied yes/no, contracted vs export split, payment), the ledger line and a "Sell export" CTA.
-- Export: `Sell export · 620 kWh · $49.60` on the button face; read-only meter text with "Your meter sets this"; a confirm card with kWh, 50% share, 8¢/kWh and net; the receipt reconciles gross to net and the meter visibly resets to 0 kWh behind it.
+- After conversion, the new site row expands in place with a receipt: cash before/after, NAV delta, capital, decommission, and a Settle button if due.
+- Settlement: the button reads `Settle 2026 contract · due day 365`; when paid it becomes a quiet `settled Y1 · $4,320` chip. The receipt ends inside the dialog with per-site rows (metered kWh, multiplier applied, floor applied yes/no, contracted vs export split, payment), the ledger line and a "Sell export" CTA.
+- Export: `Sell export · 620 kWh · $49.60` on the button face; read-only meter text with "Your meter sets this"; a confirm card with kWh, 50% share, 8¢/kWh and net; the receipt reconciles gross to net and the meter visibly resets to `0 kWh` behind it.
 - Storm: a damaged structure shows a red condition band plus `storm · 62%` chip and one `Repair structure` verb; the settlement receipt prints the condition factor so a storm year pays less and says why.
 - Withholding: the advanced compare view unlocks only after one solar and one wind site exist; until then the two option cards are enough.
 
 ## Data and server needs
 
-- Project a typed energy desk slice instead of leaving the data in `get_enterprise_status`: per-site `technology`, `capacityKw`, `performanceRatio`, `conditionFactor`, `contractedFloorShare`, `gridExportShare`, `settlementDueDay`, `lastSettledYearIndex`, `lastSettledWindMultiplier`, `enablingTool` already exist in `diversification.ts:476-504` and can be moved into the observation.
-- Publish the season wind mean and multiplier for the current year (the tool computes them at settlement, `diversified-enterprises.ts:274-279`); the regime name comes from the climate regime already carried on state.
-- Publish `ENERGY_ECONOMICS` and `ENERGY_METER_PROFILES` per technology (`diversified-enterprises.ts:86-108`) as a catalog slice, the way `dealerMachines` is published (`protocol.ts:2895-2915`).
-- Extend `energyExport` (`protocol.ts:1450`, `observe-views.ts:1770-1785`) with `exportShare`, `gridUp`, `lienBlocked` and a last-export receipt; the slice currently carries meter, tariff, credit and digester revenue only.
-- Return per-site settlement rows from `settleEnergyContracts` (payment, floorApplied, kwhGenerated, exportKwh) - the engine already computes them (`diversified-enterprises.ts:914-936`) but only aggregates them in `data`.
-- Add `explainCode` entries for `ALREADY_SETTLED`, `NO_ENERGY_SITES`, `ALREADY_CONVERTED`, `FIELD_HAS_CROP` and `SCALE_NOT_MET` in `language.ts`.
-- Field targets need eligibility flags; the field projection already carries `energyUse` (`field-state.ts:244`), the picker simply does not read it.
-- The map overlay needs energy sites in `FarmView` (`view-model.ts:146-156`).
+- Project a typed energy desk slice instead of leaving the data in `get_enterprise_status`: per-site `technology`, `capacityKw`, `performanceRatio`, `conditionFactor`, `contractedFloorShare`, `gridExportShare`, `settlementDueDay`, `lastSettledYearIndex`, `lastSettledWindMultiplier` and `enablingTool` already exist in `diversification.ts:476-504` and can move into the observation.
+- Publish the season wind mean and multiplier for the current year (the tool computes them at settlement, `diversification.ts:267-283`); the regime name comes from the climate regime already carried on state.
+- Publish `ENERGY_ECONOMICS` and `ENERGY_METER_PROFILES` per technology (`diversified-enterprises.ts:82-102`) as a catalog slice, the way other desk catalogs are published in `protocol.ts`.
+- Extend `energyExport` (`protocol.ts:1526`, currently `unknown`) and `observe-views.ts:1790-1801` with `exportShare`, `gridUp`, `lienBlocked`, cumulative exported kWh/credit and a last-export receipt.
+- Return per-site settlement rows (payment, floorApplied, kwhGenerated, exportKwh, windMultiplier) - the engine already builds them at `diversified-enterprises.ts:947-985` but only aggregates them at `1066-1078`.
+- Add a typed site projection or raise the 14-field record cap (`records.ts:167`) so a wind site's settled kWh survives.
+- Field targets need eligibility flags; the field projection does not carry `energyUse` today (`observe.ts:1019-1138`, `field-state.ts:238-243`).
+- The map overlay needs energy sites in `FarmView` (`view-model.ts:143-161,302-321`).
 
 ## Accessibility
 
-- Keyboard path: dock "Convert a field to energy" → dialog field picker → technology option cards (radio semantics) → Review → Confirm → receipt. `useFocusTrap` returns focus to the dock on close (`action-dialog.tsx:130`).
+- Keyboard path: "More tools" -> Convert a field to energy -> target select -> technology select -> Review -> Do it -> receipt; the dialog traps focus and returns it to the opener (`use-focus-trap.ts:7-59`, `action-dialog.tsx:166`).
 - The wind chip's accessible name is the number, unit and regime: "1.05 wind multiplier, cool season"; the visible chip may be shorter.
 - The wind sparkline is decorative; its data is repeated in a caption and a table row ("season mean 6.3 m/s · multiplier 1.05").
 - Every number carries a unit and uses tabular figures: kW, kWh, m/s, $/acre, ¢/kWh.
-- Condition is text plus colour: "condition 62% · fair" beside the gauge, never a red ring alone.
+- Condition is text plus colour: "condition 62% · fair" beside the gauge, never a red ring alone (`water-desk.tsx:1311-1328`).
 - Reduced motion: the wind rose is static, the meter does not sweep, and the receipt numbers appear settled.
-- At 360 px the two technology cards stack; the site `dl` drops from two columns to one; the export button wraps below the quote.
+- At 360 px the two technology cards stack; the site `dl` drops from two columns to one; the export button wraps below the quote - and every control must be at least 44 px, which the current 28 px export button is not (`water-desk.tsx:1416-1422`, `button.tsx:21-26`).
 - Axe: the site list is a list with headings; the export summary is a `dl`; the settle button's name includes the amount.
 
 ## Player mental model and learnability
@@ -95,14 +97,14 @@ Legend: `yes` = present on that surface; `partial` = reachable but incomplete; `
 - **Prerequisites:** the student has seen the solar card, owns an empty field, and knows a settlement is annual.
 - **Likely misconception:** wind is just solar at night. The option cards must state the 35% performance ratio and the seasonal wind multiplier beside solar's 80% and daylight curve.
 - **First success:** compare solar and wind, build one turbine, and read the first settlement with the multiplier named.
-- **Teaching order:** resource profile → capital vs solar → the generation formula → multiplier and regimes → settlement vs export → storm repair.
+- **Teaching order:** resource profile -> capital versus solar -> the generation formula -> multiplier and regimes -> settlement versus export -> storm repair.
 - **Safe practice:** the two option cards and the deal preview show both profiles before conversion, and the expected kWh band is labelled an estimate.
 
 ## Usability risks
 
 - **Choosing wind blind** - prevention: the option cards put capital, revenue, land use and weather dependence on identical rows; recovery: the site row shows the season multiplier so the choice can be judged after the fact.
 - **Reading the multiplier as a price** - prevention: the breakdown reads "6 kW/ac x 0.35 x 8,760 h x 1.05 wind = X kWh"; recovery: the settlement receipt reconciles metered kWh to payment.
-- **Missing storm damage** - prevention: condition band drops and an alert chip appears on the row; recovery: `Repair structure` is offered and the settlement receipt prints the condition factor.
+- **Missing storm damage** - prevention: the condition band drops and an alert chip appears on the row; recovery: `Repair structure` is offered and the settlement receipt prints the condition factor.
 - **Settling twice** - prevention: the due date and a settled chip; recovery: the refusal is explained in a sentence with the prior receipt.
 - **The expected kWh band read as a promise** - prevention: every pre-settlement figure is labelled a band and the receipt shows settled kWh; recovery: the receipt names the regime that made the difference.
 - **A missing wind reading shown as zero** - prevention: the chip says `no reading` and the breakdown says why; recovery: the row retries at the next phase.

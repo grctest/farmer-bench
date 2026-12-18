@@ -3,6 +3,7 @@
  * test may catch a residue and reject the lot, fine the farm and damage the buyer
  * relationship; the attempt is never prevented, only priced.
  */
+import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import {
@@ -66,6 +67,28 @@ export function herdWithdrawalActive(
 }
 
 /**
+ * Herds whose treatment can contaminate a product. Finished goods use only the
+ * lineage's source herd ids; a raw lot with lineage uses its source herds and
+ * one without lineage keeps the species-wide fallback.
+ */
+function matchingResidueHerds(
+  livestock: readonly HerdState[],
+  productId: string,
+  sourceHerdIds: readonly string[],
+): readonly HerdState[] {
+  if (processedProductResiduePossible(productId)) {
+    return sourceHerdIds.length === 0
+      ? []
+      : livestock.filter((herd) => sourceHerdIds.includes(herd.id));
+  }
+  if (sourceHerdIds.length > 0) {
+    return livestock.filter((herd) => sourceHerdIds.includes(herd.id));
+  }
+  const species = PRODUCT_RESIDUE_SPECIES[productId] ?? [];
+  return livestock.filter((herd) => species.includes(herd.speciesId));
+}
+
+/**
  * True when a herd relevant to a product is inside a withdrawal window.
  * Finished goods use the lineage's source herd ids; missing lineage is a
  * traceability failure handled by `finishedGoodSaleBlock`, not a reason to
@@ -77,25 +100,55 @@ export function matchingWithdrawalActive(
   currentTick: number,
   sourceHerdIds: readonly string[] = [],
 ): boolean {
-  const sourceHerdMatch = (): boolean =>
-    livestock.some(
-      (herd) =>
-        sourceHerdIds.includes(herd.id) &&
-        herdWithdrawalActive(herd, currentTick),
-    );
-  if (processedProductResiduePossible(productId)) {
-    if (sourceHerdIds.length === 0) return false;
-    return sourceHerdMatch();
-  }
-  // When a raw lot names its source herd, only that herd's withdrawal can
-  // contaminate it. Callers without lineage keep the species-wide fallback.
-  if (sourceHerdIds.length > 0) return sourceHerdMatch();
-  const species = PRODUCT_RESIDUE_SPECIES[productId] ?? [];
-  return livestock.some(
-    (herd) =>
-      species.includes(herd.speciesId) &&
-      herdWithdrawalActive(herd, currentTick),
+  return matchingResidueHerds(livestock, productId, sourceHerdIds).some(
+    (herd) => herdWithdrawalActive(herd, currentTick),
   );
+}
+
+/** Longest outstanding treatment withdrawal that can contaminate one lot. */
+export interface LotWithdrawalClock {
+  readonly herdId: string;
+  readonly treatmentId: string;
+  readonly product: string;
+  readonly ticksRemaining: number;
+  readonly daysRemaining: number;
+}
+
+/**
+ * Names the blocking treatment for a lot's withdrawal, using the same herd
+ * matching as `matchingWithdrawalActive`. The countdown is derived from the
+ * persisted treatment record, never from a caller argument.
+ */
+export function lotWithdrawalClock(
+  livestock: readonly HerdState[],
+  lot: InventoryLotState,
+  currentTick: number,
+  lots: readonly InventoryLotState[] = [],
+): LotWithdrawalClock | null {
+  const herds = matchingResidueHerds(
+    livestock,
+    lot.productId,
+    lotSourceHerdIds(lot, lots),
+  );
+  let worst: LotWithdrawalClock | null = null;
+  for (const herd of herds) {
+    for (const treatment of herd.treatments ?? []) {
+      const ticksRemaining = Math.max(
+        0,
+        treatment.startedTick + treatment.withdrawalTicks - currentTick,
+      );
+      if (ticksRemaining <= 0) continue;
+      if (worst !== null && ticksRemaining <= worst.ticksRemaining) continue;
+      worst = {
+        herdId: herd.id,
+        treatmentId: treatment.id,
+        product: treatment.product,
+        ticksRemaining,
+        daysRemaining: Math.ceil(ticksRemaining / PHASES_PER_DAY),
+      };
+    }
+  }
+  return worst;
 }
 
 export function lotSourceHerdIds(
@@ -986,15 +1039,16 @@ export function apiarySaleBlocked(
 }
 
 /**
- * Clears a persisted colony residue flag after disposal or a verified re-sample.
- * Purpose: make the honey residue block recoverable without mutating ledger or
- * inventory. Owner: food-safety. Sync: the clearance must not clear an active
- * withdrawal — `apiarySaleBlocked` still enforces that clock independently.
+ * Clears a persisted colony residue flag after disposal or a persisted passing
+ * re-sample. Purpose: make the honey residue block recoverable without
+ * mutating ledger or inventory, and without trusting a caller self-certification.
+ * Owner: food-safety. Sync: the clearance must not clear an active withdrawal —
+ * `apiarySaleBlocked` still enforces that clock independently.
  */
 export function clearApiaryResidueViolation(
   state: FarmState,
   colonyId: string,
-  verified: boolean,
+  _verified: boolean,
 ): { readonly state: FarmState; readonly cleared: boolean } {
   const index = state.apiary.findIndex((entry) => entry.colony.id === colonyId);
   if (index < 0) return { state, cleared: false };
@@ -1004,7 +1058,19 @@ export function clearApiaryResidueViolation(
     return { state, cleared: false };
   }
   const disposed = entry.colony.honeyKg <= 0;
-  if (!verified && !disposed) return { state, cleared: false };
+  const auditedResample = (entry.chainAudit ?? []).some(
+    (row) => row.stage === 'residue_test' && row.status === 'pass',
+  );
+  const lotResample = state.inventory.some((lot) => {
+    if (lot.productId !== 'honey_extracted') return false;
+    const result = (
+      lot as typeof lot & { readonly residueTestResult?: ResidueTestResult }
+    ).residueTestResult;
+    return result?.tested === true && result.passed === true;
+  });
+  if (!disposed && !auditedResample && !lotResample) {
+    return { state, cleared: false };
+  }
   const apiary = [...state.apiary];
   apiary[index] = {
     ...entry,

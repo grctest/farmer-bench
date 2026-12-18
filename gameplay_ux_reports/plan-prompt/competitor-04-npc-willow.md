@@ -1,10 +1,10 @@
 # Neighbour Willow (NPC competitor) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/competitor-04-npc-willow.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/competitor-04-npc-willow.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Needs core work - the apiary desk already publishes hive health, bloom, forage and pollination-overlap readouts and the Neighbours desk draws an apiary channel with an honest honey-price basis and an explicit "no modelled supply pressure" line, but Willow's apiary and forage operation does not register in any honey or pollination channel, there is no supply chart or attribution to read, and pollination contracts are a bare id-and-label list with no terms, availability or acceptance in the desk.
+Needs core work - the apiary desk still publishes hive health, bloom, forage and pollination-overlap readouts, and the Neighbours desk still draws an apiary channel with an honest honey-price basis and an explicit "no modelled supply pressure" line; no gap from the previous report is fully retired. Willow's apiary and forage operation still registers in no honey or pollination channel (`apiary-plan.ts:558-559`, `:578-581`, `:622`), the channel still lives only in the Neighbours desk (`neighbours-desk.tsx:743-806`), there is still no supply chart or attribution to read, and the Pollination tab's contracts are still a bare id-and-label record list with no terms, availability or acceptance (`apiary-desk.tsx:711-730`). New this audit: the Neighbours desk labels colony readouts as "Pollination contracts", the Apiary desk and the Neighbours channel use two different definitions of "contract", the Apiary desk has no horizontal-overflow container at all, Willow's name is duplicated across a 2-acre community neighbour and a 60-acre arena competitor, and the honey price line shows a change with no day stamp or direction word.
 
 ## What the prompt asks for
 
@@ -26,32 +26,39 @@ Needs core work - the apiary desk already publishes hive health, bloom, forage a
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Willow row with description, acreage band, enterprises | no | partial | no | Neighbours table shows kind, standing, band, NAV (`neighbours-desk.tsx:406-485`); band falls back to `not reported` (`competitor-plan.ts:64`); catalog crops are links, not rendered (`sessions/records.ts:168-195`) |
-| Apiary channel with honey price and unit | yes | yes | no | `Apiary channel` panel `neighbours-desk.tsx:739-802`; `apiaryChannel` `apiary-plan.ts:595-634` |
-| Price basis labelled (exchange vs catalog) | yes | yes | no | `exchange_quote` / `catalog_base` / `unpublished` `apiary-plan.ts:609-630`; label rendered `neighbours-desk.tsx:772` |
-| Regional supply note attributed to Willow | no | no | no | `NO_NPC_APIARY_SUPPLY_PRESSURE` says the arena shares elevator and contractor capacity only (`apiary-plan.ts:568-569`; shown `neighbours-desk.tsx:773`) |
-| Supply detail chart with data table | no | no | no | no chart component on the apiary desk or Neighbours desk for supply |
-| Pollination contract availability and terms | partial | partial | no | overlap, delivery basis and settlement risk from `pollinationRows` (`apiary-plan.ts:527-553`) in `apiary-desk.tsx:659-736`; the contracts list shows id and label only (`:712-732`) |
-| Contract acceptance in the apiary desk | no | partial | no | the list has no accept control; generic quick actions sit below (`apiary-desk.tsx:730`) |
-| Buyers and quantity bounded for a honey sale | no | partial | no | generic sale wizard `grain-sale-wizard.tsx:38-286`; unit shown on the lot (`:192-201`), price read-only |
-| Relative NAV labelled unofficial | yes | yes | no | `neighbours-desk.tsx:406-409`; `competitor-plan.ts:76-77` |
-| Empty state "No neighbours in this run" | yes | yes | no | `neighbours-desk.tsx:410-412` |
-| Seeded-actor caption | no | partial | no | seeded note only for bookings `neighbours-desk.tsx:620-623`; no "never sees your farm" line |
+| Willow row with description, acreage band, enterprises | no | partial | no | Neighbours table shows kind, standing, band, NAV (`neighbours-desk.tsx:407-486`); band falls back to `not reported` (`competitor-plan.ts:65`; `neighbours-desk.tsx:459-461`); catalog crops become links (`sessions/records.ts:170-185`) and are not rendered |
+| Apiary channel with honey price and unit | yes | yes | no | `Apiary channel` panel `neighbours-desk.tsx:743-806`; `apiaryChannel` `apiary-plan.ts:585-624` |
+| Price basis labelled (exchange vs catalog) | yes | yes | no | `exchange_quote` / `catalog_base` / `unpublished` (`apiary-plan.ts:599-620`); label rendered `neighbours-desk.tsx:776` |
+| Regional supply note attributed to Willow | no | no | no | `NO_NPC_APIARY_SUPPLY_PRESSURE` says the arena shares elevator and contractor capacity only (`apiary-plan.ts:558-559`; shown `neighbours-desk.tsx:777`) |
+| Supply detail chart with data table | no | no | no | no chart component on the apiary desk or the Neighbours desk for supply |
+| Pollination contract availability and terms | partial | partial | no | overlap, delivery basis and settlement risk from `pollinationRows` (`apiary-plan.ts:517-543`) in `apiary-desk.tsx:679-710`; the contracts list shows id and label only (`:720-724`) |
+| Contract acceptance in the apiary desk | no | partial | no | no per-contract control; generic quick actions sit below (`apiary-desk.tsx:728`) |
+| Buyers and quantity bounded for a honey sale | no | partial | no | generic sale wizard `grain-sale-wizard.tsx:42-294`; lot unit shown `:188-213`; price read-only `:207-209`; the apiary desk has no sale entry point |
+| Relative NAV labelled unofficial | yes | yes | no | `neighbours-desk.tsx:407-410`; `competitor-plan.ts:77-78` |
+| Empty state "No neighbours in this run" | yes | yes | no | `neighbours-desk.tsx:411-412` |
+| Seeded-actor caption | no | partial | no | seeded note only for bookings `neighbours-desk.tsx:624-627`; no "never sees your farm" line |
 | Disabled contract with a reason | no | no | no | no contract control exists to disable |
-| AI cockpit hive and contract decisions with supply evidence | no | no | partial | log stream (`components/ai/log-panel.tsx`); decision trace in Run detail (`decision-trace-panel.tsx:163`) |
+| AI cockpit hive and contract decisions with supply evidence | no | no | partial | log stream (`components/ai/log-panel.tsx:128`); decision trace in Run detail (`decision-trace-panel.tsx:190-291`) |
 
 Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The honey and pollination channels are not modelled for NPC supply at all: the code says the arena shares elevator and contractor capacity only (`apiary-plan.ts:568-569`), so Willow cannot move honey prices or contracts today.
-- The apiary channel lives in the Neighbours desk, not the Apiary desk (`neighbours-desk.tsx:739-802` vs `apiary-desk.tsx:836-953`); a student in the pollination tab never sees the honey price or the supply sentence.
-- The PollinationTab's contract filter matches any record whose kind or id contains "contract" (`apiary-desk.tsx:671-673`), so ordinary grain contracts can appear under "Contracts"; rows show only id and label, with no terms, window or hives.
-- No supply chart, no trend beyond the price change cents, no attribution text, and no "what this means" sentence.
-- Willow's enterprises (catalog `alfalfa`, `canola`) and her 60 acres never surface; the row cannot show "Small apiary and forage operation" and the band reads `not reported`.
-- No channel note in Guided Farm and no apiary suggestion except hive care (`suggestions.ts:280-300`).
-- The empty state exists only in the Neighbours desk; the apiary channel has no "no neighbours in this run" variant, and no caption explains seeded actors.
-- There is no disabled-contract state with "No free hives - all 6 assigned" and no next-window link, because no contract control is rendered.
+No gap from the previous report is fully retired: every prior item is still open at its relocated reference. New findings are marked (new).
+
+- **The honey and pollination channels are not modelled for NPC supply.** The code says the arena shares elevator and contractor capacity only (`apiary-plan.ts:558-559`), so Willow cannot move honey prices or contracts today.
+- **The apiary channel lives in the Neighbours desk, not the Apiary desk** (`neighbours-desk.tsx:743-806` vs `apiary-desk.tsx:830-954`); a student in the pollination tab never sees the honey price or the supply sentence.
+- **The Pollination tab's contract filter matches any record whose kind or id contains "contract"** (`apiary-desk.tsx:672-674`), so ordinary grain contracts can appear under "Contracts"; rows show only id and label, with no terms, window or hives (`:720-724`).
+- **No supply chart, no trend beyond the price change cents, no attribution text, and no "what this means" sentence** (`apiary-plan.ts:561-624`; `neighbours-desk.tsx:776-777`).
+- **Willow's enterprises and acreage never surface in the table.** Catalog crops `alfalfa`/`canola` and 60 acres (`competitors.json:44-56`) are reduced to record links, and the band reads `not reported` (`neighbours-desk.tsx:459-461`).
+- (new) **Willow Creek Apiary exists twice.** `neighbour-apiary` (`neighbours.json:28-38`, 2 acres, beekeeper) and `npc-willow` (`competitors.json:44-56`, 60 acres) share one display name, so the relative table can show two Willow rows, one without NAV.
+- **No channel note in Guided Farm.** `suggestions.ts:283-300` offers hive care only and there is no apiary-market suggestion (`tutorial.ts:99-175` has no apiary contract or neighbour objective).
+- **The empty state exists only in the Neighbours desk.** The apiary channel has no "no neighbours in this run" variant (`neighbours-desk.tsx:743-806`), and the only determinism caption is the booking note (`:624-627`), not a seeded-actor explanation beside the channel.
+- **There is no disabled-contract state with "No free hives - all 6 assigned" and no next-window link**, because no contract control is rendered (`apiary-desk.tsx:711-730`).
+- (new) **"Pollination contracts" in the Neighbours desk is a list of colony readouts.** Rows are keyed by `colonyId` with overlap/delivery/risk (`neighbours-desk.tsx:780-799`; `apiary-plan.ts:517-543`) - not contracts, with no contract id, terms or availability.
+- (new) **Two definitions of "Contracts".** The Apiary desk lists records matching `/contract|pollinat|apiary/` (`apiary-desk.tsx:672-674`), while the Neighbours channel lists hive readouts (`neighbours-desk.tsx:780-799`); the same word means different things on two screens.
+- (new) **No overflow containers in the Apiary desk.** `apiary-desk.tsx` contains no `overflow-*` class at all, and in the Neighbours desk only the relative-NAV table is wrapped (`neighbours-desk.tsx:414`) - the capacity, owner and basis tables (`:500-573`, `:583-621`, `:644-674`) are not, so 360 px overflow is structural.
+- (new) **The honey price change has no day stamp or direction word.** The channel prints `(+N¢)` beside the quote (`neighbours-desk.tsx:768-772`) without a day or "up/down", so "why did the price move" cannot be answered even at the level the data allows.
 
 ## Proposed UX
 
@@ -65,18 +72,19 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 ## Data and server needs
 
-- A modelled NPC apiary or forage supply channel (or an explicit per-channel `notModelled` flag the channel already carries, `apiary-plan.ts:588-591`).
-- Contract terms and availability: hives required, window, payment, competing demand, and a next window - the engine already settles contracts (`engine/bees.ts:1665-1850`).
-- A per-channel supply attribution and history series, plus a price series for honey with day stamps.
-- Willow's enterprise list and a size band in the public competitor projection (`competitor-arena.ts:84-100`).
-- A hive-assignment projection so a contract card can show free versus assigned hives.
+- A modelled NPC apiary or forage supply channel (or the explicit `modelled: false` flag the channel already carries, `apiary-plan.ts:578-581`).
+- Contract terms and availability: hives required, window, payment, competing demand, and a next window - the engine already settles contracts (`src/farmbench/tools/livestock/registry-apiary-contracts.ts`).
+- A per-channel supply attribution and history series, plus a price series for honey with day stamps (`apiary-plan.ts:561-571` has only quote, change and catalog base).
+- Willow's enterprise list and a size band in the public competitor projection (`competitor-arena.ts:81-101`; `schemas.ts:1119-1136`).
+- A hive-assignment projection so a contract card can show free versus assigned hives (`apiary-plan.ts:41-81`).
+- Unify the Willow identity or qualify it (`Willow Creek Apiary · neighbour` vs `· competitor`) in the record label (`neighbours.json:28-38`; `competitors.json:44-56`).
 
 ## Accessibility
 
 - The supply chart has a full data table and a text summary; the table is the content, the chart the decoration.
 - Enterprise and channel names are full words; bands are labelled ranges; prices are tabular with units (`412 cents per pound`).
 - Contract cards are real buttons with `aria-pressed`/disabled state and a visible reason; the contract dialog traps focus, closes on Escape and returns focus to the card.
-- At 360 px the supply table and contract cards stack with no horizontal overflow; `Sell` and `Accept` stay 44 px targets.
+- At 360 px the supply table and contract cards stack with no horizontal overflow - currently the Apiary desk has no overflow container at all; `Sell` and `Accept` stay 44 px targets.
 - Reduced motion removes chart transitions; colour never distinguishes honey price up from down without the signed number and the word.
 
 ## Player mental model and learnability
@@ -128,10 +136,11 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - [ ] Buyer, quantity and contract are pickered or bounded; price and supply are read-only with units.
 - [ ] Sales and contract acceptances end in in-dialog receipts with totals, terms and assigned hives.
 - [ ] The same seed reproduces the arena.
+- [ ] The word "contract" means the same thing in the Apiary desk and the Neighbours channel.
 - [ ] At 360 px the apiary channel and contract cards do not overflow, and axe is clean with the contract dialog open.
 
 ## Core dependencies (out of scope)
 
 - NPC apiary/forage supply, honey-price formation and pollination-contract settlement are core/runner mechanics; the UI presents outcomes rather than recomputing them.
-- Willow's seeded economics and arena advancement are core-owned.
+- Willow's seeded economics and arena advancement are core-owned (`competitor-arena.ts:153-169`, `:266-334`).
 - The official-versus-neighbour board separation is a scoring-server concern.

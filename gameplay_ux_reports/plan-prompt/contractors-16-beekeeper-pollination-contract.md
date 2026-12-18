@@ -1,10 +1,10 @@
 # Beekeeper pollination contract - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-16-beekeeper-pollination-contract.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-16-beekeeper-pollination-contract.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported: the engine already times pollination offers to crop bloom, caps hives at living unreserved colonies, enforces one accepted contract per year and settles a real fee, and the Apiary desk has a Pollination tab, a bloom calendar and bee-hazard chips, but the player never sees an offer board, hive-count stepper, accept preview, contract inspector or settlement card, and the accept form does not even carry the offer, hive count, field or crop the engine requires.
+Partially supported. The engine times pollination offers to crop bloom, caps hives at living unreserved colonies, enforces one accepted contract per year and settles a real fee, and the Apiary desk has a Pollination tab, a Bloom tab and bee-hazard chips, but the player never sees an offer board, hive-count stepper, accept preview, contract inspector or settlement card. The accept form remains the central hole: `manage_bees` renders only an `action` dropdown and an optional `colonyId` (`src/_astro/src/game/action-fields.ts:876-882`) while the handler requires `offerId`, `hiveCount`, `fieldId` and `cropId` (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:346-356`), so a valid accept cannot be completed from the form - and the one colony field that does exist is ignored by the accept path, which picks colonies itself from the apiary. No previously reported gap is fixed this run. What is observable: the Neighbours Apiary channel lists per-colony pollination contracts with overlap days, delivery basis and settlement risk (`src/_astro/src/components/game/neighbours-desk.tsx:778-802`), the `manage_bees` description names "list, accept and cancel_contract seasonal pollination offers" (`src/farmbench/tools/livestock/apiary.ts:49-51`), and the Pollination tab still shows contracts only as raw id + label (`src/_astro/src/components/game/apiary-desk.tsx:719-726`).
 
 ## What the prompt asks for
 
@@ -24,33 +24,36 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Bloom context for hives and fields | partial | partial | partial | Bloom tab with `DateWindow` (`apiary-desk.tsx:437-566`); bloom windows from hive calendars (`apiary-plan.ts:444-480`); field nectar rows and mown-forage blackout alert (`apiary-desk.tsx:448-475,512-546`). |
-| Neighbour apiary identity, distance, standing | no | no | no | "Willow Creek Apiary" is a community catalog entry (`catalog/data/community/neighbours.json:30`); the only readout is the Apiary channel in the Neighbours desk (`neighbours-desk.tsx:739-797`), with no distance, standing meter or map marker. |
-| Browse offers with window, hives and fee | no | partial | partial | Offers are generated with `requiredHives` and `maxHives` (`registry-apiary-contracts.ts:121-122,161-183`) but no frontend renders them; the `offers` action is a dropdown entry only (`action-fields.ts:245-259`). |
-| Recommended hives and coverage | no | no | no | `requiredHives` per offer (`registry-apiary-contracts.ts:187`) and `requiredHivesPerAcre` (`bees.ts`) are never shown; no stepper or coverage bar exists. |
-| Hive-count control bounded by living colonies | no | no | no | The form has only `action` and an optional `colonyId` (`action-fields.ts:840-846`); `hiveCount` is a raw text input that the engine validates (`registry-apiary-contracts.ts:351-352,418-430`). |
-| Accept preview with total fee and deposit | no | partial | no | The engine posts a 25% booking deposit (`apiary-booking-fee.ts:4`; `registry-apiary-contracts.ts:456-472`); the generic action dialog previews only what the tool returns, with no offer math. |
-| One contract per field per year | partial | partial | no | Enforced as `DUPLICATE_YEAR` (`registry-apiary-contracts.ts:404-431`), but no pre-check and no `language.ts` copy for the code. |
-| Bloom-confidence label | no | no | no | Offers carry window and settlement-risk fallbacks (`registry-apiary-contracts.ts:34-49,200-206`); the only caveat in the UI is "edges are estimates" on the bloom calendar (`apiary-desk.tsx:498-501`). |
-| On-farm contribution trade-off | no | no | no | Rented colonies are excluded from on-farm foraging (`bees.ts` `activePollinationContractColonyIds`), but the Apiary header shows only totals (`apiary-desk.tsx:861-887`) with no drop or why note. |
-| Contract inspector and settlement card | no | partial | no | Contract records appear as raw `record.id` plus label in a mono list (`apiary-desk.tsx:717-726`); no field, colonies, window, fee, confidence or settlement line. |
-| Spray bee-hazard warning before confirm | partial | partial | no | Pollinator notices and bloom alerts (`sprayer-hygiene-card.tsx:62-69,270-310`); the field risk chip shows `bee hazard` (`crop-plan.ts:266-289`); neither is a pre-commit warning tied to rented hives. |
-| Cancellation and lapse handling | no | partial | no | `cancel_contract` is in the dropdown (`action-fields.ts:258`) and refunds the deposit (`registry-apiary-contracts.ts:296-330`); the fee outcome is never stated before confirming. |
-| AI decision line on bloom confidence | no | no | partial | Generic trace rows (`decision-trace-panel.tsx:44-60`); `manage_bees` maps to no decision domain (`decision-trace.ts:3-80`). |
+| Bloom context for hives and fields | partial | partial | partial | Bloom tab with `DateWindow` (`src/_astro/src/components/game/apiary-desk.tsx:438-567`); bloom windows from hive calendars (`src/_astro/src/game/apiary-plan.ts:433-455`); field nectar rows and mown-forage blackout alert (`apiary-desk.tsx:449-477,513-546`). |
+| Neighbour apiary identity, distance, standing | no | no | no | "Willow Creek Apiary" is a community catalog entry with 0.6 km west and standing 50 (`src/farmbench/catalog/data/community/neighbours.json:27-38`); the Apiary channel in the Neighbours desk shows hive/honey/price/contracts only (`src/_astro/src/components/game/neighbours-desk.tsx:743-806`), with no distance, standing meter or map marker. |
+| Browse offers with window, hives and fee | no | partial | partial | Offers are generated with `requiredHives`, `maxHives`, fee per hive and settlement risk (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:59-208`) but no frontend renders them; `offers` is a dropdown entry only (`src/_astro/src/game/action-fields.ts:249-263`). |
+| Recommended hives and coverage | no | no | no | `requiredHives` per offer (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:121-123,186-187`) and `requiredHivesPerAcre` (`src/farmbench/engine/bees.ts:641-649`) are never shown; no stepper or coverage bar exists. |
+| Hive-count control bounded by living colonies | no | no | no | The form has only `action` and an optional `colonyId` (`src/_astro/src/game/action-fields.ts:876-882`); `hiveCount` is validated by the engine (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:347-350,414-427`). |
+| Accept preview with total fee and deposit | no | partial | no | The engine posts a 25% booking deposit (`src/farmbench/engine/apiary-booking-fee.ts:4`; `src/farmbench/tools/livestock/registry-apiary-contracts.ts:467-480,520-539`); the generic action dialog previews only what the tool returns, with no offer math. |
+| One contract per field per year | partial | partial | no | Enforced as `DUPLICATE_YEAR` (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:380-392,452-466,542-551`), but no pre-check and no player copy for the code. |
+| Bloom-confidence label | no | no | no | Offers carry a `settlementRisk` string (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:124-129,203-205`); the only caveat in the UI is "edges are estimates" on the bloom calendar (`src/_astro/src/components/game/apiary-desk.tsx:499-502`). |
+| On-farm contribution trade-off | no | no | no | Rented colonies are excluded from on-farm foraging (`src/farmbench/engine/bees.ts:740-815`), but the Apiary header shows only totals (`src/_astro/src/components/game/apiary-desk.tsx:862-888`) with no drop or why note. |
+| Contract inspector and settlement card | no | partial | no | Contract records appear as raw `record.id` plus label in a mono list (`src/_astro/src/components/game/apiary-desk.tsx:719-726`); no field, colonies, window, fee, confidence or settlement line. |
+| Spray bee-hazard warning before confirm | partial | partial | no | Pollinator notices and bloom alerts (`src/_astro/src/components/game/sprayer-hygiene-card.tsx:64-71,328-333`); the field risk chip shows `bee hazard` (`src/_astro/src/game/crop-plan.ts:286-311`); neither is a pre-commit warning tied to rented hives. |
+| Cancellation and lapse handling | no | partial | no | `cancel_contract` is in the dropdown (`src/_astro/src/game/action-fields.ts:262`) and refunds the deposit (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:287-344`); the fee outcome is never stated before confirming. |
+| AI decision line on bloom confidence | no | no | partial | Generic trace rows (`src/_astro/src/components/game/decision-trace-panel.tsx:48-57`); `manage_bees` maps to no decision domain (`src/_astro/src/game/decision-trace.ts:5-21` and the prefix list that follows). |
 
 ## Gaps
 
-- The Pollination tab is a status list, not a contract desk: overlap days per colony and up to twelve contract records by id (`apiary-desk.tsx:659-732`), with no offer cards, expiry chips, hives available or fee per hive.
-- `accept_contract` is offered in the dropdown (`action-fields.ts:257`) but the form cannot supply `offerId`, `hiveCount`, `fieldId` or `cropId` (`action-fields.ts:840-846`), which are exactly what the handler reads (`registry-apiary-contracts.ts:346-352`); the player cannot complete a valid accept without typing raw arguments.
-- `inspect_contracts` is supported by the engine (`registry-apiary-contracts.ts:219-224`) but omitted from the `beeAction` list (`action-fields.ts:245-259`), so an accepted contract is not inspectable from a control.
+- The Pollination tab is a status list, not a contract desk: overlap days per colony and up to twelve contract records by id (`src/_astro/src/components/game/apiary-desk.tsx:660-733`), with no offer cards, expiry chips, hives available or fee per hive.
+- `accept_contract` is offered in the dropdown (`src/_astro/src/game/action-fields.ts:261`) but the form cannot supply `offerId`, `hiveCount`, `fieldId` or `cropId` (`action-fields.ts:876-882`), which are exactly what the handler reads (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:346-356`); the player cannot complete a valid accept without typing raw arguments.
+- `inspect_contracts` is supported by the engine (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:219-225`) but omitted from the `beeAction` list (`src/_astro/src/game/action-fields.ts:249-263`), so an accepted contract is not inspectable from a control.
 - No bloom-confidence string exists in the UI, so "Crop in bloom", "Projected bloom", "Calendar estimate" and "Nectar-season estimate" cannot be compared before accepting, and no line records what was earned at settlement.
 - No preview of the booking deposit versus the balance at settlement, and no cash-after line; a student cannot tell what is charged now from what is charged later.
 - The on-farm contribution drop is invisible and unexplained, so a rented colony leaving the farm's forage count reads as a bug rather than a trade-off.
-- Capacity and duplicate failures are raw codes: `OVER_CAPACITY`, `DUPLICATE_YEAR`, `POLLINATION_WINDOW_ELAPSED` and `STALE_OFFER` (`registry-apiary-contracts.ts:396-430`) have no `language.ts` entries.
+- Capacity and duplicate failures are raw codes: `OVER_CAPACITY`, `DUPLICATE_YEAR`, `POLLINATION_WINDOW_ELAPSED` and `STALE_OFFER` (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:369-427`) have no player copy.
 - Spray protection is post-hoc: the sprayer card lists existing notices and the field chip flags bloom hazard, but the spray confirm has no bee-hazard step with a yield factor and a dusk choice.
 - No settlement card reconciles the posted fee with fulfilled colonies, bloom overlap, delivery basis or settlement risk.
-- The Apiary channel says "Preview only; accept contracts through the action desk" (`neighbours-desk.tsx:795-797`) while the action desk offers no usable accept path - the two screens point at each other.
-- The only apiary suggestion is hive care (mites, water, splits) (`suggestions.ts:285-307`); a bloom opening or an expiring offer never prompts.
+- The Apiary channel says "Preview only; accept contracts through the action desk" (`src/_astro/src/components/game/neighbours-desk.tsx:803-805`) while the action desk offers no usable accept path - the two screens point at each other.
+- The only apiary suggestion is hive care (mites, water, splits) (`src/_astro/src/game/suggestions.ts:283-305`); a bloom opening or an expiring offer never prompts.
+- The `manage_bees` description advertises accepting pollination offers (`src/farmbench/tools/livestock/apiary.ts:49-51`), but the form behind that button has no offer or hive inputs, so the promise and the control disagree.
+- The Pollination tab reads contracts from generic `context.records` matched by a regex on kind/id (`src/_astro/src/components/game/apiary-desk.tsx:672-674`), so a contract whose record kind does not mention contract/pollinat/apiary silently disappears.
+- (new) The `colonyId` field that does exist in the `manage_bees` form is ignored by `accept_contract`, which chooses colonies itself from the living queue (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:426-440` versus `src/_astro/src/game/action-fields.ts:876-882`), so the only hive input the player can set has no effect on the contract.
 
 ## Proposed UX
 
@@ -73,7 +76,7 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 - Project the neighbour apiary entry (name, distance, bearing, standing) into the map and the Neighbours desk, and add a standing band only if the relationship is meant to price terms.
 - Surface the pollination factor and the rented-colony contribution from the field observation on the field card and in the apiary header.
 - Add a settled-contract receipt view keyed by contract id so the journal can link to it.
-- Add `inspect_contracts` to the curated `beeAction` options, and map every contract error code to player copy with the next action in `language.ts`.
+- Add `inspect_contracts` to the curated `beeAction` options and add `offerId`, `hiveCount`, `fieldId` and `cropId` inputs to the `manage_bees` form (`src/_astro/src/game/action-fields.ts:876-882`), with player copy for every contract error code.
 
 ## Accessibility
 
@@ -144,4 +147,4 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 - Pollination yield math, colony health, apiary seams and bloom estimation from GDD are engine-owned; the UX makes their state legible.
 - The live per-hive fee calibration and hive asset value come from calibrated livestock data; the UI must not hardcode a different price.
 - Whether standing with the apiary should change contract terms is a core rule; the UX only reports the relationship honestly.
-- NPC apiary supply pressure is explicitly unmodelled (`apiary-plan.ts:565-570`), so no neighbour hive count can move prices until the arena models it.
+- NPC apiary supply pressure is explicitly unmodelled (`src/_astro/src/game/apiary-plan.ts:554` labels the channel honestly), so no neighbour hive count can move prices until the arena models it.

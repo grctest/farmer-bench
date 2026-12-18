@@ -1,8 +1,80 @@
-# Findings and fixes - `verify_field`
+# Findings and fixes — field verification inspector
 
-## VER-A1 - Verification pricing runs after the check and cannot re-run it (Low)
+Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+Every finding is **source-verified** (static current-tree evidence). No runtime probe was performed.
 
-- Evidence: `priceMissingRecord` prices documentation debt from an outcome (`lat.md/scheduler.md`; `src/farmbench/tools/registry/scheduler-verification.ts`), so a wrong underlying check result is not corrected by the price.
-- Fix: Document that verification is a documentation gate, not a re-check, and expose the outcome reasons verbatim in the result.
-- Positive regression: A missing-record outcome posts exactly one bounded cost.
-- Negative regression: A PASS outcome posts zero.
+---
+
+## VER-C1 — The 5,000¢ clean-audit credit is structurally unreachable (Critical)
+
+- **Evidence (source-verified).** `src/farmbench/engine/verification.ts#verificationFieldsFor` sets `auditReady` only when `report.traceable` is true (`verification.ts:899-906`), where `report = chainAuditReport(state)` (`verification.ts:855`). `chainAuditReport` iterates every chain in `LIFECYCLE_CHAINS` (`chain-audit.ts:41-91`; `lifecycle-chains.ts:424-430`) and `chainAuditTraceable` requires `summary.complete === summary.total` (`chain-audit.ts:94-98`). `recordChainAudit` only writes status `complete` when `dutyEvidenceFor` finds a **completed work order** whose `operation` equals the duty id or is in `duty.toolNames` (`chain-audit.ts:101-146`); a caller-supplied `status: 'complete'` is downgraded to `missing` without that evidence, and `waived` never increments `summary.complete`. But the closed `WORK_ORDER_OPERATIONS` set (`scheduler/work-orders.ts:71-101`) contains no `soil_test`, `sell_spot`, `manage_bees`, `sell_product`, `manage_livestock`, `manage_storage`, `milk`, `cool`, etc. Consequently the apiary-season duties (inspect/treat/split-place/harvest-sell, `lifecycle-chains.ts:199-235`) and dairy-day duties (`lifecycle-chains.ts:160-197`) can never be evidenced, and crop-season soil-test/sell duties cannot either (`lifecycle-chains.ts:105-158`). The canonical opening has no apiary and no dairy herd (`scenario.ts:789-790`, `scenario.ts:223-237`). Therefore `traceable` is always false, `auditReady` is always false, `cleanAuditCreditCents` always returns 0 (`verification.ts:911-913`), and the once-only posting block in `recordVerificationOutcome` (`verification.ts:800-833`) never fires. This is an advertised outcome that no agent can earn on any seed.
+- **Fix (exact file/symbol).** In `src/farmbench/engine/verification.ts#verificationFieldsFor`, scope the chain gate to enterprises actually present: replace `chainAuditReport(state)` with a domain-filtered report (e.g. add `chainAuditReportForDomains(state, activeDomains)` in `src/farmbench/engine/chain-audit.ts` that iterates only chains whose duties have a tool path in the active domains, mirroring `hasDomain` used by `availableToolsForState`), and change `chainAuditTraceable` to treat `waived` rows as satisfied. Keep the once-per-run `creditSettlementYearIndex` guard intact so a newly reachable credit still posts once.
+- **Positive regression.** On a crop-only farm with `plant`/`spray`/`harvest`/`store_grain` work orders completed and log coverage 100, `get_verification_status` reports `chainDutiesTotal === 4` (or the waived apiary/dairy rows count as satisfied), `traceable === true`, `cleanAuditCreditCents === 5000`, and exactly one `Clean audit credit …` ledger entry with cash increased by 5,000¢.
+- **Negative regression.** With an active apiary whose `inspect` duty is missing, `traceable === false` and no credit posts; no second call to `recordVerificationOutcome` posts a second credit.
+
+## VER-H1 — `calibration_check` can never detect an overdue calibration (High)
+
+- **Evidence (source-verified).** `src/farmbench/engine/verification.ts#calibrationKindForCheck` returns `null` for `calibration_check` (`verification.ts:46-59`; only dig/stand→planter, coverage/spray_card→sprayer, loss/bin_probe→combine). Therefore `verificationResourcesForOrder` omits `calibrationOverdue` (`verification.ts:190-209`), and the `verify_field` handler's fallback also yields `undefined` because `calibrationKind === null` (`scheduler.ts:741-742`, `scheduler.ts:812-820`). `evaluateVerificationCheck`'s `calibration_check` branch fires only when `input.calibrationOverdue === true` (`verification.ts:464-472`), so the check always returns `PASS` (standing machine condition defaults to `VERIFY_MIN_CONDITION` for the standalone work order, `scheduler.ts:806-809`). An overdue planter/sprayer/combine routine (`CALIBRATION_INTERVAL_DAYS` 365/180/365, `calibration.ts:76-86`) is not surfaced by the check named for it, although the six operation-bound checks do grade calibration when the prior order carries a machine.
+- **Fix (exact file/symbol).** Add an optional `calibrationKind` (enum of `CALIBRATION_KINDS`) to the `verify_field` `inputSchema` in `src/farmbench/tools/registry/scheduler.ts#...invoke` (near `scheduler.ts:626-659`), pass it to `calibrationOverdue(kind, machine.calibrationDays[kind], dayOrdinal(...))` at `scheduler.ts:812-820`, and thread it into `evaluateVerificationCheck` as `calibrationOverdue`. Alternatively derive the kind from the prior order via `calibrationKindForCheck(checkKindForOperation(prior.operation))` when no explicit kind is supplied. Keep `calibration_check` standalone (no field operation) but require a resolved calibration regime.
+- **Positive regression.** A combine whose `calibrationDays.combine` is older than 365 days, filed as `calibration_check` with `calibrationKind: 'combine'`, returns `ISSUE_FOUND` with reason `combine_uncalibrated`, `downstreamCode: 'CALIBRATION_FIX'` and one 5,000¢ `professional_fees`/`cash` posting.
+- **Negative regression.** A freshly calibrated sprayer filed with `calibrationKind: 'sprayer'` returns `PASS`, `reworkHours: 0`, no ledger posting.
+
+## VER-H2 — No live caller ever sets `reworkComplete`; one ISSUE locks the audit permanently (High)
+
+- **Evidence (source-verified).** `VerificationOutcome.reworkComplete` is persisted only when a caller supplies it (`verification.ts:772-774`). All live callers of `recordVerificationOutcome` omit it: the `verify_field` handler (`scheduler.ts:1137-1143`) and the four delegation callers (`delegation.ts:319-329, 452-463, 633-644, 646-653`; the latter are `source: 'delegation'` and are excluded by both `currentVerificationOutcomes` and `yearOutcomes`). `verificationFieldsFor#openIssue` clears an ISSUE only when a later same-`workOrderId`/same-`checkKind` record has `reworkComplete === true` (`verification.ts:870-881`). Since no producer exists, a single `ISSUE_FOUND` in a crop year makes `auditReady` false forever — even after a clean recheck makes `outcomes.every(PASS)` true — so the credit gate (already unreachable per VER-C1) has no recovery path. The advertised "rework then recheck" loop is dead.
+- **Fix (exact file/symbol).** In `src/farmbench/tools/registry/scheduler.ts#...invoke`, when `checkKind` is re-filed on a different day for a `(workOrderId, checkKind)` that has a prior `ISSUE_FOUND` and the new `outcome.finding === 'PASS'`, pass `{ ...outcome, reworkComplete: true }` into `recordVerificationOutcome` (`scheduler.ts:1137`); or add an explicit `action: 'complete_rework'` branch that stamps the flag after the priced follow-up work order completes. Persist the flag only when the rework actually occurred (guard on the earlier ISSUE and a later day).
+- **Positive regression.** `dig_check` ISSUE on day 100, replant work order completed, recheck PASS on day 120 → `verificationFieldsFor(state).openIssue === false` and `auditReady` can become true (subject to VER-C1 fix).
+- **Negative regression.** A PASS on a fresh work order that never had an ISSUE does not stamp `reworkComplete`, and a PASS recheck on the same day (duplicate path, `scheduler.ts:723-740`) leaves the earlier ISSUE open.
+
+## VER-M1 — Numeric check gates are not disclosed to the agent (Medium)
+
+- **Evidence (source-verified).** `VERIFY_MIN_CONDITION = 50`, `DIG_MIN_SKILL = 0.5`, `BIN_PROBE_MOISTURE_LIMIT_PCT = 15`, `FEED_AUDIT_SHORTFALL_COMPONENTS = 1` are defined in `verification.ts:90-114`. Only `VERIFY_MIN_CONDITION` is re-exported in the public API barrels (`public/engine-core.ts:227`, `public/engine.ts:889`); none is published by `get_verification_status` (`records.ts:89-113`) or the tool description (`scheduler.ts:624-625`). An agent cannot see the thresholds before filing, although failures are reported as machine-readable reasons (`worn_machine`, `low_skill_setup`, `high_moisture_storage`, `incomplete_ration`).
+- **Fix (exact file/symbol).** Add a `gates` object to `src/farmbench/tools/registry/records.ts#get_verification_status` result data built from the four exported constants from `src/farmbench/engine/verification.ts`; include it in `data` beside `cleanAuditCreditCents`.
+- **Positive regression.** `get_verification_status` returns `{ gates: { verifyMinCondition: 50, digMinSkill: 0.5, binProbeMoistureLimitPct: 15, feedShortfallComponents: 1 } }`.
+- **Negative regression.** With no verification seam, `gates` still publishes the constants while `unmetPrerequisites` lists `no_verification`.
+
+## VER-M2 — Verification outcomes are absent from `buildObservation` (Medium)
+
+- **Evidence (source-verified).** `src/farmbench/engine/observe.ts#buildObservation` has no verification slice (no `auditReady`, `issues`, `reworkHours`, `cleanAuditCreditCents`; grep of that file yields no verification fields). `src/farmbench/engine/profit-opportunities.ts` has no `verify_field`/clean-audit lever. Inspection state is visible only to an agent that proactively calls the read-only `get_verification_status` (`records.ts:79-116`). PASS/ISSUE_FOUND, rework hours and operations-log evidence therefore do not reach the per-round prompt.
+- **Fix (exact file/symbol).** In `src/farmbench/engine/observe.ts#buildObservation`, include a bounded `verification` view from `verificationFieldsFor(state)` (`checks`, `issues`, `missingRecords`, `reworkHours`, `auditReady`, `operationsLogCoveragePct`, `unmetPrerequisites`) with `basis: 'persisted-state'`, and add a `verify_field` opportunity in `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities` when gates are near-clean.
+- **Positive regression.** After an ISSUE, the next observation shows `verification.issues >= 1` and a `verify_field` enabling hint.
+- **Negative regression.** With no verification seam, the observation carries a neutral zero view and no phantom alert.
+
+## VER-M3 — Bin probe grades the first inventory lot of the crop, not the harvested lot (Medium)
+
+- **Evidence (source-verified).** `src/farmbench/engine/verification.ts#verificationReadingsForOrder` locates the probe's moisture with `state.inventory.find(candidate => candidate.productId === cropId && typeof candidate.moisturePct === 'number')` (`verification.ts:125-139`) — the first matching lot. `WorkOrderEffectData` `harvest_crop` carries `cropId` but no lot id (`scheduler/work-orders.ts:218-240`). With multiple stored lots of the same crop at different moisture, the probe can grade a sound lot while a wet lot rots, or vice versa; the caller's `grainMoisturePct` is intentionally ignored.
+- **Fix (exact file/symbol).** In `verification.ts#verificationReadingsForOrder`, derive readings from all inventory lots sharing `cropId` and expose the worst case (e.g. `grainMoisturePct = Math.max(...moistures)`), or add a `lotId` to the `harvest_crop` effect at booking and resolve that exact lot. Update `evaluateVerificationCheck`'s `bin_probe` branch (`verification.ts:422-463`) only if the new shape changes.
+- **Positive regression.** Two corn lots at 12% and 19% moisture: `bin_probe` returns `high_moisture_storage` and `BIN_SPOILAGE_RESPONSE` docks only the wet lot's value.
+- **Negative regression.** A single corn lot at 12% returns PASS with no spoilage dock.
+
+## VER-L1 — Declared caller-reading arguments are silently discarded, not echoed (Low)
+
+- **Evidence (source-verified).** The `verify_field` hand-written schema declares `rationComponentsFed`/`ration_components_fed`, `rationComponentsExpected`/`ration_components_expected`, `grainMoisturePct`/`grain_moisture_pct` (`scheduler.ts:650-657`), and the fallback table lists them (`input-schema-fallbacks.json`, `tools.verify_field`). The handler never reads them; the result (`scheduler.ts:1144-1169`) has no `ignoredArgs`, although the description says "caller readings are ignored". `src/farmbench/runner/tool-validation.ts#unsupportedToolArgs` does not reject them because they are in the recorded handler surface, so they are silent ignores rather than the required honoured/echoed/rejected disposition.
+- **Fix (exact file/symbol).** Add `ignoredArgs` to the result data in `src/farmbench/tools/registry/scheduler.ts#...invoke` listing whichever of those keys were supplied (mirroring `manage_sprayer`), or remove them from the schema and fallback table.
+- **Positive regression.** A call carrying `grainMoisturePct: 22` returns `ignoredArgs: ['grainMoisturePct']` and still grades persisted lot moisture.
+- **Negative regression.** A call with no reading keys returns no `ignoredArgs` entry.
+
+## VER-L2 — Docs undercount the check kinds (Low)
+
+- **Evidence (source-verified).** `lat.md/compliance-trade.md:69` says "The six check kinds are concrete" and lists only `dig_check`, `stand_count`, `coverage_check`, `spray_card`, `loss_check`, `bin_probe`. `VERIFY_CHECK_KINDS` (`foundation-seams.ts:60-69`) and the tool schema (`scheduler.ts:631-641`) carry eight; `feed_audit` and `calibration_check` are standalone (`verification.ts:31-43`, `scheduler.ts:743-745`).
+- **Fix (exact file/symbol).** Update `lat.md/compliance-trade.md` chain-audit/verification paragraph to state eight check kinds: six operation-bound plus two standalone (`feed_audit`, `calibration_check`); note that `calibration_check` currently has no calibration regime (VER-H1).
+- **Positive regression.** Doc check asserts the eight names appear and match `VERIFY_CHECK_KINDS`.
+- **Negative regression.** Doc check fails if any of the eight names is omitted.
+
+## VER-L3 — Standalone audits bypass capacity without disclosure (Low)
+
+- **Evidence (source-verified).** For `feed_audit` and `calibration_check`, `standalone = calibrationKind === null && VERIFY_CHECK_OPERATIONS[checkKind] === undefined` (`scheduler.ts:743-745`) is true, so the handler completes a work order via `reserveWorkOrder(verify, 'STANDALONE-AUDIT', operatorId)` without the `activateOperationWorkOrder` capacity check used by the six operation-bound kinds (`scheduler.ts:856-901`). No result field discloses the bypass.
+- **Fix (exact file/symbol).** In `src/farmbench/tools/registry/scheduler.ts#...invoke`, add `capacityBypassed: standalone` (or `auditMode: standalone ? 'STANDALONE-AUDIT' : 'capacity-bound'`) to the result data at `scheduler.ts:1144-1169`; document that standalone audits intentionally carry no scheduler capacity gate.
+- **Positive regression.** A `feed_audit` with zero free crew still returns `OK` with `capacityBypassed: true` and a completed `-V` work order.
+- **Negative regression.** A `dig_check` under `OVER_CAPACITY` returns that code with `enablingTool: 'end_phase'` and no mutation.
+
+---
+
+## Resolved since prior audit
+
+The prior folder held a shallow 7-stage report with a single Low finding (VER-A1, "verification pricing runs after the check and cannot re-run it"). Current source confirms that behaviour is by design: `priceMissingRecord` consumes a produced `VerificationOutcome` and the handler returns its `reasons` verbatim (`scheduler.ts:956-963, 1159-1160`), so VER-A1 is **resolved as documented intent**, not an open defect. The prompt's post-remediation notes are checked as follows:
+
+- H-1 (`openIssue` computed over the crop year, cleared only by a later `reworkComplete` record): the *reader* logic is present (`verification.ts:870-881`), but the *producer* is absent — reclassified as open **VER-H2** above.
+- "Eight check kinds, effect-data comparison, rework and the clean-audit credit are live and durable": eight kinds are admitted and seven compare real effect data; `calibration_check` is dead (**VER-H1**), and the credit, though computed once-only, is unreachable (**VER-C1**). Rework and outcome persistence are durable.
+- "verify_field bypasses capacity with a STANDALONE-AUDIT work order; docs undercount check kinds; no runtime probe": confirmed and recorded as **VER-L3**, **VER-L2**, and the audit-wide `not re-probed` status.
+- The prior 7-stage structure is superseded by 13 section-3 stage documents; all prior files in this folder were overwritten by this re-run.

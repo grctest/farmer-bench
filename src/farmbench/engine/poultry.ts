@@ -650,8 +650,15 @@ export function layerLayMultiplier(
     Math.min(1, (light - 10) / (STIMULATORY_LIGHT_HOURS - 10)),
   );
   const age = layerAgeFactor(batch, clock);
-  const shellFactor = (batch.shellQualityPct ?? 96) / 100;
-  return Math.round(lightFactor * shellFactor * age * 1000) / 1000;
+  const shellFactor = Math.max(
+    0,
+    Math.min(1, (batch.shellQualityPct ?? 96) / 100),
+  );
+  return (
+    Math.round(
+      Math.max(0, Math.min(1, lightFactor * shellFactor * age)) * 1000,
+    ) / 1000
+  );
 }
 
 /**

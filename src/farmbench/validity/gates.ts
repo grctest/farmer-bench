@@ -9,6 +9,10 @@ import {
   requiresSameSeedReplacement,
   shouldExcludeFromRanking,
 } from '../runner/rankability.ts';
+import {
+  CALIBRATION_ACCEPTANCE_BLOCKERS,
+  CALIBRATION_BANDS,
+} from './calibration.ts';
 import { evaluateDisclosureGate } from './disclosure.ts';
 import type { RuntimeReprobeEvidence } from './runtime-reprobe.ts';
 
@@ -150,6 +154,8 @@ export interface ValidityVerifiers {
   readonly verifyExecutedCoverage?: () => ExecutedCoverageEvidence | null;
   /** Recomputes V1 fairness facts from the run or season manifest. */
   readonly verifyFairness?: () => FairnessRecomputation | null;
+  /** Recomputes V10's ranked-attempt count from the board; null is unavailable. */
+  readonly verifyRankedAttemptCount?: () => number | null;
   /** Recomputes the V7 dominance sweep from the live exploit probes. */
   readonly verifyDominance?: () => DominanceEvidence | null;
   readonly requireProfileParity?: boolean;
@@ -569,7 +575,15 @@ export function evaluateValidityGates(
     ),
     ...(evidence.v10 === undefined
       ? []
-      : [gate('V10', evaluateRankedSample(evidence.v10.rankedAttemptCount))]),
+      : [
+          gate(
+            'V10',
+            evaluateRankedSample(
+              evidence.v10.rankedAttemptCount,
+              verifiers.verifyRankedAttemptCount,
+            ),
+          ),
+        ]),
     ...(nightly === undefined
       ? []
       : [gate('V11', evaluateNightly(nightly, nightlyVerifier))]),
@@ -603,16 +617,27 @@ export function validityReleaseReport(
   };
 }
 
-/** V10: a small ranked sample cannot publish a rank. */
+/** V10: a small ranked sample cannot publish a rank.
+ *
+ * The count is recomputed independently (for example from the board) and must
+ * equal the submitted value; a missing verifier fails closed.
+ */
 function evaluateRankedSample(
   rankedAttemptCount: number,
+  verifyRankedAttemptCount?: () => number | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   const valid =
     Number.isSafeInteger(rankedAttemptCount) && rankedAttemptCount >= 0;
   const small = !valid || isSmallRankedSample(rankedAttemptCount);
+  const recomputed =
+    verifyRankedAttemptCount === undefined ? null : verifyRankedAttemptCount();
+  const verified =
+    recomputed !== null &&
+    Number.isSafeInteger(recomputed) &&
+    recomputed === rankedAttemptCount;
   return {
-    pass: !small,
-    evidence: `rankedAttempts=${String(rankedAttemptCount)}; minimum=${MIN_RANKED_ATTEMPTS}; smallRankedSample=${small}`,
+    pass: !small && verified,
+    evidence: `rankedAttempts=${String(rankedAttemptCount)}; minimum=${MIN_RANKED_ATTEMPTS}; smallRankedSample=${small}; recomputed=${verifyRankedAttemptCount === undefined ? 'verifier missing' : recomputed === null ? 'unavailable' : verified ? 'match' : 'mismatch'}`,
   };
 }
 
@@ -976,28 +1001,70 @@ function evaluateDominance(
 /** Evaluate calibration.
  *
  * documented !== pass: an out-of-band metric passes only with an explicit
- * accept-review waiver; unreviewed deviations fail closed.
+ * accept-review waiver; unreviewed deviations fail closed. The metric list
+ * must cover every published band exactly once, and a band held open by the
+ * acceptance-blocker registry fails even when its metric claims a pass.
  */
 function evaluateCalibration(
   metrics: readonly CalibrationMetricEvidence[],
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const counts = new Map<string, number>();
+  for (const metric of metrics) {
+    counts.set(metric.id, (counts.get(metric.id) ?? 0) + 1);
+  }
+  const bandIds = new Set(CALIBRATION_BANDS.map((band) => band.id));
+  const missingBands = CALIBRATION_BANDS.filter(
+    (band) => !counts.has(band.id),
+  ).map((band) => band.id);
+  const duplicated = [...counts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([id]) => id);
+  const unknown = [...counts.keys()].filter((id) => !bandIds.has(id));
+  const openBlockers = new Set(
+    CALIBRATION_ACCEPTANCE_BLOCKERS.map((blocker) => blocker.bandId),
+  );
+  const blocked = [
+    ...new Set(
+      metrics
+        .filter((metric) => openBlockers.has(metric.id))
+        .map((metric) => metric.id),
+    ),
+  ];
   const failed = metrics.filter(
-    (metric) => !metric.withinBand && metric.waived !== true,
+    (metric) =>
+      !metric.withinBand &&
+      metric.waived !== true &&
+      !openBlockers.has(metric.id),
   );
   const waived = metrics.filter(
     (metric) => !metric.withinBand && metric.waived === true,
   );
+  const problems = [
+    missingBands.length === 0
+      ? undefined
+      : `missing bands: ${missingBands.join(',')}`,
+    duplicated.length === 0
+      ? undefined
+      : `duplicated bands: ${duplicated.join(',')}`,
+    unknown.length === 0 ? undefined : `unknown bands: ${unknown.join(',')}`,
+    blocked.length === 0
+      ? undefined
+      : `open acceptance blockers: ${blocked.join(',')}`,
+    failed.length === 0
+      ? undefined
+      : `outside calibration bands: ${failed.map((metric) => metric.id).join(',')}`,
+  ].filter((entry): entry is string => entry !== undefined);
   return {
-    pass: metrics.length > 0 && failed.length === 0,
+    pass: metrics.length > 0 && problems.length === 0,
     evidence:
       metrics.length === 0
         ? 'no calibration metrics supplied'
-        : failed.length === 0
-          ? `${metrics.length} calibration metrics are inside their published bands` +
+        : problems.length === 0
+          ? `${metrics.length} calibration metrics cover every published band inside its band` +
             (waived.length === 0
               ? ''
               : ` (${waived.length} waived by explicit accept review)`)
-          : `outside calibration bands: ${failed.map((metric) => metric.id).join(',')}`,
+          : problems.join('; '),
   };
 }
 

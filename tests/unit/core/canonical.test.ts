@@ -1,11 +1,23 @@
 /** CanonicalStringify. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import fc from 'fast-check';
 import {
   canonicalHash,
   canonicalStringify,
   sha256HexUtf8,
 } from '../../../src/farmbench/core/canonical.ts';
+
+const canonicalElement = fc.oneof(
+  fc.string(),
+  fc.integer(),
+  fc.boolean(),
+  fc.constant(null),
+);
+const canonicalArray = fc.array(
+  fc.oneof(canonicalElement, fc.array(canonicalElement, { maxLength: 3 })),
+  { maxLength: 4 },
+);
 
 // @lat: [[unit-core#Core unit tests#canonicalStringify]]
 describe('canonicalStringify', () => {
@@ -62,6 +74,55 @@ describe('canonicalStringify', () => {
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
     );
     expect(sha256HexUtf8('farmbench')).toHaveLength(64);
+  });
+
+  test('round-trips dense arrays through valid JSON', () => {
+    fc.assert(
+      fc.property(canonicalArray, (items) => {
+        expect(JSON.parse(canonicalStringify(items))).toEqual(items);
+      }),
+    );
+  });
+
+  test('keeps distinct arrays distinct', () => {
+    fc.assert(
+      fc.property(canonicalArray, canonicalArray, (left, right) => {
+        if (canonicalStringify(left) === canonicalStringify(right)) {
+          expect(left).toEqual(right);
+        }
+      }),
+    );
+  });
+
+  test('rejects sparse arrays instead of collapsing holes', () => {
+    fc.assert(
+      fc.property(
+        fc.array(canonicalElement, { minLength: 1, maxLength: 4 }),
+        fc.nat(),
+        (items, offset) => {
+          const sparse = [...items];
+          delete sparse[offset % sparse.length];
+          expect(() => canonicalStringify(sparse)).toThrow(TypeError);
+        },
+      ),
+    );
+    const hole: unknown[] = [];
+    hole.length = 1;
+    expect(() => canonicalStringify(hole)).toThrow(TypeError);
+  });
+
+  test('rejects array element accessors without invoking them', () => {
+    let calls = 0;
+    const withAccessor = Object.defineProperty([], '0', {
+      get: () => {
+        calls += 1;
+        return 'value';
+      },
+      enumerable: true,
+      configurable: true,
+    });
+    expect(() => canonicalStringify(withAccessor)).toThrow(TypeError);
+    expect(calls).toBe(0);
   });
 });
 

@@ -1,17 +1,19 @@
 # Stage 6 — Advice and imagery
 
-Question: are advice and imagery dated and flagged on the same schedule?
+**Question:** are advice and imagery dated and flagged on the same schedule?
 
-## What works
+## What works (source-verified)
 
-- Both use the same `InfoDate` algebra and inclusive expiry: advice reads expire 3 days after purchase (`ADVICE_FRESHNESS_DAYS`), signals 3 days after delivery (`ADVICE_SIGNAL_FRESHNESS_DAYS`), and imagery at the product revisit day (`profile.revisitDays`, 7 or 14). Both warn two days before expiry (`ADVICE_FRESHNESS_WARNING_DAYS`, `IMAGERY_EXPIRY_WARNING_DAYS`).
-- Both alerts name an enabling tool and appear in the observation.
+- Both are dated on the shared 365-day algebra in `src/farmbench/engine/info-state.ts`: `orderImagery` stamps `expiry = addInfoDays(infoDate(orderDay), revisitDays)` with a full `validUntilYearIndex` (imagery.ts 195–207); `get_advice` stamps `expiresAt = addInfoDays(current, ADVICE_FRESHNESS_DAYS = 3)` (info-advice.ts 400, 614, 71).
+- Both use a **2-day pre-expiry warning**: `IMAGERY_EXPIRY_WARNING_DAYS = 2` (imagery.ts 84) and `ADVICE_FRESHNESS_WARNING_DAYS = 2` (info-state.ts 263). Both alert families name a refresh tool, both flow into `Observation.alerts`, and both are consulted by the same `infoNotExpired` authority before use.
+- `lat.md/information-programs.md#Information dating` ("every dated artifact shares this fixed 365-day algebra") and `lat.md/crops.md#Precision imagery and decision support` are satisfied at the primitive/warning level. Freshness *duration* legitimately differs (advice 3 days; imagery 7/14-day revisit), so "same schedule" means the same clock and warning offset, not the same lifespan.
 
-## What is broken or missing
+## What is broken / missing
 
-- Advice carries two clocks (read `expiresAt` and decision `signalExpiry`); when lag is 3 days the read clock expires exactly at delivery, so the signalRef response can show an already-past `expiresAt` beside a live `signalExpiry` (F3).
-- Imagery's warning is 2/7 or 2/14 of its life, advice's is 2/3 - the schedules share the warning constant, not a proportional rule.
+- **F4 (low):** delivered advice signals carry two clocks — `expiresAt` from the read clock (`current + 3`) and `signalExpiry` from the decision clock (`dueAt + 3`, `dueAt = current + lagDays` up to 3). For lag-3 reads the read clock can be at or past expiry at delivery, even though `adviceSignalFresh` correctly keeps the signal live on the decision clock. The gate is right; the readout is misleading.
+- **F3 (low):** `get_imagery_status` publishes `imageryAdvice` for expired orders, while advice reads are filtered by `activeAdviceReads` in observation. The two info families are not flagged symmetrically on their status surfaces.
+- **F2 (medium):** expired advice reads get duplicated stale alerts, unlike imagery (one alert per order).
 
-## Evidence
+## How to fix
 
-- Source-verified: `info-advice.ts` lines 613–614 and 744–760; `market-advice.ts` lines 328–329, 402–408; `imagery.ts` lines 84–108, 195.
+Label the two advice clocks explicitly (or derive delivered `expiresAt` from `dueAt`); gate imagery-status advice on `imageryFresh`; de-duplicate expired advice alerts. Exact symbols in [findings-and-fixes.md](findings-and-fixes.md#F4).

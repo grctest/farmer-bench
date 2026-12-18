@@ -1,14 +1,33 @@
-# Findings and fixes - pumpkin
+# Findings and fixes — pumpkin (current source audit)
 
-| ID | Severity | Finding | Exact fix | Positive / negative regression |
-|---|---|---|---|---|
-| PU-01 | Low | Catalog provenance estimate/low (`pumpkin.json`). | Disclose confidence. | Positive: shown. Negative: treated as calibrated. |
-| PU-02 | Medium | No pumpkin entry in `WATER_STRESS_KY`; drought uses a generic fallback. | Add a stage-aware pumpkin Ky band (e.g. flowering/fruit set) to `src/farmbench/engine/yield.ts#WATER_STRESS_KY`. | Positive: flowering drought cuts yield more than the generic fallback. Negative: another crop's Ky is unchanged. |
-| PU-03 | Low | Uptake baseline and catalog ceiling disagree in mass terms. | Reconcile or document the reference. | Positive: ceiling lot exports baseline removal. Negative: mid-yield lot unchanged. |
-| PU-04 | Medium | 0.85 final-stand fraction does not reach yield (`crop-completion.ts`). | Apply the stand fraction for pumpkin or remove the field. | Positive: realised yield reflects stand. Negative: canola unchanged. |
-| PU-05 | Low | The 25,000 lb x 4c figure (~$1,000/ac) dwarfs the ~$600/ac contract estimate; neither is a profitability claim. | Label both as illustrations in the guide. | Positive: agent sees the range and its caveat. Negative: one figure is treated as expected revenue. |
-| PU-06 | Low | No fixed-seed pumpkin economics lane. | Add one. | Positive: careful arm clears cost. Negative: neglect arm does not. |
+Severity: **Critical** = core-loop blocker / state corruption / harness crash /
+money mint; **High** = advertised capability dead, materially misleading,
+economically exploitable or major compliance gap; **Medium** = partial mechanic,
+hidden state or material agent friction; **Low** = localized schema/document/
+helper drift.
 
-## Not re-reported (resolved in current source)
-Pollination sensitivity for pumpkin is live in the bee/pollination path reaching
-harvest value.
+All findings are **source-verified**. Historical IDs from the prior report are
+preserved where the finding persists; PU-04 is resolved and is not re-reported.
+
+| ID | Severity | Finding (with source evidence) | Exact fix (file / symbol) | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| PU-07 | **High** | The agent is told an uncontracted pumpkin can sell at a 0.8× spot/feed fallback. `src/farmbench/tools/registry/observability.ts:843-853` publishes `contractSettlement.mode='spot_fallback'` with note "harvest and sale still work at the 0.8x spot/feed fallback, not a hard gate", and `src/farmbench/tools/registry-work-order-planting.ts:404-412` emits `no_contract:spot_price_no_premium`. But `src/farmbench/engine/timing-curves.ts:1069-1090` puts pumpkin in `CONTRACT_SALE_STRICT_CROPS` so `contractSaleMode('pumpkin', false) = 'no_contract'`, and `src/farmbench/engine/market-sale-paths.ts:576-604` hard-refuses every outlet with `NO_CONTRACT`. Harvest still stamps a 0.8× `contractFactor` (`crop-completion-harvest.ts:955-966`), so an agent can build a NAV-bearing but unsellable lot while believing a spot sale exists. | In `observability.ts#get_field_status` contract block, derive the note from `contractSaleMode(cropId, hasOpenContractForCrop(...))`: for `"no_contract"` say "harvest creates a lot but every sale outlet refuses with NO_CONTRACT; sign_forward_contract / an open buyer is required". In `registry-work-order-planting.ts` change the strict-crop warning to `no_contract:sale_requires_signed_buyer` (keep the softer text only for `CONTRACT_FALLBACK_AUTHORISED_CROPS`). | Sign an open buyer contract, harvest, sell through spot/direct/specialty and see cash post. | Harvest with no contract; every outlet returns `NO_CONTRACT` with `enablingTool: sign_forward_contract` and zero cash moves. |
+| PU-02 | **Medium** | No pumpkin row in `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (lines 199-221) and `waterStressCropIdFor('pumpkin')` returns `undefined` (lines 226-250). `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics:209-210` therefore reports `ky = 0`, and `etWaterQualityCounterfactual:232-243` passes the legacy `1 - waterStress(soil)` through unchanged. Drought at the catalog `water_sensitivity_peak: "fruit set"` is not priced by the calibrated ET-deficit curve. | Add `pumpkin: { overall: 0.95, 'fruit set': 1.2 }` (provisional) to `WATER_STRESS_KY`; map `waterStressCropIdFor` pumpkin → `pumpkin`; map `waterStressStageFor('pumpkin', 'grain_fill')` → `'fruit set'` (the machine stage corresponding to the guide's fruit-set alias). | A fruit-fill ET deficit lowers realised pumpkin yield more than the same deficit at vegetative stage and publishes `ky > 0`. | Corn/soybean/sorghum Ky bands and their yield outputs are byte-identical. |
+| PU-01 | Low | `src/farmbench/catalog/data/crops/pumpkin.json:73-102` publishes calendar/GDD/seeding/yield/economics/nitrogen as `estimate`/`low`, but `get_crop_guide` (`observability.ts:1674+`) shows stage/window prose without a confidence badge. An agent may treat the 1,100 GDD target and 25,000 lb/ac ceiling as calibrated. | Add `evidenceStatus: 'provisional'` plus per-field `confidence: 'low'` to the pumpkin `get_crop_guide` bulletin from `catalogCrop.provenance`, and state that the flowering date is a projection, not a forecast. | Guide shows the provisional badge for pumpkin. | A calibrated crop (e.g. corn NASS band) still shows its own provenance without inheriting pumpkin's badge. |
+| PU-03 | Low | `src/farmbench/engine/nutrient-demand.ts#UPTAKE_BASELINES.pumpkin:231-237` targets `25 t/ac` while the catalog ceiling is `25,000 lb/ac` (~12.5 short ton/ac). `cropNutrientYieldScale` (lines 436-475) divides by the converted target, so full-yield uptake is ~0.45× of the gross baseline; the mismatch is self-consistent but undocumented and the baseline label is misleading. | Either set the pumpkin baseline `targetYieldUnit` to `'lb/ac'` with `targetYield: 25000` and rescale N/P/K, or keep the literature baseline and publish `evidenceStatus: 'provisional'` with an explicit "scaled by realized ceiling" note on the `get_nutrient_status` read. | A full-ceiling pumpkin lot exports N/P/K consistent with the published ceiling and the read discloses the scale. | Soybean's 0.64 fixation fraction and corn's 200 bu/ac baseline are unchanged. |
+| PU-05 | Low | The `25,000 lb × 4¢ ≈ $1,000/ac` catalog illustration and the ~$600/ac specialty-contract estimate are not labelled as non-revenue illustrations in the agent-facing guide (`observability.ts#get_crop_guide` around line 1755 currently says only "catalog estimate; sale settles from settledLotPriceCents"). | Add `economicsIllustration: { grossCentsPerAcre: 1000, contractEstimateCentsPerAcre: ~600, status: 'illustration-not-revenue', note: 'grade/pollination/spoilage/holding change realised cash' }` to the pumpkin guide. | Guide shows both figures with the caveat. | No sale path reads the illustration to set cash (still `settledLotPriceCents`). |
+| PU-06 | Low | No fixed-seed pumpkin economics lane publishes paired careful-vs-neglect NAV/cash; stage 13 is `not verifiable` from source alone and no runtime probe was authorized. | Add a fixed-seed (seed 1) scripted pumpkin lens under the sanctioned lens harness that buys seed (1.5 lb/ac), N 100 lb/ac, lime, pollination contract and hand labour, then reports careful/control realised cash and NAV, labelled advisory if any mechanic is proxy-only. | Careful pollination + cool holding arm clears hand-labour and contract cost. | No-pollination + chilled/over-held arm earns less at the same grade path. |
+| PU-08 | Low | `src/farmbench/engine/crop-completion.ts:1688-1704` posts pumpkin hand-harvest labour with the hard-coded memo `Flower cut labour (${order.id}) ${crop.id}`. Cash and ledger are correct; the label misleads an agent reconciling a pumpkin harvest. | Make the memo crop-aware, e.g. `` `${isFlower ? 'Flower cut' : 'Hand-harvest'} labour (${order.id}) ${crop.id}` `` at `crop-completion.ts#applyHarvestCompletion` (and mirror the flower-only branch). | A pumpkin harvest posts a memo naming pumpkin/hand-harvest with an unchanged balanced `labor`/`cash` entry. | A flower cut keeps its existing memo and the ledger balance is unchanged. |
+
+## Resolved — historical leads explicitly not re-reported
+
+- PU-04 (prior): 0.85 final-stand fraction not applied to yield → **resolved** at
+  `crop-completion.ts:1025-1026`.
+- "Pollination sensitivity not live" → **resolved** (`bees.ts#POLLINATION_EFFECT_SENSITIVITY.strong = 1`,
+  `CROP_POLLINATION.pumpkin`, `canonicalPollinationFactor` at flowering and harvest).
+- "Caller-controlled sale pricing" → **resolved** (`settledLotPriceCents`).
+- "Advisory-only legacy water-stress helper" → **resolved** (diagnostics consumed by
+  observe/view/tool paths), though the *pumpkin-specific Ky band* remains PU-02.
+- "Grain handling silently used for produce" → **resolved** (`produceHoldingProfileForCrop`
+  finds the catalog `produce` profile; `produceHoldingLoss` prices it).
+- "Proposed work orders paid without binding" → **resolved** (bind-or-queue before seed consumption).

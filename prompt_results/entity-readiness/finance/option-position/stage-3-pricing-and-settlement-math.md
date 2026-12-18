@@ -1,14 +1,17 @@
 # Stage 3 — Pricing and settlement math (option)
 
-Verdict: **Fully functional**. Evidence class: **source-verified**.
+Verdict: **Fully functional**. Evidence class: **source-verified**. No runtime probe was run.
 
 | Gate | Evidence | Result |
 |---|---|---|
-| Premium from underlying | `#quoteOptionPremiumCents` = intrinsic at the engine close + sqrt-of-time value, floored by the catalog percentage | Pass |
-| Integer cents | `Math.round` throughout; premium total = per-unit × quantity | Pass |
-| Bounded inputs | Non-finite/negative underlying and days rejected; strike bounded; quantity positive safe integer | Pass |
-| Exercise decision | `#shouldExerciseOption` is long-only and compares the engine close with the strike | Pass |
-| Settlement | `#settleOptionPosition` signs cash and lifetime realized; `#optionSettlementCashFlowCents` returns zero incremental cash on expiry (premium already posted) and releases short margin | Pass |
-| No caller mark | The mark always comes from `marketPrice(market, underlying_crop_id)`; caller marks are not read | Pass |
+| Premium from underlying, bounded and integer | `options.ts#quoteOptionPremiumCents`: validates finite non-negative underlying and days, computes intrinsic from `underlyingPriceCents` and strike, adds `optionTimeValueCents` with `volatilityPct ?? 20`, floors at catalog rate, multiplies by `standingPriceFactor`, `Math.round` throughout (`max(1, …)`). | Pass |
+| Exercise priced from persisted state | `#shouldExerciseOption` is long-only and compares engine price with persisted `strikeCentsPerUnit`; `#optionIntrinsicValueCents` signs by stored `side`/`quantity`. | Pass |
+| Settlement from persisted state | `#settleOptionPosition` uses stored `premiumCentsPerUnit`, `quantity`, `side`, `status`; non-open returns cash 0 (once-only). Exercise cash = intrinsic (long) or `intrinsic + premium` (short, where intrinsic is signed negative for a short); expired cash = `∓premium` but `#optionSettlementCashFlowCents` returns 0 incremental because premium was booked at open. | Pass |
+| Caller-forged price/exercise ignored | `settle_option` uses `marketPrice(market, position.underlyingCropId)` and derives `exercise = optionInTheMoney(...)`; caller `underlyingPriceCents`/`exercise` echoed in `ignoredArgs` (lines 1310–1319); `open_option` never reads a caller underlying price (it is in `IGNORED_SALE_PRICE_ARGS`). | Pass |
+| Margin math bounded | `#optionMarginCents` = 0 for long, `round(strike × quantity × margin_pct/100)` for short (catalog 15–18%); `#optionMarginCallCents` requires finite maintenance pct in [0,100] and nets posted margin; `OPTION_MAINTENANCE_MARGIN_RATE = 0.2` > posted margin. | Pass |
+| Fee once per side | `markets.ts#EXCHANGE_FEE_BPS = 1`; `postExchangeFee` with once keys `option-exchange-fee:<id>:open` and `:settle`. | Pass |
+| Source-derived arithmetic (no runtime claim) | Corn strike 500c, `premium_pct = 4` → catalog floor 20c/bu; 5,000 bu → 100,000c premium; notional 2,500,000c → 250c fee per side at 1 bp. Seed-derived market closes were not probed, so realized P&L is not asserted. | Pass (arithmetic only) |
 
-Trace: `optionPremiumCentsPerUnit`, `openOptionPosition`, `optionMarkValueCents`, `settleOptionPosition`, `optionSettlementCashFlowCents`. No finding.
+**Trace (complete).** Public tool/action: `settle_option` action `settle` with declared `underlyingPriceCents` extra arg; `open_option` action `open`; read `get_options` shows `intrinsicValueCents`, `markValueCents`, `catalogPremiumCentsPerUnit`. Registration/availability: one `options` entry at order 122, phase `*`; required arg alternative `settle_option: [['positionId','position']]`; dispatcher validation/normalization then invoke. Handler: `advanced-systems.ts#settleOptionTool.invoke` (lines 1274–1424) — unknown position → `UNKNOWN_POSITION`, already settled → `ALREADY_SETTLED`, short before expiry → `PRECONDITION_FAILED`. Engine mutation: `options.ts#settleOptionPosition` returns a new position with `status`, `realizedCents`, `marginCents:0`; `optionSettlementCashFlowCents` yields `settlementCashDeltaCents` and `marginReleaseCents`. Scheduler/Night caller: `financial-lifecycle.ts#advanceFinancialLifecycles` auto-settles expired positions using the same two helpers (lines 84–146). Persisted state/invariants: `state.options.positions` and ledger; `assertOptionsPosition` requires integer strike/premium, finite realized, valid status. Observation: `get_options`, `observe-views.ts#marketPositions.options` with engine marks. Ledger/NAV settlement: cash debit/marketing credit (positive delta) or reverse; margin release debit `cash`/credit `margin`; settle fee with `:settle` once key; `finance.cashCents` recomputed from ledger. Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
+
+Findings: none at this stage. The processor-standing attribution (OPT-A) affects the premium *factor* but not the integrity of the math; the read-side quote disagreement is OPT-F.

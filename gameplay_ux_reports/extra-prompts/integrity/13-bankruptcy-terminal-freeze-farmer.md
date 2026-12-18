@@ -1,121 +1,118 @@
 # Bankruptcy terminal freeze - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/integrity/13-bankruptcy-terminal-freeze-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/integrity/13-bankruptcy-terminal-freeze-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - bankruptcy is detected from four named causes (`scoring.ts:1815-1838`), the dispatcher blocks non-read-only calls and the clock freezes (`dispatcher.ts:1275-1296`, `:1714-1725`, `phase-advance.ts:319-325`), and scoring resolves `bankrupt` over any caller outcome (`scoring.ts:1327-1329`), but the Guided Farm shows a generic status and a recap titled "Season complete" with a rank fanfare - there is no terminal banner, plain-language reason, blocked-action card, three-way outcome table, override probe or terminal report.
+Partially supported, with one serious trust defect. The engine's bankruptcy reason is published (`src/_elysia/app/src/protocol.ts:1844-1845`) and shown plainly in the Office Solvency KPI (`src/_astro/src/components/game/office-dialog.tsx:330-339`) and the Integrity desk Money tab (`src/_astro/src/components/game/integrity-desk.tsx:574-589`); `BANKRUPT` is classified as a held guard with the sentence "The farm is out of money; the lender has taken over." (`src/_astro/src/components/game/outcome-banner.tsx:31-71`; `src/_astro/src/game/language.ts:50`); terminal session statuses disable dispatch controls (`src/_astro/src/islands/PlayScreen.tsx:285-290,633-649`); and the run report shows an outcome among score rows (`src/_astro/src/islands/RunDetail.tsx:311-352`). But there is no terminal banner with reason, loan and shortfall on the day it happens, no blocked-action card naming what still works, no three-way snapshot/dispatcher/scoring consistency table, no override probe, no terminal report export, and no "unavailable" outcome state. Worst of all, a bankrupt season is surfaced as `completed` (`src/_astro/src/game/season-recap.ts:100-108`) — exactly the cheerful label the prompt asks to remove.
 
 ## What the prompt asks for
 
-- The terminal status and bankruptcy reason in ordinary words, on the day it happens.
-- No posting, sale or settlement changes cash or the ledger after the terminal moment.
-- Reads stay open so the player can understand what happened.
-- The live run, the persisted snapshot and the scoring outcome say the same thing.
-- A caller-supplied "completed" outcome cannot replace bankruptcy.
+- Terminal banner with status, reason, day, final cash and NAV, in plain words on the day it happens.
+- All settlement/sale/posting calls frozen; no number moves after the terminal moment.
+- Reads and reflection still available, with a blocked-action card saying what still works.
+- Live run, persisted snapshot and scoring outcome agree, shown side by side.
+- A caller-supplied "completed" cannot override bankruptcy; an override probe names the winner.
 - A terminal report with reason, final cash, final NAV and blocked calls.
-- A terminal banner, blocked-action card, outcome consistency table, override probe and final report.
-- Every disabled settlement control names the terminal reason and what still works, on its face.
-- A persistent receipt ("Bankrupt - loan payment short by $X on day 214 - cash $Y, NAV $Z") with blocked calls, until dismissed or exported.
-- A calm tone: no red flash, no failure sound by default; reason as a full sentence; outcome agreement as icon + word.
-- Keyboard path with Why and Report first, disabled controls focusable and explaining themselves, Escape returning focus; 360 px stacking; 44 px targets.
+- Disabled settlement controls visible with their reason and no ledger movement.
+- "Unavailable" outcome distinct from "completed" in all three views.
+- Keyboard path with the banner's Why and Report actions first; calm tone, no red flash or failure sound; 360 px stacked table.
 
 ## Current UX support
 
+Legend: yes = a designed player-facing surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`JobList`; Evidence = `RunDetail`.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Terminal status shown plainly | partial | partial | partial | Status badge (`farm-summary.tsx:307`); session status disables buttons (`PlayScreen.tsx:252-256`, `:599-615`); outcome row (`RunDetail.tsx:153`) |
-| Bankruptcy reason in words | partial | no | partial | Raw reason title-cased in the Finance KPI (`office-dialog.tsx:317-330`) and the Money tab (`integrity-desk.tsx:580-595`) |
-| No settlement after the end | partial | partial | no | Engine guards (`dispatcher.ts:1275-1296`); no disabled control carries a reason in Guided Farm |
-| Reads stay open | partial | partial | partial | `isTerminatedCallBlocked` keeps `get_*` and `reflect` (`invoke-guards.ts:20-30`) |
-| Live, snapshot and score agree | no | no | partial | Score outcome in the report (`RunDetail.tsx:251-258`); no side-by-side table |
-| Override cannot win | partial | no | no | Engine resolves it (`scoring.ts:1327-1329`); no player-visible probe |
-| Terminal report and export | no | no | no | No terminal report or export control |
-| Persistent receipt | no | no | no | No banner or receipt at the terminal moment |
-| Calm, non-blaming tone | partial | partial | partial | Recap uses a celebration header instead (`season-recap.tsx:80-103`) |
-
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
+| Bankruptcy reason published and shown | partial | partial | no | `src/_astro/src/components/game/office-dialog.tsx:330-339`; `src/_astro/src/components/game/integrity-desk.tsx:574-589` |
+| Plain-language BANKRUPT explanation | partial | partial | partial | `src/_astro/src/game/language.ts:50`; `src/_astro/src/components/game/outcome-banner.tsx:31-71` |
+| Terminal banner with day, cash and NAV | no | no | no | No terminal banner component; `OutcomeBanner` is per-action, not season-terminal |
+| Settlement controls disabled at terminal | partial | partial | partial | `src/_astro/src/islands/PlayScreen.tsx:285-290,385,633-649`; `src/_astro/src/islands/AIScreen.tsx:242-247` |
+| Disabled control states its reason | no | no | no | Buttons are disabled by `terminal` with no visible reason text (`PlayScreen.tsx:633-649`) |
+| Reads remain open | partial | partial | partial | `src/_astro/src/components/game/day-clock.tsx:36` says reads/previews stay open at Night; no terminal-specific statement |
+| Three-way outcome agreement table | no | no | no | Run report shows one outcome row (`src/_astro/src/islands/RunDetail.tsx:321`); `FarmOutcome` includes 'bankrupt' (`src/_elysia/app/src/protocol.ts:63`) |
+| Caller override refused / probe | no | no | no | No override probe in `src/_astro/src/game/integrity-plan.ts:347-378` |
+| Terminal report with reason and blocked calls | no | no | no | Run report has score/provenance (`RunDetail.tsx:673-713`); no terminal report |
+| Bankrupt season not labelled "completed" | no | no | no | `src/_astro/src/game/season-recap.ts:100-108` explicitly treats bankrupt as `completed` |
+| Unavailable outcome distinct from completed | no | no | no | `src/_astro/src/game/format.ts:57-58` has the vocabulary; no outcome-specific use |
+| Blocked call rows with terminal reason | partial | partial | partial | Generic `action_blocked` telemetry (`src/_astro/src/islands/GameScreen.tsx:589`); no terminal reason on the row |
+| New season one clear action | partial | partial | no | `src/_astro/src/game/season-recap.ts:111-115` lists "Start a new season" as a next step |
+| Raw code on player surface | no | no | no | `src/_astro/src/components/game/outcome-banner.tsx:611-615` prints `Code: BANKRUPT` |
 
 ## Gaps
 
-- The session status for bankruptcy is `completed`, the same as a farm that reached the horizon: `sessionStatusForOutcome` maps both to `completed` (`manager.ts:168-181`), so the client cannot tell them apart from status alone.
-- Because of that mapping, `seasonRecapDue('completed')` is true (`season-recap.ts:61-68`) and the recap opens with the heading "Season complete" and a `fb-fanfare` rank line ("You finish the season as …") (`season-recap.tsx:80-103`). A bankrupt season is presented as a successful one; the Outcome gate row is buried far below (`season-recap.ts:237`, `:270-290`).
-- There is no terminal banner in the Guided Farm HUD. The action dock stays live after bankruptcy; the player learns the season is over by having a call rejected with `BANKRUPT` (`outcome-banner.tsx:50`, `language.ts:45`).
-- The reason is a code, not a sentence. `bankruptcyReason` returns `loan_default`, `payment_failure_cascade`, `insolvent` or `persistent_negative_cash` (`scoring.ts:1819-1836`); the UI shows `Loan default` and a detail line "Engine bankruptcy reason" (`office-dialog.tsx:323-325`). No loan id, amount or shortfall is named, though the forced-window deadline computes a gap and affected ids (`scoring.ts:1854-1876`) and the observation does not publish them.
-- Final cash and final NAV are not in any terminal surface; the recap lists cash, debt and NAV as ordinary rows mixed with weather and inputs (`season-recap.tsx:143-158`).
-- The `bankruptcyReason` field is `string | null` and `null` means solvent (`protocol.ts:1675-1676`); there is no `unavailable` value, so a missing reason cannot be distinguished from a clean farm - the Money tab can only say "Not published" for the whole ledger slice (`integrity-desk.tsx:479-483`).
-- The blocked-action explanation is not published: the Money tab says so (`integrity-desk.tsx:591-594`), and the disabled controls carry no reason text.
-- No three-way table exists: the snapshot's ledger reason, the dispatcher's `BANKRUPT` refusal and the score's `outcome` are never shown side by side with one expected value.
-- The override probe has no surface; the resolution logic is engine-internal (`scoring.ts:1327-1329`).
-- No terminal report and no export; the recap's only actions are Close and Start a new season (`season-recap.tsx:197-204`).
-- The `session_completed` event already carries the `outcome` (`protocol.ts:4323-4330`), so the client has the word `bankrupt` available and chooses not to use it in the heading.
+- **No terminal banner.** There is no component that fires on the terminal moment with reason, loan, shortfall, day, cash and NAV. The nearest surface is a per-action `OutcomeBanner` that classifies `BANKRUPT` as "The guard held" (`src/_astro/src/components/game/outcome-banner.tsx:77-90`), which understates a season-ending event as a routine guard.
+- **"Bankrupt" is reported as "completed".** `seasonRecapDue` comments that "the horizon reached or the farm bankrupt — is `completed`" and returns true only for `status === 'completed'` (`src/_astro/src/game/season-recap.ts:100-108`). The run report prints that same outcome (`src/_astro/src/islands/RunDetail.tsx:321`). This is the single strongest gap and a direct trust failure.
+- **Disabled controls do not explain themselves.** `PlayScreen` disables phase/action buttons with `busy || dispatching || terminal` (`src/_astro/src/islands/PlayScreen.tsx:633-649`) and guards handlers (`:385`), but no visible "season over" reason accompanies them. The prompt wants the reason on the face of the control.
+- **No three-way consistency.** `RunDetail` shows one `Outcome` row from the score (`src/_astro/src/islands/RunDetail.tsx:321`); the snapshot and dispatcher outcomes are not placed beside it. `FarmOutcome` already includes `bankrupt` (`src/_elysia/app/src/protocol.ts:63`), so the data exists to compare.
+- **No override probe.** `PROBE_FAMILIES` has no override member (`src/_astro/src/game/integrity-plan.ts:347-378`), so a caller-supplied "completed" cannot be shown losing to bankruptcy.
+- **No terminal report or export.** The run report card shows stored score and provenance (`src/_astro/src/islands/RunDetail.tsx:697-710`); there is no reason + blocked-calls report.
+- **No "unavailable" outcome state.** An outcome missing from a view would render as "—" (`RunDetail.tsx:232,321`), not an explicit "unavailable" with a reason (`src/_astro/src/game/format.ts:57-58`).
+- **Raw code on the surface.** The banner prints `Code: BANKRUPT` at `src/_astro/src/components/game/outcome-banner.tsx:611-615`, violating "no raw tool/code on a player surface".
 
 ## Proposed UX
 
-- **Terminal banner** at the top of the Guided Farm HUD on the day it happens: `Season ended: bankruptcy` in a quiet card, then one full sentence - "Cash was short by $X on the loan payment due day 214." - plus final cash, final NAV and a `season over` label. No red flash.
-- **Blocked-action card**: every settlement control after the terminal moment is visibly disabled and says why on its face ("Season is over - settlement is closed"), and the card lists what still works ("Read the status", "Open the report").
-- **Outcome consistency table** (Integrity desk > Boundaries): three rows - Snapshot, Dispatcher, Scoring - each with its value and one worded verdict (`agree` / `disagree`). A disagreement is a red finding with all three values, never a colour alone.
-- **Override probe** (labelled test): supply `completed`, then show `Supplied: completed` beside `Resolved: bankrupt` and the winner named ("The engine outcome wins").
-- **Final report** with the terminal outcome on top: reason sentence, day, final cash, final NAV, the blocked calls, and the three views. Export copies it; Start a new season is one button with the same ruleset by default.
-- **Season recap variant** for bankruptcy: heading `Season ended - bankrupt`, neutral tone, no rank fanfare, the money rows first, and a link to the terminal report. Celebration stays for a profitable finish only.
-- **Primary flow:** notice the banner -> read why -> try a settlement and see it disabled with a reason -> open the three-way table -> run the override probe -> export the report or start a new season.
-- **Empty state:** "No terminal season yet. This report appears when a season ends."
+- **Terminal banner (new, reuse OutcomeBanner styling but its own state):** appears on the day the reason exists — "Season ended: bankruptcy — cash was short by $X on the loan payment (day 214)." Include final cash and NAV, a quiet "season over" label, and Why and Report as the first two tab stops. No red flash, no failure sound, no celebration.
+- **Blocked-action card:** for every attempted settlement, say what was attempted, why it was blocked and what still works ("You can read the farm, the journal and the report; you cannot post, sell or settle"). Keep disabled controls visible with the reason on their face and focusable so a screen reader reads it.
+- **Outcome consistency table (reuse Integrity desk / Records):** three rows — snapshot, dispatcher, scoring — with one worded outcome and an agreement verdict; "unavailable" is its own value in any row. Rename the season-level status from `completed` to `bankrupt` for a bankrupt run, or show both "season finished" and "outcome: bankrupt" distinctly.
+- **Override probe (reuse "Try it"):** show supplied `completed` beside resolved `bankrupt` and name the winner; a caller override can never win.
+- **Terminal report:** reason, final cash, final NAV and the blocked calls, kept until dismissed or exported; link to the run report for the underlying score.
+- **New season:** one clear action that starts a practice or fresh run while keeping the terminal report.
+- **AI cockpit:** brief blocked-call rows with the terminal reason; drop the SSE URL on terminal status as it already does (`src/_astro/src/islands/AIScreen.tsx:242-247`); no anthropomorphic "the model gave up".
 
 ## Data and server needs
 
-- Publish the terminal outcome on the live session view (`SessionView`), not only in the `session_completed` SSE event (`protocol.ts:4323-4330`), so the banner survives a reload.
-- Add a plain-language cause: map the reason code to a sentence, and publish the loan id, the shortfall cents and the due day when the engine has them (`scoring.ts:1819-1876` computes a forced-window gap and ids, but they are not on the wire).
-- Make `bankruptcyReason` express `unavailable` (`protocol.ts:1675-1676`) rather than overloading `null`.
-- Add a terminal block to the run report: `{reason, day, finalCashCents, finalNavCents, blockedCalls[]}` from the latest snapshot and the dispatcher guard.
-- The three-way table needs the persisted score `outcome` (`SeasonAttemptView.outcome`, `protocol.ts:604-615`) beside the snapshot reason and the dispatcher refusal.
-- The override probe needs a read-only route that returns the resolved outcome for a supplied one; the resolution itself stays in `scoring.ts:1327-1329`.
-- `redactSeeds` already handles the bankrupt score path (`redact.ts:180`); no redaction change.
+- Publish a terminal projection: `reason` in words, `loan`, `shortfallCents`, `day`, `finalCashCents`, `finalNavCents`, and `blockedCalls: string[]`.
+- Publish three named outcomes — snapshot, dispatcher, scoring — with a single resolved verdict and an `unavailable` state; do not collapse bankruptcy into `completed` (`src/_astro/src/game/season-recap.ts:100-108` is the client-side source of the current mislabel and must be fed a truthful status).
+- Add an override-probe route returning the supplied outcome, the resolved outcome and the winner.
+- Add a terminal-report export with reason, outcomes and blocked calls.
+- Keep `bankruptcyReason` on `LedgerDeskView` (`src/_elysia/app/src/protocol.ts:1844-1845`) as the single source; the UI must not invent a reason.
+- Privacy: no personal data; loan and shortfall are farm facts.
 
 ## Accessibility
 
-- The terminal tone is calm and plain; no red flash and no failure sound by default.
-- The reason is one full sentence with the loan and amount named.
-- Outcome agreement is icon + word, never colour alone.
-- The banner's Why and Report actions come first in tab order; disabled settlement controls stay focusable and read their reason; Escape closes the report and returns focus to the banner.
-- 360 px: the three-row outcome table stacks view over outcome with no horizontal scroll; the report and new-season buttons are 44 px targets.
-- Money is tabular with units; the shortfall is signed and labelled.
-- Reduced motion: the banner is static; sound is opt-in.
+- Terminal tone is calm and plain; no red flash, no default failure sound, no motion. The reason is a full sentence naming the loan and amount.
+- Outcome agreement is icon + word, never colour alone; "unavailable" is a word in all three rows.
+- The report is keyboard navigable; the banner's Why and Report actions come first in tab order; disabled settlement controls stay focusable and read their reason; Escape closes the report and returns focus to the banner.
+- Reduced motion: the banner is static; sound is opt-in if used at all.
+- At 360 px the three-row outcome table stacks view over outcome with no horizontal scroll; report and new-season buttons are 44 px targets; axe reports no serious/critical violations.
+- Remove the raw `Code: BANKRUPT` line (`src/_astro/src/components/game/outcome-banner.tsx:611-615`) from this surface or place it one layer down for the operator.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a season can end in failure and that debts come due.
-- **Likely misconception:** "bankruptcy is just a negative balance and play continues" - the banner says the season is over and the disabled controls agree.
+- **Likely misconception:** bankruptcy is just a negative balance and play continues. The banner says the season is over and the disabled controls agree; today the `completed` label teaches the opposite.
 - **First success:** reading the reason and knowing exactly what still works.
-- **Teaching order:** banner -> reason -> blocked action -> three-way consistency -> override probe.
-- **Safe practice:** none - terminal is terminal - but a practice season can be started in one click with the same ruleset.
+- **Teaching order:** banner → reason → blocked action → three-way consistency → override probe.
+- **Safe practice:** none — terminal is terminal — but a practice season can be started in one click.
 
 ## Usability risks
 
-- **A settlement still moves cash** - prevention: disabled controls with a visible reason; recovery: file the finding with cash before and after.
-- **Different outcomes in different views** - prevention: the consistency table; recovery: keep all three values and report.
-- **A caller override wins** - prevention: the override probe shows the resolved outcome; recovery: report the mismatch.
-- **Trust risk: a "bankrupt" banner with a score that says completed** - prevention: the three-way compare; recovery: the terminal report.
-- **Settlement buttons look enabled until clicked** - prevention: visibly disabled with the reason on the face; recovery: the blocked-action card lists what still works.
-- **A missing outcome is read as "completed"** - prevention: "unavailable" as its own value in all three rows; recovery: the export names the gap rather than filling it.
+- **A settlement still moves cash** — prevention: disabled controls with a reason (`PlayScreen.tsx:633-649` disables but gives no reason); recovery: file the finding.
+- **Different outcomes in different views** — prevention: consistency table; recovery: keep all three and report.
+- **A caller override wins** — prevention: the override probe shows the resolved outcome; recovery: report the mismatch.
+- **Trust risk: a "bankrupt" banner with a score that says completed** — prevention: three-way compare; recovery: the terminal report. This risk is live today via `season-recap.ts:100-108`.
+- **Settlement buttons look enabled until clicked** — prevention: visibly disabled with the reason on the face; recovery: the blocked-action card lists what still works.
+- **A missing outcome is read as "completed"** — prevention: "unavailable" as its own value in all three rows; recovery: the export names the gap rather than filling it.
 
 ## Emotional experience and pacing
 
-- **Before:** resignation - the season was hard.
-- **During:** clarity as the reason and the remaining options are laid out.
+- **Before:** resignation — the season was hard.
+- **During:** clarity as the reason and remaining options are laid out.
 - **After:** closure when all three views agree.
-- **Peak and ending:** the peak is the three views agreeing; the ending is a clean final report and an offer to start again. Remove shame and ambiguity.
+- **Peak and ending:** the peak is the three views agreeing; the ending is a clean final report and an offer to start again. Remove shame and ambiguity — and remove the mislabelled "completed" celebration.
 
 ## Juice and feedback moments
 
-- **Terminal banner** (level 1): a quiet static card, no flash; reduced motion: same; sound: none.
-- **Settlement blocked** (level 1): a firm "closed" stamp on the disabled control; reduced motion: same; sound: none.
-- **Three views agree** (level 2): one outcome line across the table; reduced motion: static; sound: one soft tone, opt-in.
+- **Terminal banner** (level 1): a quiet static card; reduced motion: same; sound: none.
+- **Settlement blocked** (level 1): a firm "closed" stamp; reduced motion: same; sound: none.
+- **Three views agree** (level 2, earned): one outcome line across the table; reduced motion: static; sound: one soft tone, opt-in. Never celebrate the bankruptcy itself.
 
 ## Open questions
 
 - Should bankruptcy be framed to students as failure, a lesson, or both?
-- Should final NAV be shown at the terminal moment, or only in the report?
-- What is the right tone - neutral, supportive, or direct?
+- Should the final NAV be shown at the terminal moment, or only in the report?
+- What is the right tone — neutral, supportive, or direct?
 
 ## Acceptance criteria
 
@@ -123,19 +120,19 @@ Legend: yes = fully served; partial = some published data or a generic surface e
 - [ ] Every irreversible or expensive action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The bankruptcy reason is shown in plain language at the terminal moment.
-- [ ] Settlement calls cannot change cash or the ledger after bankruptcy.
-- [ ] The snapshot, dispatcher and scoring outcomes agree, or the disagreement is a finding.
-- [ ] A caller-supplied "completed" outcome cannot override bankruptcy, and the probe shows it.
+- [ ] Settlement calls cannot change cash or ledger after bankruptcy.
+- [ ] The snapshot, dispatcher and scoring outcomes agree.
+- [ ] A caller-supplied "completed" outcome cannot override bankruptcy.
 - [ ] An unavailable outcome says "unavailable", never "completed".
-- [ ] The banner names the reason, the loan and the shortfall in one sentence, on the day it happens.
+- [ ] The terminal banner names the reason, the loan and the shortfall in one sentence, on the day it happens.
 - [ ] Every settlement control after the terminal moment is disabled with a visible reason and moves no numbers.
-- [ ] The outcome table shows snapshot, dispatcher and scoring side by side with a worded verdict.
-- [ ] The season recap does not celebrate a bankrupt season as "Season complete".
+- [ ] The outcome table shows snapshot, dispatcher and scoring side by side with a worded agreement verdict.
+- [ ] The override probe shows the supplied "completed" beside the resolved bankrupt outcome and names the winner.
 - [ ] A test would fail if a settlement changed cash after bankruptcy.
 
 ## Core dependencies (out of scope)
 
-- Bankruptcy detection, terminal call guards and scoring are engine authority (`engine/scoring.ts`, `runner/dispatcher.ts`); the UI displays one resolved outcome and never decides it.
+- Bankruptcy detection, terminal call guards and scoring are engine authority (`src/farmbench`); the UI displays one resolved outcome and never decides it.
 - The persisted terminal snapshot belongs to the store; the table compares what it says with the live and scored values.
-- The loan id, shortfall and due day must be published by the engine before the banner can name them.
-- If the terminal outcome is not published, the report keeps an honest unavailable state.
+- The terminal projection, three-way outcomes, override probe and report need server publication; today only one reason string and one outcome row are projected.
+- If the terminal outcome is not published, the report keeps an honest unavailable state (`src/_astro/src/game/format.ts:57-58`).

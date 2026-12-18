@@ -1,6 +1,5 @@
 import type { TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import type { JsonValue } from 'type-fest';
 import { ApiError } from './errors.ts';
 
 // @lat: [[operator-dashboard#Operator dashboard#Protocol and errors#Request parsing and ids#Request parsing]]
@@ -27,9 +26,9 @@ function assertJsonBody(request: Request, maxBytes = MAX_BODY_BYTES): void {
 /**
  * Route transform for JSON body routes. Elysia parses the body before it
  * validates the schema, so this keeps the JSON content-type and declared-size
- * contract that {@link readJsonBody} enforces, then validates the parsed value
- * with the dashboard's bounded field details. The same schema is attached to
- * the route, so it is documented and Elysia validates it as well.
+ * contract, then validates the parsed value with the dashboard's bounded field
+ * details. The same schema is attached to the route, so it is documented and
+ * Elysia validates it as well.
  */
 export function jsonBodyTransform<T extends TSchema>(schema: T, label: string) {
   return ({
@@ -48,24 +47,6 @@ export function jsonBodyTransform<T extends TSchema>(schema: T, label: string) {
       })),
     });
   };
-}
-
-export async function readJsonBody(
-  request: Request,
-  maxBytes = MAX_BODY_BYTES,
-): Promise<JsonValue | undefined> {
-  assertJsonBody(request, maxBytes);
-  const buffer = await request.arrayBuffer();
-  if (buffer.byteLength > maxBytes) {
-    throw new ApiError('PAYLOAD_TOO_LARGE', 'Request body is too large');
-  }
-  const text = new TextDecoder().decode(buffer);
-  if (text.trim().length === 0) return undefined;
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new ApiError('BAD_REQUEST', 'Request body is not valid JSON');
-  }
 }
 
 export function queryString(

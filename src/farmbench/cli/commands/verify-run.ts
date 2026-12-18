@@ -11,9 +11,9 @@ export async function runVerifyRun(
   writeOutput: (text: string) => void,
   writeError: (text: string) => void,
 ): Promise<number> {
-  const { loadCatalogBundle } = await import('../../catalog/loader.ts');
-  const catalog = await loadCatalogBundle();
   try {
+    const { loadCatalogBundle } = await import('../../catalog/loader.ts');
+    const catalog = await loadCatalogBundle();
     return await withSingleRun(
       dir,
       { readonly: true },
@@ -60,6 +60,9 @@ export async function runVerifyRun(
       writeError(error.message);
       return 1;
     }
-    throw error;
+    writeError(
+      error instanceof Error ? error.message : 'Run verification failed.',
+    );
+    return 1;
   }
 }

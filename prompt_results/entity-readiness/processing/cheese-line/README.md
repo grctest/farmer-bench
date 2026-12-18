@@ -1,15 +1,15 @@
 # Cheese processing line entity audit
 
 - Prompt: `prompts/plan-prompt/processing-01-cheese-line.md`
-- Evidence frame: seed 1, `standard` ruleset, default opening scenario, 365-day horizon. Source-only; no dispatcher probe authorized or run.
-- Claims are `source-verified`; prior audit text is `historical`.
+- Evidence frame (adopted persona, recorded not executed): seed `1`, ruleset `standard`, opening scenario `standard` (`CANONICAL_OPENING_ID`), horizon 365 days / 1,460 ticks (`DAYS_PER_CROP_YEAR = 365`, `PHASES_PER_DAY = 4`).
+- Method: source-first static audit of the current codebase. No `bun test`, full check chain, CI check or live model provider. No fixed-seed dispatcher probe was authorized, so runtime behavior was **not re-probed**; all current claims are **source-verified**, prior report text is **historical**, and committed artifacts are not treated as proof of today's behavior.
 
 ## Overall verdict
 
-**Partially functional** — the line profile, capital build, batch minting, shelf-life write-down, engine price and sale gate exist, but the finished lot takes the line's static grade instead of source quality and the batch action has no idempotency key.
+**Partially functional** — the `cheese` line is present in the register, builds from state as a NAV-bearing structure, processes a real raw milk lot at 0.11 yield into uniquely minted `processed_cheese` lots, ages/spoils stock at 60 days with a 0.6 haircut, and is sold only at the engine's 8,500¢/kg price through gated outlets. The core loop is source-verified end to end. It is not fully functional because one advertised recovery path is a phantom tool and three smaller caveats remain (static grade, no batch idempotency key, no `sell_product` lot selector).
 
-- Technical support: core loop present; one High quality-authority gap and Medium idempotency/sale-selector gaps.
-- Economic result: not established. Source arithmetic at full capacity: 120 kg/day × 0.11 = 13.2 kg cheese/day × 8,500c = 112,200c/day gross against 9,000,000c capital and per-kg labour (18 min × rate) + 420c energy; no fixed-seed run was executed.
+- **Technical support:** supported. Core build → process → shelf-life → sale → settle → observe chain has live callers at every seam.
+- **Economic result:** not verifiable by runtime. Source-derived arithmetic at full capacity (see stage 9) shows a slightly *negative* per-day operating margin (≈ −3,311¢/day) against catalog milk at 42¢/lb; profitability of the entity is therefore not established by this audit.
 
 ## Stage index
 
@@ -19,7 +19,7 @@
 | 2 | Build and capital | Pass | [stage-2-build-and-capital.md](stage-2-build-and-capital.md) |
 | 3 | Batch processing and lot minting | Partial | [stage-3-batch-processing-and-lot-minting.md](stage-3-batch-processing-and-lot-minting.md) |
 | 4 | Shelf life and spoilage | Pass | [stage-4-shelf-life-and-spoilage.md](stage-4-shelf-life-and-spoilage.md) |
-| 5 | Sale gate and price authority | Partial | [stage-5-sale-gate-and-price-authority.md](stage-5-sale-gate-and-price-authority.md) |
+| 5 | Sale gate and price authority | Pass | [stage-5-sale-gate-and-price-authority.md](stage-5-sale-gate-and-price-authority.md) |
 | 6 | Postharvest interaction | Partial | [stage-6-postharvest-interaction.md](stage-6-postharvest-interaction.md) |
 | 7 | Observation and alerts | Pass | [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) |
 | 8 | Failure modes and recovery | Partial | [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md) |

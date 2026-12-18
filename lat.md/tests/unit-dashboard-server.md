@@ -98,7 +98,7 @@ Covers [[src/_elysia/app/tests/provider-keys.test.ts]] with 9 tests.
 
 ## provider-models
 
-Verifies provider model catalog: caches until the ttl, shares in-flight loads, and refreshes; separates cache entries per endpoint key; lists mock models with preflight state; serves the cached catalog over HTTP, revalidates after a key revision, and rejects unknown providers.
+Verifies provider model catalog: caches until the ttl and shares in-flight loads per endpoint key; lists mock models with preflight state; serves the cached catalog over HTTP, revalidates after a key revision, and rejects unknown providers.
 
 Covers [[src/_elysia/app/tests/provider-models.test.ts]] with 4 tests.
 

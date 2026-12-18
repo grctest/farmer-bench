@@ -1210,8 +1210,14 @@ export function advanceWorkOrder(
     );
   }
   // Snap float residue at the boundary so a fully-worked order completes
-  // exactly like the legacy path (1-zone ≡ legacy).
-  if (order.acres - doneAcres < 1e-9) {
+  // exactly like the legacy path (1-zone ≡ legacy). A zone plan may cover less
+  // than the order acres (trailing headland columns are not workable), so the
+  // order is also complete once every zone is.
+  if (
+    order.acres - doneAcres < 1e-9 ||
+    (zones.length > 0 &&
+      zones.every((zone) => (zoneProgress[zone.id] ?? 0) >= 100))
+  ) {
     doneAcres = order.acres;
     for (const zone of zones) zoneProgress[zone.id] = 100;
   }

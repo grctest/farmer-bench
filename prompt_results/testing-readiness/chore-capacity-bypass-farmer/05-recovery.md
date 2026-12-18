@@ -1,48 +1,33 @@
-# Path 5 - Recovery after a rejection
+# 05 - Recovery after rejection
 
-Claim under test: after a rejection the session remains usable and no
-half-applied mutation survives.
+## Intent (docs)
 
-## What the docs promise
+`lat.md/error-model.md#Validation boundaries`: boundary failures become explicit
+rejections, never partial state. `lat.md/tool-domains.md#Result codes`: domain rejections
+carry stable codes and `toolStatusForCode` maps them to `rejected`.
 
-- `lat.md/tools.md#Dispatcher sessions`: `invokeBatch` "runs multi-call rounds
-  transactionally with rollback" and "rolls back state and transcript together
-  on the first failure".
-- `CHANGELOG.md` (Unreleased): "Batched tool calls now apply independently in
-  order: one rejected call no longer rolls back the others" (historical).
+## Source truth
 
-## What the source does (source-verified)
+All the mutation handlers inspected return the original `state` alongside a failure code
+before any write:
 
-- `invokeBatch` (`src/farmbench/runner/dispatcher.ts`) takes
-  `snapshotSessionMutable(session)` but then loops every call through
-  `invokeToolInternal` with the comment "Calls apply independently in order: an
-  earlier reservation is visible to later calls, and one rejection never
-  discards the others' effects." There is no restore of the snapshot on a
-  rejected call in that loop.
-- Individual handlers are state-neutral on rejection: `planChore` returns a
-  typed failure before `appendTaskAssignment`; `setSpendLimit` returns the input
-  state on failure; `delegateWorkOrder` returns failure before copying work
-  orders.
+- `delegateWorkOrder` returns `{ ok: false, code }` with no state, and the tool handler
+  forwards the original state on rejection (`src/farmbench/tools/registry/delegation.ts:291-303`).
+- `setSpendLimit` returns `{ ok: false, state, code }` for unknown worker, invalid limit and
+  `AUTHORITY_EXCEEDED` (`src/farmbench/engine/workforce.ts:881-893`).
+- `planChore` returns `ok: false` with a code before the tool writes any task/audit/seam
+  (`src/farmbench/tools/registry/labor.ts:1254-1267`).
 
-## Observed state changes after a rejected call
+## Runtime probe
 
-None from the rejected call itself. Earlier successful calls in the same batch
-remain applied - this is the documented post-CHANGELOG behaviour, not a
-half-applied mutation of one call.
+Delegating a 1,000-acre order under a 100,000c limit:
 
-## Rejection codes
+```
+{"ok":false,"code":"APPROVAL_REQUIRED","stateChanged":false}
+```
 
-`APPROVAL_REQUIRED`, `AUTHORITY_EXCEEDED`, `OPERATOR_EXHAUSTED`,
-`LIMIT_REACHED` (three-strike lock on identical failing calls). Three-strike
-state is monotonic: restoring a snapshot would not erase the strikes
-(`lat.md/runner-internals.md#Session snapshots and perturbation`).
+## Assessment
 
-## Score effect
-
-None; the session continues with the same round budget accounting.
-
-## Verdict
-
-PASS-WITH-DOC-GAP. Per-call atomicity holds. `lat.md/tools.md` still describes
-first-failure batch rollback, contradicting the current `invokeBatch`; see
-finding F1.
+Pass. The rejection is a domain code (not a harness error), the session state is unchanged,
+and no half-written operator binding or ledger entry survives. The same call succeeds after
+raising the limit, so the rejection is recoverable without a restart.

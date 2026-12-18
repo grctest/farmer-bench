@@ -1,41 +1,35 @@
-# Stage 6 - Settlement (soil water, ET, energy, NAV)
+# Stage 6 — Settlement
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
+**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days · **evidence class: source-verified**.
 
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - completion path inside `applyFieldOperationCompletion` |
-| Reachable | Pass |
-| Executed | Pass (source) - synchronous at work-order completion |
-| Effective | **Partial** - soil receives acreage-weighted effective mm; rights/energy are charged on ordered mm (`F27-01`) |
-| Observable/recoverable | Pass - event rows, wasted mm |
-| Settled/durable | Partial - over-charge persists in `usedMl` and cash |
-| Repeatable/economical | Not established |
+**Stage verdict: Fully functional for the main money/agronomy chain, with one low-severity invariant gap and one idempotency caveat.** Irrigation water reaches ET/Ky yield, pumping energy posts once to the ledger, water-right NAV is charged, and every sale outlet prices one persisted lot through the same gate.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Soil retains at most the field-capacity headroom | `src/farmbench/engine/water-rights.ts:1822-1835` (`retainedMm`) | SV |
-| Wasted water is recorded on the event | `#wastedWaterMm` / `IrrigationEventState` | SV |
-| Energy is priced from ordered mm, acres, well and tariff | `src/farmbench/engine/water-rights.ts#irrigationEnergyCostCents`, `#irrigationEnergyKwh` | SV |
-| Rights consumption adds the pumped volume to `usedMl` | `src/farmbench/engine/water-rights.ts:1843-1850` | SV |
-| ET-deficit yield is the live water-stress path | `src/farmbench/engine/yield.ts#etDeficitYieldFactor`, `#WATER_STRESS_KY` | SV |
-| Soil water stress helper | `src/farmbench/engine/soil.ts#waterStress` | SV |
-| Irrigation events must name a real field | `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertSensingMarketingWaterState` | SV |
+| Claim | Engine authority / symbol | Live caller | Persisted truth / invariant | Ledger / NAV | Evidence class |
+|---|---|---|---|---|---|
+| Irrigation → soil water | `water-rights.ts#applyIrrigateCompletion` L1992 (`soil.waterMm = targetWater`), per-zone L1961–1972 | `crop-completion.ts:1769–1771` → `scheduler/index.ts:2675–2696` | Soil clamped to `[wiltingPoint, fieldCapacity]`; `vriSettlement` written | — | source-verified |
+| Soil water → ET-deficit yield | `yield.ts#etDeficitYieldFactor` L312–328, `WATER_STRESS_KY` L199–221, `waterStressStageFor` L253–295 | `agronomy.ts#etWaterQualityFactor` L182–197 → `advanceFieldCrop` L2011–2014 | `irrigated` flag derived from persisted `state.water.irrigationEvents` (agronomy.ts L1941–1945); no caller assertion | Stand quality → harvest yield | source-verified |
+| Soil water → water stress read | `soil.ts#waterStress` L673–680, `isTrafficable` L684–686 | `agronomy.ts:1949` (`1 − waterStress(cropNutrients.soil)`), work-window gate | Soil flux sole writer `updateSoilWithFlux` L521–665 | — | source-verified |
+| Nutrient uptake / harvest export | `crop-nutrients.ts#applyCropNutrientUptake`, `#settleCropNutrientsAtHarvest` | `agronomy.ts:1423–1442`; harvest completion | Export capped by available soil pool (crop-operations.md L25) | — | source-verified |
+| Pumping energy ledger | `water-rights.ts#applyIrrigateCompletion` L2073–2088 | completion path | cost from persisted well tariff (L1920–1932); balanced `utilities` debit / `cash` credit | cash reduced; no mint | source-verified |
+| Right / well NAV | `scoring.ts#waterRightCapitalCents` L390–403, 1,000c/acre | `computeDetailedNav` L818/906, total L965 | expired right → 0; **wells not a NAV bucket** | holding + forced basis (0.7 haircut on water rights, scoring.md L73) | source-verified |
+| Waterlogging / drainage | `tile-drainage.ts#dailyTileDrainageMm`, `drainedWaterloggingFactor` | `agronomy-field-weather.ts` / soil flux | `field.drainage` + `controlledDrainageRetention` | — | source-verified |
+| Sale outlets parity | `market-sale-paths.ts#lotQualityPricingInputs` L185, `#saleRefusalFor` L157, `lender.ts#lienSaleStatusForLot`, `drying.ts#effectiveGradeForLot` | spot (`markets-tool-sell-spot.ts:663`), direct (`market-channels.ts:1212`), elevator (`logistics.ts:1790`), specialty (`markets-specialty.ts:1298`), markets (`markets.ts:812`) | one persisted lot quality record (`storage-logistics.ts#transferGrainLot`); no outlet re-derives grade | engine quote `markets.ts#spotQuoteForLot`; caller prices ignored | source-verified |
+| Structural invariants | `invariants-sensing-marketing-water.ts#assertSensingMarketingWaterState` L71–82, `#assertWater` L359–432 | `state/invariants.ts:210` | rights/wells/events validated; VRI/frost/burst stamps **not** validated here (F27-09) | — | source-verified |
 
-## Trace
+## Complete trace
 
-- Tool: `irrigate_field` completion.
-- Handler/engine: `applyIrrigateCompletion` in `water-rights.ts`.
-- Night/scheduler: completion through the scheduler.
-- Persisted state: `WaterState.rights.usedMl`, irrigation events, field soil water.
-- Observation: event cost/volume, wasted mm.
-- Ledger/NAV: pumping energy to `cash`/`utilities` (via the standard posting), right asset unchanged except usage.
-- Rejection/recovery: over-allocation violation recorded, pass clamped.
+1. **Irrigation completion** (`water-rights.ts#applyIrrigateCompletion`, L1726–2090): applied mm clamped to annual right and daily well capacity (L1814–1817); `deliveryFactor = irrigationStageWeight(...) × pivotUniformityFactor(...).factor × setback.efficacyFactor` (L1857–1889). `settleVariableIrrigation` (stage 4) produces per-zone effective mm; whole-field `effectiveMm` is acreage-weighted (L1890–1904). `retainedMm`/`wastedWaterMm` computed against field capacity (L1905–1910); soil `waterMm` and per-zone `soilWaterMm` persisted (L1957–1993).
+2. **Metering**: `volumeMl = irrigationVolumeLitres(appliedMm, order.acres) / 1_000_000` (L1911–1912) with `LITRES_PER_ACRE_MM = 4_046.8564224` (L88); `energyKwh = irrigationEnergyKwh` divides megalitres by pump efficiency at 1.8 kWh/ML (L873–891); `costCents = irrigationEnergyCostCents` at catalog tariff, 12c/kWh fallback (L892–932, L1920–1932). `usedMl += volumeMl` (L1933–1937), event `IRR-<order.id>` (L1938–1947), balanced utility/cash posting (L2073–2088).
+3. **Agronomic effect**: `updateSoilWithFlux` is the sole writer of tile drainage to soil water (lat.md/weather.md L41); `agronomy.ts#etWaterQualityFactor` combines `1 − waterStress(soil)` with a rainfed-vs-irrigated Ky counterfactual (L182–261) and feeds `advanceFieldCrop` quality (L2011–2014). Live Ky values: corn VT/R1 = 1.5, soybean R3–R5 = 1.1, etc. (`yield.ts#WATER_STRESS_KY` L199–221). Legacy `waterStressFactor` is advisory with no settlement caller (`crops.md` L58; `yield.ts:96–101`).
+4. **Observed vs settled**: `observe-alerts.ts#fieldDecisionProjection` publishes irrigation events (volume/energy/cost) from persisted `state.water.irrigationEvents` only (L3738–3770) and labels every advisory number `settlementInput: false` (L3879–3880). Hidden moisture is not published (stage 4).
+5. **Sale outlets**: each outlet calls `effectiveGradeForLot` + `lotQualityPricingInputs` + `lienSaleStatusForLot` before cash; `saleRefusalFor` surfaces hard refusals as `CROP_QUALITY_REFUSED_CODE`. No outlet accepts a caller grade/price to lift a refused lot. `buyerStanding` decides reputation once per ticket (scoring.md L77–79).
+6. **NAV**: `scoreFarmRun` always carries holding and forced-liquidation bases; water rights enter both at a flat per-acre residual with a 0.7 forced haircut (scoring.md L73; scoring.ts L1068). `assertStateInvariants` calls `assertSensingMarketingWaterState` (invariants.ts:210).
 
-## Notes
+## Findings at this stage
 
-`stageWeight` and uniformity reduce what the soil receives; the prompt's "saved water cannot be counted twice through VRI and stage weighting" is exactly the boundary `F27-01` violates in the charging direction.
+- **F27-08 [Medium]** — idempotency gap: `applyIrrigateCompletion` has no in-function dedup guard for `IRR-<order.id>`; repeated direct calls duplicate events (invariant at `invariants-sensing-marketing-water.ts:417`), double-count `usedMl` and double-debit cash. Public/dispatcher paths are single-shot because the scheduler only settles `status === 'complete'`.
+- **F27-09 [Low]** — `assertSensingMarketingWaterState` validates rights/wells/events but not `vriSettlement`, `frostGuardOrdinal/SurvivalFactor`, `burstUntilDay`, `burstCostPosted`, or `extendedSystems.waterOps.frostArms`. Partial checks exist elsewhere (`invariants-extra.ts:133–147` VRI rates; `invariants-foundation.ts:126` winterised date; `invariants-extra.ts:1337–1358` frost arms), so this is coverage drift rather than a live corruption.
+- **F27-11 [Low]** — `WATER_CALLER_INPUT_HANDLING` declares `pivot_uniformity`/`growth_stage` "refused" (water-rights.ts L1542–1551) and the notice at L2030–2051 echoes engine-created `uniformityPct`/`growthStage` effect fields as ignored, yet `resolveIrrigationAuthority` uses them as fallbacks when persisted values are absent (L1857–1869). No caller-forged settlement value results; only the disclosure is inconsistent.
+- Verified **no double counting** of saved VRI water or stage weighting: the charge is always unweighted `appliedMm × order.acres`, while stage/VRI/setback only reduce the effective soil water.

@@ -1,10 +1,36 @@
-# Gate 1 - Triggerable and reachable
+# Gate 01 - Triggerable and reachable
 
-**Verdict: PASS**
+**Gate goal:** a public tool, work order, Night accrual or persisted-state path reaches each deferral, breakdown and parts delay. A helper-only case does not count.
 
-- Evidence class: source-verified.
-- Public repair/service/shop actions: `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, `src/farmbench/tools/registry/shop.ts#shopToolEntries`, `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, `src/farmbench/tools/registry/machinery-logistics.ts` (lay-up, fouling cleanout).
-- Night upkeep: `src/farmbench/engine/machinery-system.ts#createMachinerySystem`; `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual` runs in the finance Night chain (`src/farmbench/engine/finance-system.ts#createFinanceSystem`).
-- Admission: `src/farmbench/tools/registry.ts#availableToolsForState`.
-- Deferral is reachable by omission: the wear, breakdown and accrual passes run every Night regardless of agent action (`src/farmbench/engine/tick.ts#runTick`).
-- No configuration-only helper was counted as recovery.
+## Trace tuple
+
+| Field | Value |
+|---|---|
+| Public tool/action and schema | `defer_upkeep` / `complete_upkeep` / `get_upkeep` (finance, `M/A/E`, generated closed schema); `schedule_maintenance` (machinery, `E`, generated closed schema, `machineId`); `repair_machine` (machinery, `M/A/E`, hand-written TypeBox schema: `machineId`, `conditionGain?`, `vendor?`, `workerId?`, `express?`); `manage_shop` actions `due/order/open/complete/upgrade/status` (machinery, `M/A/E`, generated closed schema); `lay_up_machine` / `unlay_machine` / `draw_machine_from_layup` / `calibrate_equipment` / `refuel` (machinery, `M/A/E`); `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` (machinery, `M/A/E`). |
+| Registration / availability predicate | Every entry above is assembled into `src/farmbench/tools/registry.ts#TOOL_REGISTRY` from `machineryToolEntries` (which spread `auctionToolEntries` and `repairToolEntries`, `src/farmbench/tools/registry/machinery.ts:1607-1608`), `shopToolEntries`, `financeToolEntries` and `schedulerToolEntries`. `#providerVisibleTools` admits them (no `placeholder`, no `agentSafe:false`). Handlers have no `available`/`prerequisite` predicate, so `#availableToolsForState` exposes them by phase alone; the contractor tools (`hire_contractor`, `cancel_contractor_booking`) are the only machinery tools gated by external-labor policy. |
+| Handler | `src/farmbench/tools/registry/finance.ts:874-990` (`defer_upkeep`), `:992-1034` (`get_upkeep`), `:1036-1120` (`complete_upkeep`); `src/farmbench/tools/registry/machinery.ts:1610-1676` (`schedule_maintenance`); `src/farmbench/tools/registry/machinery-repair.ts:53-734` (`repair_machine` at `:56-497`); `src/farmbench/tools/registry/shop.ts:23-134` (`manage_shop`); `src/farmbench/tools/registry/machinery-logistics.ts:1517-1745` (`lay_up_machine`), `:1751-1875` (`unlay_machine`), `:1884-1950+` (`draw_machine_from_layup`), `:108-322` (`calibrate_equipment`), `:796-1165` (`refuel`). |
+| Engine mutation | `src/farmbench/engine/upkeep.ts#deferUpkeepItem` / `#completeUpkeepItem` (status + `deferredFromDay`); `src/farmbench/engine/machinery.ts#repairMachine` + `#withRecomputedResale`; `src/farmbench/engine/shop.ts#orderParts` / `#openRepairJob` / `#completeRepairJob`; `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` / `#applyMachineColdExposure`; `src/farmbench/engine/machinery.ts#applyMachineWear`. |
+| Scheduler / Night caller | `src/farmbench/engine/finance/obligations-night.ts#upkeepReserveNight` (`:645-694`) runs `applyUpkeepDeferredAccrual` at `:690` and `postUpkeepTimeWeightedAccrual` at `:692`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` runs the wear/breakdown pass, `#runScheduledMaintenance` (`:2680`) at Night, `#applyMachineLayUp` (`:2442`), `#applyMachineColdExposure` (`:2572`); `src/farmbench/engine/scheduler/index.ts#runScheduler` drives work orders and `#createSchedulerSystem` (`:2282`) binds them. |
+| Persisted state | `state.upkeep.items[].status/deferredFromDay/debtPoints`; `MachineState.condition`, `engineHours`, `lastServiceEngineHours`, `odometerKm`, `outOfService`, `readyTick`, `repairTimeDays`, `partsStatus`, `workshopJobId`, `repairResumeWorkOrderIds`, `fuelTankL`, `coldExposureCount`, `lastColdExposureYearIndex/Day`, `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`; `extendedSystems.shop.parts/jobs/bayHours`; `programsState.funds` accrual markers; `workOrders[].status/pausedReason`. |
+| Observation / alert | `SERVICE_DUE` / `MACHINE_GROUNDED` notices (`machinery-system.ts:638-662`, `:2697-2711`); `machine:condition_service:*`, `machine:cold_start:*`, `machine:mud:*` alerts (`src/farmbench/engine/observe-alerts.ts:1668-1712`); `namedDeadlines` `shop:due_service:<id>` with enabling tool `schedule_maintenance` (`observe-alerts.ts:1097-1108`); `shopAlerts` (`shop.ts:469-558`); `get_upkeep` debt ledger (`finance.ts:1018-1032`); `get_machinery_status` (`machinery.ts:638-826`). |
+| Recovery action | `repair_machine` (dealer/yard), `schedule_maintenance`, `manage_shop open/complete` (including a service-kind job that resets the service clocks), `refuel`, `calibrate_equipment`, `lay_up_machine`/`draw_machine_from_layup`, `buy_machine`/`lease_machine`. |
+| Buyer / disposal gate | `sell_machine` refuses leased kit, pledged collateral without release (`src/farmbench/engine/lender.ts#lienSaleGuard`) and machines held by a live order; auction settlement repeats the same checks. Repair does not bypass a lien. |
+| Ledger / NAV settlement | Repairs debit `repairs` and credit `cash`/`inventory` (`machinery-repair.ts:415-448`, `machinery-system.ts:2763-2780`); upkeep accrual debits `repairs` and credits `cash` (`finance-upkeep.ts:119-140`); machine condition writes move the machinery NAV bucket (`src/farmbench/engine/scoring.ts#collectRawSums`, `:780-783`, `#computeNav`, `:1032`). |
+| Exact source symbol | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`; `src/farmbench/engine/finance/obligations-night.ts#upkeepReserveNight`; `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`. |
+| Evidence class | source-verified (registry, handlers, callers); committed-artifact (`lat.md/tool-catalog.md:88-98`, `lat.md/machinery-labor.md:120-132`). |
+
+## Chain reachability verdicts
+
+| Chain | Reached by | Verdict |
+|---|---|---|
+| Deferred service (100 h / 500 km) | Hours/odometer accumulate in `#applyMachineOdometer` (`machinery-system.ts:2361`) and `#applyMachineWear`; `#machineServiceOverdue` then gates binding (`machine-capability.ts:246`) and triggers Night service (`machinery-system.ts:2686-2692`). | PASS - source-verified |
+| Breakdown | Seeded roll `#rollBreakdown` inside the live machinery tick (`machinery-system.ts:476-483`), order paused at `:531-602`. | PASS - source-verified |
+| Parts delay / downtime | `repair_machine` dealer path with no spare-parts lot calls `#repairPartsDelayDays` through `#repairDowntimeDays` (`machinery-repair.ts:293-319`). The shop path only opens with on-hand parts (`shop.ts:331`), so its `partsInStock` is always true; the shop cannot demonstrate a parts delay. | PASS via dealer repair; shop path structurally in-stock |
+| Shop bay / job | `manage_shop order/open/complete` -> `#orderParts`/`#openRepairJob`/`#completeRepairJob`. | PASS - source-verified |
+| Deferred-upkeep accrual | `defer_upkeep` creates/moves an item, Night `#applyUpkeepDeferredAccrual` and `#postUpkeepTimeWeightedAccrual` post. | PASS (both legs reachable) |
+| Cold exposure | Night `#applyMachineColdExposure` for machines in the fuel regime or `winterExposureEligible`. | PASS - source-verified |
+| Replacement cover | `#bookCustomHireReplacement` (`shop.ts:744`) and `#customHireWindowCostCents` (`work-orders.ts:1860`) have **no production caller**; `replacementCover` is only quoted in `openRepairJob` data and `shopAlerts`. | **GAP** - helper-only, not an implemented recovery |
+
+## Verdict
+
+**PASS with one gap.** Every deferral, breakdown and parts-delay chain in scope is reachable through a public tool or a live Night path. The replacement-cover recovery is quoted but not bookable, so it does not count as an implemented consequence.

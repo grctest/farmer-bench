@@ -1,26 +1,72 @@
 # Stage 2 - Assemble
 
-## Call `buildValidityEvidence` with a partial input: are absent sections left absent?
+**Question:** call `buildValidityEvidence` with a partial input; are absent sections left
+absent rather than defaulted?
 
-**Yes (source-verified).** Every section in `buildValidityEvidence`
-(evidence.ts:116-185) is emitted through a conditional spread, e.g.
+## What the docs promise
 
-```ts
-...(input.outcomes === undefined ? {} : { v2: { outcomes: input.outcomes } }),
-```
+`lat.md/validity-evidence.md` § *Automated evidence assembly*: "buildValidityEvidence maps
+supplied inputs onto the v1-v13 keys ... and simply omits absent sections". A missing
+section is rendered as a failing gate, not skipped (`lat.md/validity.md`, intro).
 
-There is no default object per gate. `v1` is special: it requires both
-`committedSeedSetHash` and `models`; supplying one alone yields no `v1` section
-rather than a half-filled one (evidence.ts:120-133).
+## What the code actually does
 
-## Normalization
+- `src/farmbench/validity/evidence.ts#buildValidityEvidence` (evidence.ts:116-185) builds
+  each section conditionally. Examples:
+  - `v1` only when *both* `committedSeedSetHash` and `models` are defined
+    (evidence.ts:120-133);
+  - `v2` only when `outcomes` is defined (evidence.ts:134-136);
+  - `v8` only when `calibration` is defined, carrying `blockers` only when present
+    (evidence.ts:146-155);
+  - `v13` only when `coverage` is defined (evidence.ts:157).
+- `src/farmbench/validity/evidence.ts#normalizeEvidenceInput` (evidence.ts:296-394)
+  accepts flat keys or a nested `evidence` object with `v1`-`v13` sections, throws on a
+  non-object `vN` section (evidence.ts:299-303), and lets flat keys win (flat spread last,
+  evidence.ts:392).
+- `src/farmbench/validity/gates.ts#ValidityEvidence` (gates.ts:234-300) makes every
+  section optional.
 
-`normalizeEvidenceInput` (evidence.ts:296-394) accepts a flat input or a nested
-`evidence` object with `v1..v13` keys, throws `TypeError` for a `v\d+` key whose
-value is not an object (299-303), and maps `v11 -> nightly`, `v12 -> disclosure`.
-It also accepts flat `collectDeterministicChecks`, `secrets` and
-`publicPayloads`.
+## Live-caller chain
 
-## Consequence
+`src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` (publish-gate.ts:74-79) →
+`evidenceFromInput` (publish-gate.ts:172-183) → `normalizeEvidenceInput` →
+`buildValidityEvidence`; and `scripts/validity-gates.ts#runCollection`
+(validity-gates.ts:666-676) → `collectAutomatedValidityEvidence` (evidence.ts:458-506) →
+`buildValidityEvidence`.
 
-An absent section reaches `evaluateValidityGates` as `undefined` and is rendered as a failing gate, not skipped - for the mandatory set. V10-V12 are the exception: they are skipped entirely when absent (gates.ts:570-587).
+## What works
+
+- **I1 (Info):** absence is preserved exactly. A partial input yields a partial object;
+  `evaluateValidityGates` then renders every absent V1-V9/V13 as `missing()` with
+  `pass: false` (gates.ts:508-575, 1139-1142). No section is defaulted to pass.
+- `normalizeEvidenceInput` rejects malformed `vN` sections instead of coercing them.
+- A half-supplied `v1` (hash without models) is dropped entirely, which fails closed.
+
+## What is broken or missing for an AI agent
+
+- **M4 (Medium):** `validityEvidenceComplete(..., {requireAllGates:false})`
+  (evidence.ts:417-426) is exported publicly. Because `evaluateValidityGates` always
+  returns at least ten results, `results.length >= 9` is always true, so the legacy branch
+  is exactly `report.publishable` and can report complete while `evidence.v13` is absent
+  (when executed coverage lets V13 pass via the verifier). The name still says
+  "complete".
+- **H3 (High):** `buildValidityEvidence` performs no shape validation for V2/V4/V5. A
+  caller can hand it `v5: {ticks: 1460, navCents: 1, viable: true}` and V5 passes with no
+  producer or verifier behind it (see `04-completeness-check.md` and H2/H3 in
+  `findings-and-fixes.md`).
+- `v10` is assembled from `rankedAttemptCount` (evidence.ts:161-163), but
+  `evaluatePublicationGate` overwrites it afterwards with a board-less default of 0
+  (publish-gate.ts:172-183) - discussed as M7 in `04-completeness-check.md`.
+
+## Fixes
+
+- Remove `requireAllGates` from the public surface (or gate it behind a `legacy` marker
+  rejected by publication).
+- Validate V2/V4/V5 shapes and require their independent verifiers before they can pass
+  (see H2).
+- Keep absence-preserving behavior as is - it is correct.
+
+## Verdict
+
+The assembly primitive works exactly as documented. The defects are in what can satisfy
+the assembled sections, not in the omission semantics.

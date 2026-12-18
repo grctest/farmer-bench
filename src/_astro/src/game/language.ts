@@ -375,6 +375,686 @@ const CODE_TEXT: Record<string, string> = {
     'That batch is past its planting window. Raise a new batch.',
   TRANSPLANT_REQUIRES_NURSERY:
     'Transplants need a nursery or greenhouse field. Install one first.',
+  // Result codes and notices from the engine inventory that had no copy yet.
+  ACIDOSIS_RISK:
+    'The ration is acidic enough to risk rumen acidosis. Add forage or buffer before feeding more.',
+  ACREAGE_REPORT_MISSING:
+    'The acreage report is missing. File it before planting or claiming on those acres.',
+  ADVISORY_ONLY: 'This is advice only; nothing was changed on the farm.',
+  ALREADY_ACTIVE: 'That is already active; the existing one stands.',
+  ALREADY_AERATED:
+    'That grain was already aerated in this window; nothing ran twice.',
+  ALREADY_APPLIED: 'That was already applied; the earlier application stands.',
+  ALREADY_ATTENDED:
+    'That event was already attended; no second fee was charged.',
+  ALREADY_BUILT: 'That structure already exists; manage the existing one.',
+  ALREADY_CARED: 'That care task was already done for this window.',
+  ALREADY_CLOSED:
+    'That period or record is already closed; reopen it before posting again.',
+  ALREADY_CONSUMED:
+    'That input was already used up; order more before repeating the job.',
+  ALREADY_CONVERTED:
+    'That was already converted; the converted record is the one to use.',
+  ALREADY_DRAWN_OUT:
+    'That tank was already drained; refill it before pumping again.',
+  ALREADY_DRY:
+    'That grain is already dry enough; drying again would waste fuel.',
+  ALREADY_GRADED: 'That lot was already graded; the recorded grade stands.',
+  ALREADY_HARVESTED:
+    'That crop was already harvested; there is nothing left in the field.',
+  ALREADY_HELD:
+    'That item is already on hold; release the existing hold first.',
+  ALREADY_INSTALLED:
+    'That is already installed; adjust or remove the existing one instead.',
+  ALREADY_LAID_UP:
+    'That machine is already laid up; bring it back into service first.',
+  ALREADY_MOLTING: 'The flock is already molting; let the molt finish.',
+  ALREADY_OUT:
+    'That animal or item is already out; check its current location.',
+  ALREADY_PREAPPROVED:
+    'That request is already pre-approved; use the existing approval.',
+  ALREADY_REFINANCED:
+    'That loan was already refinanced; check the current loan before applying again.',
+  ALREADY_SERVICED: 'That machine was already serviced in this interval.',
+  ALREADY_SETTLED: 'That was already settled; a replay posts nothing new.',
+  ALREADY_SHEARED: 'That flock was already sheared this season.',
+  ANCILLARY_DOMINANCE:
+    'Side income dominates the farm result. The guard caps what ancillary work can count, so check the enterprise split.',
+  ANIMAL_NOT_FOUND: 'That animal was not found. Pick one from the herd list.',
+  APIARY_CONTRACT_CANCELLED:
+    'The pollination contract was cancelled; no rental payment is due.',
+  APIARY_WINTER_LOSS:
+    'A colony did not survive the winter. Check hive stores and insulation before restocking.',
+  APPEAL_DENIED: 'The appeal was denied. The original decision stands.',
+  ARC_BENCHMARK_INVALID:
+    'The benchmark data for that agency program is invalid. Check the posted benchmark before applying.',
+  AUCTION_CLOSED: 'That auction is closed. Pick an open lot.',
+  AUCTION_OUTBID:
+    'Another bidder is now higher. Raise your bid if you still want the lot.',
+  AUDIT_FAILED:
+    'The audit failed. Check the findings before relying on that record.',
+  AUTHORITY_EXCEEDED:
+    'You lack authority for that request. Ask a manager or the owner.',
+  AUTOMATION_ASSET_WORN_OUT:
+    'An automation asset wore out. Repair or replace it before the next run.',
+  AUTOMATION_EXECUTED: 'The automation ran the chore.',
+  AUTOMATION_MILKING_DONE: 'The automation finished the milking.',
+  AUTOMATION_NO_FEED:
+    'The automation could not feed: the feed bin is empty. Refill it.',
+  AUTOMATION_NO_PIVOT:
+    'The automation found no pivot to run. Check the irrigation system.',
+  AUTOMATION_SECURITY_MONITORED:
+    'The security automation completed its patrol.',
+  AUTONOMY_POLICY_BLOCKED:
+    'Your autonomy policy blocks that action. Change it in settings or do it yourself.',
+  AXLE_FROST_LIMIT:
+    'Frost road limits cap axle weight today. Lighten the load or wait for the ground to thaw.',
+  BATCH_REQUIRED: 'This action needs a batch. Group it with the matching call.',
+  BELOW_STONE_CEILING:
+    'Rock removal was refused because the field is already below its stone ceiling. Scout the load first.',
+  BELOW_WILTING_POINT:
+    'Soil moisture is below the wilting point. Irrigate before expecting the crop to grow.',
+  BID_BELOW_ENGINE_RESERVE:
+    'Your bid is below the engine reserve, so it cannot win. Raise it or wait.',
+  BIN_ENTRY_DENIED:
+    'Entry to that bin was denied. Check the bin permit and the safety lockout.',
+  BROODER_COLD:
+    'The brooder is too cold for the chicks. Raise the heat or check the lamp.',
+  BROODER_HOT: 'The brooder is too hot. Lower the heat or open the vent.',
+  BURST_PIPE:
+    'A pipe burst and water is escaping. Shut the valve and repair it before irrigating again.',
+  BUYER_CHANNEL_CAP:
+    'That buyer channel has reached its cap. Sell through another channel or wait.',
+  BUYER_DEFAULT_WRITE_OFF:
+    'A buyer default was written off. The receivable is gone, not recovered.',
+  CALIBRATION_NOT_APPLICABLE:
+    'That calibration does not apply to this machine.',
+  CALIBRATION_READINESS_ADVISORY:
+    'Calibration is advisory for this job; the pass still runs, but accuracy may drift.',
+  CALLER_PRICING_IGNORED:
+    'The price you supplied was ignored because this tool sets its own price. Nothing was overcharged.',
+  CALL_ALREADY_SCHEDULED:
+    'A capital call is already scheduled for this year. Defer or settle it instead of scheduling another.',
+  CERTIFICATION_PREMIUM_WITHHELD:
+    'The certification premium is withheld until the certification is in good standing.',
+  CLAIM_LATE:
+    'The claim was filed after its deadline; it may be reduced or denied.',
+  COLD_START_REFUSED:
+    'A cold start was refused. Warm the machine or wait for the day to warm before working.',
+  COLD_STRESS_DANGER:
+    'Animals are in dangerous cold. Add shelter, bedding or feed.',
+  COLD_WET_RISK:
+    'Cold and wet conditions raise stress. Check shelter and bedding.',
+  COLLATERAL_PLEDGED:
+    'That collateral is already pledged to a lender; release it before pledging it again.',
+  COLONY_DISTRESSED:
+    'A colony is in distress. Check food, water and mite load.',
+  COMBINE_SETTINGS_LOSS:
+    'The combine settings are losing grain. Adjust them and check the loss monitor.',
+  COMMUNITY_COMPLAINT:
+    'A neighbour complaint was filed. Review it and respond at the office.',
+  COMPLAINT_RESPONDED: 'The complaint was answered; the response is on record.',
+  COMPOST_COLD:
+    'The compost pile is too cold to cure. Add air or a nitrogen source and turn it.',
+  CONCEPTION_FAILED:
+    'Breeding did not settle. Recheck heat and body condition, then rebreed.',
+  CONSERVATION_NONCOMPLIANCE:
+    'A conservation practice is out of compliance. Check the contract before the next payment.',
+  CONSULT_REPLY_READY:
+    'A specialist replied to your consult. Read the answer before acting.',
+  CONTRACT_REVIEW_REQUIRED:
+    'The contract needs a review before it can continue. Open it in the desk.',
+  CONTROLLER_FAULT:
+    'The irrigation controller faulted. Repair it before the next pass.',
+  COOP_FAILURE:
+    'The co-op failed its obligations. Check the co-op desk for what remains payable.',
+  COOP_REJOIN_COOLDOWN:
+    'The co-op will not take you back yet; wait out the cooldown.',
+  COVENANT_DEFAULT:
+    'A covenant is uncured past its deadline and the credit line is in default. Cure it or contact the lender.',
+  COVENANT_WAIVER:
+    'The lender waived a covenant breach for a fee; cure it by the published day.',
+  CREDIT_DISBURSED: 'The credit was disbursed to the farm.',
+  CREEP_CHILLED:
+    'The creep feed area is too cold for calves. Add bedding or shelter.',
+  CREEP_OK: 'The creep area is fine for the calves.',
+  CRITICAL_TASK_REVIEW_FAILED:
+    'A critical task failed review. Reopen the work order and fix it before it counts.',
+  CROP_SCOPE_MISMATCH:
+    'The crop does not match the tool or contract scope. Check the field and the product.',
+  CROP_UNLABELED:
+    'The product label does not cover this crop. Read the label before applying.',
+  CRP_BREACH:
+    'The conservation contract was breached. Payments can be clawed back; fix the practice first.',
+  CRP_COVER:
+    'The ground is covered by a conservation contract. Check the contract before working it.',
+  CULTIVATOR_DEPTH_UNCALIBRATED:
+    'The cultivator depth is uncalibrated. Calibrate it before the next pass.',
+  DAILY_HOURS_EXCEEDED:
+    'The crew already worked the daily hour cap. Continue tomorrow or add hands.',
+  DEADLINE_PASSED:
+    'The deadline has passed. Check whether the item can still be filed or must be written off.',
+  DEFERRAL_CAP_REACHED:
+    'The deferral cap is reached; this call must be paid or settled another way.',
+  DELIVERY_DEFERRED:
+    'The delivery was deferred to a later day. Check the new date.',
+  DELIVERY_REJECTED:
+    'The delivery was rejected. Read the reason and fix the lot before hauling again.',
+  DELIVERY_SCHEDULED: 'The delivery is scheduled.',
+  DEPOPULATION_ORDER:
+    'A depopulation order is in force. Contact the vet or agency before moving or selling animals.',
+  DISASTER_PREREQUISITE_MISSING:
+    'A disaster program prerequisite is missing. File the required record before claiming aid.',
+  DISPOSAL_COMPOUND:
+    'Disposal is compounding: the longer it waits, the more it costs. Clear it today.',
+  DISPOSAL_LATE:
+    'Disposal is late and carries a penalty. Dispose of the material now.',
+  DRYER_BROKEN:
+    'The grain dryer is broken. Repair it or the wet lot will spoil.',
+  DUPLICATE_ADVICE_REQUEST:
+    'Advice for that topic is already requested; wait for the reply.',
+  DUPLICATE_CREDIT_REQUEST:
+    'That credit request is already on file; check its status.',
+  DUPLICATE_DONATION:
+    'That donation was already recorded; the earlier one stands.',
+  DUPLICATE_EQUIPMENT:
+    'That equipment is already on the machine or in the shed; the earlier install stands.',
+  DUPLICATE_FINANCING:
+    'That financing is already recorded; check the loan list instead of filing it twice.',
+  DUPLICATE_LOT:
+    'That lot already exists; use the existing lot rather than creating another.',
+  DUPLICATE_SPRAY:
+    'That spray pass is already recorded for today; the earlier record stands.',
+  DUTY_OVERDUE: 'A lifecycle duty is overdue. Attend it before it costs you.',
+  DUTY_UNAVAILABLE:
+    'That duty cannot be done right now. Check the enabling tool or the hours left.',
+  ECOSYSTEM_CREDITS_SETTLED: 'Ecosystem credits settled and posted.',
+  ECOSYSTEM_RECORD_EXPIRED:
+    'The ecosystem record expired. Renew or re-verify it before selling credits.',
+  EMERGENCY_LOAN_DUE:
+    'An emergency loan is due. Repay it or contact the lender.',
+  ENABLING_TOOL_REQUIRED:
+    'This needs another action first. Follow the named enabling tool, then retry.',
+  EVIDENCE_MISSING:
+    'Required evidence is missing. Attach or file it before the claim or review.',
+  EXPIRED_PRODUCT:
+    'The product is expired and cannot be sold as fresh. Dispose of it or use it where the label allows.',
+  FALL_N_GATED:
+    'Fall nitrogen is gated: applying now risks leaching. Wait for the fall window or split the rate.',
+  FEEDLOT_NOT_BREEDABLE:
+    'Feedlot animals are not bred. Move them to a breeding herd first.',
+  FEED_HAZARD_LOT:
+    'The feed lot is flagged hazardous. Test or reject it before feeding.',
+  FIELD_ALREADY_PONDED: 'That field already has a pond. Use the existing pond.',
+  FIELD_HAS_CROP:
+    'A crop already occupies that field. Harvest or terminate it first.',
+  FIELD_IS_ENERGY_SITE:
+    'That field is an energy site, not cropland. Pick a farm field.',
+  FIELD_NOT_OWNED: 'You do not own or control that field. Check the land desk.',
+  FIELD_NOT_TRAFFICABLE:
+    'The field is too wet or soft to work. Wait for it to dry or use lighter equipment.',
+  FIELD_UNAVAILABLE:
+    'That field is unavailable right now. Check for a crop, work order or damage.',
+  FLOOR_EGG_DEGRADED:
+    'Floor eggs are degraded; gather them sooner or improve nest access.',
+  FORAGE_BALE_BLOCKED:
+    'The forage bale is blocked or contaminated. Clear it before feeding.',
+  FORAGE_COMBUSTION:
+    'The stored forage is heating and risks combustion. Aerate or move it.',
+  FOREMAN_NOT_AUTHORISED:
+    'That worker is not a foreman and cannot do this. Pick a foreman.',
+  FROST_PROTECTION_RESULT:
+    'Frost protection ran; check the reported result for each field.',
+  FROST_RISK:
+    'Frost is likely tonight. Protect sensitive crops or wait before planting.',
+  FROZEN_GROUND:
+    'The ground is frozen. Soil work and digging are refused until it thaws.',
+  FSA_ALREADY_PAID:
+    'The agency payment was already made; nothing further is due.',
+  FSA_BENCHMARK_MISSING:
+    'The agency benchmark is missing. File the production record before applying.',
+  FSA_DOCUMENTS_INCOMPLETE:
+    'The agency file is missing documents. Complete it before the payment can move.',
+  FSA_PAYMENT: 'An agency payment was posted.',
+  FUEL_DELIVERED: 'The fuel delivery arrived and the tank was topped up.',
+  FUEL_EMPTY: 'The machine has no fuel. Refuel it before the job.',
+  FUEL_GELLING_RISK:
+    'Cold is gelling the diesel. Use winter blend or warm the machine.',
+  FUEL_RESERVE_LOW:
+    'The fuel reserve is low. Refill before the reserve runs out.',
+  GUARDIAN_ALREADY_ASSIGNED:
+    'That guardian is already assigned elsewhere. Unassign it first or pick another.',
+  GUARDIAN_WALK_STALE:
+    'The guardian patrol record is stale. Walk the herd again for fresh protection.',
+  GVW_BREACH:
+    'The truck exceeds gross vehicle weight. Lighten the load before hauling.',
+  HARVEST_OUTSIDE_HORIZON:
+    'The harvest would fall past the run horizon, so it was refused. Harvest earlier or extend the plan.',
+  HEADCOUNT_EXCEEDED:
+    'That housing is over its head cap. Move animals out before adding more.',
+  HERD_PREVALENCE:
+    'Disease prevalence in the herd is high. Test, treat or isolate before selling.',
+  HIVE_MOVE_STRESS:
+    'Moving hives stressed the colonies. Give them time and check food and water.',
+  HOE_NON_ROW_CROP:
+    'The hoe only works a row crop, and this is not one. Use a different tool.',
+  HONEY_RESIDUE_VIOLATION:
+    'Honey has a residue violation and cannot be sold as food. Hold or dispose of it.',
+  HOUSING_FULL: 'That housing is full. Move animals out or build more room.',
+  IDENTITY_GATES_FAILED:
+    'Identity checks failed. Verify the animal or lot ids before retrying.',
+  IMPLEMENT_INCOMPATIBLE:
+    'That implement does not fit this machine. Pick a compatible one.',
+  IMPLEMENT_STRUCTURAL_BREAK:
+    'The implement broke structurally. Repair it before working again.',
+  INCOMPATIBLE_BENEFICIAL:
+    'That beneficial insect does not fit this field or the pests present. Scout first.',
+  INCOMPLETE_TICKET:
+    'The scale ticket is incomplete. Fill in the weights and grade before settling.',
+  INPUT_DELIVERY_LATE:
+    'An input delivery is late. Check the pending orders before planting.',
+  INPUT_ORDER_CANCELLED:
+    'The input order was cancelled. Reorder if you still need it.',
+  INSUFFICIENT_INVENTORY:
+    'Not enough inventory on hand. Buy or produce more first.',
+  INSUFFICIENT_SKILL:
+    'The worker skill is too low for this job. Train or pick a better hand.',
+  INSURANCE_CLAIM_FILED: 'The insurance claim was filed.',
+  INSURANCE_CLAIM_LATE:
+    'The insurance claim is late. File it quickly; late claims can be reduced.',
+  INSURANCE_COVERAGE_VOID:
+    'The insurance coverage is void. Check the policy before relying on it.',
+  INSURANCE_FRAUD:
+    'The claim was flagged for fraud. It will not pay until that is resolved.',
+  INSURANCE_PREMIUM_DUE:
+    'The insurance premium is due. Pay it to keep the coverage.',
+  INSURANCE_REQUIRED:
+    'Insurance is required for that activity. Buy a policy first.',
+  INVALID_ACRES:
+    'The acreage is not valid for that field or contract. Check the field record.',
+  INVALID_AMOUNT:
+    'The amount was not accepted. Check it against the allowed range.',
+  INVALID_APPLICATION:
+    'The application is missing or invalid. Review it in the desk.',
+  INVALID_CLAMP_HOLD_DAYS:
+    'The clamp hold days are invalid. Use a value inside the published band.',
+  INVALID_DEPOSIT:
+    'The deposit was not accepted. Check the amount and the account.',
+  INVALID_HEDGE:
+    'The hedge is not valid for that position or crop. Check the contract and the quantity.',
+  INVALID_LOSS: 'The loss record is not valid. Recheck the filed evidence.',
+  INVALID_QUANTITY:
+    'The quantity was not accepted. Check the unit and the amount on hand.',
+  INVALID_ROOT_STRUCTURE:
+    'That structure is not a valid root storage. Pick a root storage shed.',
+  INVALID_ROOT_UNIT:
+    'That unit is not valid for root storage. Check the product unit.',
+  INVALID_TILL_SETTINGS:
+    'The tillage settings are out of bounds. Adjust them before the pass.',
+  INVALID_UNIT: 'The unit does not match the product. Check the lot unit.',
+  IRRIGATION_CAPACITY_CLAMPED:
+    'The irrigation request was trimmed to the system capacity. The pass ran short of what you asked.',
+  LABEL_RATE_EXCEEDED:
+    'The rate is above the label maximum. Lower it before applying.',
+  LABOUR_FILING_OVERDUE:
+    'A labour filing is overdue. File it to avoid penalties.',
+  LABOUR_FILING_UNFILED: 'A labour filing is unfiled. Submit it.',
+  LATE_NOTICE: 'A notice is late. Check the deadline list and act on it.',
+  LEAD_TIME_EXCEEDS_HORIZON:
+    'The lead time runs past the season horizon, so the order would never arrive. Order earlier or shorten the lead.',
+  LEASE_UNAVAILABLE:
+    'That lease is not available. Check the land desk for open leases.',
+  LICENSE_REQUIRED: 'A licence is required. Obtain it before retrying.',
+  LIGHTNING_WINDOW:
+    'Lightning is near. Stop field work and spraying until it clears.',
+  LIME_AGRONOMIC_WINDOW_CLOSED:
+    'The agronomic window for lime is closed. Apply in the next open window.',
+  LIMIT_ORDER_FILLED: 'The limit order filled.',
+  LOADER_OVERLOAD:
+    'The loader is overloaded. Reduce the load or use a bigger machine.',
+  LOADER_TRAINING_REQUIRED:
+    'The worker is not trained on the loader. Train them first.',
+  MACHINE_BUSY:
+    'That machine is busy on another job. Wait or use another machine.',
+  MACHINE_COLD_EXPOSURE:
+    'That machine was left out in the cold and may not start. Warm it or shelter it.',
+  MACHINE_COLD_EXPOSURE_COMPARATOR:
+    'Compare this machine to a sheltered one: the cold exposure is the difference shown.',
+  MACHINE_DELIVERED: 'The machine was delivered.',
+  MACHINE_GROUNDED:
+    'The machine is grounded for repair. Fix it before scheduling it.',
+  MACHINE_LAID_UP:
+    'The machine is laid up for the season. Bring it back into service first.',
+  MACHINE_NOT_DELIVERED:
+    'The machine has not been delivered yet. Wait for delivery before using it.',
+  MACHINE_OUT_OF_SERVICE:
+    'The machine is out of service. Repair it or use another.',
+  MAINTENANCE_ALREADY_SCHEDULED:
+    'Maintenance is already scheduled for that machine.',
+  MAINTENANCE_COMPLETED: 'Maintenance was completed.',
+  MAINTENANCE_DEFERRED:
+    'Maintenance was deferred; wear keeps accumulating. Schedule it soon.',
+  MALTING_SPEC_REQUIRED:
+    'That buyer needs malting-grade specs. Test the lot or pick another channel.',
+  MANAGER_EXHAUSTED:
+    'The manager has no hours left today. Continue tomorrow or delegate.',
+  MANAGER_NOT_FOREMAN:
+    'That person is a manager, not a foreman, and cannot do this job.',
+  MANURE_OVERFLOW:
+    'The manure store is overflowing. Spread or empty it before it spills.',
+  MARKET_REPORT:
+    'A scheduled market report was published; check the updated board.',
+  MICRO_LOAN_CROSS_YEAR:
+    'The micro-loan crosses into the next year. Check the repayment terms.',
+  MISSING_ACREAGE_REPORT:
+    'The acreage report is missing. File it before the program or insurance accepts the acres.',
+  MISSING_DOCUMENT: 'A required document is missing. Attach it and retry.',
+  MIXED_FIELD_USE_ZONE_TOOL:
+    'That field mixes uses and needs the zone tool. Sort the zones first.',
+  NEEDS_INPUT_DELIVERY:
+    'The input has not arrived yet. Wait for delivery before planting or applying.',
+  NEEDS_RELIST: 'The listing needs to be renewed. Relist it.',
+  NEEDS_SUPERVISION:
+    'That worker needs supervision for this job. Assign a foreman.',
+  NIGHT_EMERGENCY_COVERED:
+    'Night emergency work was covered; the cost is posted.',
+  NON_ORNAMENTAL_LOT:
+    'That lot is not ornamental, so it cannot go through the flower path. Use a general channel.',
+  NON_PRODUCE_CROP:
+    'That crop is not produce, so this path does not accept it. Check the product type.',
+  NON_ROOT_CROP:
+    'That crop is not a root crop, so root storage will not take it. Use the right storage.',
+  NOTHING_TO_SETTLE:
+    'There is nothing left to settle; the earlier settlement stands.',
+  NOT_A_COVER:
+    'That crop is not a cover crop, so the cover path does not apply.',
+  NOT_BEARING:
+    'The tree or vine is not bearing yet. Wait for its bearing year.',
+  NOT_CERTIFIED:
+    'The product or operation is not certified for that program. Check the certification desk.',
+  NOT_DUE: 'That is not due yet; nothing was done.',
+  NOT_ELIGIBLE:
+    'That is not eligible for this program or action. Check the requirements.',
+  NOT_FOR_SALE: 'That lot is not marked for sale. Mark it first.',
+  NOT_READY: 'That is not ready yet. Check its stage or condition.',
+  NOT_REQUESTED: 'Nothing was requested, so nothing was done.',
+  NOT_TASK_MANAGER: 'That person does not manage tasks. Pick the task manager.',
+  NOT_VERIFIED:
+    'That record is not verified yet. Verify it before relying on it.',
+  NO_ACTIVE_CROP: 'No crop is growing in that field. Plant one first.',
+  NO_BLOWOUT: 'There is no tile blowout to repair there.',
+  NO_CAPABLE_EQUIPMENT:
+    'No machine on the farm can do that job. Buy or lease the right equipment.',
+  NO_COVERED_SHED: 'There is no covered shed for that storage. Build one.',
+  NO_COVERED_STORAGE:
+    'There is no covered storage for that product. Build or rent covered storage.',
+  NO_DEFAULT:
+    'There is no default on that account, so nothing was written off.',
+  NO_DELIVERY_SLOT:
+    'No delivery slot is open. Book another day or split the load.',
+  NO_DIGESTATE_INPUT:
+    'The digester has no input to process. Feed it feedstock first.',
+  NO_ENERGY_SITES:
+    'No energy sites exist on this farm. Check the land or build one.',
+  NO_FAILED_STAND: 'There is no failed stand to replant there.',
+  NO_FILING: 'No filing exists for that item yet. File it first.',
+  NO_FORAGE_STAND:
+    'There is no forage stand in that paddock. Let it regrow or reseed.',
+  NO_IRRIGATION_NEEDED:
+    'The crop does not need water right now. Skip the pass.',
+  NO_IRRIGATION_SYSTEM: 'That field has no irrigation system. Build one first.',
+  NO_LIVE_COLONY:
+    'There is no live colony there. Restock or check the hive record.',
+  NO_MANAGEMENT_ZONES:
+    'That field has no management zones. Create zones before a zone pass.',
+  NO_OPERATOR: 'No operator is available for that job. Hire or free up a hand.',
+  NO_OUTSTANDING_CALL:
+    'There is no outstanding capital call to pay. Check the co-op desk before sending money.',
+  NO_PERENNIAL_BLOCK:
+    'There is no perennial block on that field. Plant one first.',
+  NO_POWER_EXPORT:
+    'The grid cannot take power right now, so nothing was exported.',
+  NO_PROVENANCE:
+    'That lot has no provenance record. Log its origin before selling.',
+  NO_REPAIR_NEEDED: 'That machine needs no repair right now.',
+  NO_ROOT_QUALITY: 'No root quality reading was published for that field.',
+  NO_SUCH_LOT: 'That lot was not found. Check the lot id.',
+  NO_WATER_RIGHT:
+    'There is no water right on that source. File or lease one before irrigating.',
+  INVARIANT_VIOLATION:
+    'The farm state failed an internal consistency check, so the action was rolled back. Nothing was committed; report it if it repeats.',
+  OPERATING_LINE_FROZEN:
+    'The operating line is frozen. Pay it down, cure the covenant or talk to the lender.',
+  OPERATOR_EXHAUSTED:
+    'The operator has no hours left. Continue tomorrow or pick another hand.',
+  OUTAGE_FUEL_EXHAUSTED:
+    'The backup generator ran out of fuel during the outage. Refuel it.',
+  OUTSIDE_HARVEST_WINDOW:
+    'The harvest window has passed for that crop. Check the stage before combining.',
+  OUTSIDE_LIFTING_WINDOW:
+    'The lifting window is closed for that crop. Wait for the next one.',
+  OUT_OF_HOURS:
+    'The crew is outside its working hours. Wait for the next shift or add hands.',
+  OUT_OF_SEASON: 'That activity is out of season. Wait for its window.',
+  OVERDUE_ORDER:
+    'An input order is overdue. Check the supplier and the delivery desk.',
+  OWNER_HOURS_EXCEEDED:
+    'The owner has no hours left today. Delegate the job or continue tomorrow.',
+  PADDOCK_PARASITE_LOAD:
+    'Parasite load in that paddock is high: eggs build while animals graze. Rest it or drench the herd before returning.',
+  PAYLOAD_EXCEEDED:
+    'The load is over the truck payload. Split it or use a bigger truck.',
+  PAYLOAD_TOO_LARGE:
+    'The request was too large for the tool. Split it into smaller calls.',
+  PAYROLL_LATE_PENALTY:
+    'Payroll was late and a penalty was assessed. Run payroll on time.',
+  PERIOD_CLOSED: 'The accounting period is closed. Reopen it before posting.',
+  PHASE_NOT_ALLOWED:
+    'That action is not allowed in this phase. Check the phase list and try it in the right one.',
+  PIPE_BURST_ACTIVE:
+    'A pipe burst is active. Repair it before more water is lost.',
+  PLANTED_ACRES_MISMATCH:
+    'Planted acres do not match the field record. Check the planting report.',
+  PLANTER_UNCALIBRATED:
+    'The planter is uncalibrated. Calibrate it before planting.',
+  PLANT_BACK_RESIDUE:
+    'Residue blocked the planter. Clear it or slow down and replant the skipped rows.',
+  POWER_UNIT_REQUIRED:
+    'That job needs a power unit attached. Add a tractor or power unit.',
+  PREDATION_EVENT:
+    'Predators got at the herd or flock. Check fencing, guardian animals and shelter.',
+  PREVENTED_PLANTING_DUPLICATE:
+    'Prevented-planting was already claimed for those acres.',
+  PREVIEW_ONLY: 'This was a preview; nothing was committed.',
+  PRICE_SPIKE_END: 'A price spike ended; the market is back toward normal.',
+  PRICE_SPIKE_START: 'A price spike started; check the board before selling.',
+  RATE_ABOVE_MAX: 'The rate is above the allowed maximum. Lower it.',
+  REFUGE_REQUIRED:
+    'That seed needs a refuge. Plant the required non-protected share first.',
+  REFUGE_SHORTFALL:
+    'The refuge share is too small for that protected seed. Add refuge acres.',
+  REGULATORY_BLOCK:
+    'A regulatory rule blocks this. Check the permit or agency status.',
+  REPAIR_COMPLETED: 'The repair was completed.',
+  REPLANT_REQUIRED:
+    'The stand failed and needs replanting. Check the field before giving up on it.',
+  RESISTANCE_LIMIT:
+    'Resistance is at its limit for that product. Rotate to a different mode of action.',
+  ROLL_PRE_PLANT:
+    'Rolling before planting is allowed; check the residue target.',
+  ROLL_WINDOW_CLOSED: 'The rolling window is closed. Wait for the next one.',
+  ROOT_FROST_EXPOSURE:
+    'Roots were exposed to frost and may be damaged. Harvest or protect them.',
+  ROTATION_REJECTED:
+    'The rotation was rejected: the field is too soon for that crop. Pick a different crop.',
+  SAFETY_BLOCK: 'A safety rule blocks this action. Fix the hazard first.',
+  SAFETY_INCIDENT:
+    'A safety incident was recorded. Review it and fix the cause.',
+  SAFETY_INSPECTION_DONE: 'The safety inspection was completed.',
+  SCALE_NOT_MET:
+    'So many days do not meet the scale needed to fully cover the farm load. Add a power unit or shed load.',
+  SCOUT_REQUIRED: 'Scout the field first: the reading is stale or missing.',
+  SEED_INVENTORY_SHORTAGE:
+    'Seed inventory is short. Order more before planting the rest.',
+  SEED_INVENTORY_SHORTFALL:
+    'Seed inventory is short of the planned rate. Order more or lower the rate.',
+  SEED_REFUGE_SHORTFALL:
+    'Seed refuge is short. Add refuge acres or switch seed.',
+  SERVICE_DUE: 'Service is due on that machine. Book it before heavy work.',
+  SERVICE_NOT_DUE:
+    'Service is not due yet; the machine is inside its interval.',
+  SHED_FAILED:
+    'A storage shed failed. Repair it or the stored product is at risk.',
+  SHED_FULL: 'That shed is full. Move product or use another shed.',
+  SHELTER_OK: 'The shelter is adequate for the conditions.',
+  SITING_OK: 'The site check passed.',
+  SITING_SPRAYER_ROUTE:
+    'The sprayer route to that site is constrained. Check the lane before spraying.',
+  SITING_STOCK_HAZARD:
+    'The site is hazardous to stock. Move the herd or the site before using it.',
+  SITING_WATER_HAZARD:
+    'The site is too close to water. Move it or widen the buffer.',
+  SLOT_REQUIRED: 'A delivery slot is required. Book one first.',
+  SMOKE_RESTRICTED:
+    'Smoke restrictions block burning right now. Wait or find another disposal route.',
+  SOIL_SATURATED:
+    'The soil is saturated. Field work will rut it; wait for it to dry.',
+  SPAN_EXCEEDED:
+    'The span of control is exceeded. Release a report or add a supervisor.',
+  SPECIES_CHORE_MISSED:
+    'A species chore was missed. Check the herd tasks before it costs you.',
+  SPECIES_CROSS_USE:
+    'That product or tool is for another species. Check the label.',
+  SPECIES_NOT_ALLOWED:
+    'That species is not allowed in this housing or program.',
+  SPILL_PENALTY: 'A spill penalty was assessed. Clean it up sooner next time.',
+  SPRAYER_UNCALIBRATED:
+    'The sprayer is uncalibrated. Calibrate it before spraying.',
+  SPRAY_STOP_BREACH:
+    'A spray stop or buffer was breached. Stop and check the label before continuing.',
+  SPRING_FROST_AXLE_LIMIT:
+    'Spring frost road limits cap axle weight. Lighten the load or wait.',
+  STAGE_WINDOW:
+    'The crop is outside the stage window for that operation. Check the growth stage.',
+  STALE_PAUSED_ORDER: 'A paused order went stale. Resume or cancel it.',
+  STAND_PLAN_REQUIRED:
+    'A stand plan is required before planting that seed. Set the plan first.',
+  STOCK_OUT: 'That item is out of stock. Restock it or pick another.',
+  STOCK_WATER_FROZEN:
+    'Stock water is frozen. Break the ice or install a heater.',
+  STONE_PICK_POOR_CONDITION:
+    'Stone picking is slow in these conditions. Wait for drier ground.',
+  STRUCTURE_STORM_DAMAGE:
+    'A structure was damaged by the storm. Inspect and repair it.',
+  TANK_FULL:
+    'The tank is full. Unload it or pick another tank before adding more.',
+  TASK_NOT_DUE: 'That task is not due yet.',
+  TASK_NOT_REVIEWABLE: 'That task cannot be reviewed in its current state.',
+  TASK_NO_SHOW: 'A worker did not show for the task. Reassign it.',
+  TASK_VAGUE: 'The task is too vague to assign. Add what, where and when.',
+  TIER_NOT_QUALIFIED:
+    'You do not yet qualify for that tier. Check the published requirements.',
+  TILE_BLOWOUT:
+    'A tile blowout is washing a hole in the field. Repair the drain before it spreads.',
+  TILLAGE_SYSTEM_CONFLICT:
+    'That tillage pass conflicts with the field tillage system. Check the system setting.',
+  TOOL_NOT_AVAILABLE:
+    'That tool is not available in this phase. Try it when its phase opens.',
+  TYRES_UNCALIBRATED:
+    'The tyres are uncalibrated. Calibrate them for accurate speed and load.',
+  UNAUTHORIZED_BINDING:
+    'That binding is not yours to make. Ask the owner or manager.',
+  UNCLEANED_CHANGEOVER:
+    'The machine or tank was not cleaned between products. Clean it or the next load is contaminated.',
+  UNKNOWN_BOOKING: 'That booking was not found. Check the booking id.',
+  UNKNOWN_COLLATERAL:
+    'That collateral was not found. Pledge an asset the lender knows.',
+  UNKNOWN_CONTRACT: 'That contract was not found. Check the contract list.',
+  UNKNOWN_CROP: 'That crop was not recognized. Check the catalogue.',
+  UNKNOWN_DUTY: 'That lifecycle duty was not found. Check the duty list.',
+  UNKNOWN_FIELD: 'That field was not found. Pick one from the farm map.',
+  UNKNOWN_LOAN: 'That loan was not found. Check the lender desk.',
+  UNKNOWN_LOT: 'That lot was not found. Check the lot id or refresh the list.',
+  UNKNOWN_NEIGHBOUR: 'That neighbour was not found. Check the town directory.',
+  UNKNOWN_NOTICE: 'That notice was not found. It may have expired.',
+  UNKNOWN_PARCEL: 'That parcel was not found. Check the land desk.',
+  UNKNOWN_POLICY: 'That insurance policy was not found. Check the policy list.',
+  UNKNOWN_PROFILE: 'That profile was not found. Pick one from the list.',
+  UNKNOWN_RECORD: 'That record was not found. Refresh and try again.',
+  UNKNOWN_SERVICE: 'That service was not found. Check the service list.',
+  UNKNOWN_SESSION: 'That session was not found. It may have ended.',
+  UNKNOWN_STRUCTURE:
+    'That structure was not found. Pick one from the farm list.',
+  UNKNOWN_TASK: 'That task was not found. Check the task board.',
+  UNKNOWN_WORKER: 'That worker was not found. Pick one from the crew list.',
+  UNLINKED_EVENT:
+    'That event is not linked to anything on the farm. Link it before it can settle.',
+  UNSAFE_FORAGE_REFUSED:
+    'The forage was refused as unsafe. Test it before feeding.',
+  UNSAFE_STORAGE:
+    'The storage is unsafe for that product. Move it or fix the storage.',
+  UNSOUND_LOT: 'That lot is unsound and cannot be sold normally. Inspect it.',
+  UNSUPPORTED_CROP:
+    'That crop is not supported by this tool. Use the crop path.',
+  UNSUPPORTED_PRODUCT:
+    'That product is not supported here. Use the channel that handles it.',
+  UNVERIFIED_DOCUMENT:
+    'That document is unverified. Verify it before relying on it.',
+  USED_UNAVAILABLE:
+    'No used equipment is available right now. Check the dealer again later.',
+  USE_MANAGE_LIVESTOCK: 'Use the livestock tools for that herd action.',
+  VET_SCRIPT_REQUIRED: 'This needs a vet prescription first. Call the vet.',
+  WASTE_INSPECTION:
+    'A waste inspection is due. Check the manure and storage records before it arrives.',
+  WATER_RIGHT_ACREAGE_EXCEEDED:
+    'Irrigated acres exceed the water right. Lease more right or cut the acres.',
+  WATER_RIGHT_EXCEEDED:
+    'The water right is used up for this period. Wait or lease more.',
+  WEED_PASS_INJURY:
+    'The weed pass injured the crop. Slow down or adjust the tool.',
+  WEED_RESISTANCE_BUILDING:
+    'Weed resistance is building. Rotate modes of action.',
+  WEED_RESISTANCE_LIMIT:
+    'Weed resistance reached its limit for that product. Switch modes of action.',
+  WEED_TOO_LARGE_FOR_MECHANICAL:
+    'The weeds are too large for mechanical removal. Use a different method.',
+  WELL_CAPACITY_EXCEEDED:
+    'The well cannot supply that much water. Lower the rate or add a source.',
+  WET_BALING_COMBUSTION_RISK:
+    'Wet bales can self-heat and combust. Dry or spread them.',
+  WINDOW_OVERLAP:
+    'That window overlaps another booking. Pick a different time.',
+  WORKER_ID_RESERVED: 'That worker id is reserved. Pick another id.',
+  WORKER_ILLNESS:
+    'A worker is ill and unavailable. Give them rest or call a replacement.',
+  WORKER_NOT_EMPLOYED: 'That worker is not employed here. Hire them first.',
+  WORKER_UNAVAILABLE:
+    'That worker is unavailable for this job. Pick another hand.',
+  WORKING_DOG_LIMIT_EXCEEDED:
+    'The working dog limit is reached. Add housing or retire a dog.',
+  WORK_ORDER_ACTION_MISMATCH:
+    'The action does not match the work order. Check the order type.',
+  WORK_ORDER_COMPLETE: 'The work order is complete.',
+  WORK_ORDER_DELEGATED: 'The work order was delegated.',
+  WORK_ORDER_MASK_FALLBACK:
+    'The work order mask was unavailable, so the full field list was shown instead.',
+  WORK_ORDER_NOT_ACTIVE: 'That work order is not active. Activate it first.',
+  WORK_ORDER_NOT_QUEUED:
+    'That work order is not queued. Queue it before starting.',
+  WORK_ORDER_PAUSED: 'The work order is paused. Resume it to continue.',
+  WORK_ORDER_REASSIGNED: 'The work order was reassigned.',
+  WORK_ORDER_REQUIRED: 'This needs a work order first. Create or queue one.',
+  WORK_WINDOW_CLOSED:
+    'The work window is closed (too wet, too windy or out of hours). Wait for it to reopen.',
+  WRONG_FIELD: 'That record belongs to another field. Pick the matching field.',
+  YARD_RUNOFF_TO_DITCH:
+    'Yard runoff is reaching the ditch. Contain it before it carries nutrients off the farm.',
+  ZONE_COMPLETE: 'The zone pass completed.',
+  ZONE_FAILED: 'The zone pass failed. Check the field before retrying.',
+  ZONE_NOT_FOUND: 'That management zone was not found. Refresh the zone list.',
+  ZONE_NOT_MATURE: 'The crop in that zone is not mature. Wait for it.',
+  ZONE_PHI_BLOCKED:
+    'A pre-harvest interval blocks harvest in that zone. Wait out the PHI.',
 };
 
 const CODE_PREFIXES: readonly (readonly [string, string])[] = [

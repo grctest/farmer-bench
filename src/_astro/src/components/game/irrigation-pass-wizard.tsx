@@ -3,7 +3,7 @@ import { isDefined } from 'remeda';
 import type { TurnContext } from '@/api/types.ts';
 import { ChoreWizard } from '@/components/common/chore-wizard';
 import { PreviewPanel } from '@/components/common/game-flows';
-import { MetricGauge } from '@/components/common/game-ui';
+import { MetricGauge, PublishedValue } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -240,11 +240,16 @@ export function IrrigationPassWizard({
             ? ' unavailable'
             : ` (${bestAction.reason})`
         }`;
-  const rightText = rightOk
-    ? `ok · ${season.leftMl} ML left`
-    : season.limitMl === undefined
-      ? 'unknown · no water-right limit reported'
-      : `unknown · ${season.leftMl ?? 0} ML left of ${season.limitMl} ML`;
+  const rightText = rightOk ? (
+    `ok · ${season.leftMl} ML left`
+  ) : season.limitMl === undefined ? (
+    'unknown · no water-right limit reported'
+  ) : (
+    <>
+      unknown · <PublishedValue value={season.leftMl} unit="ML" /> left of{' '}
+      {season.limitMl} ML
+    </>
+  );
   const fieldText =
     field === undefined
       ? 'unknown · no field selected'

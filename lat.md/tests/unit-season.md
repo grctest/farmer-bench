@@ -46,7 +46,7 @@ Covers [[tests/unit/season/orchestration-manifest.test.ts]] with 5 tests.
 
 Verifies season orchestration and reporting: executes the declared matrix and persists manifests, leaderboard and costs; executed manifests carry content hashes that seal the bundle.
 
-Covers [[tests/unit/season/orchestration-report.test.ts]] with 4 tests.
+Covers [[tests/unit/season/orchestration-report.test.ts]] with 5 tests.
 
 ## pilot evaluation
 
@@ -62,9 +62,9 @@ Covers [[tests/unit/season/season-progress.test.ts]] with 2 tests.
 
 ## season resume
 
-Verifies season resume: reuses completed attempts from the progress journal.
+Verifies season resume: reuses completed attempts from the progress journal; a changed run config or a foreign, unsealed or cross-season manifest cannot resume.
 
-Covers [[tests/unit/season/season-resume.test.ts]] with 1 test.
+Covers [[tests/unit/season/season-resume.test.ts]] with 2 tests.
 
 ## board-source
 

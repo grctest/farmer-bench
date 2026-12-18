@@ -1,10 +1,6 @@
 /** Agent tool for realizing the NAV structures bucket through an engine-quoted sale. */
 
 import {
-  COVENANT_COLLATERAL_SALE_MARKER,
-  withCovenantMarker,
-} from '../../engine/credit.ts';
-import {
   buildFixedStructure,
   buildFlowerCoolerStructure,
   buildGrainBinStructure,
@@ -237,7 +233,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (!lien.allowed) {
           return {
-            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            state,
             code: 'SALE_REQUIRES_LIEN_RELEASE',
             data: {
               structureId,
@@ -385,6 +381,11 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const kind = stringArg(input, 'structureKind');
         if (kind === 'flower_cooler') {
+          const ignoredArgs = [
+            ...(input['sqFt'] !== undefined ? ['sqFt'] : []),
+            ...(input['capacityBu'] !== undefined ? ['capacityBu'] : []),
+            ...(input['contractorId'] !== undefined ? ['contractorId'] : []),
+          ];
           const structureId = FLOWER_COOLER_BUILD_SPEC.id;
           if (state.structures.some((item) => item.id === structureId)) {
             return {
@@ -437,10 +438,15 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
               fullResaleValueCents:
                 FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
               provenance: { source: 'estimate', confidence: 'low' },
+              ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
             },
           };
         }
         if (kind === 'grain_bin_hopper') {
+          const ignoredArgs = [
+            ...(input['sqFt'] !== undefined ? ['sqFt'] : []),
+            ...(input['contractorId'] !== undefined ? ['contractorId'] : []),
+          ];
           const capacityBu = numberArg(input, 'capacityBu', 1_000);
           if (
             !Number.isFinite(capacityBu) ||
@@ -497,6 +503,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
               capacityBu,
               fullResaleValueCents,
               provenance: { source: 'estimate', confidence: 'low' },
+              ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
             },
           };
         }
@@ -585,6 +592,9 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
             sqFt,
             fullResaleValueCents,
             provenance: spec.provenance,
+            ...(input['capacityBu'] === undefined
+              ? {}
+              : { ignoredArgs: ['capacityBu'] }),
           },
         };
       },

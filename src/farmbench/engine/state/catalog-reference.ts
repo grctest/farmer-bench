@@ -45,9 +45,66 @@ const EMPTY_CATALOG_GRAPH: CatalogGraph = {
   contentHashes: new Set<string>(),
 };
 const CATALOG_GRAPHS = new WeakMap<object, CatalogGraph>();
+
 /**
- * Objects produced by `detachCatalogReferences`. They are fresh clones, never
- * live catalog aliases, so the fingerprint heuristic must not flag them again.
+ * Content markers for clones produced by `detachCatalogReferences`.
+ *
+ * The exact-instance `WeakSet` only survives while the clone keeps its object
+ * identity; a snapshot write and reload rebuilds every object, so the same
+ * values would be re-flagged as catalog content. Recording the *content*
+ * (row fingerprint and canonical content hash) of every detached clone scoped
+ * to the catalog that produced it makes the exemption survive JSON round
+ * trips and `structuredClone` while staying narrow: a catalog object is still
+ * rejected by identity before any marker is consulted, and equal content
+ * detached under a different catalog does not exempt anything.
+ */
+interface DetachedMarkers {
+  readonly fingerprints: Set<string>;
+  readonly contentHashes: Set<string>;
+}
+
+const DETACHED_MARKERS = new WeakMap<object, DetachedMarkers>();
+const DETACHED_MARKERS_BY_CATALOG_HASH = new Map<string, DetachedMarkers>();
+
+function emptyDetachedMarkers(): DetachedMarkers {
+  return { fingerprints: new Set(), contentHashes: new Set() };
+}
+
+/** Stable catalog key: the bundle content hash when present, else the object. */
+function catalogHashOf(catalog: unknown): string | undefined {
+  if (catalog === null || typeof catalog !== 'object') return undefined;
+  const hash = (catalog as { readonly hash?: unknown }).hash;
+  return typeof hash === 'string' && hash.length > 0 ? hash : undefined;
+}
+
+function detachedMarkers(catalog: unknown): DetachedMarkers | undefined {
+  if (catalog === null || typeof catalog !== 'object') return undefined;
+  const hash = catalogHashOf(catalog);
+  if (hash !== undefined) return DETACHED_MARKERS_BY_CATALOG_HASH.get(hash);
+  return DETACHED_MARKERS.get(catalog);
+}
+
+function ensureDetachedMarkers(catalog: unknown): DetachedMarkers | undefined {
+  if (catalog === null || typeof catalog !== 'object') return undefined;
+  const hash = catalogHashOf(catalog);
+  if (hash !== undefined) {
+    const existing = DETACHED_MARKERS_BY_CATALOG_HASH.get(hash);
+    if (existing !== undefined) return existing;
+    const created = emptyDetachedMarkers();
+    DETACHED_MARKERS_BY_CATALOG_HASH.set(hash, created);
+    return created;
+  }
+  const existing = DETACHED_MARKERS.get(catalog);
+  if (existing !== undefined) return existing;
+  const created = emptyDetachedMarkers();
+  DETACHED_MARKERS.set(catalog, created);
+  return created;
+}
+
+/**
+ * Objects produced by `detachCatalogReferences` that are still checked by
+ * exact identity. Content markers above cover reloaded clones; this covers
+ * detached objects whose content the row heuristics cannot index.
  */
 const DETACHED_OBJECTS = new WeakSet<object>();
 
@@ -96,9 +153,8 @@ function rowContentHash(value: object): string | undefined {
   }
 }
 
-function isCatalogObject(value: object, graph: CatalogGraph): boolean {
-  if (DETACHED_OBJECTS.has(value)) return false;
-  if (graph.objects.has(value)) return true;
+/** True when a value matches catalog content by fingerprint or content hash. */
+function matchesCatalogValue(value: object, graph: CatalogGraph): boolean {
   const fingerprint = rowFingerprint(value);
   if (fingerprint !== undefined && graph.fingerprints.has(fingerprint)) {
     return true;
@@ -106,6 +162,29 @@ function isCatalogObject(value: object, graph: CatalogGraph): boolean {
   if (graph.contentHashes.size === 0) return false;
   const contentHash = rowContentHash(value);
   return contentHash !== undefined && graph.contentHashes.has(contentHash);
+}
+
+/** True when a value's content was produced by an earlier detach. */
+function isMarkedDetached(value: object, markers: DetachedMarkers): boolean {
+  const fingerprint = rowFingerprint(value);
+  if (fingerprint !== undefined && markers.fingerprints.has(fingerprint)) {
+    return true;
+  }
+  const contentHash = rowContentHash(value);
+  return contentHash !== undefined && markers.contentHashes.has(contentHash);
+}
+
+function isCatalogObject(
+  value: object,
+  graph: CatalogGraph,
+  markers: DetachedMarkers | undefined,
+): boolean {
+  if (DETACHED_OBJECTS.has(value)) return false;
+  // Identity is the ground truth: a live catalog alias fails even when equal
+  // content was detached elsewhere.
+  if (graph.objects.has(value)) return true;
+  if (markers !== undefined && isMarkedDetached(value, markers)) return false;
+  return matchesCatalogValue(value, graph);
 }
 
 /** Returns the cached object graph of a catalog bundle. */
@@ -135,8 +214,11 @@ export function sharedCatalogReferences(
   catalog: unknown,
 ): object[] {
   const graph = catalogGraph(catalog);
+  const markers = detachedMarkers(catalog);
   const stateObjects = collectObjectReferences(state);
-  return [...stateObjects].filter((object) => isCatalogObject(object, graph));
+  return [...stateObjects].filter((object) =>
+    isCatalogObject(object, graph, markers),
+  );
 }
 
 /** Rejects state that embeds catalog records instead of referencing their IDs. */
@@ -161,12 +243,22 @@ export function assertNoCatalogReferences(
 export function detachCatalogReferences<T>(state: T, catalog: unknown): T {
   const graph = catalogGraph(catalog);
   if (graph.objects.size === 0) return state;
+  const markers = ensureDetachedMarkers(catalog);
   const detach = (value: unknown): unknown => {
     if (value === null || typeof value !== 'object') return value;
-    if (isCatalogObject(value, graph)) {
+    if (isCatalogObject(value, graph, markers)) {
       const clone = structuredClone(value);
       for (const object of collectObjectReferences(clone)) {
         DETACHED_OBJECTS.add(object);
+        if (markers === undefined || !matchesCatalogValue(object, graph)) {
+          continue;
+        }
+        const fingerprint = rowFingerprint(object);
+        if (fingerprint !== undefined) markers.fingerprints.add(fingerprint);
+        const contentHash = rowContentHash(object);
+        if (contentHash !== undefined) {
+          markers.contentHashes.add(contentHash);
+        }
       }
       return clone;
     }

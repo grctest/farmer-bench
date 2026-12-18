@@ -84,12 +84,18 @@ function postingsWithOncePrefix(
   );
 }
 
+/** Clock at the published annual settlement day. */
+function dueClock(state: FarmState): FarmState['clock'] {
+  return { ...state.clock, day: 365 };
+}
+
 // @lat: [[tests/unit#Automation and energy readiness fixes#Energy lifecycle once keys and decommission]]
 // @lat: [[enterprise-economics#Enterprise economics#Diversified enterprises]]
 describe('energy lifecycle: one settlement per site-year', () => {
   test('a metered site settles once per year and the replay posts nothing', () => {
     const { after } = convertedSolar();
-    const first = settleEnergyContracts(after, after.clock, {
+    const clock = dueClock(after);
+    const first = settleEnergyContracts(after, clock, {
       solarMjSeasonTotal: 1_000,
     });
     expect(first.ok).toBe(true);
@@ -98,7 +104,7 @@ describe('energy lifecycle: one settlement per site-year', () => {
     expect(site?.lastSettledYearIndex).toBe(after.clock.yearIndex);
     const cashAfterFirst = first.state.finance.cashCents;
 
-    const second = settleEnergyContracts(first.state, first.state.clock, {
+    const second = settleEnergyContracts(first.state, clock, {
       solarMjSeasonTotal: 1_000,
     });
     expect(second.ok).toBe(false);
@@ -117,6 +123,7 @@ describe('energy lifecycle: one settlement per site-year', () => {
       clock: {
         ...first.state.clock,
         yearIndex: first.state.clock.yearIndex + 1,
+        day: 365,
       },
     };
     const third = settleEnergyContracts(nextYear, nextYear.clock, {
@@ -132,7 +139,7 @@ describe('energy lifecycle: one settlement per site-year', () => {
 
   test('the generation and export paths pay disjoint shares exactly once', () => {
     const { after } = convertedSolar();
-    const settled = settleEnergyContracts(after, after.clock, {
+    const settled = settleEnergyContracts(after, dueClock(after), {
       solarMjSeasonTotal: 1_000,
     });
     expect(settled.ok).toBe(true);
@@ -208,21 +215,21 @@ describe('energy lifecycle: one settlement per site-year', () => {
         (1 - ENERGY_GRID_EXPORT_SHARE),
     );
 
-    const failed = settleEnergyContracts(after, after.clock, {
+    const failed = settleEnergyContracts(after, dueClock(after), {
       solarMjSeasonTotal: 0,
     });
     expect(failed.ok).toBe(true);
     if (!failed.ok) return;
     expect(failed.revenueCents).toBe(expectedFloor);
 
-    const tiny = settleEnergyContracts(after, after.clock, {
+    const tiny = settleEnergyContracts(after, dueClock(after), {
       solarMjSeasonTotal: 1,
     });
     expect(tiny.ok).toBe(true);
     if (!tiny.ok) return;
     expect(tiny.revenueCents).toBeGreaterThanOrEqual(expectedFloor);
 
-    const strong = settleEnergyContracts(after, after.clock, {
+    const strong = settleEnergyContracts(after, dueClock(after), {
       solarMjSeasonTotal: 5_000,
     });
     expect(strong.ok).toBe(true);

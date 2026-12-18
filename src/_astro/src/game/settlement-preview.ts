@@ -1,5 +1,8 @@
 import { match } from 'ts-pattern';
-import type { ReceiptRow } from '@/components/common/game-ui';
+import type {
+  ReceiptRow,
+  ToolReceiptLine,
+} from '@/components/common/game-ui';
 import { money } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Game logic#Settlement preview]]
@@ -24,6 +27,27 @@ type NestedDetails = Readonly<Record<string, Scalar>>;
 export type SettlementDetails = Readonly<
   Record<string, Scalar | NestedDetails>
 >;
+
+/**
+ * Every settlement-shaped detail as a receipt line, even when the engine
+ * published no net. A zero stays a value; only absent keys are dropped. The
+ * basis is the caller's: a preview is an estimate, a committed receipt is
+ * settled, and a key the engine marks as an estimate keeps that label.
+ */
+export function receiptLinesFromDetails(
+  details: SettlementDetails | undefined,
+  basis: 'settled' | 'estimate' = 'settled',
+): readonly ToolReceiptLine[] {
+  if (details === undefined) return [];
+  return flattenDetails(details)
+    .filter(([key]) => SETTLEMENT_KEY.test(key))
+    .map(([key, value]) => ({
+      label: LABELS[key] ?? ticketLabel(key),
+      value: format(key, value),
+      kind: rowKind(key),
+      basis: ESTIMATE_KEY.test(key) ? 'estimate' : basis,
+    }));
+}
 
 export interface SettlementPreview {
   /**

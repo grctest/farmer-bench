@@ -381,6 +381,27 @@ describe('tool dispatcher', () => {
       });
 
       expect((await invokeTool(session, 'end_phase')).code).toBe('OK');
+      // This seed draws a restricting smoke index on day 1; clear the cached
+      // work window so the round-budget assertions do not depend on weather.
+      const windowDay = session.run.state.extendedSystems?.workWindow?.today;
+      if (windowDay === undefined) throw new Error('missing work window');
+      session.run = {
+        ...session.run,
+        state: {
+          ...session.run.state,
+          extendedSystems: {
+            ...session.run.state.extendedSystems,
+            workWindow: {
+              today: {
+                ...windowDay,
+                smokeIndex: 0,
+                lightningWindow: false,
+                restartDelayHours: 0,
+              },
+            },
+          },
+        },
+      };
       expect(
         (
           await invokeTool(session, 'start_work_order', {
@@ -491,10 +512,12 @@ describe('tool dispatcher', () => {
       },
     });
 
+    const sessionRun = session.run;
     await expect(invokeTool(session, 'end_phase')).rejects.toThrow(
       'disk write failed',
     );
-    expect(session.run).toBe(run);
+    expect(session.run).toBe(sessionRun);
+    expect(session.run.state.clock).toEqual(sessionRun.state.clock);
   });
 
   test('weather forecast tool returns seeded future estimates and confidence', async () => {
@@ -664,11 +687,16 @@ describe('tool dispatcher', () => {
     expect(
       session.run.state.inventory.find((lot) => lot.id === grainLot.id),
     ).toMatchObject({
-      quantity: 500,
-      valueCents: 50_000,
+      // One Night of wet-bin holding settles 24 h at the published hourly
+      // spoilage rate, so 501 bu shrink to 486 bu instead of a flat one hour.
+      quantity: 486,
+      valueCents: 48_600,
       storageStructureId: 'grain_bin_hopper',
       wetHoldingHours: 24,
       wetHoldingLimitHours: 24,
+      storageQuality: {
+        storageLossPct: expect.closeTo(15 / 501, 5),
+      },
     });
     expect(
       session.run.state.notices.filter(

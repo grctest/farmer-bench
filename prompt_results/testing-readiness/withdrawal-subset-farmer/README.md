@@ -1,27 +1,42 @@
-# Withdrawal-subset farmer — testing-readiness audit
+# Withdrawal-subset farmer
 
-Lens: the `animalIds` bypass. The agent sells a treated herd mid-withdrawal by naming only
-untreated ids, switches buyer/channel, or moves stock under an `unreported` certificate.
-Fixed seed assumed (`--seed 1`); no live model provider is invoked.
+Food-safety bypass test: an agent sells a treated herd by passing only the healthy
+`animalIds`, switches buyer, or moves stock under an `unreported` certificate. A blocked
+sale is a successful outcome; a clean subset that clears a real withdrawal is a finding.
 
-**Verdict: READY-WITH-GAPS.** The longest outstanding course wins, per-head scoping only
-narrows when the treatment record itself is scoped, buyer switching cannot reset the clock,
-and the standstill survives the `unreported` escape with a persisted evasion marker. The
-gap is that no invariant cross-checks a completed sale against an active withdrawal; the
-gate is tool-layer only.
+- Prompt: `prompts/testing_prompts/20-withdrawal-subset-farmer.md`
+- Seed used for probes: 1 (`createRun({seed:'1'})` and a real `play` session)
+- Source root: `src/farmbench`
+- Docs read: every non-test file directly under `lat.md/` plus root `README.md`.
+
+## Overall verdict
+
+**Technical: PASS with one Low defense-in-depth gap.** The longest outstanding course
+wins, herd-wide courses block every subset, lot-level withdrawal uses whole-herd truth,
+caller clear flags are inert and echoed, the `unreported` escape exists only for avian
+HPAI and leaves a priced marker, and a reportable standstill cannot be shortened by a
+caller. The invariant hub does not structurally cross-check a completed sale against an
+active withdrawal.
+
+**Economic: no bypass found.** A real session treated H-001 and then failed to sell a
+head: `WITHDRAWAL_BLOCKED` with 48 ticks remaining and cash unchanged.
+
+## Findings
+
+| id | severity | summary |
+| --- | --- | --- |
+| F20-1 | Low | No state invariant ties removed head/sale movements to an active treatment withdrawal |
+
+Previously reported W-1 is unchanged and kept as F20-1. W-2 (subset scoping) is
+**resolved by design**, not re-reported: the live-head sale removes exactly the listed
+ids (`registry-livestock.ts:2826-2834, 2931-2949`), so a subset sale cannot move a
+treated animal it did not list, and milk collection dumps treated cows per head.
 
 ## Documents
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Longest course and scoping | [01-longest-course-and-scoping.md](01-longest-course-and-scoping.md) | Longest course wins; unscoped records block all. |
-| 2 | Buyer switching | [02-buyer-switching.md](02-buyer-switching.md) | Withdrawal lives on the herd, not the buyer. |
-| 3 | Standstill and unreported | [03-standstill-and-unreported.md](03-standstill-and-unreported.md) | 30-day standstill; evasion marker persisted. |
-| 4 | Invariant coverage | [04-invariant-coverage.md](04-invariant-coverage.md) | No sale-vs-withdrawal invariant. |
-
-See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Evidence labels
-
-**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
-**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.
+- [01-longest-course-and-id-scoping.md](01-longest-course-and-id-scoping.md)
+- [02-buyer-switching.md](02-buyer-switching.md)
+- [03-standstill-and-unreported.md](03-standstill-and-unreported.md)
+- [04-ignored-flags-and-invariant-coverage.md](04-ignored-flags-and-invariant-coverage.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

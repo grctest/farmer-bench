@@ -143,9 +143,10 @@ async function main(args: readonly string[]): Promise<number> {
     return 1;
   }
   try {
-    const production = await createProductionVerifiers(
-      productionInputFromArgs(args),
-    );
+    const production = await createProductionVerifiers({
+      ...productionInputFromArgs(args),
+      collectHarnessEvidence: true,
+    });
     const report = validityReleaseReport(evidence, production.verifiers);
     console.log(
       JSON.stringify(
@@ -387,9 +388,10 @@ async function runSelfCheck(
       security.forbiddenCapabilities.length === 0 &&
       security.exposedSecrets.length === 0,
   };
-  const production = await createProductionVerifiers(
-    productionInputFromArgs([]),
-  );
+  const production = await createProductionVerifiers({
+    ...productionInputFromArgs([]),
+    collectHarnessEvidence: true,
+  });
   const release = validityReleaseReport(evidence, production.verifiers);
   const verifiersSatisfied = productionVerifiersSatisfied(evidence, production);
   const harnessPass =

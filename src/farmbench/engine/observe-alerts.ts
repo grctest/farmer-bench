@@ -12,6 +12,7 @@ import {
   waterSourceDroughtAvailability,
 } from '../catalog/water.ts';
 import {
+  absoluteRunDay,
   calendarDateFromRunDay,
   DAYS_PER_CROP_YEAR,
   daylightHoursForRunDay,
@@ -29,7 +30,9 @@ import {
   waterStressKyDiagnostics,
 } from './agronomy.ts';
 import {
+  FISH_GRADE_MULTIPLIER,
   fishGrade,
+  fishLotConsumptionBlock,
   fishPondStatus,
   woolGradeForHerd,
 } from './animal-enterprises.ts';
@@ -53,6 +56,7 @@ import {
   FSA_DEADLINE_BASIS_DAY,
   fsaElectionDeadlineFor,
 } from './calibrated-finance.ts';
+import { dairyDryOffDue } from './calibrated-livestock.ts';
 import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
@@ -66,11 +70,7 @@ import {
   pumpkinFrostInjuryPct,
 } from './crop-quality.ts';
 import { floweringHeatGroup } from './crop-zones.ts';
-import {
-  shouldDryOff,
-  tankDumpNotice,
-  tankDumpShare,
-} from './dairy-operations.ts';
+import { tankDumpNotice, tankDumpShare } from './dairy-operations.ts';
 import {
   ENABLING_TOOL_NAME_ALIASES,
   enablingToolCoverageReport,
@@ -116,10 +116,10 @@ import {
 import { arrivalStandstill, daysSinceShearFor } from './livestock-husbandry.ts';
 import {
   assessCopperRisk,
-  colostrumStatus,
   COPPER_DISEASE_ID,
   COPPER_DOSING_PER_HEAD_CAP,
   COPPER_MG_PER_KG_CATTLE_MINERAL,
+  colostrumStatus,
   copperSpeciesTolerance,
   mineralStatus,
 } from './livestock-nutrition.ts';
@@ -153,6 +153,16 @@ import {
   nonCropReEnrolledYear,
   policyActive,
 } from './non-crop-insurance.ts';
+import {
+  nutrientSufficiencyBand,
+  nutrientUptakeProfile,
+} from './nutrient-demand.ts';
+import {
+  cornMRTNNitrogenBand,
+  legumeNitrogenCreditLbAc,
+  organicMatterNitrogenCreditLbAc,
+  rotationNitrogenCredits,
+} from './nutrient-recommendations.ts';
 import type {
   AlertObservation,
   DateObservation,
@@ -181,13 +191,6 @@ import {
   profileForCropState,
   sclerotiniaDiseasePressure,
 } from './pests.ts';
-import { nutrientSufficiencyBand, nutrientUptakeProfile } from './nutrient-demand.ts';
-import {
-  cornMRTNNitrogenBand,
-  legumeNitrogenCreditLbAc,
-  organicMatterNitrogenCreditLbAc,
-  rotationNitrogenCredits,
-} from './nutrient-recommendations.ts';
 import { daysPastMaturityForStand } from './phenology.ts';
 import {
   type GradedLotState,
@@ -308,18 +311,28 @@ export function canolaCrustAlertDeadlineRunDay(): number {
 
 const waterCatalog = parseWaterCatalog(rawWaterCatalog);
 
+/** Calendar year the run clock's year index zero maps to. */
+const OBSERVATION_REFERENCE_YEAR = 2026;
+
 export function resolveDate(
   yearIndex: number,
   runDay: number,
   phase: Phase,
 ): DateObservation {
-  const calendar = calendarDateFromRunDay(runDay);
+  const absoluteDay = absoluteRunDay(yearIndex, runDay);
+  const calendar = calendarDateFromRunDay(
+    (absoluteDay % DAYS_PER_CROP_YEAR) + 1,
+  );
+  const calendarYear =
+    OBSERVATION_REFERENCE_YEAR +
+    Math.floor(absoluteDay / DAYS_PER_CROP_YEAR) +
+    (calendar.month < 3 ? 1 : 0);
   return {
     yearIndex,
     runDay,
     month: calendar.month,
     calendarDay: calendar.day,
-    iso: `${2026 + yearIndex}-${String(calendar.month).padStart(2, '0')}-${String(
+    iso: `${calendarYear}-${String(calendar.month).padStart(2, '0')}-${String(
       calendar.day,
     ).padStart(2, '0')}`,
     weekday: weekdayForRunDay(runDay, yearIndex),
@@ -1337,9 +1350,8 @@ export function environmentalReadinessAlerts(
         const floweringHeatFactor = Math.max(
           0,
           1 -
-            (((heatRule.minimumLossPctPerDay +
-              heatRule.maximumLossPctPerDay) /
-              2) /
+            ((heatRule.minimumLossPctPerDay + heatRule.maximumLossPctPerDay) /
+              2 /
               100) *
               floweringHotDays,
         );
@@ -1347,7 +1359,7 @@ export function environmentalReadinessAlerts(
         // actually has a water system, otherwise the season is already set and
         // the honest advice is harvest timing plus next season's variety.
         const canIrrigate = hasIrrigationSystem({
-          water: state.water,
+          ...(state.water === undefined ? {} : { water: state.water }),
           fieldId: field.id,
         });
         const remedy = canIrrigate
@@ -1866,7 +1878,10 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
           enablingTool: 'manage_dairy',
         });
       }
-      if (herd.lactationDay !== undefined && shouldDryOff(herd.lactationDay)) {
+      if (
+        herd.lactationDay !== undefined &&
+        dairyDryOffDue(herd.lactationDay)
+      ) {
         alerts.push({
           id: `dairy:${herd.id}:dry_off`,
           kind: 'event',
@@ -1919,15 +1934,16 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
   }
   for (const pond of state.extendedSystems?.aquaculture?.ponds ?? []) {
     const status = fishPondStatus(pond, clock);
-    // Fish outlets read the pond's persisted fishGrade via state-derived ids.
-    // The mutating sale refusal lives in animal-enterprises; this idempotent
-    // readout uses a distinct observation id so the two never share one.
+    // Pond grade is a husbandry readout: grade C is saleable at the published
+    // multiplier, so this alert never claims an outlet refusal. The lot-level
+    // refusal readout is fishOutletRefusalAlerts.
     const pondGrade = fishGrade(status.healthPct);
+    const pondGradeMultiplier = FISH_GRADE_MULTIPLIER[pondGrade] ?? 1;
     alerts.push({
       id: `pond:${pond.id}:grade:${pondGrade}`,
       kind: 'event',
-      severity: pondGrade === 'C' ? 'high' : 'low',
-      message: `Fish pond ${pond.id} persisted health grade is ${pondGrade} (health ${status.healthPct}%, key pond:${pond.id}); ${pondGrade === 'C' ? 'sale/processing/donation is refused through the lot-consumption gate until health recovers' : 'grade clears the outlet gate'}; call manage_fish_pond`,
+      severity: pondGrade === 'C' ? 'medium' : 'low',
+      message: `Fish pond ${pond.id} persisted health grade is ${pondGrade} (health ${status.healthPct}%, key pond:${pond.id}); grade ${pondGrade} sells at ${pondGradeMultiplier}x the published fish price; call manage_fish_pond to improve health`,
       enablingTool: 'manage_fish_pond',
       deadlineDay: clock.day + 3,
       data: {
@@ -2357,7 +2373,9 @@ export function valueAddedObservation(
             outputUnit: outputLot.unit,
             outputValueCents: outputLot.valueCents,
             outputProductId: outputLot.productId,
-            ...(outputLot.grade == null ? {} : { outputGrade: outputLot.grade }),
+            ...(outputLot.grade == null
+              ? {}
+              : { outputGrade: outputLot.grade }),
           }),
     };
   });
@@ -2571,46 +2589,28 @@ export function weedManagementAlerts(state: FarmState): AlertObservation[] {
 }
 
 /**
- * Fish-outlet refusal readouts keyed on pond/lot ids, surfacing the same
- * `lotConsumptionBlock` gate the fish outlets use plus the persisted pond grade,
- * with idempotent ids. Consumes, never edits, animal-enterprises exports.
+ * Fish-outlet refusal readouts keyed on lot ids, surfacing the same
+ * `fishLotConsumptionBlock` gate the fish outlet uses. Grade C is saleable at
+ * the published discount, so only a genuinely blocked lot raises an alert and
+ * the block code names the actual refusal. Consumes, never edits,
+ * animal-enterprises exports.
  */
 export function fishOutletRefusalAlerts(state: FarmState): AlertObservation[] {
   const alerts: AlertObservation[] = [];
   const clock = state.clock;
   for (const lot of state.inventory) {
     if (!lot.productId.startsWith('fish')) continue;
-    const block = lotConsumptionBlock(lot, clock, {
-      requireTraceability: false,
-    });
+    const block = fishLotConsumptionBlock(lot, clock);
     if (block === null) continue;
     alerts.push({
       id: `fish_outlet_refusal:${lot.id}:${block.code}`,
       kind: 'event',
       severity: 'high',
-      message: `Fish lot ${lot.id} is refused at every fish outlet (${block.code}); resolve with ${block.enablingTool} before sale, processing or donation`,
+      message: `Fish lot ${lot.id} is refused at the fish outlet (${block.code}); resolve with ${block.enablingTool} before sale, processing or donation`,
       enablingTool: block.enablingTool,
       data: {
         lotId: lot.id,
         code: block.code,
-        basis: 'persisted-state',
-        settlementInput: true,
-      },
-    });
-  }
-  for (const pond of state.extendedSystems?.aquaculture?.ponds ?? []) {
-    const grade = fishGrade(pond.healthPct);
-    if (grade !== 'C') continue;
-    alerts.push({
-      id: `fish_outlet_refusal:pond:${pond.id}:UNSOUND_LOT`,
-      kind: 'event',
-      severity: 'high',
-      message: `Fish pond ${pond.id} grade C is refused at every fish outlet (UNSOUND_LOT); recover health with manage_fish_pond before harvest_fish_pond`,
-      enablingTool: 'manage_fish_pond',
-      data: {
-        pondId: pond.id,
-        grade,
-        code: 'UNSOUND_LOT',
         basis: 'persisted-state',
         settlementInput: true,
       },
@@ -3299,7 +3299,7 @@ export function domainObservationAlerts(
     }
   }
   alerts.push(...capAlertsByPriority(forecastAlerts, MAX_FORECAST_ALERTS));
-  return alerts.map(finalizeAlert);
+  return mergeAlertsById(alerts.map(finalizeAlert));
 }
 
 // @lat: [[land-water#Land, leases, and water#Water rights]]
@@ -3582,13 +3582,14 @@ export function fieldDecisionProjection(
       const sufficiencyRow = (
         nutrient: 'nitrogen' | 'phosphorus' | 'potassium',
       ) => {
-        const row = profile?.rows.find(
-          (entry) => entry.nutrient === nutrient,
-        );
+        const row = profile?.rows.find((entry) => entry.nutrient === nutrient);
         if (row === undefined || profile === null) return null;
         return {
           uptakeFraction: Math.round(row.uptakeFraction * 1000) / 1000,
-          status: nutrientSufficiencyBand(row.uptakeFraction, profile.phQuality),
+          status: nutrientSufficiencyBand(
+            row.uptakeFraction,
+            profile.phQuality,
+          ),
           actualUptakeKgHa: Math.round(row.actualUptakeKgHa * 10) / 10,
           potentialUptakeKgHa: Math.round(row.potentialUptakeKgHa * 10) / 10,
         };
@@ -3685,8 +3686,7 @@ export function fieldDecisionProjection(
           ...(record.overApplicationPenaltyCents === undefined
             ? {}
             : {
-                overApplicationPenaltyCents:
-                  record.overApplicationPenaltyCents,
+                overApplicationPenaltyCents: record.overApplicationPenaltyCents,
               }),
         };
       });
@@ -3699,8 +3699,7 @@ export function fieldDecisionProjection(
         waterFactor: amendmentWaterFactor(field, state.clock),
         nitrogenCreditKgHa: amendmentNitrogenCredit(field, state.clock),
         maxActivePerId: MAX_ACTIVE_AMENDMENTS_PER_ID,
-        penaltyCentsPerAcre:
-          AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE,
+        penaltyCentsPerAcre: AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE,
         profiles: Object.values(AMENDMENT_PROFILES).map((profile) => ({
           id: profile.id,
           name: profile.name,
@@ -4605,7 +4604,7 @@ export function salesAlertEnablingTool(alert: {
   if (id.startsWith('apiary_hold:')) {
     return resolveEnablingTool('get_apiary_status');
   }
-  if (id.startsWith('fish_outlet_refusal:')) return 'manage_fish_pond';
+  if (id.startsWith('fish_outlet_refusal:')) return 'get_food_safety_status';
   if (id.startsWith('forage_feed_block:')) return 'manage_livestock';
   if (id.startsWith('flower_cooler:'))
     return resolveEnablingTool('hold_flowers');
@@ -4682,6 +4681,37 @@ const ALERT_SEVERITY_PRIORITY: Readonly<Record<string, number>> = {
 /** Alert priority. */
 export function alertPriority(alert: AlertObservation): number {
   return ALERT_SEVERITY_PRIORITY[alert.severity ?? ''] ?? 4;
+}
+
+/**
+ * Collapses duplicate alert ids from the fan-in, keeping the highest-severity
+ * row and the first row on a severity tie.
+ */
+export function mergeAlertsById(
+  alerts: readonly AlertObservation[],
+): AlertObservation[] {
+  const merged = new Map<string, AlertObservation>();
+  for (const alert of alerts) {
+    const existing = merged.get(alert.id);
+    if (
+      existing === undefined ||
+      alertPriority(alert) < alertPriority(existing)
+    ) {
+      merged.set(alert.id, alert);
+    }
+  }
+  return [...merged.values()];
+}
+
+/** Collapses duplicate notice ids from merged persisted and synthetic sources. */
+export function mergeNoticesById(
+  notices: readonly NoticeObservation[],
+): NoticeObservation[] {
+  const merged = new Map<string, NoticeObservation>();
+  for (const notice of notices) {
+    if (!merged.has(notice.id)) merged.set(notice.id, notice);
+  }
+  return [...merged.values()];
 }
 
 /** Orders records by id with code-unit comparison (never locale-sensitive).

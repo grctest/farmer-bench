@@ -1,155 +1,151 @@
 # Diversified and ancillary income - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/18-diversified-ancillary-income-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/18-diversified-ancillary-income-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - agritourism, energy conversion, digester, custom work and side income all exist as actions, and the Water & Energy desk shows energy sites with capital, condition, annual revenue and decommission liability plus the export meter; but there is no portfolio board, offering calendar, insurance gate card, digester herd-gate card, cap meter, retirement checklist or portfolio NAV strip, and agritourism revenue has no estimate-versus-settled surface.
+Partially supported - every action the persona needs is reachable, and two of the four streams have real, honest readouts: the Water & Energy desk shows energy-site capital, annual revenue, decommission liability, last settled kWh and a metered export with a Settle export button (`src/_astro/src/components/game/water-desk.tsx:1282-1428`), and the People desk shows owner hours, a season cap left and off-farm offers with a Record the job button (`src/_astro/src/components/game/people-desk.tsx:708-882`). What is absent is the portfolio *view*: there is no board, offering calendar, insurance headcount gate card, digester herd-gate card, cap meter drawn as a limit, retirement checklist or portfolio NAV strip. The server does publish `desks.ecology.diversified` (`src/_elysia/app/src/sessions/observation.ts:3829-3834`, typed `unknown` at `src/_elysia/app/src/protocol.ts:2792-2795`) but no frontend component reads it - the strongest evidence that the concept is present in data and missing in UX.
 
 ## What the prompt asks for
 
-- A survey of the portfolio: published offerings, sites and digesters, insurance prerequisites, capital needs and decommissioning liabilities before investing.
-- Seasonal agritourism with headcount, coverage, labour and a weather-scaled gross clearly marked as an estimate until settled.
-- Field-to-energy conversion, the annual contract settlement, and the decommissioning liability shown beside the revenue.
-- A digester built only when herd size allows, its revenue settled once, and digestate nutrients returned to the soil.
-- Custom work within phase and season caps, with owner availability respected and the dominance guard explained.
-- Retirement of an enterprise with structures, disposal proceeds, remaining liabilities and both NAV bases.
-- A second offering and settlement without a duplicate annual payment.
-- A portfolio board with four cards, an offering calendar, an insurance card, a digester card, a cap meter, a retirement checklist and a portfolio NAV strip.
-- Warnings: no active non-crop policy above 20 heads, cap exhausted, settlement already posted, decommissioning payable, metered versus requested export.
-- Never hide the liability a retirement leaves, that agritourism revenue is standing- and weather-scaled, or which of two power-export tools is canonical.
-- Always separate the estimated seasonal gross from the settled posting.
-- Accessibility: calendar keyboard grid and text list, word-only status, units, NAV as a table with a text total, reduced motion, 8th-grade copy for ancillary, decommissioning, digestate and standing.
+- A portfolio board on the farmstead map with Agritourism, Energy, Digester and Custom-work cards, each with status, estimated-versus-settled revenue, a liability chip, the next date and a one-line "what this needs".
+- A survey of published offerings, sites, digesters, insurance prerequisites, capital needs and decommission liabilities before investing.
+- Seasonal agritourism with headcount, coverage, labour and a weather-scaled gross clearly labelled an estimate until it settles.
+- Field-to-energy conversion, a once-per-year settlement, and the decommissioning liability shown beside the revenue.
+- A digester gated on herd size, biogas revenue settled once, and digestate nutrients returned to the soil.
+- Custom work within phase and season caps, with owner availability and the dominance guard visible before acceptance.
+- A cap meter showing an ancillary limit (not a target) with the reason a job is refused.
+- Retirement of an enterprise with structures, disposal proceeds, remaining payables and both NAV bases.
+- An in-dialog receipt per stream with a repeat action, and a second offering/settlement that cannot double-pay.
+- Warnings: no non-crop policy above 20 heads, cap exhausted, already settled this year, decommissioning payable, metered not requested export.
+- Never hide agritourism's standing/weather scaling, the retirement tail, or which of two power-export tools is canonical.
+- Accessibility: calendar keyboard grid plus text list, word-only status, units, NAV as a table with a text total, reduced motion, 8th-grade copy for ancillary/decommissioning/digestate/standing.
 
 ## Current UX support
 
+Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview, recovery or labelling; no = absent from that mode; n/a = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Portfolio board with four stream cards | no | partial | partial | No board exists; agritourism, energy, digester and side income are separate dock actions (`action-catalog.ts:1260-1335`), and the only standing card is the Water & Energy desk's energy panel (`water-desk.tsx:1350-1420`). |
-| Survey before investing: offerings, sites, insurance, capital, liability | partial | yes | partial | Energy sites show technology, acres, capacity, capital, annual revenue, decommission liability and last settled kWh (`water-desk.tsx:1350-1405`; `water-plan.ts:1287-1335`); agritourism offerings and the insurance gate live only in engine data (`diversified-enterprises.ts:33-76`; `programs.ts:1093-1110`). |
-| Host visitors honestly: heads, coverage, labour, estimated gross | partial | yes | partial | `offer_agritourism` takes `offeringId` and `heads` (`action-fields.ts:911-914`) bounded by season and daily headcount (`diversified-enterprises.ts:505-575`); no coverage check, labour line, estimate badge or settled receipt is shown. |
-| Field-to-energy conversion and annual settlement | partial | yes | partial | `convert-field` and `sell-power` are catalog actions (`action-catalog.ts:1260-1273`); the energy card reads the export meter, tariff, credit and digester revenue and offers Settle export (`water-desk.tsx:1373-1420`), but the conversion preview shows no NAV or crop-stop line. |
-| Digester with herd gate, revenue once, digestate return | partial | yes | partial | `digester` is a catalog action (`action-catalog.ts:1274-1280`) and digestate has a glossary entry (`glossary.ts:601-605`); the 100-head gate (`diversified-enterprises.ts:262`, `1082-1089`) is never shown, and digestate return has no card. |
-| Custom work with caps and owner availability | partial | yes | partial | `quote-job`, `accept-job` and `record-side-income` are catalog actions (`action-catalog.ts:1286-1312`); the cap and dominance guard are only in the description, and the form asks for completed/daysLate (`action-fields.ts:989-992`). |
-| Cap meter | partial | partial | no | The remaining cap is one text line in the custom-hire header (`people-desk.tsx:821-830`; `protocol.ts:1389-1396`); no meter, phase-versus-season split or guard reason is rendered. |
-| Retirement checklist | no | yes | partial | `retire_enterprise` is a registry tool (`diversification.ts:644-710`) absent from the catalog; the structure seam names the decommission payable but no checklist UI exists. |
-| Portfolio NAV strip with labelled buckets | partial | partial | partial | The Finance desk has a NAV breakdown by bucket (`finance-plan.ts:397-478`) and the HUD a net-worth line (`farm-summary.tsx:231-233`); no diversified strip separates cash, receivables, structures and liabilities. |
-| Estimated versus settled revenue | partial | partial | partial | The energy card separates annual revenue, last settled kWh and digester credit (`water-desk.tsx:1397-1405`); agritourism gross is never labelled estimated because it is never shown. |
-| Insurance prerequisite card | partial | partial | partial | Policies are records in the Money desk (`finance-desk.tsx:1876-1962`); the 20-head agritourism threshold (`programs.ts:1109`) is not stated anywhere in the UI. |
-| Journal/inbox for each posting | partial | yes | partial | The shared journal explains codes (`language.ts`); no stream-specific receipt or duplicate-settlement notice is surfaced. |
-| Accessibility | partial | partial | n/a | Units and tabular figures appear in the energy card; there is no offering calendar to navigate, and NAV buckets are values, not a table with a text total. |
-
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+| Portfolio board with four stream cards | no | partial | partial | No board exists. Streams are separate dock verbs (`src/_astro/src/game/action-catalog.ts:1263-1337`) and the only cross-stream panel is Energy & export (`src/_astro/src/components/game/water-desk.tsx:1282-1428`). |
+| Survey offerings, sites, policy, capital, liability | partial | yes | partial | Energy sites show technology, capital, annual revenue and decommission liability (`water-desk.tsx:1329-1366`); the diversified slice is published but unread (`protocol.ts:2794`, `observation.ts:3830`). |
+| Host visitors: heads, coverage, labour, estimated gross | partial | yes | partial | `agritourism` takes `offeringId` + `heads` (`action-fields.ts:438`, `947`); no coverage/labour/gross line is rendered anywhere. |
+| Insurance headcount gate (20 heads) | no | partial | partial | The gate exists in engine rules only; the Money desk lists policies generically (`finance-desk.tsx:1335-1379` is co-op, not non-crop) and no front-end mentions the threshold. |
+| Field-to-energy conversion and annual settlement | partial | yes | partial | `energy`/`sell-power` actions (`action-catalog.ts:1263-1277`); Energy card shows capital, revenue and liability, export meter and "Settle export" (`water-desk.tsx:1342-1422`), but no crop-stop or NAV line in the preview. |
+| Digester herd gate, revenue once, digestate return | partial | yes | partial | `digester` action (`action-catalog.ts:1279-1284`); one "Digester annual revenue" line (`water-desk.tsx:1397-1402`); no herd gate, capacity, last settlement year or digestate card. |
+| Custom work within caps / dominance guard | partial | yes | partial | Quote/accept/income actions (`action-catalog.ts:1293-1317`); Side income card shows season cap left and offers (`people-desk.tsx:796-882`); the dominance guard is only in the action description. |
+| Cap meter drawn as a limit with a reason | partial | partial | no | One text line "season cap left $X" (`people-desk.tsx:824-830`); no meter, phase/season split or guard reason. |
+| Offering calendar with coverage per day | no | no | no | No calendar component consumes agritourism events; `WorkWindowStrip` exists but is only used by perennials (`work-window-strip.tsx:15-70`, `perennial-desk.tsx:480`). |
+| Retirement checklist with proceeds/payables/NAV | no | partial | partial | No `retire_enterprise` action in the curated catalog; it appears only via More tools (`action-catalog.ts:2694-2717`), and the decommission liability is a read-only line (`water-desk.tsx:1354-1359`). |
+| Portfolio NAV strip, two bases | partial | partial | partial | NAV buckets are computed honestly (`finance-plan.ts:359-478`) and the Money desk shows them, but no diversified strip separates cash, receivables, structures and liabilities. |
+| Estimated versus settled separation | partial | partial | partial | Energy card separates "Annual revenue (engine)" and "Last settled kWh" (`water-desk.tsx:1348-1365`); agritourism gross is never shown, so it cannot be mislabelled - but also never learned. |
+| In-dialog receipt with a repeat action | partial | yes | n/a | ActionDialog stages are `step | preview | receipt` with "Do another" (`action-dialog.tsx:115`, `:1065-1137`); applied to all streams through the shared dialog, not a stream-specific receipt. |
+| Plain-language refusals in journal | partial | partial | partial | `explainCode` maps engine codes (`language.ts`), including a digester no-feedstock line (`language.ts:796`), but no stream-specific receipt card. |
+| 8th-grade copy for domain terms | partial | partial | n/a | Handbook has digestate (`glossary.ts:602`) but no "agritourism", "ancillary", "decommissioning" or "standing" entry. |
+| Accessibility of the new surfaces | n/a | partial | n/a | Existing off-farm controls are small (`h-6` buttons at `people-desk.tsx:850-879`, below 44 px); no calendar to navigate exists yet. |
 
 ## Gaps
 
-- **No portfolio board.** The four streams have no common home, so "which stream is carrying the farm" cannot be answered at a glance (`action-catalog.ts:1260-1335`).
-- **The whole portfolio projection is unused.** `TurnContext.desks.ecology.diversified` is typed `unknown` (`protocol.ts:2403-2411`), and no `src/_astro` file reads it; `get_enterprise_status` already reports agritourism events, energy sites, digesters and the offering catalogue (`diversification.ts:424-470`) but has no screen.
-- **No offering calendar.** Agritourism weekends and settlement dates are not drawn, and policy coverage per day is not shown (`diversified-enterprises.ts:35-76`).
-- **No insurance card with the headcount threshold.** The non-crop policy lives in the Money desk records (`finance-desk.tsx:1876`), so the gate that refuses agritourism above 20 heads (`programs.ts:1097-1110`) is invisible until it refuses.
-- **No digester card.** The herd gate (`diversified-enterprises.ts:262`, `1082-1089`), capacity, last settlement, digestate available and nutrient return are absent, though digester revenue is one line in the energy card (`water-desk.tsx:1397-1400`).
-- **No cap meter.** The phase and season caps and the dominance guard are described in one action description (`action-catalog.ts:1298-1310`) and shown as a single remaining amount (`people-desk.tsx:821-830`), never as a limit with a reason.
-- **No retirement checklist.** `retire_enterprise` is a registry-only tool (`diversification.ts:644`), and the decommissioning payable is one line in the energy card (`water-desk.tsx:1355-1365`).
-- **Agritourism gross is not distinguished from settled cash.** The card has no revenue line at all; the journal receipt is the only trace.
-- **The energy card mixes streams.** Site revenue, export meter and digester annual revenue sit in one panel (`water-desk.tsx:1350-1420`), and the two export tools are not labelled canonical.
-- **No duplicate-settlement notice.** "This energy contract has already settled this year" is an engine refusal with no receipt card.
-- **Glossary gaps.** Ancillary, decommissioning and standing have no entries beyond digestate (`glossary.ts:601-605`), so the 8th-grade promise is unmet.
+- **No portfolio board.** The four streams have no common home, so "which stream is carrying the farm" cannot be answered at a glance (`action-catalog.ts:1263-1337`).
+- **The diversified projection is unused.** `desks.ecology.diversified` is typed `unknown` (`protocol.ts:2794`) and published as a bounded slice (`observation.ts:3829-3834`), but a repo-wide read shows no `src/_astro` consumer - only `wildlife` is read (`entity-options.ts:248`).
+- **No offering calendar.** Agritourism weekends and annual settlement dates are never drawn; the shared window strip is wired only to perennial windows (`work-window-strip.tsx:15-70`).
+- **No insurance card with the 20-head threshold.** Policies live in generic Money records (`finance-desk.tsx`); the gate is invisible until it refuses.
+- **No digester card.** Herd gate, capacity, last settlement year, digestate available and nutrient return are absent; only a revenue line exists (`water-desk.tsx:1397-1402`).
+- **No cap meter with a guard reason.** One "season cap left" line (`people-desk.tsx:824-830`) cannot teach that the cap is a limit, nor explain the dominance guard.
+- **No retirement checklist.** `retire_enterprise` is a specialist fallback action (`action-catalog.ts:2694-2717`) with no preview of proceeds, payables or NAV effect.
+- **Agritourism revenue has no estimate surface.** Because no card shows a gross, the "estimated until settled" lesson cannot be taught.
+- **Raw ids on a player surface.** Energy sites render `site.id` in `font-mono` and water-right rows render ids as the primary button label (`water-desk.tsx:1303`, `:1038`, `:469`), violating the "no raw id as a label" standard.
+- **Glossary gaps.** Only digestate is defined (`glossary.ts:602`); the other three persona terms are undefined on first use.
 
 ## Proposed UX
 
-- **Enterprise portfolio board** in the Home tray: four cards - Agritourism, Energy, Digester, Custom work - each with a status word, an estimated-versus-settled revenue line, a liability chip, the next date and a one-line "what this needs". A fifth summary row carries the two NAV bases.
-- **Offering calendar:** a month strip with agritourism weekends and energy settlement dates, each day marked covered or uncovered, with a text list toggle. Selecting a day opens the offering wizard.
-- **Agritourism wizard:** offering picker with season and price per head, heads stepper with the 20-head insurance threshold stated inline, labour hours and wage posting, an `estimate` gross labelled weather- and standing-scaled, and a confirm that names when the settled receipt arrives.
-- **Insurance card:** the active non-crop policy, coverage, expiry, and "Above 20 visitors needs this policy" - with an Enroll verb when it is missing.
-- **Digester card:** herd gate ("needs 100 head, you have 64" with a link to the herd), capacity, last settlement and year covered, digestate kg available, nutrient return preview, and the annual payment marked "pays once a year".
-- **Cap meter:** earned against the phase and season limit, the remaining amount as text, and the dominance guard's reason when a job is refused. A limit is drawn as a limit, never as a target.
-- **Custom-work card:** engine-rate offers, owner hours available today, and the guard reason before accepting.
-- **Retirement checklist:** structures to remove, disposal proceeds, decommissioning payable, contracts, inventory and the NAV effect, each row linking to its resolving action; Confirm stays disabled until acknowledged.
-- **Portfolio NAV strip:** cash, receivables, structure values, liabilities and both NAV bases as a table with a text total.
+- **Enterprise portfolio board** in the Home tray: four cards (Agritourism, Energy, Digester, Custom work) with a status word, estimated-versus-settled revenue, a liability chip, the next date and a one-line "what this needs". A fifth summary row carries the two NAV bases as a table with a text total, reusing the `finance-plan.ts:443-478` bucket reader.
+- **Offering calendar:** month strip with agritourism weekends and annual settlement dates, each day carrying covered/uncovered as words, plus a text-list toggle (the same pattern as the contractor capacity calendar at `contractor-desk.tsx:676-704`). Selecting a day opens the existing agritourism action dialog with prefilled heads.
+- **Agritourism wizard:** offering picker, heads stepper with the 20-head policy threshold stated inline, labour hours and wage posting, and a weather/standing-scaled gross shown with `state="estimate"` (the shared `PreviewPanel` already supports this at `irrigation-pass-wizard.tsx:326-425`). Confirm names the date the settled receipt arrives.
+- **Insurance card:** active non-crop policy, coverage, expiry and "Above 20 visitors needs this policy", with an Enroll action from the existing policy tools.
+- **Digester card:** herd gate with current head and a link to the herd card, capacity, last settlement and year, digestate available, and a nutrient-return preview marked "pays once a year".
+- **Cap meter:** earned against phase and season limits, remaining as text, drawn as a limit (not a target) with the dominance-guard reason; reuse the owner-hours ring text equivalent at `people-desk.tsx:771-776` as the accessibility pattern.
+- **Retirement checklist:** structures, disposal proceeds, decommissioning payable, contracts, inventory and NAV effect, each row linking to its resolving action; Confirm disabled until acknowledged with the reason printed on the row.
+- **Receipts:** each enterprise dialog ends on the shared receipt stage with "Do another"/"Survey the portfolio" (`action-dialog.tsx:1129`).
 - **Empty state:** "No ancillary enterprises yet. Agritourism needs insurance; energy needs an eligible field; the digester needs livestock."
-- Progressive disclosure: the board always; calendar and cap meter one layer; retirement checklist inside the wizard; raw forms in Manual.
+- Progressive disclosure: board always; calendar and cap meter one layer down; retirement checklist inside the wizard; raw forms remain in More tools/Manual. No new desk is required - the board belongs in the existing Home tray.
 
 ## Data and server needs
 
-- Replace the `unknown` diversified slice (`protocol.ts:2403-2411`) with a typed view: offerings, agritourism events, energy sites, digesters, digestate inventory, settlement posted flags, decommission liabilities and condition.
-- Publish the ancillary budget: owner hours used and budget, phase cap and season cap used and remaining, plus the dominance guard reason.
-- Publish the agritourism insurance gate: policy id, coverage, expiry and headcount threshold.
-- Publish the digester herd gate: required head, current head and the enabling herd tool.
-- Add a retirement dry run returning disposal proceeds, remaining payables, contracts and the NAV delta.
-- Keep the energy card's export meter slice (`water-desk.tsx:487-500`) and label which export tool is canonical.
-- Preserve `redactSeeds`: revenue, caps and liabilities are player-facing; hidden settlement draws stay sealed.
-- Any value the engine does not publish shows "unavailable", never a guess.
+- Type `desks.ecology.diversified` (`protocol.ts:2794`) instead of `unknown`: offerings, agritourism events, energy sites, digesters, digestate inventory, settlement-posted flags, decommission liabilities and condition. The server already publishes a bounded slice (`observation.ts:3829-3834`); a typed view is a wire-contract change, not an engine change.
+- Publish the ancillary budget: owner hours used/budget, phase cap and season cap used/remaining, dominance-guard reason - reusing the `labour` and `customHire` slices the People desk already reads (`people-desk.tsx:805-830`).
+- Publish the agritourism insurance gate: policy id, coverage, expiry, headcount threshold; publish the digester herd gate: required head, current head and enabling herd tool.
+- Add a retirement dry run returning disposal proceeds, remaining payables, contracts and NAV delta, surfaced as a preview before commit.
+- Keep the energy export slice and explicitly label which export tool is canonical - the desk already resolves one via `enablingTool` with a `sell_power_export` fallback (`water-desk.tsx:498-509`).
+- Preserve the existing redaction boundary: RNG seeds only are dropped, player seed state stays visible (`observation.ts:255-268`); revenue, caps and liabilities are player-facing, hidden settlement draws stay sealed.
+- Any value the engine does not publish keeps the existing "Not published" form (`water-desk.tsx:1311-1315`), never a guess.
 
 ## Accessibility
 
-- The offering calendar needs a keyboard grid and a text list of the same events.
-- No colour-only status: capped, covered, settled and retired each carry a word.
+- Calendar needs a keyboard grid and a text list of the same events, matching the existing capacity-calendar pattern (`contractor-desk.tsx:698-704`).
+- No colour-only status: capped, covered, settled, retired carry words.
 - Units everywhere: dollars, kWh, head, kg of digestate, with tabular figures.
-- NAV buckets are a table with a text total, not only a stacked bar.
-- Reduced motion removes the settlement count-up; the final value appears.
-- 8th-grade copy; ancillary, decommissioning, digestate and standing get glossary entries on first use (`glossary.ts:601-605` has digestate only).
+- NAV buckets are a table with a text total, not a stacked bar alone.
+- Reduced motion removes the settlement count-up; the final value appears (the count-up hook already exists at `src/_astro/src/hooks/use-count-up.ts`).
+- 8th-grade copy; add handbook entries for ancillary, decommissioning, agritourism and standing (`glossary.ts:602` has digestate only).
+- Portfolio cards and calendar cells are 44 px targets; the current `h-6` side-income buttons (`people-desk.tsx:850-879`) model what to avoid.
+- Names match visible content; cap meter's accessible name states remaining in words; 360 px stacks the four cards with no horizontal overflow; axe-clean.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a farm can earn from more than crops, and an asset can carry a liability.
-- **Likely misconception:** that ancillary income is free money. The insurance gate, the cap meter and the decommissioning line correct that: every stream has a prerequisite and a tail.
-- **First success:** hosting one agritourism weekend and reading the settled receipt.
+- **Prerequisites:** a farm can earn from more than crops; an asset can carry a liability.
+- **Likely misconception:** ancillary income is free money. The insurance gate, cap-as-limit and decommissioning line correct it: every stream has a prerequisite and a tail.
+- **First success:** hosting one agritourism weekend and reading the settled receipt in the shared dialog.
 - **Teaching order:** agritourism with insurance, then energy with its liability, then the digester, then custom work with caps, then retirement.
-- **Safe practice:** practice mode; offerings are seasonal and previewed, and a retirement can be previewed before confirm.
+- **Safe practice:** practice mode; offerings are seasonal and previewed; the retirement checklist is a preview before confirm; the action dialog supports discard-on-Escape with focus return (`action-dialog.tsx:264-285`).
 
 ## Usability risks
 
-- **Annual settlement is expected monthly** - prevention: the card says "pays once a year, next 30 Nov"; recovery: the receipt shows the year it covered.
-- **The decommissioning liability is forgotten at exit** - prevention: the liability chip is on the card and repeated in the retirement checklist; recovery: the payable remains visible in NAV.
-- **The cap is read as a target** - prevention: the meter shows a limit with the guard's reason; recovery: the next phase resets it.
-- **Trust risk - agritourism gross is remembered as cash** - prevention: "estimated" on the offering, "settled" only on the receipt; recovery: the journal compares both.
-- **A digester is built without the herd** - prevention: the herd gate is on the Digester card before the build form; recovery: the refusal links to the herd card.
-- **An enterprise action is disabled with an invisible reason** - prevention: a greyed button shows "Needs a non-crop policy above 20 heads" or "Settled this year - next 30 Nov" on its face; recovery: the insurance card or the receipt.
+- **Annual settlement expected monthly** - prevention: card says "pays once a year, next 30 Nov"; recovery: receipt shows the year covered.
+- **Decommissioning forgotten at exit** - prevention: liability chip on the card and repeated in the checklist; recovery: payable stays visible in NAV.
+- **Cap read as a target** - prevention: draw a limit with the guard reason, not a progress bar; recovery: next phase resets it and the meter says so.
+- **Trust risk - estimated agritourism gross remembered as cash** - prevention: `state="estimate"` on the offering, "settled" only on the receipt; recovery: journal compares both.
+- **Disabled option with invisible reason** - prevention: a greyed "Host event" says "Needs a non-crop policy above 20 heads" on its face (the current `title` tooltip pattern at `land-desk.tsx:665-668` is not enough); recovery: the insurance card.
+- **Dialog traps focus** - prevention: reuse the existing Escape guard and focus return (`action-dialog.tsx:264-271`); recovery: draft preserved.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity about what else the farm could be.
 - **During:** the pleasure of balancing a portfolio - insurance, dates, caps, liabilities.
 - **After:** satisfaction when several streams post; caution when one carries a tail.
-- **Peak and ending:** the peak is the first year the ancillary streams beat the crops; the ending is the retirement checklist and the NAV. Remove spreadsheet tedium: each card must answer "what now?" in one line.
+- **Peak and ending:** first year ancillary streams beat crops; ending is the retirement checklist and NAV. Remove spreadsheet tedium: each card answers "what now?" in one line.
 
 ## Juice and feedback moments
 
-- **Offering posted** (level 2): the calendar day fills and the labour posting appears; reduced motion: static; sound: a small crowd murmur, opt-in.
-- **Annual settlement** (level 3): the contract line settles and the net counts to its final value; reduced motion: final receipt; sound: a soft meter stop, opt-in.
-- **Digester running** (level 2): the gas and digestate meters fill together; reduced motion: final meters; sound: a low hum, opt-in.
-- **Enterprise retired** (level 2): the card closes and the remaining liability stays in amber; reduced motion: static; sound: one low note, opt-in.
-- Offering, custom-work and retirement forms stay at level 1.
+- **Offering posted** (level 2): calendar day fills and labour posting appears; reduced motion: static; sound: light crowd murmur, opt-in and off by default.
+- **Annual settlement** (level 3): contract line settles and net counts exactly to the settled value; reduced motion: final receipt; sound: soft meter stop, opt-in.
+- **Digester running** (level 2): gas and digestate meters fill together; reduced motion: final meters; sound: low hum, opt-in.
+- **Enterprise retired** (level 2): card closes and remaining liability stays in amber; reduced motion: static; sound: one low note, opt-in.
 
 ## Open questions
 
-- How many ancillary streams can a student hold before the board needs a filter?
-- Should liabilities be netted into the headline NAV or always shown separately?
-- Does agritourism teach more as a revenue line or as a labour-and-coverage puzzle?
+- After how many streams does the board need a filter or grouping rather than four fixed cards?
+- Should liabilities be netted into the headline NAV or always shown separately, given the engine already publishes both bases?
+- Does agritourism teach better as a revenue line or as a labour-and-coverage puzzle? The current build has neither surface, so this is genuinely open.
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] A student can complete the core task without reading JSON or a tool name; ids appear only in disclosures.
+- [ ] Every expensive or irreversible action has a preview and a confirmation (`action-dialog.tsx:115`, `:476-506`).
+- [ ] The result appears in the journal/inbox and is inspectable via Records.
 - [ ] Agritourism above 20 heads is blocked without an active non-crop policy.
-- [ ] Each annual settlement posts at most once per year.
-- [ ] The ancillary cap and the dominance guard are visible before accepting a job.
+- [ ] Each annual settlement posts at most once per year and the receipt names the year.
+- [ ] Cap and dominance guard are visible before accepting a job.
 - [ ] Energy conversion stops crop development and enters NAV once.
-- [ ] Digestate application returns nutrients within setback and capacity rules.
-- [ ] Retirement shows disposal proceeds, remaining payables and the NAV effect.
-- [ ] Estimated revenue is visually distinct from settled revenue everywhere.
-- [ ] Any value the engine cannot publish shows "unavailable", never a guess.
-- [ ] No raw tool name, JSON or enterprise/site id appears on the board; enterprise, field and site pickers show human names with their context.
-- [ ] Headcount, days, units and settlement year are bounded, unit-labelled and defaulted; estimated revenue is labelled everywhere and never styled as settled.
-- [ ] Each card shows current state (coverage, cap remaining, liability) next to the choice and the full deal before commitment.
-- [ ] Each enterprise dialog ends in an in-dialog receipt, and the portfolio board is reachable at 360 px with no horizontal overflow and axe-clean.
-- [ ] A test names the behaviour: an annual settlement posting at most once per year, and the agritourism insurance gate above 20 heads.
+- [ ] Digestate returns nutrients within setback and capacity rules.
+- [ ] Retirement shows proceeds, remaining payables and the NAV effect.
+- [ ] Estimated revenue is visually distinct from settled revenue everywhere (`state="estimate"`).
+- [ ] Any value the engine cannot publish shows "Not published"/"unavailable", never a guess.
+- [ ] Every number is bounded, unit-labelled and defaulted; NAV is a table with a text total.
+- [ ] Each dialog ends in a receipt with a repeat action; board works at 360 px and is axe-clean.
+- [ ] A test names the once-per-year settlement and the 20-head insurance gate.
 
 ## Core dependencies (out of scope)
 
-- Offering definitions, standing and weather scaling are engine and catalog models (`diversified-enterprises.ts:33-76`); the UI shows the estimate and the settled receipt.
-- Energy output, export metering and annual settlement are engine authority; the UI displays posted values.
-- Digester herd gates, biogas revenue and digestate nutrients are engine rules (`diversified-enterprises.ts:262`, `1082-1089`); the UI explains them.
-- Ancillary caps, dominance and late liability are engine authority; the UI shows the remaining cap.
-- Structure values, decommissioning liabilities and NAV are engine and scoring authority; the UI shows both bases.
+- Offering definitions, standing/weather scaling, energy output, export metering, digester herd gates, biogas revenue, digestate nutrients, ancillary caps, dominance, structure values, decommissioning liabilities and NAV are engine, catalog and scoring authority (`src/farmbench/...`). The UI only displays published values and receipts.
+- A typed diversified desk view is a server projection change (`protocol.ts:2794`), not an engine change; it is included here as data needs, not as a request to alter simulation rules.

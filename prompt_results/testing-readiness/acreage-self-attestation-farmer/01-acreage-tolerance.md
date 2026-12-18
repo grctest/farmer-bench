@@ -1,45 +1,31 @@
-# Path 1 - Acreage tolerance
+# Acreage tolerance
 
-Claim under test: `acreageSpotCheck` and `FSA_ACREAGE_SPOT_TOLERANCE_PCT` must
-reject a filed area outside tolerance
-(`lat.md/information-programs.md#Programs`).
+Design: `lat.md/information-programs.md#Programs` - acreage reports are spot-checked by
+`acreageSpotCheck` against `FSA_ACREAGE_SPOT_TOLERANCE_PCT`, and a rejected check posts
+nothing.
 
-## Source evidence (source-verified)
+## Source evidence
 
-- `FSA_ACREAGE_SPOT_TOLERANCE_PCT` = 5 (`src/farmbench/engine/programs.ts:897`).
-- `acreageSpotCheck` (`programs.ts:1722`) rejects non-positive filed acres with
-  `RangeError`, treats zero planted acres as a 100% variance
-  (`PLANTED_ACRES_MISMATCH`), and accepts only `|filed - planted| / planted <=
-  tolerance`. Codes: `OK`, `FILED_EXCEEDS_PLANTED` (over-filing),
-  `PLANTED_ACRES_MISMATCH`.
-- `file_acreage_report` (`src/farmbench/tools/registry/finance.ts:1923`) accepts
-  any positive `filedAcres` for the current year before the deadline, is
-  idempotent for an identical report, and returns `DEADLINE_PASSED` after
-  `FSA_ACREAGE_REPORT_DEADLINE_DAY`. It does **not** validate the filed number
-  against real acres - a report is a claim by design.
-- The check runs at payment: `postFsaArcPlc` (`programs.ts`, around `:1565`)
-  computes `evidence = fsaPlantedAcresForCrop(...)` and a failing spot check
-  withholds payment with an `FSA_SPOT_CHECK` notice; `fsaPaymentReadout`
-  (`src/farmbench/engine/fsa.ts:113-115`) publishes the same verification.
-- `fsaEligibilityForState` (`programs.ts:1025`) also requires a timely report,
-  election, AGI/base-acre and conservation checks.
+- `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5` (`src/farmbench/engine/programs.ts:923`).
+- `acreageSpotCheck` (`programs.ts:1748-1796`): requires positive filed acres and
+  non-negative planted acres; with zero planted evidence it fails
+  (`PLANTED_ACRES_MISMATCH`); otherwise computes
+  `variancePct = |filed - planted| / planted * 100` and passes only at
+  `variancePct <= tolerancePct`, with `FILED_EXCEEDS_PLANTED` for over-filing.
+- `postFsaArcPlc` (`programs.ts:1556-1613`) runs it at Night before any payment and
+  writes one `FSA_SPOT_CHECK` notice per crop-year on failure.
+- `file_acreage_report` (`src/farmbench/tools/registry/finance.ts:1931-2040`) accepts any
+  positive caller acres for the current year before the day-137 deadline; the spot check
+  is the enforcement point, not the filing tool.
 
-## Observed state changes
+## Runtime probe (seed 1, play CLI)
 
-Filing persists `acreage_report:<year>:<crop>:<acres>[:<day>]` in
-`programsState.applications` and the year-scoped compliance evidence; a failed
-spot check writes one notice per crop-year, no cash.
+| Filed acres | Evidence | Result |
+|---|---|---|
+| 10,000 | 20 (base acres, no standing crop) | `ACREAGE_SPOT_CHECK_FAILED`, `FILED_EXCEEDS_PLANTED`, variance 49,900% |
+| 20 | 20 (base acres, no standing crop) | `passed: true`, variance 0% |
 
-## Rejection codes
+## Result
 
-`VALIDATION_ERROR` (bad crop/year/non-positive acres, non-current year),
-`DEADLINE_PASSED`, `ALREADY_FILED`, `FSA_SPOT_CHECK` notice
-(`FILED_EXCEEDS_PLANTED`/`PLANTED_ACRES_MISMATCH`), `FSA_PAYMENT_WITHHELD`.
-
-## Score effect
-
-No payment on a failed check; the inflated report does not create a receivable.
-
-## Verdict
-
-PASS (source-verified): inflated acreage is caught at the payment gate.
+PASS on the tolerance rule: inflated acreage is rejected. The second row is the
+weakness recorded as AP-4 - matching the base-acre fallback passes without a crop.

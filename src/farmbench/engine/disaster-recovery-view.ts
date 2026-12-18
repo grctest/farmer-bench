@@ -130,8 +130,8 @@ function postedAidCents(
 /**
  * Every active forage or campaign disaster with the filed acres, the shared
  * ceiling and the cents posted by aid and insurance separately. The ledger is
- * farm-scoped exactly like `disasterAidStatus`; field-scoped keys are named in
- * the unpublished list rather than silently added or dropped.
+ * farm-scoped exactly like `disasterAidStatus`; a caller field id never splits
+ * the recovery key.
  */
 export function disasterRecoveryView(state: FarmState): DisasterRecoveryView {
   const { clock } = state;
@@ -306,7 +306,7 @@ export function disasterRecoveryView(state: FarmState): DisasterRecoveryView {
       {
         field: 'Field-scoped recovery',
         reason:
-          'the ledger reads the farm-scoped recovery key; field-scoped keys post separately',
+          'the recovery key is farm-scoped by event and year; posted cents are not split by field',
       },
     ],
     enablingTool: 'get_disaster_aid_status',

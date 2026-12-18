@@ -43,6 +43,7 @@ import {
   buildDayPrompt,
   CHARS_PER_TOKEN,
   PROMPT_TEMPLATE_HASH,
+  type PromptWindow,
   parseToolCallsFromText,
   providerToolsForSession,
 } from './prompt.ts';
@@ -520,6 +521,63 @@ function recordProviderTurn(
   }
 }
 
+function promptWindowEvidence(window: PromptWindow, degraded?: boolean) {
+  return {
+    ...(window.trimmedSections === undefined
+      ? {}
+      : { trimmedSections: window.trimmedSections }),
+    ...(window.droppedCriticalAlertIds === undefined
+      ? {}
+      : { droppedCriticalAlertIds: window.droppedCriticalAlertIds }),
+    budgetChars: window.maxObservationChars,
+    maxPromptChars: window.maxPromptChars,
+    ...(window.toolSchemaChars === undefined
+      ? {}
+      : { toolSchemaChars: window.toolSchemaChars }),
+    ...(window.outputReserveChars === undefined
+      ? {}
+      : { outputReserveChars: window.outputReserveChars }),
+    ...(window.truncated === true ? { truncated: true } : {}),
+    ...(window.alertsDropped === undefined
+      ? {}
+      : { alertsDropped: window.alertsDropped }),
+    ...(window.criticalAlertsDropped === undefined
+      ? {}
+      : { criticalAlertsDropped: window.criticalAlertsDropped }),
+    ...(window.droppedDeadlineAlertIds === undefined
+      ? {}
+      : { droppedDeadlineAlertIds: window.droppedDeadlineAlertIds }),
+    ...(window.droppedCriticalEnablingTools === undefined
+      ? {}
+      : {
+          droppedCriticalEnablingTools: window.droppedCriticalEnablingTools,
+        }),
+    ...(degraded ? { contextDegraded: true } : {}),
+  };
+}
+
+function finishInferenceRequest(
+  options: ProviderDayOptions,
+  telemetryErrors: string[],
+  requestId: string,
+  telemetryNow: () => Date,
+  status: 'completed' | 'failed',
+): void {
+  if (options.telemetry === undefined) return;
+  try {
+    options.telemetry.store.finishInferenceRequest(
+      options.telemetry.runId,
+      requestId,
+      telemetryNow().toISOString(),
+      status,
+    );
+  } catch (error) {
+    telemetryErrors.push(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
 // @lat: [[operator-dashboard#Operator dashboard#Human sessions and autonomy]]
 /**
  * Drives one full recorded day through the provider: morning to night with
@@ -739,9 +797,7 @@ export async function runProviderDay(
             ? {}
             : { transcript: session.transcript }),
           ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
-          ...(options.maxTokens === undefined
-            ? {}
-            : { outputTokenReserve }),
+          ...(options.maxTokens === undefined ? {} : { outputTokenReserve }),
           minPromptChars: floorChars,
           includeToolSignatures: true,
           ...(previousBatch === undefined ? {} : { previousBatch }),
@@ -759,38 +815,7 @@ export async function runProviderDay(
         prompt,
         messages: conversation,
       });
-      const windowEvidence = {
-        ...(window.trimmedSections === undefined
-          ? {}
-          : { trimmedSections: window.trimmedSections }),
-        ...(window.droppedCriticalAlertIds === undefined
-          ? {}
-          : { droppedCriticalAlertIds: window.droppedCriticalAlertIds }),
-        budgetChars: window.maxObservationChars,
-        maxPromptChars: window.maxPromptChars,
-        ...(window.toolSchemaChars === undefined
-          ? {}
-          : { toolSchemaChars: window.toolSchemaChars }),
-        ...(window.outputReserveChars === undefined
-          ? {}
-          : { outputReserveChars: window.outputReserveChars }),
-        ...(window.truncated === true ? { truncated: true } : {}),
-        ...(window.alertsDropped === undefined
-          ? {}
-          : { alertsDropped: window.alertsDropped }),
-        ...(window.criticalAlertsDropped === undefined
-          ? {}
-          : { criticalAlertsDropped: window.criticalAlertsDropped }),
-        ...(window.droppedDeadlineAlertIds === undefined
-          ? {}
-          : { droppedDeadlineAlertIds: window.droppedDeadlineAlertIds }),
-        ...(window.droppedCriticalEnablingTools === undefined
-          ? {}
-          : {
-              droppedCriticalEnablingTools: window.droppedCriticalEnablingTools,
-            }),
-        ...(discovered.degraded ? { contextDegraded: true } : {}),
-      };
+      const windowEvidence = promptWindowEvidence(window, discovered.degraded);
       // Identity includes the session token, seed, and model: concurrent
       // attempts (same day/phase/round) never collide in a shared telemetry store.
       const requestId = `${session.telemetryId}:${session.run.seed}:${options.model}:${session.run.state.clock.yearIndex}-${session.run.state.clock.day}-${roundPhase}-${round}`;
@@ -947,21 +972,13 @@ export async function runProviderDay(
             actualModel = response.model;
             echoedFingerprint = response.promptFingerprint;
             nativeToolCalls = response.toolCalls;
-            if (options.telemetry !== undefined) {
-              try {
-                options.telemetry.store.finishInferenceRequest(
-                  options.telemetry.runId,
-                  attemptRequestId,
-                  telemetryNow().toISOString(),
-                  'completed',
-                );
-              } catch (error) {
-                telemetryErrors.push(
-                  error instanceof Error ? error.message : String(error),
-                );
-                // Best-effort evidence write; never reclassify a success.
-              }
-            }
+            finishInferenceRequest(
+              options,
+              telemetryErrors,
+              attemptRequestId,
+              telemetryNow,
+              'completed',
+            );
             break;
           } catch (error) {
             const classified = classifyProviderError(adapter.name, error);
@@ -971,23 +988,13 @@ export async function runProviderDay(
               rationale: attribution.rationale,
             };
             dayErrorAttribution = errorAttribution;
-            if (options.telemetry !== undefined) {
-              try {
-                options.telemetry.store.finishInferenceRequest(
-                  options.telemetry.runId,
-                  attemptRequestId,
-                  telemetryNow().toISOString(),
-                  'failed',
-                );
-              } catch (telemetryError) {
-                telemetryErrors.push(
-                  telemetryError instanceof Error
-                    ? telemetryError.message
-                    : String(telemetryError),
-                );
-                // Best-effort evidence write; preserve the provider failure.
-              }
-            }
+            finishInferenceRequest(
+              options,
+              telemetryErrors,
+              attemptRequestId,
+              telemetryNow,
+              'failed',
+            );
             const failedClass: FailureClass = isAborted(options.signal)
               ? 'interrupted'
               : 'provider_failure';

@@ -1,6 +1,8 @@
 /** W2 soil-water/nutrient physics: dynamic WFPS, drainage, runoff and drift seams. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { uniform } from '../../../src/farmbench/core/rng.ts';
+import { settleFieldWeatherAndSoil } from '../../../src/farmbench/engine/agronomy-field-weather.ts';
 import { fertilizerNutrientApplication } from '../../../src/farmbench/engine/fertilizer.ts';
 import { nutrientUptakeProfile } from '../../../src/farmbench/engine/nutrient-demand.ts';
 import { fallNitrogenAssessmentFromState } from '../../../src/farmbench/engine/nutrient-recommendations.ts';
@@ -14,6 +16,7 @@ import {
   acidificationPhDelta,
   applyErosionSoilDebit,
   applyLime,
+  applyNutrients,
   assertNutrientMassBalance,
   createSoil,
   dailyDenitrificationLossKgHa,
@@ -47,10 +50,12 @@ import {
   DEFAULT_TILE_SYSTEM,
   dailyTileDrainageMm,
   effectiveDrainageCoefficientMmPerDay,
+  type FieldDrainage,
   installTile,
   tileDrainageForSoilWater,
   waterwaySedimentLossForField,
 } from '../../../src/farmbench/engine/tile-drainage.ts';
+import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 
 // @lat: [[unit-engine#Engine unit tests#w2-soil-water-nutrient-physics]]
 /** Bare drainage record. */
@@ -281,6 +286,91 @@ describe('live drainage and waterway sediment seams', () => {
   });
 });
 
+describe('quarter-day field settlement', () => {
+  function settlementField() {
+    const soil = createSoil('loam');
+    return {
+      id: 'F-TILE',
+      soilClass: 'A+',
+      acres: 40,
+      widthM: 400,
+      lengthM: 400,
+      soil: { ...soil, waterMm: soil.fieldCapacityMm },
+      drainage: installTile(noDrainage()),
+    };
+  }
+
+  const settlementState = { notices: [], workOrders: [] };
+
+  test('tile drainage settles one quarter-day of capacity per tick', () => {
+    const result = settleFieldWeatherAndSoil({
+      state: settlementState as never,
+      field: settlementField() as never,
+      weather: { ...dailyWeather('tile-hours', 180), precipMm: 100 },
+      seed: 'tile-hours',
+      context: {
+        completedClock: { yearIndex: 0, day: 180, phase: 'night', ticks: 719 },
+      } as never,
+      drought: false,
+      frost: false,
+      notices: [],
+      repairOrders: [],
+      burstRepairs: [],
+    });
+    expect(result.tileDrainageMm).toBeGreaterThan(0);
+    expect(result.tileDrainageMm).toBeLessThanOrEqual(
+      DEFAULT_TILE_SYSTEM.drainageCoefficientMmPerDay / 4,
+    );
+  });
+
+  test('tile blowout is rolled once on the Night tick', () => {
+    const field = {
+      ...settlementField(),
+      drainage: {
+        ...installTile(noDrainage()),
+        tileCondition: 0.05,
+        outletBlocked: true,
+      },
+    };
+    const seed = 'tile-blowout-night';
+    const day = Array.from({ length: 365 }, (_, index) => index + 1).find(
+      (candidate) =>
+        uniform(seed, 'weather', candidate, `tile-blowout:${field.id}`, 0) <
+        0.2,
+    );
+    if (day === undefined) throw new Error('missing low tile-blowout roll');
+    const settle = (
+      phase: 'morning' | 'night',
+      drainage: FieldDrainage = field.drainage,
+    ) =>
+      settleFieldWeatherAndSoil({
+        state: settlementState as never,
+        field: { ...field, drainage } as never,
+        weather: { ...dailyWeather(seed, day), precipMm: 100, windMs: 20 },
+        seed,
+        context: {
+          completedClock: {
+            yearIndex: 0,
+            day,
+            phase,
+            ticks: (day - 1) * 4 + (phase === 'night' ? 3 : 0),
+          },
+        } as never,
+        drought: false,
+        frost: false,
+        notices: [],
+        repairOrders: [],
+        burstRepairs: [],
+      });
+    expect(settle('morning').drainage?.tileBlowout).not.toBe(true);
+    const night = settle('night');
+    expect(night.drainage?.tileBlowout).toBe(true);
+    expect(
+      settle('night', night.drainage ?? field.drainage).drainage?.tileBlowout,
+    ).toBe(true);
+  });
+});
+
 describe('grading gates reach yield', () => {
   test('compaction, stones and stale lime all carry a factor', () => {
     expect(compactionYieldFactor(0.5)).toBeLessThan(compactionYieldFactor(0));
@@ -421,6 +511,75 @@ describe('spray drift transport and dynamic cell waterlogging', () => {
     );
     expect(undrained).toBeLessThan(1);
     expect(tiled).toBeGreaterThanOrEqual(undrained);
+  });
+});
+
+describe('quarter-day annual budgets', () => {
+  const TICKS_PER_DAY = 4;
+
+  function referenceNitrogenYear(hours: 6 | undefined) {
+    let soil = createSoil('loam');
+    let nitrogenLostKgHa = 0;
+    let mineralizedKgHa = 0;
+    for (let day = 1; day <= 365; day += 1) {
+      soil = applyNutrients(soil, { nitrogenKgHa: 2 });
+      const precipMm = 6 + (day % 7);
+      const steps = hours === undefined ? 1 : TICKS_PER_DAY;
+      for (let step = 0; step < steps; step += 1) {
+        const result = updateSoilWithFlux(soil, {
+          precipMm: precipMm / steps,
+          et0Mm: 2 / steps,
+          airTempC: 18,
+          ...(hours === undefined ? {} : { hours }),
+        });
+        soil = result.soil;
+        nitrogenLostKgHa += result.nutrientFlux.losses.nitrogenKgHa ?? 0;
+        mineralizedKgHa += result.nitrogenProcessFlux.mineralizationKgHa;
+      }
+    }
+    return { nitrogenLostKgHa, mineralizedKgHa };
+  }
+
+  test('a quarter-day year loses the nitrogen a daily-rate year loses', () => {
+    const quarter = referenceNitrogenYear(6);
+    const daily = referenceNitrogenYear(undefined);
+    expect(quarter.nitrogenLostKgHa).toBeGreaterThan(0);
+    expect(quarter.nitrogenLostKgHa / daily.nitrogenLostKgHa).toBeGreaterThan(
+      0.9,
+    );
+    expect(quarter.nitrogenLostKgHa / daily.nitrogenLostKgHa).toBeLessThan(1.1);
+    expect(quarter.mineralizedKgHa / daily.mineralizedKgHa).toBeGreaterThan(
+      0.98,
+    );
+    expect(quarter.mineralizedKgHa / daily.mineralizedKgHa).toBeLessThan(1.02);
+  });
+
+  test('a quarter-day year drains one design day of tile water per day', () => {
+    let soil = createSoil('loam');
+    const field = installTile(noDrainage());
+    let tileDrainedMm = 0;
+    for (let day = 1; day <= 365; day += 1) {
+      for (let step = 0; step < TICKS_PER_DAY; step += 1) {
+        const tileDrainageMm = tileDrainageForSoilWater({
+          field,
+          waterMm: soil.waterMm + 10,
+          fieldCapacityMm: soil.fieldCapacityMm,
+          hours: 6,
+        });
+        const result = updateSoilWithFlux(soil, {
+          precipMm: 10,
+          et0Mm: 0,
+          airTempC: 18,
+          hours: 6,
+          tileDrainageMm,
+        });
+        soil = result.soil;
+        tileDrainedMm += result.waterFlux.tileDrainageMm;
+      }
+    }
+    const designYearMm = DEFAULT_TILE_SYSTEM.drainageCoefficientMmPerDay * 365;
+    expect(tileDrainedMm).toBeGreaterThan(designYearMm * 0.99);
+    expect(tileDrainedMm).toBeLessThan(designYearMm * 1.01);
   });
 });
 

@@ -8,7 +8,10 @@ import {
   adviceSource,
   MIN_ADVICE_ERROR_BAND_MULTIPLIER,
 } from '../../../src/farmbench/engine/info-network.ts';
-import type { AdviceRead } from '../../../src/farmbench/engine/info-state.ts';
+import {
+  type AdviceRead,
+  adviceReadId,
+} from '../../../src/farmbench/engine/info-state.ts';
 import {
   activeSubscriptions,
   adviceSubscriptionMultiplier,
@@ -85,9 +88,16 @@ function addSensor(state: FarmState): FarmState {
   return result.state;
 }
 
+const FROST_READ_ID = adviceReadId({
+  seed: SEED,
+  current: { yearIndex: 0, day: 1 },
+  sourceId: 'paid_weather_service',
+  topic: 'frost',
+});
+
 function frostRead(overrides: Partial<AdviceRead> = {}): AdviceRead {
   return {
-    id: `advice:${SEED}:0-1:paid_weather_service:frost`,
+    id: FROST_READ_ID,
     sourceId: 'paid_weather_service',
     topic: 'frost',
     value: 0,
@@ -232,9 +242,8 @@ describe('PWS-03 paid advice reaches a harvest decision', () => {
       fieldId: state.fields[0]!.id,
     });
     expect(result.code).toBe('FROST_RISK');
-    expect(dataOf(result)['adviceReadId']).toBe(
-      `advice:${SEED}:0-1:paid_weather_service:frost`,
-    );
+    expect(dataOf(result)['adviceReadId']).toBe(FROST_READ_ID);
+    expect(JSON.stringify(result)).not.toContain(SEED);
   });
 
   test('negative: absent and stale reads leave the seed/frost gates untouched', async () => {

@@ -10,6 +10,7 @@ import {
 } from './drying.ts';
 import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
 import { forageFor } from './forage.ts';
+import { PROVISIONAL_GRAIN_TEMPERATURE_C } from './market-system.ts';
 import type { SalesObservation, StorageObservation } from './observe.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -118,7 +119,10 @@ export function grainStorageView(state: FarmState): StorageObservation {
         ? rootQuantityCwt(structure.capacity, structure.capacityUnit)
         : undefined;
       const readouts = assigned.map((lot) =>
-        grainStorageRiskReadout(lot, lot.grainTemperatureC ?? 25),
+        grainStorageRiskReadout(
+          lot,
+          lot.grainTemperatureC ?? PROVISIONAL_GRAIN_TEMPERATURE_C,
+        ),
       );
       return {
         id: structure.id,
@@ -179,7 +183,10 @@ export function grainStorageView(state: FarmState): StorageObservation {
         : undefined;
     const grainReadout =
       !rootLot && !produceLot && !flowerLot
-        ? grainStorageRiskReadout(lot, lot.grainTemperatureC ?? 25)
+        ? grainStorageRiskReadout(
+            lot,
+            lot.grainTemperatureC ?? PROVISIONAL_GRAIN_TEMPERATURE_C,
+          )
         : undefined;
     const flower = flowerLot ? quality?.flowerQuality : undefined;
     return {
@@ -361,9 +368,14 @@ export function elevatorDockagePreview(
     10_000;
   const risk =
     typeof lot.moisturePct === 'number'
-      ? mycotoxinRiskIndex(lot.moisturePct, 20, lot.wetHoldingHours ?? 0, {
-          donRiskPct: lot.donRiskPct,
-        })
+      ? mycotoxinRiskIndex(
+          lot.moisturePct,
+          PROVISIONAL_GRAIN_TEMPERATURE_C,
+          lot.wetHoldingHours ?? 0,
+          {
+            donRiskPct: lot.donRiskPct,
+          },
+        )
       : 0;
   return {
     crackedGrainPct,

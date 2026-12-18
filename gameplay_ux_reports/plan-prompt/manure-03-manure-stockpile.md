@@ -1,10 +1,10 @@
 # Manure stockpile - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/manure-03-manure-stockpile.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/manure-03-manure-stockpile.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the stockpile has a real card with a gauge, the smallest overflow fine, a comparison against pit and lagoon and an honest `runoff not modelled` note, plus a worked empty state and the shared spread wizard; but the weather-exposure chip is missing, the upgrade comparison omits cost per kg and exposure, and the copy simultaneously warns about runoff and says it is not modelled.
+**Partially supported** - the stockpile has a real card with a gauge, the smallest overflow fine, a comparison against pit and lagoon and an honest `runoff not modelled` note, plus a worked empty state and the shared spread wizard; but the weather-exposure chip is missing, the upgrade comparison omits cost per kg, capacity for unbuilt kinds and exposure, and the copy simultaneously warns about runoff and says it is not modelled. Since the previous report, the shared action dialog now ends in a receipt with `Do another` (`action-dialog.tsx:492-505,1043-1133`) and the `manage_manure` status read exposes the 24-haul seasonal cap (`registry/manure-storage.ts:249-252`), but the hub still shows neither. This run adds: the empty state sends the player to a form where they must type a facility id (`manure-desk.tsx:433-436`), the days-to-full estimate can be a `365` sentinel (`manure-storage.ts:718-721` printed at `manure-desk.tsx:273`), and the exposure warning is a fill test at 90%, so a half-full pile before a storm is silent (`manure-desk.tsx:442-444,459-465`).
 
 ## What the prompt asks for
 
@@ -26,37 +26,39 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Stockpile card: gauge, %, capacity, fine, condition | partial | yes | partial | The shared `FacilityCard` (`manure-desk.tsx:237-323`); kind label and fine from `MANURE_STORAGE_KINDS` (`manure-storage.ts:89-93`, `protocol.ts:2489-2501`) |
-| Smallest overflow fine shown | partial | yes | no | `$80.00 fine if it spills` on the card (`manure-desk.tsx:273`); the comparison lists all three fines (`325-372`) |
-| Weather exposure chip | no | no | no | No forecast is read in the desk; `weather` is in the context (`protocol.ts:4181`) but unused by the stockpile card |
-| Upgrade comparison: cost per kg, capacity, fine, exposure | partial | partial | no | The table shows owned capacity and overflow fine per kind (`manure-desk.tsx:325-372`), then states `Cost per kg of capacity is not published` (`373-375`) |
-| Spread dialog with setbacks and winter | partial | partial | no | `manure-spread-wizard.tsx:285-355`; distances typed (`289-313`), not on the field record (`314-319`), winter text only (`343-348`) |
-| Mass honesty pile/field/compost | partial | partial | no | Mass strip and application rows (`manure-desk.tsx:671-716`); `Unaccounted mass is not published` (`689-692`) |
-| MMP/storage-cap awareness | partial | partial | no | Compliance panel (`manure-desk.tsx:721-857`); facility cap 12 is engine-only (`manure-storage.ts:110-112`) and not shown in the hub |
-| Haul action with distance and cost | no | partial | - | The card opens `manage_manure` with `action: haul` and facility id only (`manure-desk.tsx:286-296`); `distanceKm` and `kg` are required by the tool (`registry/manure-storage.ts:175-215`) and must be typed in the generic form |
-| Sell excess manure | no | partial | - | `manage_manure` supports `sell` (`registry/manure-storage.ts:176-196`), but no facility-card button opens it |
-| Weather warning before a storm | no | no | - | No suggestion, hint or inbox card; the only exposure line is fill-based (`manure-desk.tsx:441-464`) |
-| Upgrade nudge after overflow or a no-spread winter | no | no | - | No nudge exists; the comparison is passive (`325-386`) |
-| Empty state that recommends a stockpile | yes | - | - | `No storage registered. A stockpile is the cheapest start if you can spread often.` (`manure-desk.tsx:409-415`) |
-| AI cockpit: haul/spread with mass | - | - | no | Manure calls are grouped by domain with no quantities (`decision-trace.ts:3-20`) |
+| Stockpile card: gauge, %, capacity, fine, condition | partial | yes | partial | The shared `FacilityCard` (`manure-desk.tsx:238-324`), gauge `263-267`, level `268-272`, fine `274`, condition `275-278`; kind label and fine from `MANURE_STORAGE_KINDS` (`manure-storage.ts:89-93`; `protocol.ts:2904-2917`) |
+| Smallest overflow fine shown | partial | yes | no | `$80.00 fine if it spills` on the card (`manure-desk.tsx:274`); the comparison lists all three fines (`326-387`) |
+| Weather exposure chip | no | no | no | No forecast is read in the desk; `weather` is on the turn context (`protocol.ts:4723-4727`) but unused by the stockpile card |
+| Upgrade comparison: cost per kg, capacity, fine, exposure | partial | partial | no | The table shows owned capacity and overflow fine per kind (`manure-desk.tsx:345-371`), then states `Cost per kg of capacity is not published` (`374-376`) |
+| Spread dialog with setbacks and winter | partial | partial | no | `manure-spread-wizard.tsx:286-356`; distances typed (`291-314`), not on the field record (`315-320`), winter text only (`344-349`) |
+| Mass honesty pile/field/compost | partial | partial | no | Mass strip and application rows (`manure-desk.tsx:672-717`); `Unaccounted mass is not published` (`690-693`) |
+| MMP/storage-cap awareness | partial | partial | no | Compliance panel (`manure-desk.tsx:722-858`); facility cap 12 and haul cap 24 are engine-only (`manure-storage.ts:111-113`) and not shown in the hub |
+| Haul action with distance and cost | no | partial | - | The card opens `manage_manure` with `action: haul` and facility id only (`manure-desk.tsx:282-298`); `kg` is required and `distanceKm` optional (`registry/manure-storage.ts:43,156-162`), typed in the generic form |
+| Sell excess manure | no | partial | - | `manage_manure` supports `sell` (`registry/manure-storage.ts:160-162,261-301`), and `sell_bulk_lot` can appear in Quick actions (`manure-desk.tsx:1204-1213,1493-1514`), but no facility-card button opens it with the pile selected |
+| Weather warning before a storm | no | no | - | No suggestion, hint or inbox card; the only exposure line is fill-based (`manure-desk.tsx:442-444,459-465`) |
+| Upgrade nudge after overflow or a no-spread winter | no | no | - | No nudge exists; the comparison is passive (`manure-desk.tsx:326-387`) |
+| Empty state that recommends a stockpile | yes | - | - | `No storage registered. A stockpile is the cheapest start if you can spread often.` (`manure-desk.tsx:410-440`) |
+| AI cockpit: haul/spread with mass | - | - | no | Manure calls are grouped by domain with no quantities (`decision-trace.ts:5-102`) |
 
 Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **Exposure is asserted and denied in the same panel.** The storage panel says a near-full stockpile `is exposed to runoff` (`manure-desk.tsx:458-463`) while the comparison says `Stockpile runoff risk: not modelled by the engine` (`380-383`). Both may be true, but the copy reads as a contradiction and the chip the prompt asks for does not exist.
-- **No weather integration.** The context carries the weather (`protocol.ts:4181`), yet the stockpile card never reads a forecast; `exposed` is a fill test (`manure-desk.tsx:441-443`).
-- **The comparison is not a decision.** It lacks cost per kg (`373-375`), footprint, capacity for unbuilt kinds, and exposure; the engine knows `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY` (`manure-storage.ts:317-323`) but it is not projected.
-- **Hauling is a blind form.** `kg` and `distanceKm` must be typed; neither is bounded by the pile, the truck loads or a destination distance (`manure-desk.tsx:286-296`; `registry/manure-storage.ts:175-215`).
-- **The 24-haul seasonal cap is invisible** (`manure-storage.ts:112,777-780`); the player learns it from `RECORD_CAP_EXCEEDED`.
-- **The 12-facility cap is invisible** (`manure-storage.ts:110`); registration fails late.
-- **No upgrade nudge and no exposure note before a storm** - the prompt's two teaching moments are absent.
-- **No receipt** for haul or spread; the desk opens the generic form but keeps no mass/cost after-line (`manure-spread-wizard.tsx:119-148`).
-- **Raw ids and a unit-blind header.** Facility ids in mono (`manure-desk.tsx:260`); the stored-volume badge sums unmatched units (`1163-1172`).
+- **Exposure is asserted and denied in the same panel.** The storage panel says a near-full stockpile `is exposed to runoff` (`manure-desk.tsx:459-465`) while the comparison says `Stockpile runoff risk: not modelled by the engine` (`381-384`). Both may be true, but the copy reads as a contradiction and the chip the prompt asks for does not exist.
+- **No weather integration.** The context carries the weather (`protocol.ts:4723-4727`), yet the stockpile card never reads a forecast; `exposed` is a fill test at 90% (`manure-desk.tsx:442-444`).
+- **The comparison is not a decision.** It lacks cost per kg (`manure-desk.tsx:374-376`), footprint, capacity for unbuilt kinds, and exposure; the engine knows `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY` (`manure-storage.ts:317-324`) but it is not projected.
+- **Hauling is a blind form.** `kg` must be typed and nothing is bounded by the pile, the truck loads or a destination distance (`manure-desk.tsx:282-298`; `registry/manure-storage.ts:43,156-162`). `distanceKm` is optional, not required as the previous report said, and defaults to 0.
+- **The 24-haul seasonal cap is invisible in the hub** (`manure-storage.ts:113,779`); the `manage_manure` status payload reports `haulsThisYear` and `haulLimitPerYear` (`registry/manure-storage.ts:249-252`) but the desk never calls or shows it.
+- **The 12-facility cap is invisible** (`manure-storage.ts:111,364`); registration fails late with `RECORD_CAP_EXCEEDED`.
+- **(new) Registration asks for a raw facility id.** The empty state says `The form asks for the facility id and capacity` (`manure-desk.tsx:433-436`), so the first storage action starts with typing an identifier instead of picking a site.
+- **(new) The days-to-full estimate can be a sentinel.** `daysToFull` returns `365` when no inflow is known (`manure-storage.ts:718-721`) and the card prints it as an estimate (`manure-desk.tsx:273`), so `Full in 365 days` can mean `unknown`.
+- **No upgrade nudge and no exposure note before a storm** - the prompt's two teaching moments are absent (`manure-desk.tsx:326-387,442-465`).
+- **(fixed) A haul or spread now ends in the shared receipt** with the tool receipt and `Do another` (`action-dialog.tsx:492-505,1043-1133`); the spread wizard still closes before it (`manure-spread-wizard.tsx:147-148`).
+- **Raw ids and a unit-blind header.** Facility ids in mono (`manure-desk.tsx:261`); the stored-volume badge sums unmatched units (`1161-1170,1222-1226`).
 
 ## Proposed UX
 
-- **Stockpile card**: gauge, `8,000 / 10,000 kg · 80% - nearly full`, `$80.00 fine if it spills` (the smallest), condition, and an exposure chip `🌧 Rain forecast in 2 days - cover or haul` with a text reason and no alarm colour alone.
+- **Stockpile card**: gauge, `8,000 / 10,000 kg · 80% - nearly full`, `$80.00 fine if it spills` (the smallest), condition, and an exposure chip `Rain forecast in 2 days - cover or haul` with a text reason and no alarm colour alone.
 - **Exposure explained once**: `An open pile catches rain; the engine does not compute runoff loss, so the risk is weather-driven, not a number.` The same sentence in the chip's detail and the inbox note keeps the two voices consistent.
 - **Upgrade comparison** as labelled rows: `Solid stockpile - $0.40 per kg built - $80 fine - open`, `Slurry pit - $1.20 per kg - $120 fine - covered`, `Lagoon - $0.80 per kg - $180 fine - covered`; the current kind highlighted, and each row opens a registration form prefilled with that kind.
 - **Haul sheet**: amount bounded by the pile and the truck capacity, default the smaller; a destination picker (field via spread, export via haul/sell) with distance in km and freight estimate; `Sell` shows the manure price and net proceeds before confirming.
@@ -68,22 +70,22 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Data and server needs
 
-- Project the registration cost per kg per kind (`manure-storage.ts:317-323`) into `ManureDeskView.storageKinds` (`protocol.ts:2550-2554`) so the comparison can be priced.
-- Publish the facility cap and the seasonal haul cap in the view (`manure-storage.ts:110-112`) so the card can show `3 of 12 stores` and `6 of 24 hauls this year`.
-- Expose the weather forecast already in `TurnContext.weather` to the desk and define what `exposure` means before runoff is modelled; never compute a loss the engine does not.
-- Project per-field setback inputs for the spread gates (`observe.ts:367-392`; `registry/manure.ts:563-580`).
-- Return haul records with kg, distance, freight, revenue and net in a typed view; the tool already returns them (`registry/manure-storage.ts:197-208`).
+- Project the registration cost per kg per kind (`manure-storage.ts:317-324`) into `ManureDeskView.storageKinds` (`protocol.ts:2966-2970`) so the comparison can be priced.
+- Publish the facility cap and the seasonal haul cap in the view (`manure-storage.ts:111-113`) so the card can show `3 of 12 stores` and `6 of 24 hauls this year`; the status tool already computes the haul pair (`registry/manure-storage.ts:249-252`).
+- Expose the weather forecast already in `TurnContext.weather` (`protocol.ts:4727`) to the desk and define what `exposure` means before runoff is modelled; never compute a loss the engine does not.
+- Project per-field setback inputs for the spread gates (`observe.ts:376-401`; `registry/manure.ts:559-576`).
+- Return haul records with kg, distance, freight, revenue and net in a typed view; the tool already returns them (`registry/manure-storage.ts:283-295`).
 - Keep capacity, fines, inflow and prices engine-side; the UI displays them.
 
 ## Accessibility
 
 - The exposure chip must be text plus icon, with the forecast words in its accessible name, not only an emoji.
-- The gauge's accessible name should match its visible sentence; `MetricGauge` names only `${label} fill` today (`game-ui.tsx:173-192`).
+- The gauge's accessible name should match its visible sentence; `MetricGauge` names only `${label} fill` today (`game-ui.tsx:190-191`) while the visible line adds percent and word (`manure-desk.tsx:268-272`).
 - kg and tonnes labelled, conversions on hover, tabular figures for mass and money.
-- Keyboard path: the card's `Haul` and `Spread` buttons are Tab-reachable, the sheet focuses the first picker, Escape closes with a discard guard, and focus returns to the card.
-- Reduced motion stops the pile animation; the percent and word still update.
-- At 360 px the card and sheet stack with no horizontal overflow and 44 px targets on the gauge actions.
-- Hub tabs need roving tabindex and arrow keys (`manure-desk.tsx:1294-1312`).
+- Keyboard path: the card's `Haul` and `Spread` buttons are Tab-reachable (`manure-desk.tsx:282-320`), the sheet focuses the first picker, Escape closes with a discard guard, and focus returns to the card; today the wizard is an inline section (`game-flows.tsx:261-263`).
+- Reduced motion stops the pile animation; the percent and word still update. These surfaces have no animation today, so text already carries the state.
+- At 360 px the card and sheet stack with no horizontal overflow and 44 px targets on the gauge actions; the desk uses `flex-wrap` grids (`manure-desk.tsx:258,279,447`), though overflow cannot be confirmed statically.
+- Hub tabs need roving tabindex and arrow keys (`manure-desk.tsx:1287-1305`), as the Settlement desk has (`settlement-desk.tsx:246-264,383-388`).
 
 ## Player mental model and learnability
 

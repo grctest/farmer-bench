@@ -19,12 +19,23 @@ export interface HerdKernelArgs {
   readonly end: number;
 }
 
-/** Weighted cell sum over `[start, end)` with stride `layers`. */
+/**
+ * Weighted cell sum over `[start, end)` with stride `layers`. Boundaries are
+ * snapped up to the global layer stride so a shard split at an arbitrary
+ * element still visits exactly the cells the reference visits.
+ */
 export function gridShardSum(args: GridKernelArgs): number {
   const { raster, layers, start, end } = args;
+  if (!Number.isSafeInteger(layers) || layers < 1) {
+    throw new RangeError('layers must be a positive safe integer');
+  }
   let acc = 0;
   // Stride by layer to mimic multi-layer Night close (B: q_day close).
-  for (let cellIndex = start; cellIndex < end; cellIndex += layers) {
+  for (
+    let cellIndex = Math.ceil(start / layers) * layers;
+    cellIndex < end;
+    cellIndex += layers
+  ) {
     acc +=
       (raster[cellIndex] ?? 0) * 0.5 +
       (raster[cellIndex + 1] ?? 0) * 0.3 +

@@ -4,38 +4,34 @@
 
 ## Verdict
 
-Partially supported - the Water & Energy desk plus the Irrigation pass wizard already cover rights, pivot uniformity, well capacity, drought, winterisation and burst with honest "Not published" states, but the wizard ends at "Open irrigation form" instead of a deal-and-confirm, the stock trough and shared-well spread are thin, and the planner's per-row Irrigate button bypasses the guided preview.
+Partially supported - the Water & Energy desk plus the Irrigation pass wizard cover rights, pivot uniformity, well capacity, drought, winterisation and burst with honest "Not published" states, and the drainage and asset-watch cards are now genuinely engine-backed, but the wizard still ends at "Open irrigation form" instead of a deal-and-confirm, the planner's per-row Irrigate button still bypasses the guided preview, and the stock-trough and shared-supply stories are thin.
 
-<!-- test-run-evidence:start -->
-## Test run evidence
+## Since the last report
 
-> 2026-12-16 · `ux_playwright/specs/consequences/equipment/11-irrigation-and-water-equipment.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
+Static review only this pass: the 2026-12-16 Playwright evidence was not re-run (the user asked for no tests, builds or type-checks), so **Fixed** below means the current code shows the capability, not that its e2e test is green.
 
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| A run without a valid right is refused with the right status named | gap holds | gap: the wizard names the right status, but the planner row still bypasses it - its Irrigate button opens the raw action with empty prefill and a disabled row explains itself only in a hover title, with no Renew inline (report; gate 1 proves NO_WATER_RIGHT_CODE and WATER_RIGHT_EXPIRED_CODE refuse at order time) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Over-watering and under-watering are both shown against a target band | gap holds | gap: the irrigation planner prints a bare soil number with no target band, so the excess side is never priced in mm and kWh - only the deficit is (report; gate 3 bounds soil water to field capacity/saturation and notices over-application) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The winterisation countdown and the burst risk are visible before the deadline | gap holds | gap: the frost card lists due rows and a burst estimate, but the day-280 deadline countdown and the per-system burst exposure before it happens are not shown (report; gate 6 confirms winterisationStatus exposes the day-280 deadline, days until, winterised day and enabling tool) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A burst blocks the affected fields and its repair window and cost are shown | gap holds | gap: a burst is not listed with the fields it blocks, no repair window is tied to those fields, and the repair cost is not shown beside them (report; burst repair is 65,000c once-keyed at Night, but F3: the Night bill has no funds guard) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Pump failure visibly cascades to crop, livestock and dairy water | gap holds | gap: the well and pump are asset rows with condition and affects, but no view shows one failed well cascading to crop, livestock and dairy water together (report; gate 4 traces pumpDependentOrdersGate to crops, livestock reserves and dairy cooling, with repair_infrastructure_asset as the enabling tool) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Water, energy, repair and crop sale entries reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-11--61d95-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-11--61d95-concile-once-in-the-ledger-/error-context.md) |
-| No raw right id, tool name or JSON appears on a player surface; the water right is… | gap holds | gap: water-right rows lead with the raw mono right id; volume and status are secondary rather than the name [assertion: Error: expect(locator).toBeVisible() failed] |
-| Rate, depth and acres are bounded by well capacity, unit-labelled and defaulted from… | gap holds | gap: depth is bounded 0-100 mm but not by the well capacity and not defaulted from the field's deficit; there is no rate input at all and no "not published" state (report; F2: inspect_pivot and irrigate_field still accept caller uniformityPct/growthStage although WATER_CALLER_INPUT_HANDLING declares them refused) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The run dialog shows the deal (mm, litres, energy cost, right margin, cash before →… | gap holds | gap: the wizard ends at "Open irrigation form" - no cash before -> after block, no right margin, and no in-dialog receipt with "Do another" (the settled receipt is a separate read-only box) (report; F3: the Night burst bill can take cash negative) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The run dialog is 360 px overflow-free and axe serious/critical clean, and the right,… | gap holds | gap: there is no committed run dialog, and right, burst and freeze states are not paired with words and numbers in one accessible name [assertion: Error: expect(locator).toBeVisible() failed] |
+- **Remains** - water desk as the home for water, rights, energy and infrastructure: Water & Energy tab (`office-dialog.tsx:158`), `WaterDesk` (`water-desk.tsx:371`).
+- **Remains** - guided irrigation flow: "Guided irrigation" toggle (`water-desk.tsx:576-583`) and the wizard (`:599-606`).
+- **Remains** - field, rate/depth and source selection with bounds: depth range plus number 0-100 mm (`irrigation-pass-wizard.tsx:607-634`), Well/River pressed pair (`:699-723`); no rate input and no well-capacity bound.
+- **Remains** - preview of mm, acres, litres, kWh and cost: `irrigationEstimate` (`water-plan.ts:297-332`) and estimate chips (`irrigation-pass-wizard.tsx:394-424`); still no cash before -> after.
+- **Remains** - water-right gate named before dispatch: `rightText` (`irrigation-pass-wizard.tsx:243-252`), engine gate rows (`:375-383`, `:485-517`), `nextRejectionCode` carried by `waterServiceView` (`water-plan.ts:1004-1008`).
+- **Remains** - well capacity, season limit and drought band: Capacity card (`water-desk.tsx:627-702`), `capacityStatus` (`water-plan.ts:182-235`), `droughtBand` (`:899-924`).
+- **Remains** - water rights list with expiry and renewal: rights card (`water-desk.tsx:915-1000`), renewals table (`:1001-1084`), `rightExpiryNotice` (`water-plan.ts:632-...`); rows still lead with a mono right id (`water-desk.tsx:927`).
+- **Remains** - pivot uniformity and readiness: pivot rows in the water service card (`water-desk.tsx:1623-1635`), gauge in the wizard (`irrigation-pass-wizard.tsx:823-831`).
+- **Partly fixed** - winterisation countdown, checklist and burst: the Frost watch now shows the day-280 deadline, due count, per-row days left, burst repair estimate, checklist done count and the repair window with cost (`water-desk.tsx:1158-1279`) from the server's `winterisation` slice (`protocol.ts:2332-2341`). Still no per-system burst exposure before the deadline.
+- **Partly fixed** - burst repair action with cost: the burst alert is `role="alert"` with the repair action (`water-desk.tsx:608-624`), and the repair window and cost are in the frost card (`:1265-1276`); the alert still does not list the fields it blocks.
+- **Partly fixed** - per-field planner across fields: the table now shows soil water against field capacity, stress %, source/tariff/service and the next rejection code (`water-desk.tsx:1430-1547`, `water-plan.ts:1104-1184`). The row's Irrigate button still opens the raw action with an empty prefill (`water-desk.tsx:1516-1537`).
+- **Remains** - water service readout with refusal reason: per-field card with flow, tariff, reliability, curtailment, expiry and next refusal (`water-desk.tsx:1549-1641`).
+- **Remains** - stock-water trough card and heating: no trough card anywhere; the frozen-water handling is a herd chore and error copy (`language.ts:214`, `animals-desk.tsx:287`, `worker-task-wizard.tsx:22`).
+- **Partly fixed** - well and pump asset cards with dependency spread: the Infrastructure watch shows condition, due day, service state, affect chips ("Field access", "Irrigation", "Drainage"), paused work orders and a prefilled repair (`water-desk.tsx:1989-2121`). The affects are categories, not the fields, herds or dairy they gate.
+- **Remains** - year-boundary water memory: no water-specific panel. The Finance desk has a generic Year boundary panel (`finance-desk.tsx:1467-1567`) fed by `desks.carryover`; the water desk shows only the current-year settled receipt (`irrigation-pass-wizard.tsx:429-454`).
 
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `Water, energy, repair and crop sale entries reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+Newly found this pass:
 
-
-
-### Notes
-
-- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
-<!-- test-run-evidence:end -->
+- **Newly found** - the previous "Year boundary" test failure is an ambiguous locator, not a missing panel: `getByText('Year boundary')` matches both the heading and the "No carryover is reported yet..." paragraph in the Finance desk (`finance-desk.tsx:1467-1472`).
+- **Newly found** - `winterisation.projectedFields` is projected to the client (`protocol.ts:2340`, `observation.ts:2587`) and no frontend reads it; it is exactly the "which fields are at risk" list the frost card lacks.
+- **Newly found** - the Drainage card now carries per-field engine facts (pore space, ponded mm, tile and condition, effective mm/day, retention with basis, outlet blocked/control, trafficability) plus drainage records and assets (`water-desk.tsx:1772-1979`), which the old report did not credit.
+- **Newly found** - the asset watch ties a blocked asset to field access and a repair in one row (`water-desk.tsx:1989-2031`), closing the old "drainage failure is invisible" claim for the access case.
 
 ## What the prompt asks for
 
@@ -47,89 +43,90 @@ Partially supported - the Water & Energy desk plus the Irrigation pass wizard al
 - First warnings with cause, ids, deadline and action: irrigation window, winterisation countdown, burst, backflow, pump or water-system failure.
 - Recovery at a real cost, once and bounded: irrigate, winterise, service, repair a burst, repair well or pump, heat a trough, drain, replace.
 - Buyer and ledger consequences: drought-damaged crops discounted, a damaged pivot or structure sold low, water and energy cost, repairs, fines, crop sales and NAV reconciled once.
-- Guided surfaces: Equipment desk pivot tile, Irrigation plan, soil-moisture card, water-system card, well and pump cards, winterisation countdown, burst card, stock-water trough card.
+- Guided surfaces: pivot tile, Irrigation plan, soil-moisture card, water-system card, well and pump cards, winterisation countdown, burst card, stock-water trough card.
 - Manual tool groups with pivot, field, asset and rate pickers; AI cockpit with the irrigation call, water and soil deltas, energy cost and any refused run with its code.
 - Accessibility: keyboard path, icon-plus-text states, mm/L/kWh/$/ML/°C/acres, reduced motion, plain-language tooltips, 360 px and axe-clean dialog.
 
 ## Current UX support
 
+Legend: yes = the dashboard does this today; partial = some of it exists; no = nothing in the dashboard does this.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Water desk as the home for water, rights, energy and infrastructure | yes | partial | no | Water & Energy tab (`office-dialog.tsx:146`); `WaterDesk` (`water-desk.tsx:369`) |
-| Guided irrigation flow | yes | no | no | "Guided irrigation" toggle (`water-desk.tsx:580`); wizard (`:598`) |
-| Field, rate/depth and source selection with bounds | yes | partial | partial | Depth slider 0-100 mm (`irrigation-pass-wizard.tsx:605-627`); source Well/River (`:695-716`) |
-| Preview of mm, acres, litres, kWh, cost | yes | no | no | `irrigationEstimate` (`water-plan.ts:295-330`); lines (`irrigation-pass-wizard.tsx:388-417`) with estimate chips |
-| Water-right gate named before dispatch | yes | partial | partial | `rightText` (`irrigation-pass-wizard.tsx:242-246`); engine gate (`:369-377`, `:479-511`); `nextRejectionCode` (`observe.ts:1003-1021`) |
-| Well capacity, season limit and drought band | yes | partial | no | Capacity card (`water-desk.tsx:627-702`); `capacityStatus` (`water-plan.ts:180-233`); `droughtBand` (`:897-924`) |
-| Water rights list with expiry and renewal | yes | partial | no | Rights card (`water-desk.tsx:915-982`); renewals table (`:991-1084`); `rightExpiryNotice` (`water-plan.ts:630-644`) |
-| Pivot uniformity and readiness | yes | partial | no | Pivot card (`water-desk.tsx:1100-1146`); gauge in wizard (`irrigation-pass-wizard.tsx:817-825`) |
-| Winterisation countdown, checklist and burst | yes | partial | no | Frost watch (`water-desk.tsx:1158-1236`); `winterisation` (`water-plan.ts:418-486`); `winterisationChecklist` (`:698-754`) |
-| Burst repair action with cost | yes | partial | no | Burst alert and button (`water-desk.tsx:606-621`); `repair_burst_pipe` (`infrastructure.ts:655`) |
-| Per-field planner across fields | yes | partial | no | Planner table (`water-desk.tsx:1430-1546`); `irrigationPlanner` (`water-plan.ts:1102-1182`) |
-| Water service readout with refusal reason | yes | partial | no | Water service card (`water-desk.tsx:1549-1640`); `waterServiceView` (`water-plan.ts:954-1027`) |
-| Stock-water trough card and heating | partial | partial | no | Herd `water` chore (`action-catalog.ts:398-406`); `WATER_FROZEN` copy (`language.ts:207-208`); no trough card |
-| Well and pump asset cards with dependency spread | partial | partial | no | Sources list (`water-desk.tsx:705-740`); asset watch (`:1981-2100`); `failedInfrastructureKinds` gate (`field-work-irrigation-gates.ts:43-70`) |
-| Year-boundary water memory | partial | partial | no | Settlement receipt (`irrigation-pass-wizard.tsx:423-461`); no year-boundary panel |
-
-Legend: yes = the requirement is surfaced and reachable; partial = some of it is shown or only in one mode; no = not surfaced in that mode.
+| Water desk as the home for water, rights, energy and infrastructure | yes | partial | no | Water & Energy tab (`office-dialog.tsx:158`); `WaterDesk` (`water-desk.tsx:371`) |
+| Guided irrigation flow | yes | no | no | Toggle (`water-desk.tsx:576-583`); wizard (`:599-606`) |
+| Field, rate/depth and source selection with bounds | yes | partial | partial | Depth 0-100 mm range + number (`irrigation-pass-wizard.tsx:607-634`); source pair (`:699-723`); no rate |
+| Preview of mm, acres, litres, kWh, cost | yes | no | no | `irrigationEstimate` (`water-plan.ts:297-332`); chips (`irrigation-pass-wizard.tsx:394-424`) |
+| Water-right gate named before dispatch | yes | partial | partial | `rightText` (`irrigation-pass-wizard.tsx:243-252`); engine gate (`:375-383`, `:485-517`) |
+| Well capacity, season limit and drought band | yes | partial | no | Capacity card (`water-desk.tsx:627-702`); `capacityStatus` (`water-plan.ts:182-235`); `droughtBand` (`:899-924`) |
+| Water rights list with expiry and renewal | yes | partial | no | Rights card (`water-desk.tsx:915-1000`); renewals (`:1001-1084`); `rightExpiryNotice` (`water-plan.ts:632`) |
+| Pivot uniformity and readiness | yes | partial | no | Uniformity gauge (`water-desk.tsx:1623-1635`); wizard gauge (`irrigation-pass-wizard.tsx:823-831`) |
+| Winterisation countdown, checklist and burst | yes | partial | no | Frost watch (`water-desk.tsx:1158-1279`); `winterisation` (`water-plan.ts:420-487`); server slice (`protocol.ts:2332-2341`) |
+| Burst repair action with cost | yes | partial | no | Alert + action (`water-desk.tsx:608-624`); repair window (`:1265-1276`); `repair_burst_pipe` (`infrastructure.ts:653-655`) |
+| Per-field planner across fields | yes | partial | no | Planner table (`water-desk.tsx:1430-1547`); `irrigationPlanner` (`water-plan.ts:1104-1184`) |
+| Water service readout with refusal reason | yes | partial | no | Service card (`water-desk.tsx:1549-1641`); `waterServiceView` (`water-plan.ts:956-1027`) |
+| Stock-water trough card and heating | partial | partial | no | Herd water chore (`animals-desk.tsx:287`); `WATER_FROZEN` copy (`language.ts:214`); no trough card |
+| Well and pump asset cards with dependency spread | partial | partial | no | Asset watch (`water-desk.tsx:1989-2121`); `failedInfrastructureKinds` gate (`field-work-irrigation-gates.ts:43-70`) |
+| Year-boundary water memory | partial | partial | no | Generic Finance panel (`finance-desk.tsx:1467-1567`); settled receipt only (`irrigation-pass-wizard.tsx:429-454`) |
 
 ## Gaps
 
-- The wizard's confirm button is "Open irrigation form" (`irrigation-pass-wizard.tsx:541`) and `confirm` merely prefills and opens the generic action dialog (`:271-286`); there is no single deal block with cash before → after, and no in-dialog receipt with "Do another" - the settled receipt is a separate read-only box (`:423-461`).
-- The planner row's Irrigate button opens the raw action with empty prefill (`water-desk.tsx:1500-1541`) and is disabled by `nextRejectionCode` with only a `title` tooltip, not visible text beside the button.
-- Soil moisture is drawn as a field-capacity gauge (`field-desk.tsx:1232-1246`) but the planner table prints a bare number with no target band, so over-watering has no visible cost (`water-desk.tsx:1470-1486`).
-- There is no stock-water trough card: frozen-water handling is a herd chore (`action-catalog.ts:398-406`) plus error copy (`language.ts:207-208`), not a visible trough list with temperature.
-- Shared supply is not visualised: sources (`water-desk.tsx:705-740`) and asset watch (`:1981-2100`) list assets, but no view shows one well feeding several fields or crop, livestock and dairy water together on failure.
-- Winterisation due rows name only an id and due day (`water-desk.tsx:1186-1204`); there is no per-system cost of missing the deadline and no burst-risk band before it happens.
-- The water-system card the prompt asks for is split across Sources, asset watch and records (`:705`, `:1981`, `:2126`) with no freeze state or supply summary in one place.
-- No year-boundary panel collects water, burst debt, right expiry and drought legacy; only the current-year settled receipt exists (`irrigation-pass-wizard.tsx:423-461`).
+- The wizard's confirm is "Open irrigation form" (`irrigation-pass-wizard.tsx:547`) and `confirm` only prefills and opens the generic action dialog (`:277-292`); there is no single deal block with cash before -> after and no in-dialog receipt with "Do another" - the settled receipt is a separate read-only box (`:429-454`).
+- The planner row's Irrigate button opens the raw action with empty prefill (`water-desk.tsx:1516-1537`) and is disabled by `nextRejectionCode` with only a `title` tooltip, not visible text beside the button.
+- The planner now shows soil water and field capacity plus stress %, but there is still no wilting-point/target band and no excess cost in mm or kWh, so over-watering is not priced (`water-desk.tsx:1495-1504`, `water-plan.ts:1104-1184`).
+- There is no stock-water trough card: frozen-water handling is a herd chore plus error copy, not a trough list with temperature and served head.
+- Shared supply is only half-visible: the asset watch shows affect categories and paused work orders (`water-desk.tsx:2083-2098`), but no view groups one well to the fields, herds, dairy and greenhouse it feeds.
+- The frost card has a deadline, a burst estimate and a repair window, but no per-system exposure band and does not show `projectedFields` even though the server sends it (`protocol.ts:2340`).
+- The water-system card the prompt asks for is split across Sources, asset watch and records (`water-desk.tsx:709`, `:1981`, `:2125`) with no freeze state or supply summary in one place.
+- No year-boundary panel collects water, burst debt, right expiry and drought legacy; the finance carryover panel is generic.
 
 ## Proposed UX
 
-- Make the Irrigation pass the commitment surface: depth, acres and source in one panel, then a deal block - mm, litres, kWh, cost, right margin, well margin, cash before → after - then Confirm, then a receipt with settled volume, energy, cost and "Do another" (`PreviewPanel` already supports footer receipts, `game-flows.tsx:38-101`).
-- Draw one soil-water band per field: wilting point, target band, field capacity, current reading, with the excess side priced in mm and kWh, not only the deficit (`water-plan.ts:765-832` already reads `stressPct` and `soilWaterMm`).
-- Add a "Water supply" card under Sources that groups the well, pump, pivot and water system, lists every field, herd, dairy and greenhouse they gate, and shows a single condition/service ring per asset (`assetWatchRows`, `water-plan.ts:1208-1250`).
-- Add a trough strip to the same card: trough id, temperature, frozen flag, animals served, "Break ice" and "Heat" verbs with cost (`action-catalog.ts:398-406` is the current hook).
-- Put the winterisation deadline, days left, per-system burst exposure and expected repair cost on the Frost watch header (`water-desk.tsx:1158-1176`; `winterisationChecklist` already exposes the repair window, `water-plan.ts:727-753`).
-- Put the water-right status in words inside the pass panel, with Renew inline, and keep field and pivot selected after renewal (`buy_water_right`, `water.ts:316`; Renew prefill already exists, `water-desk.tsx:966-982`).
-- Replace raw id lists in the planner with a one-line verdict per field: "driest, peak stage - run today", "right expires this year - renew first", "pivot uneven - inspect" (`irrigationPlanner`, `water-plan.ts:1102-1182`).
-- Show a drought ribbon that carries the band into the pass panel and the day recap, not only a gauge on the desk (`water-desk.tsx:686-696`).
-- Keep the pivots and sources one layer down: the desk defaults to the three cards (Capacity, Sources, Rules/alerts) and expands the rest.
+- Make the Irrigation pass the commitment surface: depth, acres and source in one panel, then a deal block - mm, litres, kWh, cost, right margin, well margin, cash before -> after - then Confirm, then a receipt with settled volume, energy, cost and "Do another" (`PreviewPanel` already supports a footer, `components/common/game-flows.tsx:39-101`).
+- Draw one soil-water band per field: wilting point, target band, field capacity, current reading, with the excess side priced in mm and kWh as well as the deficit (`water-plan.ts:1104-1184` already reads `stressPct` and `soilWaterMm`).
+- Add a "Water supply" card under Sources that groups the well, pump, pivot and water system, lists every field, herd, dairy and greenhouse they gate, and shows one condition/service ring per asset (`assetWatchRows`, `water-plan.ts:1208-1250`).
+- Add a trough strip to the same card: trough id, temperature, frozen flag, animals served, "Break ice" and "Heat" verbs with cost.
+- Put the winterisation deadline, days left, per-system burst exposure, the `projectedFields` list and repair cost on the Frost watch header (`water-desk.tsx:1158-1176`; `projectionFields` at `protocol.ts:2340`).
+- Put the water-right status in words inside the pass panel, with Renew inline, and keep field and pivot selected after renewal (`buy_water_right`, `water.ts:318`; Renew prefill `water-desk.tsx:968-988`).
+- Replace raw id lists in the planner with a one-line verdict per field: "driest, peak stage - run today", "right expires this year - renew first", "pivot uneven - inspect".
+- Show a drought ribbon that carries the band into the pass panel and the day recap, not only a gauge on the desk (`water-desk.tsx:688-696`).
+- Keep pivots and sources one layer down: the desk defaults to three cards (Capacity, Sources, Rules/alerts) and expands the rest.
 
 ## Data and server needs
 
-- `TurnContext.desks.infrastructure.winterisation` already carries `deadlineDay`, `dueCount`, `burstCostEstimateCents`, `forecastMinC`, `freezeRiskTonight`, `basis`, `settlementInput`, `projectedFields` (`protocol.ts:2177-2187`); no new projection is needed to show the countdown.
-- `TurnContext.desks.infrastructure.assetWatch` carries `affects`, `enablingTool` and `pausedWorkOrderIds` (`protocol.ts:1990-1998`) - enough for a supply card if the UI groups by `affects`.
-- The irrigation estimate is client-side arithmetic over published flow, tariff and kWh/ML (`water-plan.ts:295-330`); the settled values come only from `irrigationSettlement` (`:250-278`).
-- Elysia/protocol: expose the well/pump/water-system condition and freeze state as a typed `WaterSupplyView` rather than loose `records` (`water-desk.tsx:2126` reads the generic record list).
-- `irrigate_field` already refuses on right, well, setback and failed assets (`field-work.ts:469-487`; `field-work-irrigation-gates.ts:43-70`) - surface its codes verbatim through `language.ts:191-212`.
-- If a trough list is wanted, the engine must publish trough ids, temperature and served head - it is not in `InfrastructureDeskView` today (`protocol.ts:2158-2242`).
+- `TurnContext.desks.infrastructure.winterisation` already carries `deadlineDay`, `dueCount`, `burstCostEstimateCents`, `forecastMinC`, `freezeRiskTonight`, `basis`, `settlementInput`, `projectedFields` (`protocol.ts:2332-2341`); no new projection is needed to show the countdown or the field list.
+- `TurnContext.desks.infrastructure.assetWatch` carries `affects`, `enablingTool` and `pausedWorkOrderIds` (`protocol.ts:2126-2138`) - enough for a supply card if the UI groups by `affects`.
+- The irrigation estimate is client-side arithmetic over published flow, tariff and kWh/ML (`water-plan.ts:297-332`); settled values come only from `irrigationSettlement` (`:252-280`).
+- Elysia/protocol: expose the well/pump/water-system condition and freeze state as a typed `WaterSupplyView` rather than loose records (`water-desk.tsx:2125` reads the generic record list).
+- `irrigate_field` already refuses on right, well, setback and failed assets (`field-work-irrigation-gates.ts:43-70`); surface its codes verbatim through `language.ts:191-212`.
+- If a trough list is wanted, the engine must publish trough ids, temperature and served head - it is not in `InfrastructureDeskView` today (`protocol.ts:2281-2349`).
 
 ## Accessibility
 
-- Keyboard path: Water & Energy tab → Guided irrigation → field list → depth → Review → Confirm → receipt; the field list is buttons (`irrigation-pass-wizard.tsx:559-589`) and the depth has a labelled range plus number input (`:602-627`).
-- Depth is a 0-100 mm range with 1 mm steps and a number fallback; source is a pressed-button pair, not a select (`:695-716`).
-- Units are always shown: mm, ac, L, kWh, $, ML, L/h, LPM, °C (`water-desk.tsx:644-655`, `irrigation-pass-wizard.tsx:388-417`).
-- Refusals are text with code and reason (`irrigation-pass-wizard.tsx:479-511`), not colour alone; the burst alert is `role="alert"` (`water-desk.tsx:606-609`).
+- Keyboard path: Water & Energy tab -> Guided irrigation -> field list -> depth -> Review -> Confirm -> receipt; the field list is buttons (`irrigation-pass-wizard.tsx:559-589`), the depth has a labelled range plus number input (`:607-634`).
+- Depth is a 0-100 mm range with 1 mm steps and a number fallback; source is a pressed-button pair, not a select (`:699-723`).
+- Units are always shown: mm, ac, L, kWh, $, ML, L/h, LPM, °C (`water-desk.tsx:644-655`, `irrigation-pass-wizard.tsx:394-424`).
+- Refusals are text with code and reason (`irrigation-pass-wizard.tsx:485-517`), not colour alone; the burst alert is `role="alert"` (`water-desk.tsx:608-611`).
 - Reduced motion: gauges are static `MetricGauge`s; no pivot animation exists to disable, so the fallback is already the default.
-- 360 px: the preview is a `dl` of label/value rows and the zone table is inside the wizard body; the wizard should be audited at 360 px because the zone table has four columns (`:638-689`).
+- 360 px: the preview is a `dl` of label/value rows and the zone table has four columns (`irrigation-pass-wizard.tsx:644-690`); the zone table should be audited at 360 px, and the previous test's axe result was not re-run this pass.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** plants need water inside a stage window; a well and a right supply it; freezing water bursts pipes; animals drink from troughs too.
-- **Likely misconception:** "more water is always better." The current planner shows soil water without a target band (`water-desk.tsx:1470-1486`), so a student can read saturation as success; the fix is the wilting-point/target/field-capacity band.
-- **First success:** saving one field with a timely pass and watching the settled receipt show the retained volume (`irrigation-pass-wizard.tsx:423-461`).
-- **Teaching order:** window and depth → well and right → energy cost → winterisation and burst → shared supply → stock water → drought years.
-- **Safe practice:** practice mode; every pass is previewed; the engine gate refuses before dispatch (`irrigation-pass-wizard.tsx:132-134`).
+- **Likely misconception:** "more water is always better." The planner shows soil water against field capacity but no target band (`water-desk.tsx:1495-1504`), so a student can read saturation as success; the fix is the wilting-point/target/field-capacity band.
+- **First success:** saving one field with a timely pass and watching the settled receipt show the retained volume (`irrigation-pass-wizard.tsx:429-454`).
+- **Teaching order:** window and depth -> well and right -> energy cost -> winterisation and burst -> shared supply -> stock water -> drought years.
+- **Safe practice:** practice mode; every pass is previewed; the engine gate refuses before dispatch (`irrigation-pass-wizard.tsx:136`, `:485-517`).
 
 ## Usability risks
 
-- **A run is submitted with an expired right because the pivot started** - prevention: the right status sits in the pass panel in words and the gate blocks Confirm (`irrigation-pass-wizard.tsx:479-511`); recovery: Renew inline keeps field and pivot selected.
-- **Over-watering is done to be safe** - prevention: a target band with the excess cost in litres and kWh; recovery: the receipt shows "mm could not be retained" (`:442-445`) and the field card shows the waterlogging state (`water-desk.tsx:1902`).
+- **A run is submitted with an expired right because the pivot started** - prevention: the right status sits in the pass panel in words and the gate blocks Confirm (`irrigation-pass-wizard.tsx:243-252`, `:485-517`); recovery: Renew inline keeps field and pivot selected.
+- **Over-watering is done to be safe** - prevention: a target band with the excess cost in litres and kWh; recovery: the receipt shows "mm could not be retained" (`:445-451`) and the field card shows the waterlogging state.
 - **A burst is repaired but the field is still believed blocked** - prevention: the repair receipt lists unblocked fields; recovery: asset watch refreshes (`water-plan.ts:1208-1263`).
-- **The planner's Irrigate button is disabled with only a hover title** - prevention: write the refusal beside the button and offer Renew/Repair (`water-desk.tsx:1500-1541`); recovery: the row keeps its field.
+- **The planner's Irrigate button is disabled with only a hover title** - prevention: write the refusal beside the button and offer Renew/Repair (`water-desk.tsx:1516-1537`); recovery: the row keeps its field.
 - **A missing soil-moisture reading is read as dry or saturated** - prevention: "not published - no reading" with the band still drawn (`field-desk.tsx:1232-1236` shows the pattern); recovery: an inspection fills it in.
-- **Winterisation is postponed past day 280** - prevention: countdown from the first autumn day with the burst cost (`water-desk.tsx:1158-1218`); recovery: the burst alert names the repair (`:606-621`).
+- **Winterisation is postponed past day 280** - prevention: countdown from the first autumn day with the burst cost (`water-desk.tsx:1171-1219`); recovery: the burst alert names the repair (`:608-624`).
+- **The tank level is inferred from a temperature gauge** - prevention (new): the gauge caption says it is a 0-20 °C display scale, not a tank; recovery: the tank card shows litres once the capacity readout is surfaced (`dairy-desk.tsx:169-174`).
 
 ## Emotional experience and pacing
 
@@ -166,9 +163,10 @@ Legend: yes = the requirement is surfaced and reachable; partial = some of it is
 - [ ] Rate, depth and acres are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
 - [ ] The pass dialog shows the deal before Confirm and ends in a receipt with "Do another".
 - [ ] The pass dialog is 360 px overflow-free and axe serious/critical clean, and right, burst and freeze states read without colour.
+- [ ] `projectedFields` and the per-system burst exposure appear on the Frost watch, not only on the wire.
 
 ## Core dependencies (out of scope)
 
 - Water application, drought severity, uniformity, burst outcomes, well capacity and right checks are engine models (`field-work-irrigation-gates.ts:1-31`); the UI displays them.
-- Energy cost, repair cost, structure condition and settlement are engine/catalog truth (`water-plan.ts:295-330` is an estimate only).
+- Energy cost, repair cost, structure condition and settlement are engine/catalog truth (`water-plan.ts:297-332` is an estimate only).
 - Trough temperature and served head are not published today and need an engine projection before the trough card can exist.

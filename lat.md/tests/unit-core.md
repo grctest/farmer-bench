@@ -16,7 +16,7 @@ Covers [[tests/unit/core/calendar.test.ts]] with 7 tests.
 
 Verifies canonicalStringify: sorts object keys and normalizes negative zero; hashes equivalent values with an explicit stable canonical version.
 
-Covers [[tests/unit/core/canonical.test.ts]] with 6 tests.
+Covers [[tests/unit/core/canonical.test.ts]] with 10 tests.
 
 ## typed errors
 

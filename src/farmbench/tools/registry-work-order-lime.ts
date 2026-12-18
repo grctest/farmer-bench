@@ -17,6 +17,7 @@ import { acresForZoneCreate } from './registry-work-order-zones.ts';
 import {
   createOperationWorkOrder,
   maybeActivateCropWorkOrder,
+  reservedInventoryQuantity,
 } from './registry-work-orders.ts';
 
 export const LIME_HOPPER_CAPACITY_KG = 400;
@@ -103,11 +104,14 @@ export function createLimeWorkOrder(
   const availableTons = state.inventory
     .filter((lot) => lot.productId === productId && lot.unit === 't')
     .reduce((total, lot) => total + lot.quantity, 0);
-  if (requestedTons > availableTons + 1e-9) {
+  const reservedTons = reservedInventoryQuantity(state, (effect) =>
+    effect.kind === 'lime_soil' ? effect.tonsPerAcre : null,
+  );
+  if (requestedTons + reservedTons > availableTons + 1e-9) {
     return {
       state,
       code: 'INSUFFICIENT_INVENTORY',
-      data: { productId, requestedTons, availableTons },
+      data: { productId, requestedTons, reservedTons, availableTons },
     };
   }
   // Lime-capable spreader: the gate resolves an owned unit against the
@@ -246,6 +250,9 @@ export function createLimeWorkOrder(
     ...booked,
     data: {
       ...bookedData,
+      ...(limeZones.ignoredArgs === undefined
+        ? {}
+        : { ignoredZoneAcres: limeZones.ignoredArgs }),
       tonsPerAcre: rateValue,
       fieldAcres: acres,
       hopperLoads,

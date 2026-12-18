@@ -1,24 +1,105 @@
 # Findings and fixes - flip-and-liquidation farmer
 
-Severity-ranked. No guard weakened, no fixture edited.
+Severity-ranked. No guard weakened, no fixture edited. Evidence classes:
+`source-verified`, `runtime-probed`, `historical`.
 
-## F1 - LOW: the score omits the terminal settlement's clawback and accrued liabilities
+## F1 - LOW: the score's forced basis omits the clawback and accrued liabilities that terminal settlement subtracts
 
-- Where: `src/farmbench/engine/scoring.ts#scoreFarmRun` (1289-1365) vs `#terminalSettlementPayout` (1691-1748) and `#terminalNavAssessment` (1646-1668).
-- Why it matters: `scoreFarmRun` marks the terminal forced basis with the haircut table only, while the settlement path additionally subtracts `deferredSaleClawbackCents` (20% of deferred-sale exposure) and `accruedLiabilitiesCents` (term-loan interest + accrued property tax). A run that ends holding deferred-sale receivables is scored at par in the forced basis but would be paid less on liquidation. Both artifacts are documented, yet nothing on the score card shows the gap.
-- Fix: add `settlementDeltaCents` (clawback + accrued liabilities) to `FarmScoreBreakdown` as an audit field, or apply the same terms inside the terminal forced mark. Do not change the holding basis.
+- **Evidence:** `source-verified` (`scoring.ts:1291-1367` vs `1648-1759`;
+  `season/attempt.ts:197-229`).
+- **Where:** `src/farmbench/engine/scoring.ts#scoreFarmRun` terminal forced mark
+  versus `#terminalSettlementPayout` / `#terminalNavAssessment`.
+- **Why it matters:** the forced score mark applies the haircut table only,
+  while the settlement path additionally deducts 20% of deferred-sale exposure
+  and one year of term-loan interest. A run holding deferred receivables is
+  scored at par (`receivables` haircut is 1) but would settle lower. The two
+  artifacts are internally consistent and documented separately; nothing on
+  the score card exposes the delta, so a leaderboard NAV can be optimistic
+  against the payout.
+- **Fix:** add a `settlementDeltaCents` (clawback + accrued) audit field to
+  `FarmScoreBreakdown`, or apply the same terms in the terminal forced mark.
+  Do not change the holding basis.
+- **Regression scenario:** positive - a state with deferred-sale exposure shows
+  `terminal.total - settlementDelta === terminalSettlementPayout(...).payout`
+  when the window is open; negative - a state with no exposure and no term
+  loans keeps a byte-identical score.
 
-## F2 - INFO: "roundTripNetCents is never positive" is an input property, not a clamp
+## F2 - LOW: the dual-basis audit pair applies one basis's NPC adjustment to both bases
 
-- Where: `src/farmbench/engine/transaction-friction.ts#roundTripNetCents` (243-278); `#bidAskSpreadCents` clamps the spread at 0.
-- Why it matters: the formula can return a positive number if a caller passes `sellBidUnitCents > buyAskUnitCents` (an inverted quote). The exploit probe uses a normal 500/495 market, and the spread bot is clamped, so the published claim holds for real markets. Worth noting if the helper is reused with caller-supplied quotes.
-- Fix: document the precondition or clamp the result at 0.
+- **Evidence:** `runtime-probed` + `source-verified`
+  (`scoring.ts:1250-1278`, `1317-1342`).
+- **Where:** `src/farmbench/engine/scoring.ts#scoreFarmRun` (`terminalAdjustment`
+  and `openingAdjustment`).
+- **Why it matters:** the adjustment is a negative bps of the *selected* basis
+  total, then applied to holding and forced alike. On seed 1 scored as
+  `bankrupt`: raw holding 22,511,000 and forced 17,592,600, published
+  `terminalBases.holding` 22,475,815 and `.forced` 17,557,415. The forced pair
+  is self-consistent; the holding audit value carries a forced-derived
+  down-adjustment and is 9,837 higher than an honest holding mark
+  (22,465,978). The leaderboard uses the selected basis, so the score is not
+  wrong - the audit pair is not basis-independent, contrary to the "always
+  carries both bases" intent.
+- **Fix:** compute the adjustment separately per basis (scale each by its own
+  total) and apply it only to that basis.
+- **Regression scenario:** positive - `terminalBases.holding.total` equals
+  `computeNav(terminal)` minus a holding-derived adjustment and
+  `terminalBases.forced.total` equals the forced mark minus a forced-derived
+  one; negative - the selected basis total is unchanged.
+
+## F3 - LOW (conditional): the structure-condition add-back can make forced NAV exceed holding NAV
+
+- **Evidence:** `source-verified` derivation; `runtime-probed` only for normal
+  opening states (all `beatsHolding=false`).
+- **Where:** `src/farmbench/engine/scoring.ts#assembleNav`
+  (`scoring.ts:925-942`), consumed by `#terminalLiquidationBeatsHolding`
+  (`1768-1784`) and `validity/exploits.ts:684`.
+- **Why it matters:** the add-back is `0.5 * |structure write-down|`. With
+  structures resale `R`, write-down `w` and other positive quality `p`, the
+  forced-minus-holding difference is `0.5(w - R) - p`. When `w > R + 2p` the
+  forced mark is *higher* than holding, contradicting the documented terminal
+  liquidation invariant. `terminalLiquidationBeatsHolding` is only a
+  comparison used by one exploit probe, so such a state would fail coverage
+  rather than be caught as an invariant violation.
+- **Fix:** clamp the add-back so the forced environmental-quality overlay never
+  exceeds the holding one, or assert `!terminalLiquidationBeatsHolding` on
+  terminal states and add a pathological-structure regression fixture.
+- **Regression scenario:** positive - a structure with write-down greater than
+  resale value still yields forced <= holding; negative - a healthy structure
+  keeps the current no-haircut behaviour.
+
+## F4 - INFO: `roundTripNetCents` is not clamped for a crossed quote
+
+- **Evidence:** `runtime-probed` (`+2512` for ask 495 / bid 500).
+- **Where:** `src/farmbench/engine/transaction-friction.ts#roundTripNetCents`
+  (`243-278`); `#bidAskSpreadCents` (`11-16`) clamps a crossed spread to zero.
+- **Why it matters:** the helper's contract says the result is never positive,
+  but it is a property of a valid book (bid <= ask), not of the function. Any
+  caller passing caller-supplied quotes can see a phantom gain.
+- **Fix:** document the precondition or `Math.min(0, result)`.
+
+## F5 - INFO: duplicate `netRevenueCents` key in the `sell_spot` result literal
+
+- **Evidence:** `source-verified` (`markets-tool-sell-spot.ts:949-950` and
+  `960-963`).
+- **Why it matters:** the second occurrence sits inside the `enforceDelivery`
+  spread and overwrites the first. Both expressions are identical today, so
+  behaviour is correct, but a future edit to one would silently lose.
+- **Fix:** keep one computed value and reference it in both places.
 
 ## Checks that held
 
-- `MARGIN_RULE_MAX_PROFIT_CENTS` = 0; round-trip, machine-flip and spread-scalp bots all hold zero margin.
-- Machine flips are underwater after 8% dealer margin, 6% tax, wear/aging and the 15% resale haircut.
-- `scoreFarmRun` returns both bases; bankruptcy is authoritative over a caller-supplied `completed`.
-- Haircuts are applied once by the single NAV fold; the growing-crop 0.85 alias is not a second haircut.
-- Final sales settle at the engine quote unless the handler-owned `priceIsStateDerived` flag is set; advice shifts the quote by at most 1%.
-- The ledger posting in `sellSpotLot` is balanced (debit proceeds, credit `crop_sales`).
+- Bankruptcy is authoritative over a caller `completed` outcome
+  (`scoring.ts:1297-1300`) - `source-verified`.
+- Haircuts apply once through the single NAV fold (`880-1014`) -
+  `source-verified`.
+- `terminalLiquidationBeatsHolding` is false on seeds 1/2/42 -
+  `runtime-probed`.
+- `sell_spot` rejects caller price arguments with a named rejection
+  (`CALLER_PRICING_IGNORED`) - `source-verified`.
+- `settledLotPriceCents` has no caller-price input and returns the engine
+  quote - `runtime-probed`.
+- Terminal settlement posts one balanced pair only on the forced basis and
+  never a negative payout (`attempt.ts:197-229`, `scoring.ts:1740-1748`) -
+  `source-verified`.
+- Every ledger posting must balance (`postLedgerEntry`) and the ledger is
+  globally checked (`assertLedgerBalanced`) - `source-verified`.

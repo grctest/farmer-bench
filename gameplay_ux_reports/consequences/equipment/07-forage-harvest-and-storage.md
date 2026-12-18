@@ -4,42 +4,21 @@
 
 ## Verdict
 
-Partially supported - the Equipment desk already has a genuinely good forage planner with a cut-window line, curing windrows, moisture-versus-safe-band gauges and graded lots with heating and combustion badges, but there is no bale deal preview, no moisture verdict that blocks storage, no herd feed-cover card beside it, and no test, move or isolate actions.
+Partially supported - the Equipment desk still has a genuinely good forage planner with a cut-window line, curing windrows, moisture-versus-safe-band gauges and graded lots with heating and combustion badges, and the herd page now states plainly when cover days are not published. But there is no bale deal preview, no moisture verdict that blocks storage, no herd feed-cover card beside it, no storage picker and no test, move or isolate actions.
 
-<!-- test-run-evidence:start -->
-## Test run evidence
+## Since the last report
 
-> 2026-12-16 · `ux_playwright/specs/consequences/equipment/07-forage-harvest-and-storage.e2e.ts` · 10 expected · 3 unexpected · 0 flaky · 197 s · seed per test, Guided Farm, slot 1
+Previous findings re-checked statically against the current tree; no tests were run this pass.
 
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| A bale above the severe moisture threshold is blocked from storage with the reason and… | gap holds | gap: the moisture gauge only changes tone against the safe band - no "will heat / blocked from storage" verdict, no storage picker and no next action is shown on the windrow or the lot (report; V6 proves baling refuses severe moisture, and gate 6 emits FORAGE_BALE_BLOCKED with the next storage and enabling tool) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Rain damage is visible on the lot and cannot be restored | gap holds | gap: rain hits are a badge and a multiplier note with no history tab and no statement that the lost grade cannot be re-earned by drying (report; V5 proves rain during curing lowers quality, and gate 3 floors quality at 35) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Feed cover days and the purchased-feed fallback are visible before the herd runs short | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Forage cover\|Days of cover/).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--3bd0f-before-the-herd-runs-short-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--3bd0f-before-the-herd-runs-short-/error-context.md) |
-| Combustion risk and co-storage spread are shown per structure with an isolation action | gap holds | gap: combustion is a RiskBadge on a flat lot list - no per-structure grouping, no lot ids in words, no isolation action to move a heating lot (report; V8 proves Night combustion removes kg and posts a loss, but P7-04 leaves the cleanup unreachable) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Failed cover termination is recorded and persists into the next season | gap holds | gap: cover termination is not recorded anywhere - the mulch verb opens a generic form - so its weed legacy cannot persist into the next season (report; gate 4 proves an unterminated intercrop persists on the field and raises the weed seedbank engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Lot kg, testing, repair and feed reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--fa343-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--fa343-concile-once-in-the-ledger-/error-context.md) |
-| No raw lot id, tool name or JSON appears on a player surface; a lot is named by crop,… | gap holds | gap: a forage lot leads with its raw mono lot id; crop, moisture and quality are secondary and the id is not confined to a disclosure [assertion: Error: expect(locator).toBeVisible() failed] |
-| Acres, moisture and storage choices are bounded, unit-labelled and defaulted; a missing… | gap holds | gap: the forage planner is a row of verb buttons - no acres, moisture or storage input exists to bound, label or default (report; gate 3 bounds curing to 12..90% and the bale quality factor to 0.75..1) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The bale dialog shows the deal (expected bales, moisture against the threshold, fuel,… | gap holds | gap: the bale dialog has no moisture-versus-threshold block, no expected bale count and no in-dialog receipt with "Do another" - it is the generic action form (report; P7-01: settlement reads the tractor, so every bale takes the 6% calibration loss even when the baler is calibrated) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The bale dialog is 360 px overflow-free and axe serious/critical clean, and the… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--dbf8c-rdict-reads-without-colour-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--dbf8c-rdict-reads-without-colour-/error-context.md) |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `Feed cover days and the purchased-feed fallback are visible before the herd runs short` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Forage cover|Days of cover/).first() · Expected: visible · Timeout: 20000ms.
-- **New truth** - `Lot kg, testing, repair and feed reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
-- **New truth** - `The bale dialog is 360 px overflow-free and axe serious/critical clean, and the…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
-
-
-
-### Notes
-
-- No forage cover / days-of-cover readout is shown before the fallback.
-- Axe reports `color-contrast` violations on the bale dialog at 360 px.
-- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
-<!-- test-run-evidence:end -->
+- **Fixed** - none of the previous report's gaps is closed end to end.
+- **Partly fixed** - herd cover: `coverDaysRemaining` renders as a "Forage cover" row with tone bands on the herd page (`animals-desk.tsx:1795-1802`), and the Reserves section now states "Days of cover: no daily herd consumption is published beside the reserve" instead of implying a number (`animals-desk.tsx:2599-2602`). The purchased-feed fallback with its daily cost is still absent.
+- **Partly fixed** - test lot: a curated "Sample a lot" action now exists (`action-catalog.ts:914-920`), but it is the specialty identity sample (`markets-specialty.ts:618-674`), not a forage moisture/quality test, and it does not appear in the forage planner.
+- **Remains** - no bale deal block (`action-dialog.tsx:752-785` is the generic deal); no moisture verdict or blocked-from-storage reason (`equipment-desk.tsx:2783-2792`); no storage picker or capacity (`protocol.ts:3642-3654`); the cut window is one sentence (`protocol.ts:3356-3359`); rain damage has no history or "cannot be restored" statement (`equipment-desk.tsx:2759-2766`); combustion is a badge with no per-structure grouping or isolation (`:2865-2870`); cover termination has no weed-legacy readout (`crop-operations.ts:2103`); feed cover is not beside the forage work (`animals-desk.tsx:1795-1802`).
+- **Remains** - the previous pass's raw-id finding: the forage lot row leads with the mono lot id (`equipment-desk.tsx:2858`), matching "a forage lot leads with its raw mono lot id".
+- **Remains** - the previous pass's axe failure on the bale dialog (`color-contrast` at 360 px) is not re-tested; the moisture gauge still encodes its band in tone (`equipment-desk.tsx:2783-2792`).
+- **Newly found** - the windrow row leads with the raw field id (`equipment-desk.tsx:2750`), and the raw field id is the only identity on the row.
+- **Newly found** - `ForageLotView` carries two ids, `lotId` and `inventoryLotId` (`protocol.ts:3643-3644`), with no visible mapping; only `lotId` is shown (`equipment-desk.tsx:2858`).
+- **Newly found** - the early-cut premium and rain haircut are shown as explicit multipliers with "Multipliers are estimates, not a settlement" (`equipment-desk.tsx:2834-2841`) - a trust pattern worth keeping when the bale deal is built.
 
 ## What the prompt asks for
 
@@ -64,34 +43,34 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Forage tiles with condition and service | partial | partial | no | Generic `MachineRow` condition and Down badge (`equipment-desk.tsx:239-282`); machine dossier service and calibration (`equipment-desk.tsx:1423-1563`) |
-| Mow / rake / bale actions | yes | yes | partial | Buttons from `action-catalog.ts:279-312` at `equipment-desk.tsx:2540-2558`; per-windrow Rake and Bale (`:2631-2660`) |
-| Cut-window strip | partial | partial | no | One sentence, open or closed, from `forageCutWindow` (`equipment-desk.tsx:2559-2568`; `protocol.ts:2881-2884`); no optimal/late/rain bands or today marker |
-| Moisture card with severe threshold and verdict | partial | partial | no | Windrow moisture gauge against `safeMoistureMaxPct` (`equipment-desk.tsx:2614-2623`) plus `moistureBandReason` and `cureAdvice` (`:2625-2630`); no "safe to store / will heat" verdict on the lot |
-| Forage lot list with grade and storage | yes | yes | partial | Lot rows with kg, moisture, quality, heating and combustion badges, unsaleable (`equipment-desk.tsx:2676-2712`); `ForageLotView` (`protocol.ts:3167-3181`) |
-| Herd feed-cover card | partial | partial | no | `coverDaysRemaining` rendered on the herd page (`animals-desk.tsx:1687-1701`); reserve meters (`herd-plan.ts:497-533`); no purchased-feed fallback card |
-| Storage risk per structure with isolation | partial | partial | no | Storage desk risk table (`storage-desk.tsx:814-885`); forage lots are a separate Equipment slice and are not grouped by structure |
-| Test lot | no | no | no | No test action in `action-catalog.ts` or the forage planner |
-| Dry or move a lot | partial | partial | no | `move` is a storage option (`action-fields.ts:192`); no forage-specific dry or ventilate action |
-| Store bales with a capacity picker | no | partial | no | No storage step in the planner; `store_grain` (`action-catalog.ts:744-750`) does not target forage |
-| Feed forage to a herd | partial | partial | no | `feed` action (`action-catalog.ts:388-397`) and herd feed reserve meters; no link from a forage lot |
-| Sell forage | yes | yes | partial | `sell-forage` (`action-catalog.ts:1315-1320`) |
-| Rain damage visible and permanent | partial | partial | no | `rainHits` badge and `rainRiskDays` (`equipment-desk.tsx:2590-2597`); no history or "cannot be restored" statement |
-| Combustion warning with an action | partial | partial | no | Risk badges (`equipment-desk.tsx:2696-2704`); no lot ids, no move action, no isolation |
-| Deal block and receipt | partial | partial | partial | Shared action dialog deal section (`action-dialog.tsx:694-730`) and receipt (`:883-981`); the bale dialog has no moisture-versus-threshold block |
+| Forage tiles with condition and service | partial | partial | no | Generic `MachineRow` condition and Down badge `equipment-desk.tsx:247-290`; machine dossier service and calibration `:1465-1748` |
+| Mow / rake / bale actions | yes | yes | partial | Buttons from `action-catalog.ts:282-316` at `equipment-desk.tsx:2705-2727`; per-windrow Rake and Bale `:2800-2829` |
+| Cut-window strip | partial | partial | no | One sentence, open or closed, from `forageCutWindow` `equipment-desk.tsx:2728-2737`; `protocol.ts:3356-3359` has only `canCut` and `detail`; no bands or today marker |
+| Moisture card with severe threshold and verdict | partial | partial | no | Windrow moisture gauge against `safeMoistureMaxPct` `equipment-desk.tsx:2783-2792` plus `moistureBandReason`/`cureAdvice` `:2794-2799`; no "safe to store / will heat" verdict on the lot |
+| Forage lot list with grade and storage | partial | partial | partial | Lot rows with kg, moisture, quality, heating and combustion badges, unsaleable `equipment-desk.tsx:2845-2881`; `ForageLotView` `protocol.ts:3642-3654` has no grade, storage or days stored |
+| Herd feed-cover card | partial | partial | no | `coverDaysRemaining` row `animals-desk.tsx:1795-1802`; reserves meters `herd-plan.ts:494-533`; explicit "Days of cover" not-published `animals-desk.tsx:2599-2602`; no purchased-feed fallback |
+| Storage risk per structure with isolation | partial | partial | no | Storage risk table `storage-desk.tsx:811-885`; forage lots are a separate Equipment slice, not grouped by structure |
+| Test lot | partial | partial | no | `sample-lot` specialty action `action-catalog.ts:914-920`; no forage test in the planner |
+| Dry or move a lot | partial | partial | no | `move` is a storage option `action-fields.ts:197`; no forage-specific dry or ventilate action |
+| Store bales with a capacity picker | no | partial | no | No storage step in the planner; `store-grain` `action-catalog.ts:748-753` does not target forage |
+| Feed forage to a herd | partial | partial | no | `feed` action `action-catalog.ts:392`; herd feed reserve meters; no link from a forage lot |
+| Sell forage | yes | yes | partial | `sell-forage` `action-catalog.ts:1319` |
+| Rain damage visible and permanent | partial | partial | no | `rainHits` badge and `rainRiskDays` `equipment-desk.tsx:2759-2766`; no history or "cannot be restored" statement |
+| Combustion warning with an action | partial | partial | no | Risk badges `equipment-desk.tsx:2865-2870`; no lot ids, move action or isolation |
 
 ## Gaps
 
 - The bale action opens a generic form. There is no deal block with acres, expected bales, moisture against the severe threshold, fuel, round cost and cash before -> after, and no receipt with settled kg, bales, moisture, grade and feed-cover delta.
-- The moisture verdict is only a gauge tone (`equipment-desk.tsx:2614-2623`); the lot list shows no "blocked from storage - will heat" reason even though wet bales are blocked by the engine (`registry-work-orders.ts:732-743`).
-- No storage step or capacity picker in the bale flow: `ForageLotView` has no `storageStructureId`, so the player cannot see where a bale will go or whether the barn is full before baling.
-- The cut window is one line (`equipment-desk.tsx:2559-2568`), not the optimal / late / rain-risk bands with today marked that the prompt asks for, even though the windrow row already has `rainRiskDays` and `horizonDays` (`protocol.ts:3202-3209`).
-- Rain damage has no memory: `rainHits` is a badge (`equipment-desk.tsx:2590-2597`) with no history tab explaining that the grade loss came from the window and cannot be re-earned by drying.
-- There is no test-lot action in the catalog or the planner, so the estimated moisture can never be replaced by a measured value in the UI.
-- Combustion risk is a badge without an isolation action, a per-structure grouping or the affected lot ids.
-- Feed cover is buried in the Herd page (`animals-desk.tsx:1687-1701`), not beside the forage work that changes it, and the purchased-feed fallback with its cost is not shown.
-- Cover termination through the mulcher is not linked to a weed-legacy readout, even though `mulch` is a catalog verb (`action-catalog.ts` mow/terminate family) and the prompt makes the legacy a consequence.
-- The `ForageLotView` projection omits grade, storage kind, days stored and a blocked-sale reason (`protocol.ts:3167-3181`), so the lot list is thinner than the engine's lot.
+- The moisture verdict is only a gauge tone (`equipment-desk.tsx:2783-2792`); the lot list shows no "blocked from storage - will heat" reason even though the engine blocks wet bales.
+- No storage step or capacity picker in the bale flow: `ForageLotView` has no `storageStructureId` (`protocol.ts:3642-3654`), so the player cannot see where a bale will go or whether the barn is full before baling.
+- The cut window is one line (`equipment-desk.tsx:2728-2737`), not the optimal / late / rain-risk bands with today marked, even though the windrow row already carries `rainRiskDays` and `horizonDays` (`protocol.ts:3674-3675`).
+- Rain damage has no memory: `rainHits` is a badge (`equipment-desk.tsx:2759-2761`) with no history explaining that the grade loss came from the window and cannot be re-earned by drying.
+- There is no forage test-lot action in the planner, so the estimated moisture can never be replaced by a measured value in the UI.
+- Combustion risk is a badge without an isolation action, a per-structure grouping or the affected lot ids (`equipment-desk.tsx:2865-2870`).
+- Feed cover is buried in the Herd page (`animals-desk.tsx:1795-1802`), not beside the forage work that changes it, and the purchased-feed fallback with its cost is not shown.
+- Cover termination through the mulcher is not linked to a weed-legacy readout: `mulch` is an engine operation (`crop-operations.ts:1658`, `:2103`; `scheduler/work-orders.ts:82`) with no curated action in `action-catalog.ts`, so the prompt's consequence cannot be seen.
+- The `ForageLotView` projection omits grade, storage kind, days stored and a blocked-sale reason (`protocol.ts:3642-3654`), so the lot list is thinner than the engine's lot.
+- The forage lot and windrow rows lead with raw ids (`equipment-desk.tsx:2750`, `:2858`) instead of crop, moisture and grade with the id in a disclosure.
 
 ## Proposed UX
 
@@ -108,23 +87,23 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 ## Data and server needs
 
-- Add `grade`, `storageStructureId`, `daysStored`, `blockedSaleReason` and `combustionBand` words to `ForageLotView` (`protocol.ts:3167-3181`).
-- Expose the bale window bands (optimal/late/rain) and the severe moisture threshold as typed fields on the cut-window projection (`protocol.ts:2881-2884`); the windrow already carries `safeMoistureMaxPct` and `targetMoisturePct` (`protocol.ts:3192-3198`).
-- Surface the storage structures' forage capacity in the bale flow, reusing `StorageStructureView` (`protocol.ts:1455-1472`).
-- Add feed cover days and the purchased-feed fallback cost as a typed herd or forage slice; `coverDaysRemaining` exists on the herd row (`herd-plan.ts:61`).
-- Add a test-lot engine action with fee and turnaround, or state "testing not published" instead of implying a measurement.
-- Carry a bale receipt identity so the settled kg, bales, moisture and grade can post once (`registry-work-orders.ts:732-743`).
-- Publish weed-legacy state after cover termination, or mark it "not published" on the mulch receipt.
+- Add `grade`, `storageStructureId`, `daysStored`, `blockedSaleReason` and `combustionBand` words to `ForageLotView` (`protocol.ts:3642-3654`).
+- Expose the bale window bands (optimal/late/rain) and the severe moisture threshold as typed fields on the cut-window projection (`protocol.ts:3356-3359`); the windrow already carries `safeMoistureMaxPct` and `targetMoisturePct` (`protocol.ts:3667-3669`).
+- Surface the storage structures' forage capacity in the bale flow, reusing `StorageStructureView` (`protocol.ts:1531-1548`).
+- Add feed cover days and the purchased-feed fallback cost as a typed herd or forage slice; `coverDaysRemaining` exists on the herd row (`herd-plan.ts:62`).
+- Add a forage test-lot engine action with fee and turnaround, or state "testing not published" instead of implying a measurement.
+- Carry a bale receipt identity so the settled kg, bales, moisture and grade can post once.
+- Publish weed-legacy state after cover termination (`crop-operations.ts:2103`), or mark it "not published" on the mulch receipt.
 
 ## Accessibility
 
 - Keyboard path: forage card -> planner -> operation -> field -> confirm -> receipt; per-windrow Rake and Bale are in the same tab order as the card.
 - Moisture, combustion and blocked states are icon plus text with numbers ("21% - will heat", "combustion risk 12%").
-- kg, bales, acres, moisture %, temperature °C and money with tabular figures.
-- Reduced motion: the bale counter settles instantly; a combustion warning does not flicker (`juice.ts:14-22`).
+- kg, bales, acres, moisture %, temperature C and money with tabular figures.
+- Reduced motion: the bale counter settles instantly; a combustion warning does not flicker (`juice.ts:11-16`, `:30-32`).
 - Tooltips for wither, severe moisture, combustion, co-storage and cover termination from `glossary.ts` where the terms exist; otherwise the card explains in one line.
 - The forage planner and moisture card fit 360 px with no horizontal overflow; the operation picker and Confirm are 44 px targets.
-- The moisture verdict's accessible name carries its words and numbers, never a red icon alone.
+- The moisture verdict's accessible name carries its words and numbers, never a red icon alone - the previous pass's `color-contrast` failure on the bale dialog is consistent with the gauge tone treatment.
 
 ## Player mental model and learnability
 
@@ -180,6 +159,6 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 ## Core dependencies (out of scope)
 
-- Moisture, heating, combustion, rot, feed quality and cover termination are engine models; the UI displays them.
+- Moisture, heating, combustion, rot, feed quality and cover termination are engine models; the UI displays them (`crop-operations.ts:2103`, `scheduler/work-orders.ts:82`).
 - Forage price factors, testing cost and turnaround, storage capacity and settlement are engine/catalog truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.

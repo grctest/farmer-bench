@@ -1,175 +1,133 @@
-# Drought heat at bloom - gameplay UX analysis
+# Drought heat at bloom farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/34-drought-heat-at-bloom-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/34-drought-heat-at-bloom-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Weather strip already publishes the climate regime, the heat-dome arming counter and the heat-spike probability, and the apiary hive index folds drought and smoke into its forage value, but the Apiary desk has no regime banner, no per-crop bloom-heat row, no contract heat risk, no harvest dialog and no season chart, and the drought gauge lives only on the water desk.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/34-drought-heat-at-bloom-farmer.e2e.ts` · 9 expected · 5 unexpected · 0 flaky · 199 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The regime is visible with drought severity before hives are committed | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-2027a-before-hives-are-committed-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-2027a-before-hives-are-committed-/error-context.md) |
-| The heat dome shows its hot-day counter and forecast uncertainty | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-420b3-r-and-forecast-uncertainty-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-420b3-r-and-forecast-uncertainty-/error-context.md) |
-| A dry regime visibly reduces nectar, with the desiccation floor explained | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Engine forage index') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Engine forage index') resolv… (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-bd8e9-esiccation-floor-explained-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-bd8e9-esiccation-floor-explained-/error-context.md) |
-| Each flowering crop shows its heat threshold and whether heat kill occurred | gap holds | gap: no bloom heat row exists on the field card; no crop heat threshold or blasted/at-risk/safe result is rendered - results stage 4 has per-crop rules (corn 32 °C for 1 hot day, sorghum 38 °C, sunflower 36 °C) but only a crop-side alert reaches the player [assertion: Error: expect(locator).toBeVisible() failed] |
-| Heat-scaled pollination appears on contracts only where the engine publishes it;… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') resolv… (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-f5359-n-honest-unavailable-state-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-f5359-n-honest-unavailable-state-/error-context.md) |
-| Harvest reflects drought-depressed nectar | gap holds | gap: the harvest action has no drought-depressed honey estimate; the apiary only publishes a total honey weight, and results stage 6 finds drought lowers stores before harvest while the harvest itself never reads drought (F34-01 leaves heat out of grade entirely) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Hive, site, feed amount, frames and regime are bounded controls with units; the dome… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-1493b-unter-is-text-not-an-input-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-1493b-unter-is-text-not-an-input-/error-context.md) |
-| The bloom heat row shows each crop's threshold and result, with a reason on… | gap holds | gap: no bloom heat row exists; nothing shows a crop threshold, a blasted/spared result or a "below threshold - no heat kill" reason, and F34-05 adds that the apiary has no heat alert at all [assertion: Error: expect(locator).toBeVisible() failed] |
-| The hedge preview shows the desiccation estimate, contract risk and cost before… | gap holds | gap: there is no hedge preview combining a desiccation estimate, contract risk and cost, and no settled receipt to compare it with; results stage 7 finds a hedging reward not proven because the severity ladder (F34-02) and the missing ET0 uplift (F34-03) misprice the hedge [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px the banner, dome card and hive cards have no horizontal overflow, with 44 px… | gap holds | gap: the shared button height is 32 px (h-8), below the 44 px target the prompt promises for Feed, Move and Harvest [assertion: Error: every action target is at least 44 px tall] |
-| Axe reports no serious or critical violations with the harvest dialog open | gap holds | gap: there is no harvest dialog to open, so axe can only run over the Apiary desk [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The regime is visible with drought severity before hives are committed` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
-- **New truth** - `The heat dome shows its hot-day counter and forecast uncertainty` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
-- **New truth** - `A dry regime visibly reduces nectar, with the desiccation floor explained` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Engine forage index') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Engine forage index') resolv….
-- **New truth** - `Heat-scaled pollination appears on contracts only where the engine publishes it;…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') resolv….
-- **New truth** - `Hive, site, feed amount, frames and regime are bounded controls with units; the dome…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
-
-
-
-### Notes
-
-- 3 tests fail at `getByLabel('Weather strip')` because the strip `<div class="pt-1 font-sans" aria-label="Weather strip">` is in the DOM but `hidden` (43 retries, 20 s timeout) inside the collapsed `Run details` `<details>` (farm-summary.tsx:267), so it never appears in the ARIA snapshot.
-- 2 tests fail on strict-mode ambiguity: `getByText('Engine forage index')` matches the card title plus `<p>These are the settled day values the engine forag…</p>`, and `getByText('Pollination overlap')` matches the card title plus `<p>No pollination overlap is published. Weather risk…</p>`.
-<!-- test-run-evidence:end -->
+Partially supported, with the strongest current evidence of the apiary batch for the *building threat*. The Weather strip publishes the climate regime, drought/run state, heat-dome arming, a hot-day streak against its required count, the trigger temperature and a heat-spike probability band, and it honestly prints "not published" for missing fields (`src/_astro/src/components/game/weather-strip.tsx:96-147`, `:185-189`). The season recap carries the regime and heat dome at close (`src/_astro/src/game/season-recap.ts:393-453`). What is missing is every downstream consequence: no nectar-desiccation floor, no per-crop anthesis heat threshold with a blasted/spared result, no heat-scaled pollination on contracts, no drought-depressed harvest estimate, and no hedging comparison. The player can watch the dome arm; they cannot see what it did to the bloom or the honey.
 
 ## What the prompt asks for
 
-- The dry-hot regime, drought severity and heat outlook with uncertainty visible before hives are committed.
-- A hot-day counter against its threshold (5 hot days arms the dome), so the event is a building threat rather than a surprise.
-- Nectar desiccation shown as a flow that falls toward a floor, never a flat constant or a silent zero.
-- Per-crop flowering heat thresholds (35 °C for corn) and whether the bloom was blasted or spared, with a reason on below-threshold days.
-- Heat-scaled pollination on active contracts before settlement, or an honest unavailable state.
-- Drought-depressed nectar reflected in extractable honey, grade and cash.
-- A recap comparing held, moved, fed and harvested-early hives.
-- Move/feed/harvest previews showing destination heat exposure, days of cover and desiccation, with receipts keeping the settled values.
+- Regime banner with dry-hot state, drought severity and heat outlook with uncertainty before committing hives.
+- Heat-dome counter ("3 of 5 hot days") with daily max temperature and forecast bands, in an arming/armed/broken state.
+- Dry regime visibly cutting honey gain toward a desiccation floor, with the floor shown as an engine value.
+- Per-crop flowering heat threshold (35 °C for corn), today's peak and blasted/at-risk/safe with a reason — below-threshold days explain rather than alarm.
+- Heat-scaled pollination efficacy on active contracts, or an honest unavailable state.
+- Harvest estimate with a drought-depressed note, grade and capacity; hedges (move/feed/early harvest/hold) previewed with cost and risk.
+- Journal alerts at each hot day, dome arm/break and heat kill; receipts for moves and hot days.
+- Season chart of daily honey against hot days and drought severity, comparing held vs hedged hives.
+- Pickers for hive/site/feed/frames/regime, bounded controls, dome counter as read-only text.
+- Accessible 360 px layout, 44 px targets, text heat counter, axe-clean harvest dialog.
 
 ## Current UX support
 
+Legend: yes = dedicated player-facing surface; partial = reachable through a generic card/form/list; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Regime and drought severity before hives | partial | partial | no | regime chip `weather-strip.tsx:105-113`; drought gauge only on the water desk `water-desk.tsx:686-693` |
-| Heat dome counter against threshold | yes | yes | no | `weather-strip.tsx:120-131` shows armed, hot streak N/required and trigger °C |
-| Heat-spike probability with uplift | yes | yes | no | `weather-strip.tsx:132-140` probability and min-max uplift |
-| Apiary-aware heat readout | no | no | no | the Forage tab lists raw weather only `apiary-desk.tsx:576-621`; no dome or drought row |
-| Nectar desiccation toward a floor | partial | no | no | drought factor engine-only `apiary-quality.ts:106-111`; folded into `forageIndex` `398-444`; "drought" named only in the note `apiary-desk.tsx:649-652` |
-| Per-crop bloom heat threshold and result | no | partial | no | crop flowering heat alert `observe-alerts.ts:1349-1352`; apiary has no bloom-heat row |
-| Contract heat-scaled pollination | partial | partial | no | settlement risk shown when published `apiary-desk.tsx:695-704`; honest unavailable otherwise |
-| Harvest dialog with drought-depressed estimate | partial | partial | no | generic harvest form `registry-apiary-harvest.ts:62-235`; no estimate or grade preview |
-| Season chart hot days vs honey | no | no | no | no apiary section in `season-recap.tsx:119-159` |
-| Regime effect preview before committing hives | no | partial | no | regime is scenario setup; place/move has no exposure preview `apiary-desk.tsx:806-814` |
-
-Legend: yes = shipped and reaching the player; partial = some data or verb exists but the loop is incomplete; no = nothing player-facing in the UI.
+| Regime + drought severity | yes | partial | partial | "regime …" and dry/wet run day streak (`src/_astro/src/components/game/weather-strip.tsx:106-122`) |
+| Heat-dome counter + trigger | yes | partial | partial | "hot streak N/M · trigger X °C" with armed/not armed (`weather-strip.tsx:123-137`) |
+| Heat outlook with uncertainty | yes | partial | partial | Spike probability with uplift range and active months (`weather-strip.tsx:138-147`; 7-day bands `:172-184`) |
+| Not-published honesty | yes | partial | partial | `notPublished` list for run state, arming, spike (`weather-strip.tsx:96-101`, `:185-189`) |
+| Nectar desiccation floor | no | no | no | Hive facts show honey kg and stored grade, no desiccation floor (`src/_astro/src/components/game/apiary-desk.tsx:111`, `:147-154`) |
+| Per-crop anthesis heat threshold | no | no | no | No bloom heat row in apiary or field cards (`apiary-desk.tsx:438-568`) |
+| Blasted / spared with reason | no | no | no | No heat-kill result anywhere in the dashboard (`src/_astro/src/game/language.ts`) |
+| Heat-scaled pollination on contracts | partial | partial | no | Overlap days and settlement risk shown; weather factor unavailable (`apiary-desk.tsx:681-706`) |
+| Drought-depressed harvest estimate | no | partial | no | Generic manage-bees action, no harvest dialog (`src/_astro/src/game/action-catalog.ts:1097-1103`) |
+| Hedge previews (move/feed/early harvest) | no | partial | no | Move appears as generic verb; no heat-exposure comparison (`apiary-desk.tsx:807-815`) |
+| Journal hot-day / dome alerts | partial | partial | partial | Generic alerts block; no hot-day event lines (`src/_astro/src/components/game/animals-desk.tsx:1831-1851`) |
+| Season chart of honey vs hot days | partial | no | no | Recap shows regime and dome but no honey/hot-day chart (`src/_astro/src/game/season-recap.ts:393-453`) |
+| Dome counter as text | yes | partial | partial | Counter rendered as text with trigger and streak (`weather-strip.tsx:123-137`) |
 
 ## Gaps
 
-- The heat dome is legible on the Weather strip (`weather-strip.tsx:120-131`) but is not tied to the apiary: no hive card, contract card or Forage tab repeats it, so a beekeeper never sees what the dome means for bees.
-- Drought reaches the apiary only as a hidden multiplier inside the forage index (`apiary-quality.ts:398-444` via `droughtDesiccationFactor` `106-111`); the hive card shows a percent with no desiccation story, and the Forage tab has no drought row.
-- The drought gauge exists on `water-desk.tsx:686-693` and `irrigation-pass-wizard.tsx:462-466`, not on the Apiary desk; a player planning hives must remember it from another desk.
-- No bloom-heat row: `BLOOM_CROPS` (`apiary-quality.ts:824-831`) and the field flowering heat alert (`observe-alerts.ts:1349-1352`) exist, but no apiary surface shows threshold versus today's peak per crop.
-- The pollination tab shows overlap and settlement risk only when the engine publishes them (`apiary-desk.tsx:695-704`); there is no heat-risk word or expected-settlement range.
-- Harvest has no dialog with the drought-depressed estimate, grade or capacity; only the generic `manage_bees` form.
-- Place and move are quick-action buttons without destination heat or bloom exposure (`apiary-desk.tsx:806-814`).
-- No season chart or hedge comparison.
+- **No desiccation floor.** The apiary hive facts and forage index carry no drought-depressed nectar value (`apiary-desk.tsx:98-198`; `src/_astro/src/game/apiary-plan.ts:41-81`).
+- **No bloom heat row.** Neither the Apiary Bloom tab nor the field cards publish per-crop thresholds or blasted/spared results (`apiary-desk.tsx:438-568`).
+- **Below-threshold days cannot be explained.** No copy distinguishes "below threshold — no heat kill" from a real loss (`src/_astro/src/game/language.ts`).
+- **Pollination factor unavailable.** The desk already says weather risk is unavailable until the engine publishes a factor (`apiary-desk.tsx:681-684`) — keep that honest state, do not invent a number.
+- **No harvest/hedge dialog.** One generic Manage bees action with `action` + optional `colonyId` (`action-catalog.ts:1097-1103`; `src/_astro/src/game/action-fields.ts:415`).
+- **AI trace has no apiary domain.** Bee/climate calls fall to `other` (`src/_astro/src/game/decision-trace.ts:5-103`).
+- **No hedging recap.** Recap apiary block counts colonies/honey/withdrawals only (`src/_astro/src/game/season-recap.ts:1001-1035`).
+- **Raw ids printed.** Apiary cards use `colonyId` verbatim (`apiary-desk.tsx:221`, `:328-330`).
 
 ## Proposed UX
 
-- Add a **Regime banner** at the top of the Apiary desk: regime name, a drought gauge with a tone, and one line `What this means for nectar: flow toward the floor, not zero`, with a link to the water desk's fuller gauge.
-- Add a **Heat card** beside it: `3 of 5 hot days`, today's max with its forecast band, and an `arming / armed / broken` state; the counter is read-only text, never an input, and the armed state lists the hedges still available (Move, Feed, Harvest early).
-- Add a **Bloom heat row** per flowering crop: crop name, its threshold (35 °C for corn), today's peak, and `blasted / at risk / safe` with the reason, including the explicit `below threshold - no heat kill` line.
-- **Hive card:** add a nectar-flow estimate with a `desiccated` badge and the floor note `lowest flow, not zero`; stores and days of cover sit beside it.
-- **Move/Feed/Harvest previews:** the move preview shows heat and bloom exposure at the destination and the settle day; feed shows days of cover bought; harvest shows the drought-depressed estimate, grade and capacity, with the estimate labelled until the ticket settles.
-- **Contract card:** bloom stage, heat risk word, and an expected-settlement range when the engine publishes a factor, otherwise `not published`.
-- **Season chart:** daily honey bars against hot days and drought severity, plus a hedge tally (held, moved, fed, harvested early).
-- Empty state: "No flowering crops yet. A heat event only matters at bloom."
-- Receipts: move shows heat exposure before → after and the settle day; harvest keeps the estimate, grade and settled kg; a hot day receipt names the count and any bloom result.
+- **Regime banner** on the Weather strip/Apiary desk: regime name, drought gauge and a one-line "what this means for nectar", reusing the existing chips and a `MetricGauge`.
+- **Heat dome card.** Keep the current counter as read-only text ("3 of 5 hot days") with armed/arming/broken state, daily max plus the band and trigger temperature, and a hedge card listing Move/Feed/Harvest early/Hold that remains available after arming.
+- **Bloom heat row** on the relevant field card: each flowering crop with its threshold (e.g. corn 35 °C), today's peak, and blasted / at risk / safe plus the reason. Below-threshold days say "below threshold — no heat kill" so the player is not falsely alarmed.
+- **Hive card and harvest dialog.** Nectar-flow estimate with a desiccation-floor note ("lowest flow", never 0 kg), stress badges and stores. Harvest preview shows honey estimate as a weather-depressed estimate, grade and capacity; move/feed previews show heat exposure before → after and the settle day.
+- **Contract card.** Heat-scaled efficacy only where published; otherwise retain the existing "weather risk unavailable" state.
+- **Journal + receipts.** Hot-day receipt names the count and any bloom result; move receipt shows heat exposure before → after; "first rain after drought" is a calm re-set of the drought gauge.
+- **Season chart and recap.** Daily honey against hot days and drought severity; recap compares held, moved, fed and harvested-early hives using only published outcomes.
+- **Empty state.** "No flowering crops yet. A heat event only matters at bloom."
 
 ## Data and server needs
 
-- Publish the drought severity with its desiccation factor alongside the apiary row (`apiary-quality.ts:106-111`), not only the composed forage index.
-- Publish the heat-dome counter, armed state and trigger on the apiary desk projection, or expose the weather `heatDome` block (`weather-strip.tsx:120-131`) through the desk context.
-- Publish per-crop bloom heat thresholds and today's peak with a `blasted / at risk / safe` result (`observe-alerts.ts:1349-1352` is the field analogue).
-- Publish contract heat-scaled efficacy and an expected-settlement range when the engine has them; otherwise nothing.
-- Publish the harvest estimate breakdown: honey kg, grade, extraction and storage capacity, desiccation factor (`apiary-quality.ts:916-950`).
-- Publish destination heat/bloom exposure for a move preview.
-- Publish the daily honey series and hedge outcomes for the season chart.
-- Keep climate mutation, drought zeroing, flowering heat curves and settlement engine-owned.
+- Typed apiary and field projections — the desk slice is `unknown` at the wire (`src/_elysia/app/src/protocol.ts:2742`) — with nectar-flow estimate, desiccation floor and drought severity.
+- Per-crop anthesis heat threshold, today's peak and heat-kill result with a reason for below-threshold days.
+- Heat exposure at a destination hive site and time-of-day gating for moves.
+- Pollination efficacy factor only when published; otherwise explicit unavailable.
+- Redaction: neighbour field/site ids stay behind the desk; show crop and site names.
 
 ## Accessibility
 
-- Heat risk is icon + text + threshold number, never red alone.
-- Temperatures in °C, rainfall in mm, honey in kg, money with currency, all tabular.
-- Forecast uncertainty is a range or band, never a bare point value.
-- The dome counter reads as text: "3 of 5 hot days"; reduced motion: the card does not pulse and heat shimmer is off by default.
-- Keyboard path: regime → dome → hive → action dialog → confirm.
-- At 360 px the banner, dome card and hive cards stack with no horizontal overflow; Feed, Move and Harvest are 44 px targets.
-- Axe clean on the Weather strip and hive card with the harvest dialog open; the bloom heat row's name includes the crop and threshold.
+- Heat risk as icon + text + threshold number, never red alone; temperatures °C, rainfall mm, honey kg, currency.
+- Forecast uncertainty as a range/band, never a bare point value; dome counter readable as text.
+- Reduced motion: dome card does not pulse; heat shimmer optional and off by default.
+- Keyboard: regime → dome → hive → dialog → confirm; 360 px stack with no horizontal overflow; Feed/Move/Harvest ≥44 px.
+- Axe-clean with harvest dialog open; bloom heat row's name includes crop and threshold.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** heat and drought stress plants and bees, and flowering is when pollination happens.
-- **Likely misconception:** "Hot, sunny weather is good for bees and pollination." Extreme heat at anthesis can blast pollen and dry nectar; the bloom heat row shows the threshold and the result.
-- **First success:** shielding one hive from a heat dome and seeing its nectar hold while another falls.
-- **Teaching order:** drought gauge → nectar desiccation → hot-day counter → bloom heat threshold → contract risk → hedging.
-- **Safe practice:** Practice mode with a mild regime; moves are previewed with stress and reversible.
+- **Prerequisites:** heat and drought stress plants and bees; flowering is when pollination happens.
+- **Likely misconception:** "hot, sunny weather is good for bees." Extreme heat at anthesis can blast pollen and dry nectar — the bloom heat row shows threshold and result.
+- **First success:** shielding one hive and seeing its nectar hold while another falls.
+- **Teaching order:** drought gauge → desiccation → hot-day counter → bloom threshold → contract risk → hedging.
+- **Safe practice:** Practice mode with a mild regime; moves previewed with stress and reversible.
 
 ## Usability risks
 
-- **Heat-dome panic: the counter reads as certain loss** - prevention: show what arming changes and what the player can still do; recovery: the hedge card lists available actions.
-- **Trust risk: a below-threshold day is blamed for bloom loss** - prevention: the row says "below threshold - no heat kill"; recovery: the journal records the actual cause.
-- **Drought is mistaken for no nectar at all** - prevention: show the desiccation floor and the remaining flow; recovery: the chart separates floor days from no-bloom days.
-- **Moving hives during extreme heat** - prevention: the move preview shows destination heat stress and the time of day; recovery: the queue offers the next cool window.
-- **A move is disabled with no reason** - prevention: "heat stress 14:00-18:00 at the destination"; recovery: the next cool window is offered.
-- **The desiccation floor is read as zero nectar** - prevention: show the floor value with "lowest flow", never 0 kg; recovery: the chart separates floor days from no-bloom days.
+- **Dome panic** - prevention: show what arming changes and what the player can still do; recovery: hedge card lists actions.
+- **Below-threshold day blamed for loss** - prevention: row says "below threshold — no heat kill"; recovery: journal records actual cause.
+- **Drought mistaken for zero nectar** - prevention: show desiccation floor and remaining flow.
+- **Move disabled with no reason** - prevention: "heat stress 14:00–18:00 at the destination"; recovery: queue offers next cool window.
+- **Floor read as zero** - prevention: show the floor value with "lowest flow"; recovery: chart separates floor days from no-bloom days.
+- **Trust risk: contract efficacy invented** - prevention: use only published factor; recovery: honest unavailable state.
 
 ## Emotional experience and pacing
 
 - **Before:** unease as the forecast climbs.
-- **During:** focus and a little pressure as the dome counter rises.
-- **After:** relief if hedged; a fair, inspected loss if not.
-- **Peak and ending:** the peak is the dome breaking after a hedge; the ending is the season chart showing whether hedging paid. Remove helplessness - there must always be a next action.
+- **During:** focus and a little pressure as the counter rises.
+- **After:** relief if hedged; fair, inspected loss if not.
+- **Peak and ending:** dome breaking after a hedge; season chart. Remove helplessness — always a next action.
 
 ## Juice and feedback moments
 
-- **Heat dome arms** (level 2): the heat card's counter locks and the sky tint deepens one step; reduced motion: counter text only; sound: a low, dry wind, opt-in.
-- **Bloom heat hit** (level 2): the crop row stamps "blasted" and the pollination chip greys; reduced motion: static stamp; sound: none.
-- **First rain after the drought** (level 3, milestone): the drought gauge eases and the hive flow number climbs; reduced motion: final values; sound: soft rain, opt-in.
+- **Dome arms** (level 2): counter locks, sky tint deepens one step; reduced motion: text only; sound: dry wind, opt-in.
+- **Bloom heat hit** (level 2): row stamps "blasted", pollination chip greys; reduced motion: static stamp; sound: none.
+- **First rain after drought** (level 3, milestone): gauge eases, flow number climbs; reduced motion: final values; sound: soft rain, opt-in.
 
 ## Open questions
 
-- Is the hot-day threshold best shown as a counter, a forecast bar, or both?
-- How early should the heat dome be forecast for hedges to be meaningful?
+- Counter, forecast bar or both for the hot-day threshold?
+- How early should the dome be forecast for hedges to be meaningful?
 - Should a below-threshold heat day still warn, and how loudly?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The regime is visible with drought severity before hives are committed.
-- [ ] The heat dome shows its hot-day counter and forecast uncertainty.
-- [ ] A dry regime visibly reduces nectar, with the desiccation floor explained.
-- [ ] Each flowering crop shows its heat threshold and whether heat kill occurred.
-- [ ] Heat-scaled pollination appears on contracts only where the engine publishes it; otherwise an honest unavailable state.
+- [ ] A student can complete the core task without JSON or tool names.
+- [ ] Every expensive/irreversible action has a preview and confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] Regime visible with drought severity before hives committed.
+- [ ] Heat dome shows counter and forecast uncertainty.
+- [ ] Dry regime visibly reduces nectar with floor explained.
+- [ ] Each flowering crop shows threshold and result with reason.
 - [ ] Harvest reflects drought-depressed nectar.
-- [ ] Hive, site, feed amount, frames and regime are bounded controls with units; the dome counter is text, not an input.
-- [ ] The bloom heat row shows each crop's threshold and result, with a reason on below-threshold days.
-- [ ] The hedge preview shows the desiccation estimate, contract risk and cost before commitment, and receipts keep the settled values.
-- [ ] At 360 px the banner, dome card and hive cards have no horizontal overflow, with 44 px action targets.
-- [ ] Axe reports no serious or critical violations with the harvest dialog open.
+- [ ] Dome counter is text, not an input; controls bounded with units.
+- [ ] 360 px, no overflow, 44 px targets, axe-clean with harvest dialog open.
 
 ## Core dependencies (out of scope)
 
 - Climate regime mutation, drought zeroing, flowering heat curves and calibrated extremes are engine-owned.
-- Whether heat reaches apiary honey and pollination settlement is engine wiring; the UI shows the published values or an unavailable state.
+- Whether heat reaches apiary honey and pollination settlement is engine wiring; the UI shows published values or unavailable.
 - Honey grade and settlement remain engine authority.

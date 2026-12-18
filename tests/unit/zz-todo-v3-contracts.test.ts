@@ -278,7 +278,11 @@ describe('todo v3 contracts', () => {
       timedSamples: 2,
       samples: [sample],
     };
-    expect(comparePerformanceProfile(profile).pass).toBe(true);
+    const singleSample = comparePerformanceProfile(profile);
+    expect(singleSample.pass).toBe(false);
+    expect(singleSample.failures).toContain(
+      'grid_night_close: required sample missing',
+    );
     const baselineP95Ms = PERFORMANCE_BASELINE.expectedP95Ms.scoring_full;
     const rows = performanceBaselineRows(profile);
     expect(rows).toHaveLength(1);

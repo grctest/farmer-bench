@@ -1,108 +1,106 @@
 # Irrigated 120 - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/land-04-irrigated-120.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/land-04-irrigated-120.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the Water desk already carries water rights with status and renewal, an irrigation pass wizard that previews depth, acres, estimated litres/energy/cost, engine gates, curtailment, drought and a settled receipt, plus pivot uniformity and a frost-watch card with the day-280 winterisation deadline and a burst estimate; but the parcel's A+ identity and pivot feature are not on the map, `winterise_irrigation` is not a player action, there is no stage strip with recommended depths, and the water-right status does not gate the `Irrigate` verb as a card.
+**Partially supported.** The current Water desk and irrigation wizard carry the economic and temporal spine of the fantasy: water rights publish limits, used and remaining megalitres plus curtailment (`src/_astro/src/components/game/water-desk.tsx:917-992`), the guided pass previews depth, litres, energy and cost as labelled estimates and ends in a settled receipt (`src/_astro/src/components/game/irrigation-pass-wizard.tsx:207-213`, `:431-462`), and the frost card shows a `Winterise by day N` deadline, days left, a winterisation checklist and a burst repair estimate (`src/_astro/src/components/game/water-desk.tsx:1160-1277`). What is missing is the parcel identity the prompt opens on: no `A+ soil` or `Pivot` chip on the map or a parcel card, no stage strip with a recommended depth (depth defaults to a flat `12` mm), no `Winterize` player verb to match the countdown, and no right-status word gating the `Irrigate` control on the card itself.
 
 ## What the prompt asks for
 
-- Present the premium irrigated parcel: A+ soil, pivot feature, high price and rent.
-- Make water the central resource: water rights secured, irrigation scheduled by stage, pivot maintained.
-- Show the seasonal deadline: winterisation before the freeze, with a visible countdown.
-- Let a burst pipe be a costly, repairable event, not a silent loss.
-- Keep the economics honest: the premium price paid for a reason the player can see.
-- Guided Farm: irrigated parcel card with `A+ soil` and `Pivot` chips, an `Irrigation` card in the field drawer, a `Winterize pivot` alert with a countdown, a burst-pipe Inbox event, a water-right status card.
-- Manual: `Water` -> `Irrigate` / `Winterize` / `Inspect pivot`, a water-right form, field drawer tabs.
+- Present the premium irrigated parcel: 120 acres, A+ soil, pivot, high price and high rent, with the reason for the premium visible.
+- Make water the central resource: right secured, irrigation scheduled by growth stage, pivot maintained.
+- Show a winterisation deadline before the first freeze, with a visible countdown and a real consequence for missing it.
+- Make a burst pipe a costly, repairable Inbox event rather than a silent loss.
+- Guided Farm: parcel card with `A+ soil` and `Pivot` chips, an `Irrigation` card in the field drawer, a `Winterize pivot` alert with a countdown, a burst Inbox event, a water-right status card.
+- Manual: `More Tools -> Water -> Irrigate / Winterize / Inspect pivot`, a water-right form and field drawer tabs.
 - AI cockpit: an irrigation view with stage weights, pivot runtime, water use and the model's scheduling decisions.
-- Core loop: inspect the right -> secure the parcel and right -> schedule by stage -> watch weather and failures -> winterise, repair, harvest and compare with dry land.
-- Controls: bounded depth in `mm` defaulted to the stage recommendation with a slider and numeric twin; stage picker from the engine's stages with recommended depth beside each; winterise and repair confirms that state cost and protection before posting; the water right chosen by parcel, not id.
-- Feedback: before buying why the ground is premium; before irrigating expected water use, stage need, rain forecast and wind; after irrigating moisture rises and stress falls with a journal line; burst pipe with acres and cost.
-- Failure: no active right, damaged pivot, missed winterisation with an emergency option, unplanted field - each specific and non-destructive.
+- Controls: bounded depth in mm with a slider and numeric twin defaulted to the stage recommendation; a stage picker with recommended depth beside each stage; winterise and repair confirms that state cost and protection before posting.
+- Feedback: before buying, why the ground is premium; before irrigating, water use, stage need, rain and wind; after, moisture/stress deltas and a journal line; at sale, price, improvements and capital gain.
+- Failure copy for no right, damaged pivot, missed deadline, unplanted field; all specific and non-destructive.
+- Receipts for irrigation, winterisation and repair; water used shown against the right's allowance with units.
 
 ## Current UX support
 
+Legend: yes = the surface exists and shows the value end to end; partial = something exists but is incomplete, generic or not the value the decision needs; no = absent from that mode. Guided Farm = the `/game` Office desks; Manual = `/play` tool index + action dialog; AI cockpit = `/ai` logs and decision trace.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Irrigated parcel card with `A+ soil` and `Pivot` chips | partial | partial | no | Land desk parcel table shows soil class, tenure and rent (`land-desk.tsx:368-450`, `land-plan.ts:142-168`); the map shows fields only (`farm-board.tsx:481-523`); no A+ or pivot chip |
-| Water-right card with status and next step | partial | partial | no | Water rights lines from records (`water-desk.tsx:225-282`, `:427`), status badge copy (`:142`), renewals (`:428`, `water-plan.ts:546-620`), expiry notice (`water-plan.ts:630-644`); the `buy_water_right` prefill exists only if the session exposes the action (`water-desk.tsx:429-459`) |
-| Right status gates irrigation | partial | partial | no | The wizard shows the engine gate and curtailment in the preview (`irrigation-pass-wizard.tsx:128-134`, `:369-383`) and refuses when blocked (`:479-489`); the catalog `Irrigate` verb opens a generic form with no right card |
-| Irrigation card: stage, depth, moisture, runtime, water used | partial | partial | no | Stage window and water budget strip (`irrigation-pass-wizard.tsx:126-127`, `:297-319`), irrigation planner (`water-plan.ts:1102-1185`), estimate (`:295-330`); no recommended depth per stage and no days-since-last on the card |
-| Stage schedule strip with `Today` | no | no | no | `stageWindow` returns the current stage only (`water-plan.ts:342-402`) |
-| Pivot panel: condition, pressure, last service, uniformity | partial | partial | no | Pivot uniformity with a clog hint (`water-desk.tsx:511-522`, `:1100-1160`, `:1621-1630`); pressure and last service only exist if a record reports them |
-| Freeze countdown with the deadline | yes | partial | no | Frost watch card with tonight/forecast temperatures, `Winterise by day {deadlineDay}` and systems not winterised (`water-desk.tsx:1157-1206`); the deadline is the engine constant 280 (`water-rights.ts:951`, projected `observe-views.ts:2955`) |
-| Winterize action | no | no | no | No `winterise` entry in the action catalog (`action-catalog.ts`, no match); the card can count down with nothing to press |
-| Burst pipe alert and repair | partial | partial | no | Burst warning in the Water desk (`water-desk.tsx:606-611`), repair estimate on the frost card (`:1200-1205`), repair action only if the session exposes a burst/repair action (`water-desk.tsx:530-533`) |
-| Coverage map with table equivalent | no | no | no | Pivot uniformity is a number; no coverage grid or table |
-| Purchase and sale quotes for the premium parcel | partial | partial | no | Auction table with opening bid and reserve (`land-desk.tsx:573-632`); no quote card |
-| AI irrigation view | no | no | partial | `irrigate_` maps to water (`decision-trace.ts:68`) but the trace shows tool names and codes only |
-
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+| Parcel card with `A+ soil` and `Pivot` chips | partial | partial | no | Land desk table prints soil class, tenure and rent (`land-desk.tsx:368-450`); the map shows fields/herds/buildings only (`farm-board.tsx:21`, `:137-187`) |
+| Water-right card with status and next step | partial | partial | no | Rights show limit/used/remaining ML, curtailment, expiry and a `Renew` button (`water-desk.tsx:917-992`); status is an expiry badge, not `Active/Pending/Needs renewal` (`:933-936`) |
+| Right status gates irrigation | partial | partial | no | Wizard reads the engine gate and refuses when blocked (`irrigation-pass-wizard.tsx:134-136`, `:234-239`); the catalog `Irrigate` button is disabled by availability/rejection (`:1520-1536`) but not by the right card |
+| Irrigation card: stage, depth, moisture, runtime, water used | partial | partial | no | Stage window + water budget strip (`irrigation-pass-wizard.tsx:129`, `:731-755`), season used/limit/left ML (`water-desk.tsx:650-683`) |
+| Stage schedule strip with `Today` and recommended depth | no | no | no | `stageWindow` returns one stage, window days and a weight note (`water-plan.ts:344-402`); depth is a flat `12` mm (`irrigation-pass-wizard.tsx:123`) |
+| Pivot panel: condition, pressure, last service, uniformity | partial | partial | no | Pivot uniformity with clog hint (`water-desk.tsx:1621-1630`); condition/status only when a record carries it (`:1146-1149`) |
+| Freeze countdown with deadline | yes | partial | no | `Winterise by day {deadlineDay}`, days left, freeze-risk badge (`water-desk.tsx:1160-1213`) |
+| Winterise action | no | no | no | No `winteris*` entry in the action catalog (`action-catalog.ts`); the card counts down with no verb |
+| Burst pipe alert and repair | partial | partial | no | Burst warning + repair button when a burst/repair action is offered (`water-desk.tsx:608-623`), burst repair estimate (`:1215-1218`) |
+| Depth slider with unit + numeric twin | yes | yes | no | `type="range"` mm slider plus numeric input (`irrigation-pass-wizard.tsx:608-626`) |
+| Water used against the right's allowance | partial | partial | no | Season limit/used/left shown separately (`:650-683`); per-pass water use in the receipt (`:431-462`) |
+| Coverage map with table equivalent | no | no | no | Only a uniformity percentage (`water-desk.tsx:1621-1630`); no coverage grid/table |
+| Purchase/sale quote for the premium parcel | partial | partial | no | Auction opening bid and reserve (`land-desk.tsx:573-632`); no itemised quote |
+| AI irrigation decision trace | no | no | partial | `irrigate_` maps to water (`decision-trace.ts:67`) but the trace lists tool names/domains only (`decision-trace-panel.tsx:48-57`) |
 
 ## Gaps
 
-- The premium identity is invisible where the player stands: no A+ chip, no pivot feature, no water-right status on a parcel card or the map (`land-desk.tsx:368-450`, `farm-board.tsx:481-523`).
-- The water-right status lives on one card while the `Irrigate` verb is a separate generic form (`action-catalog.ts:250-254`); the gate is only explained after the wizard opens (`irrigation-pass-wizard.tsx:369-383`).
-- `winterise_irrigation` is a hidden registry tool: the deadline counts down on the frost card with no player verb to act on it (`water-desk.tsx:1157-1206`).
-- The freeze countdown does not distinguish the fixed engine deadline (day 280) from the forecast minimum temperature, so the date can read as certainty.
-- No stage strip with recommended depth per stage; the depth field is not defaulted from the stage recommendation in the form.
-- Days since last irrigation and water used against the right's allowance are split between the budget strip and the settled receipt, not stated together.
-- Pivot pressure, condition and last service are only shown when a record happens to carry them, with no dedicated pivot panel.
-- No coverage map or table equivalent for the pivot's wet and dry arcs.
-- No purchase or sale quote for the parcel, so the premium price and capital gain are never itemized.
+- **Premium identity is invisible where the player stands.** The Land desk prints soil class as a raw value and no pivot feature (`land-desk.tsx:428-435`); the farm map renders fields only (`farm-board.tsx:21`, `:137-187`). There is no `A+` or `Pivot` chip to explain the $6,800/ac price.
+- **No stage strip or recommended depth.** `stageWindow` exposes the current stage, window days and a peak-weight note (`water-plan.ts:344-402`), and the wizard's depth is a constant `12` mm (`irrigation-pass-wizard.tsx:123`). The prompt's per-stage recommended depth has no data projection to default from.
+- **The deadline has no verb.** No `winteris*` action exists in `action-catalog.ts`; the Frost watch card counts down (`water-desk.tsx:1171-1182`) with nothing to press, and the only repair path is the opportunistic burst action (`:525-533`, `:614-620`).
+- **Right status is not a word.** The rights list uses `RightExpiryBadge` and ML balances (`water-desk.tsx:933-966`) rather than `Active / Pending / Needs renewal` with a next step, so a pending right cannot visibly gate the card.
+- **Coverage is a single number.** Pivot uniformity is a `MetricGauge` (`water-desk.tsx:1621-1630`); no wet/dry arc grid and no table equivalent exist.
+- **Weather inputs are split.** The wizard shows a stage window but explicitly says the closing day is not published (`irrigation-pass-wizard.tsx:753-756`); rain and wind guidance live in the generic weather strip (`weather-strip.tsx:71-89`), not beside the depth decision.
+- **Receipt is generic.** `ReceiptStage` renders `ToolReceipt` lines filtered to settlement keys (`action-dialog.tsx:1082-1094`, `settlement-preview.ts:63-65`); stress before→after and water-against-allowance are not restated in a domain receipt.
+- **AI view does not carry the decision.** `buildDecisionTrace` groups by tool and domain (`decision-trace.ts:175-246`); no stage weights, pivot runtime or water-use readout is projected for the cockpit.
 
 ## Proposed UX
 
-- **Irrigated parcel card:** `Irrigated quarter · 120 ac`, chips `A+ · excellent`, `Pivot`, water-right status badge (`Active`, `Pending`, `Needs renewal`), market value, rent or mortgage, tenure.
-- **Water-right card (field drawer):** the right id by parcel name, status in words, the fields it covers, the next step, and `Secure` / `Renew` verbs prefilling the real tool; a pending right shows `Irrigate unavailable until the right is active` with the link.
-- **Irrigation card:** stage name, `Recommended depth 25 mm`, `Days since last pass 6`, soil moisture, pivot runtime, `Water used 38 of 120 ML this season` with the allowance beside it.
-- **Stage strip:** each growth stage with its suggested depth and a `Today` marker; the strip is a labelled list, not a clipped bar.
-- **Pivot panel:** condition, pressure, last service, uniformity with a clog hint, and `Winterize` with `Due day 280 · 18 days left` and the cost.
-- **Freeze countdown:** `First freeze expected day 290 (forecast) - winterise by day 280 (deadline)`, with a red state after the deadline and an `Emergency winterise` at a higher cost.
-- **Irrigation confirm:** depth bounded, defaulted to the stage recommendation, with rain forecast and wind window; water use, energy and cost shown as estimates; stress before -> after labelled `est.`; the settled receipt repeats the actuals.
-- **Burst pipe:** `Pivot pipe burst on 20 ac - repair $1,450` in the Inbox with `Repair`, and a stress warning if ignored.
+- **Irrigated parcel card** (Land desk + map inspector): `Irrigated quarter · 120 ac`, chips `A+ soil`, `Pivot`, right status word, market value, rent or mortgage, tenure. Open the field drawer from it.
+- **Water-right card** (field drawer): right by field name, status word plus chip, acres and `Used X of Y ML` against the allowance, curtailment, expiry, and `Secure / Renew` verbs prefilling the real catalog action; a pending right shows `Irrigate unavailable until the right is active` with a link.
+- **Irrigation card + stage strip:** stage name, `Recommended depth 25 mm`, days since last pass, soil moisture, pivot runtime. The stage strip is a labelled list with a `Today` marker and a suggested depth per stage; at 360 px it scrolls as a list, not a clipped bar.
+- **Depth control:** the existing mm slider + numeric twin (`irrigation-pass-wizard.tsx:608-626`) defaulted from the stage recommendation; water use, litres, energy and cost remain marked `estimate`.
+- **Pivot panel:** condition, pressure, last service, uniformity with clog hint, and a `Winterize` verb showing `Due day 280 · N days left` and its cost; when no verb exists, the card says `No winterise action is offered yet` rather than showing a dead countdown.
+- **Freeze countdown:** `First freeze expected day 290 (forecast) - winterise by day 280 (deadline)`, red state after the deadline, and `Emergency winterise` at a stated cost.
+- **Burst pipe:** Inbox event `Pivot pipe burst on 20 ac - repair $X` with `Repair`; a stress warning stays if ignored.
 - **Coverage table:** wet/dry arcs with acres and depth, reachable without the map.
-- **Primary flow:** read the right -> irrigate one stage -> inspect the pivot -> winterise before the freeze -> repair if burst -> compare harvest with dry land.
+- **Primary flow:** read the right -> irrigate one stage -> inspect the pivot -> winterise -> repair if burst -> compare the harvest with a dry-land field.
+- Reuse the existing **Office desk shell**, **action dialog** (preview -> receipt), **plan queue**, **inbox**, **farm map**, **holdings**, **weather strip** and **AI cockpit**; add no new desk.
 
 ## Data and server needs
 
-- A parcel view that carries soil class as a word, the pivot feature, tenure, rent and the water-right status together, instead of leaving it in generic records.
-- Expose `winterise_irrigation` as a catalog action with cost and protected state on the preview.
-- Carry the stage weights and recommended depth per stage into the irrigation preview (`water-plan.ts:342-402` gives the current stage; the per-stage depths need the engine table).
-- Publish days since last irrigation and water used against the right's allowance from the water budget already on the field (`irrigation-pass-wizard.tsx:126`, `:297-319`).
+- Project a parcel view that carries soil class as a word, the pivot feature, tenure, rent and the right status together; today soil class is a raw field value (`land-desk.tsx:428-435`).
+- Expose a `winterise` catalog action with cost and protected state on the preview, or state explicitly that the verb is unavailable.
+- Carry the stage weights and per-stage recommended depth into the irrigation preview; `stageWindow` (`water-plan.ts:344-402`) publishes only the current stage.
+- Publish `daysSinceLastIrrigation` and water used against the right's allowance from the water budget (`water-desk.tsx:650-683`).
 - Project pivot pressure, condition and last service as typed fields, or state their absence with a reason.
-- Distinguish the fixed deadline day from the forecast freeze date on the frost card (`water-rights.ts:951`, `water-desk.tsx:1157-1206`).
-- Carry the burst repair cost and the affected acres into an Inbox event with an enabling action.
-- A coverage grid per pivot field, with a table projection beside it.
-- Purchase and sale quotes on the land view (`settlement-preview.ts:66-97` has the labels).
+- Distinguish the fixed deadline day from the forecast freeze date; the server already publishes `basis: 'advisory-forecast'` and `settlementInput` for winterisation (`observation.ts:2576-2587`) — surface that label.
+- Carry burst repair cost and affected acres into an Inbox event with an enabling action; redaction: never show a water-right id or machine id where a field name works.
+- A coverage grid per pivot field with a table projection beside it.
 
 ## Accessibility
 
-- Water use shows `ML`, `mm` or `acre-ft` per the setting, always with the unit; money shows cents.
-- Stage and moisture states carry words as well as colour; the water-right status is a word plus a chip.
-- The freeze countdown is text plus a date, labelled `deadline` or `forecast`, never only a red bar.
-- The coverage map has a table equivalent with acres and depth, reachable without the map.
-- The stage strip scrolls as a labelled list at 360 px, not a clipped bar; the depth slider has a 44 px thumb and a numeric twin.
-- Reduced motion keeps the pivot map static and makes value changes instant with the same numbers.
-- Focus returns to the irrigation card after the receipt, and Escape closes the form with a discard guard.
+- Water use carries `ML`, `mm` or `acre-ft` per the setting; money shows cents; stage and moisture states carry words as well as colour.
+- The freeze countdown is text plus a date labelled `deadline` or `forecast (expected)`, never only a red bar.
+- The stage strip scrolls as a labelled list at 360 px; the depth slider keeps a 44 px thumb and a numeric twin (`irrigation-pass-wizard.tsx:608-626`); focus is `fb-focus` (`global.css:183`).
+- The coverage table is reachable without the map; reduced motion (`global.css:216-233`, `:263-279`) keeps the map static and value changes instant.
+- Keyboard path: parcel card -> right card -> depth field and stage picker -> Review -> receipt, returning focus to the irrigation card; Escape closes the wizard with a discard guard (`action-dialog.tsx:264`).
+- 360 px has no horizontal overflow; axe is clean for serious/critical; targets are at least 44 px.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows crops need water and that irrigation equipment exists.
-- **Likely misconception:** the pivot makes water unlimited. The water-right card must show the right's status before irrigation, and the irrigation card must show water used against the stage need and the allowance.
-- **First success:** secure the water right, irrigate one stage at the suggested depth, and see the stress indicator fall.
-- **Teaching order:** read the water right -> irrigate by stage -> inspect the pivot -> winterise before the freeze -> repair a burst pipe.
-- **Safe practice:** the irrigation card previews water use, rain forecast and wind before the pivot runs, and a refused pass changes nothing.
+- **Likely misconception:** the pivot makes water unlimited. The right card must show status and used/allowance before irrigation, not only on a separate ledger.
+- **First success:** secure the right, irrigate one stage at the suggested depth, and see the stress indicator fall in a receipt.
+- **Teaching order:** read the right -> irrigate by stage -> inspect the pivot -> winterise before the freeze -> repair a burst pipe.
+- **Safe practice:** the wizard previews water use, rain and wind before the pivot runs (`irrigation-pass-wizard.tsx:326-425`), and a refused pass changes nothing.
 
 ## Usability risks
 
-- **Irrigating with a pending right** - prevention: the right's status gates the card and `Irrigate` is disabled with `Secure the water right first` and a link; recovery: the card offers to secure or renew it.
-- **Missing the winterisation deadline** - prevention: the countdown is text plus a date with a red state after day 280; recovery: an emergency winterise at a cost and burst repair stay available.
-- **Trusting the pivot condition bar as enough** - prevention: pressure and last service sit beside condition; recovery: a burst alert names the acres and the repair cost with a stress warning if ignored.
-- **Trust risk: the freeze countdown mistaken for certainty** - prevention: the date is labelled fixed (`deadline`) or `forecast (expected)` with the uncertainty stated; recovery: emergency winterisation is offered at a cost after the deadline.
-- **Water used read against nothing** - prevention: water used is shown against the right's allowance and the stage need, with the unit; recovery: the season line reconciles the total.
-- **A repair confirm that hides its cost** - prevention: the burst alert shows acres and cost before `Repair`; recovery: a refused repair keeps the alert and links to the crew or cash reason.
+- **Irrigating with a pending right** - prevention: status word gates the card and `Irrigate` is disabled with `Secure the water right first`; recovery: the card offers to secure or renew.
+- **Missing the winterisation deadline** - prevention: countdown is text plus a labelled date with a red state after day 280; recovery: an emergency winterise at a cost and burst repair stay available.
+- **Trust risk: the freeze date read as certainty** - prevention: label the engine deadline versus the forecast temperature (`observation.ts:2585-2586` already carries `basis`); recovery: state the uncertainty beside the date.
+- **Water used read against nothing** - prevention: show used against the allowance and stage need with units; recovery: the season line reconciles the total.
+- **A countdown with no verb** - prevention: pair the deadline with a `Winterize` control or an explicit unavailability note; recovery: the burst repair path remains visible.
+- **A depth slider with no recommended default** - prevention: default from the stage recommendation and show the number beside the slider; recovery: the numeric twin keeps the exact value.
 
 ## Emotional experience and pacing
 
@@ -110,40 +108,39 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - **During:** control - stage, depth, weather, pressure.
 - **After:** the satisfaction of a drought-proofed field, or the scramble of a freeze.
 - **Peak and ending:** the freeze countdown before winterisation is the peak; the harvest comparison with dry land is the ending.
-- **Feeling to remove:** the helplessness of watching a countdown with no verb.
+- **Feeling to remove:** the helplessness of watching a countdown with no action attached.
 
 ## Juice and feedback moments
 
-- **Irrigation runs** (level 2): soil moisture rises and the stress indicator falls with the water-used line; reduced motion: instant values; sound: none.
-- **Winterisation confirmed** (level 2): the pivot panel shows protected and the countdown clears; reduced motion: same; sound: none.
-- **Burst pipe** (level 2): the damage overlay shows the affected acres with a repair action; reduced motion: static overlay; sound: optional alert with a visual equivalent.
+- **Irrigation runs** (level 2): soil moisture rises and stress falls with the water-used line; reduced motion: instant values; sound: none.
+- **Winterisation confirmed** (level 2): the pivot panel flips to protected and the countdown clears; reduced motion: instant state change; sound: none.
+- **Burst pipe** (level 2): the alert shows affected acres with a repair action; reduced motion: static alert; sound: optional knock with a visual equivalent (never a klaxon).
 
 ## Open questions
 
 - Should the water right ever be denied, or always obtainable at a price?
-- How does a student learn stage-specific depths without feeling quizzed?
-- Is the freeze date fixed, forecast, or both, and how much uncertainty should the player see?
+- How does a student learn stage-specific depths without feeling quizzed, given the engine publishes only one stage today?
+- Is the freeze date fixed, forecast or both, and how much of the uncertainty should the countdown show?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can explain why A+ irrigated ground costs more than dry-land parcels.
-- [ ] The water right, its status and the next step are visible before irrigation.
-- [ ] Irrigation choices are tied to growth stage, moisture and weather, with water use shown.
-- [ ] The winterisation deadline is visible, has a player verb, and missing it has a real consequence.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] A student can explain why A+ irrigated ground costs more than dry land.
+- [ ] The right, its status and the next step are visible before irrigation.
+- [ ] Depth is bounded, unit-labelled and defaulted to the stage recommendation; water used is shown against the allowance.
+- [ ] The winterisation deadline is visible and paired with a verb or an explicit unavailability note.
 - [ ] A burst pipe is an actionable repair, not a silent loss.
 - [ ] Purchase, sale and water costs settle exactly once.
-- [ ] Rejections are specific and non-destructive.
-- [ ] The irrigation and parcel dialogs share one shell, and no water-right id, stage code or tool name appears on a player surface.
-- [ ] Depth is bounded, unit-labelled and defaulted to the stage recommendation, and water used is shown against the right's allowance.
-- [ ] An irrigation run ends in a receipt with water used and stress before -> after; the freeze date is labelled fixed or forecast.
-- [ ] At 360 px there is no horizontal overflow with the stage strip as a list, and axe is clean for serious/critical.
+- [ ] Rejections are specific, non-destructive and carry a visible reason.
+- [ ] One dialog shell; no right id, stage code or tool name on a player surface.
+- [ ] An irrigation receipt repeats water used and stress before→after; the freeze date is labelled fixed or forecast.
+- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names "irrigation is unavailable while the water right is pending".
 
 ## Core dependencies (out of scope)
 
-- The parcel catalog values, water-right rules, irrigation physics, soil moisture, stage weights, pivot failure and frost dates are engine-owned (`water-rights.ts`, `water-plan.ts` reads only).
-- Whether a pivot controller exists as an automation asset is a separate automation feature.
-- A+ rent multipliers, auction bids and NAV are engine scoring.
-- The setback and water permit rules around the pivot are engine and community rules.
+- Parcel catalog values, water-right rules, irrigation physics, soil moisture, stage weights, pivot failure and frost dates are engine-owned (`src/farmbench/engine/water-rights.ts`, `water-plan.ts` are read-only context).
+- A `winterise` catalog verb, a pivot-coverage grid and per-stage recommended depths require engine/catalog additions; this report does not design around their absence.
+- A+ rent multipliers, auction bids and NAV are engine scoring; the sale quote can only display settled values.
+- Setback and water-permit rules around the pivot are engine/community rules.

@@ -1,33 +1,58 @@
-# Stage 4 - Cap computation
+# Stage 4 — Cap computation
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none.
+**Question.** Is `phaseAncillaryCapCents` applied to every call, and does it
+reflect documented phase rules? Is a capped call distinguished from a rejection?
+
+## Source evidence (source-verified)
+
+- Phase table: `src/farmbench/engine/ancillary-income.ts#PHASE_CAP_CENTS`
+  (~17–22): morning 6,000¢, afternoon 9,000¢, evening 4,500¢, night 3,000¢.
+  `phaseAncillaryCapCents` (~41–47) returns one of these and throws on unknown.
+- Season ceiling: `ancillary-income.ts#SEASON_ANCILLARY_CAP_CENTS` (29) = 4,000,000¢;
+  `seasonAncillaryRemainingCents` (~32–37) floors at zero.
+- Applied on every call in `record_ancillary_income`:
+  `capped = cappedAncillaryIncomeCents(grossCents, phase)` (~3019) then
+  `recordedCents = min(capped.incomeCents, remainingCap, remainingSeasonCap)`
+  (3020–3024). `remainingCap = max(0, capCents - alreadyRecorded)` (3013–3014),
+  where `alreadyRecorded` is the same-phase/same-day accumulated amount
+  (3006–3012) persisted in `extendedSystems.ancillary.recordedThisPhaseCents`
+  (3199).
+- Night remap: `phase = state.clock.phase === 'night' ? 'evening' : ...`
+  (2995–2997). Custom-job path does the same (`custom-job-market.ts` 388).
+- Invariant: `src/farmbench/engine/state/invariants-extra.ts` ~2790–2831 checks
+  `ancillary.incomeCents >= 0`, `<= SEASON_ANCILLARY_CAP_CENTS`, valid
+  `capPhase`, and `recordedThisPhaseCents <= phaseAncillaryCapCents(phase)`.
+- Cap vs rejection: both handlers return `code: 'OK'` on every capped branch
+  (finance.ts 3056–3077 and 3213–3233; custom-job-market.ts 458–492 and
+  508–543).
 
 ## What works
 
-- `src/farmbench/engine/ancillary-income.ts#phaseAncillaryCapCents`
-  (ancillary-income.ts:41-47) validates the phase and returns the published
-  table (morning 6,000, afternoon 9,000, evening 4,500, night 3,000 cents;
-  ancillary-income.ts:17-22).
-- It is applied to every accepted call through
-  `src/farmbench/engine/ancillary-income.ts#cappedAncillaryIncomeCents`
-  (ancillary-income.ts:67-75) at finance.ts:3007.
-- The season cap is applied cumulatively by phase/day stamps on
-  `extendedSystems.ancillary` (`capYearIndex`, `capDay`, `capPhase`,
-  `recordedThisPhaseCents`, finance.ts:2986-3000, 3180-3189).
+- The phase table is applied to every live ancillary call and cumulatively
+  within a phase/day; the season remainder is applied on top.
+- An explicit invariant now bounds the persisted counters (closes prior F4).
+- `capCents`, `remainingPhaseCapCents`, `remainingSeasonCapCents`,
+  `cappedCents` are all returned in tool `data`, so a capped call is
+  distinguishable from a normal settlement after the call.
 
-## What is broken or missing
+## What is broken / missing for an AI agent
 
-- The `night` cap row is unreachable: the tool is `M/A/E` (finance.ts:2751) and
-  the handler maps `night` to `evening` (finance.ts:2983-2985).
-- There is no persisted invariant bounding `extendedSystems.ancillary.incomeCents`
-  by `SEASON_ANCILLARY_CAP_CENTS`; the handler trusts the seam it writes.
-- Per-phase accounting relies on `capDay`/`capPhase` equality; a restored old
-  snapshot with a future day would reset `alreadyRecorded` to zero and allow a
-  second full phase cap.
+- **Two independent season counters.** The legacy path accumulates
+  `extendedSystems.ancillary.incomeCents` = gross capped `recordedCents`
+  (finance.ts 3195); the custom-job path accumulates
+  `extendedSystems.customJobMarket.settled[].revenueCents` = **net** cents after
+  liability (`custom-job-market.ts` 467, 503). Neither consults the other, so
+  the documented single "all ancillary income combined" ceiling is not global,
+  and the custom-job path undercounts its own headroom (net instead of capped
+  gross).
+- **Night cap row unreachable.** `PHASE_CAP_CENTS.night` can never be selected:
+  both handlers are `phase: 'M/A/E'` and remap night to evening.
+- **No pre-action phase headroom** in observation (stage 1).
 
-## Fix
+## How to fix
 
-- Delete the `night` row or document the evening mapping; add an invariant to
-  the hub that the ancillary seam is non-negative and <= the season cap and that
-  `recordedThisPhaseCents <= phaseAncillaryCapCents(capPhase)`.
+Consolidate both paths on one persisted season counter that stores the capped
+gross amount; have `acceptCustomJob` read and increment it. Delete or explicitly
+document `PHASE_CAP_CENTS.night`. Project phase headroom into `Observation`.
+
+**Runtime note.** Not re-probed; static symbol/caller chain only.

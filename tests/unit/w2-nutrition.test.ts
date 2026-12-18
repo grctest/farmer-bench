@@ -186,7 +186,7 @@ describe('w2 nutrition regressions', () => {
     });
     expect(status.feedDaysRemaining).toBe(2);
     expect(status.waterDaysRemaining).toBe(4);
-    expect(status.grazingDaysAvailable).toBe(100);
+    expect(status.grazingDaysAvailable).toBe(40.5);
     expect(
       publishedGrazingDaysAvailable(
         { acres: 10, forageKgHa: 1000, growthStage: 'peak' },

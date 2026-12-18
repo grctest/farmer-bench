@@ -4,39 +4,27 @@
 
 ## Verdict
 
-Partially supported - the Equipment desk already has a fleet list with condition gauges, a machine dossier with hours, service, fuel and resale, repair quotes, parts, a booking calendar, calibration stamps, auction impact and a guided machine-care wizard, and Work Orders shows paused orders with a TTL; but there is no upkeep-debt card, no parts back-order panel, no capacity panel that names the starved enterprise and no repair-or-replace comparison showing the condition after.
+Partially supported - the Equipment desk already has a fleet list with condition gauges and down/laid-up/repair badges, a machine dossier with hours, service markers, fuel, resale and a calibration board, aggregated repair quotes, a shop-compare table, a parts table, a booking calendar, a strong auction dependency check, a guided machine-care wizard and a fuel panel. But the fleet row still hides hours, service, fuel and gated orders; the capacity board still counts slots without naming the starved enterprise; the shop compare is vendor/total/days only; there is no hazard band; and the engine's new repair settlement data (once-key, net NAV effect, value gain) and its upkeep projection are not surfaced at all.
 
-<!-- test-run-evidence:start -->
-## Test run evidence
+## Since the last report
 
-> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/09-maintenance-debt-and-capacity-cascade.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 224 s · seed per test, Guided Farm, slot 1
+The previous Playwright pass (2026-12-16) is not re-run this time: the user's compute constraint allows static reading only. Each prior finding is classified from the current source; live-only checks are marked.
 
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Every machine shows condition, hours, service state, calibration and fuel | gap holds | gap: the fleet row shows condition and down/repair badges only - hours, service state, calibration and fuel appear after selecting a machine, and there is no hazard band [assertion: Error: expect(locator).toBeVisible() failed] |
-| A breakdown pauses the affected order and gates both units with no phantom slot | gap holds | gap: the work-order queue never names the gating machine pair or shows the slot reconciled as gone - the paused rail has no link to the machine that blocks it; source confirms both pair halves gate the order and capacity derives from serviceable machines only [assertion: Error: expect(locator).toBeVisible() failed] |
-| Repair is once-only and shows its residual condition loss | gap holds | gap: F09-01 - repairQuote sums linked quote records with no completion key, so a second completion has no stated effect and no residual condition is shown; the direct repair also prices from the pre-repair resale basis, collapsing toward 1 cent at low condition [assertion: Error: expect(locator).toBeVisible() failed] |
-| Deferred-upkeep debt respects its cap and carries across the year boundary | gap holds | gap: there is no upkeep-debt card: nothing shows weeks accrued, the posted amount, the yearly cap, the carryover marker or the weekly postings - the engine caps accrual at 53 weeks a year and keeps the postings in the ledger [assertion: Error: expect(locator).toBeVisible() failed] |
-| Repair, resale and collateral all read the same condition and history | gap holds | gap: the repair quote, auction preview and collateral view are not shown against one condition figure with a residual-at-resale line - F09-02 also lets Night service restore condition to 100 for a flat fee [assertion: Error: expect(locator).toBeVisible() failed] |
-| The capacity panel names which enterprise is starved by a missing slot | gap holds | gap: the capacity board counts slots only - the fairness chips read queued orders, not the enterprise starved by a missing machine, crew or truck slot [assertion: Error: expect(locator).toBeVisible() failed] |
-| Machine and part fields are pickers over the fleet and the open job; no machine or part… | gap holds | gap: the parts card lists linked part records with no picker bounded to the open job and no back-order days [assertion: Error: expect(locator).toBeVisible() failed] |
-| The repair quote shows condition before and after, parts, labour, downtime and net NAV… | gap holds | gap: the shop-compare table is vendor, total and days only - no condition before/after, residual resale, net NAV effect or downtime difference [assertion: Error: expect(locator).toBeVisible() failed] |
-| The receipt reconciles to the quote or shows the delta with its record id, and the… | gap holds | gap: no repair receipt reconciles against its frozen quote or reports whether the order resumed [assertion: Error: expect(locator).toBeVisible() failed] |
-| The upkeep amount is bounded by the yearly cap and the card states what carries into… | gap holds | gap: no upkeep card states its yearly cap or the amount that carries - the only Upkeep text is a generic plan field from a record [assertion: Error: expect(locator).toBeVisible() failed] |
-| The fleet list and quote card fit 360 px without horizontal overflow; axe reports no… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--f10c8-ous-or-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--f10c8-ous-or-critical-violations-/error-context.md) |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The fleet list and quote card fit 360 px without horizontal overflow; axe reports no…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
-
-
-
-### Notes
-
-- Axe reports `color-contrast` violations on the fleet list / quote card.
-<!-- test-run-evidence:end -->
+- **Partly fixed - fleet truth at a glance.** `MachineView` now carries condition, engine hours, last-service hours, service due, resale and full-condition value, fuel tank and percent, parts status, workshop job id, calibration entries, power and width (`protocol.ts:3449-3504`, `:3506-3512`). The fleet row still shows only condition plus Down/Laid up/Repair badges (`equipment-desk.tsx:247-290`), and hours, service and resale appear only in the dossier (`:725-780`).
+- **Remains - no breakdown hazard band.** Neither `MachineView` (`protocol.ts:3449-3504`) nor the fleet row (`equipment-desk.tsx:247-290`) publishes a wear hazard band; the only weather warnings are for linked fields (`equipment-desk.tsx:1543-1566`).
+- **Remains - capacity is real but not attributed.** `CapacityView` is five counts (`protocol.ts:4348-4355`); the board draws them (`work-orders-desk.tsx:152-219`); fairness chips read queued orders per enterprise (`:235-250`, `:356-385`), not the enterprise starved by a missing machine, crew or truck slot.
+- **Partly fixed - repair is priced.** The engine now prices one repair authority and returns the charged quote, the audit quote, parts, labour, downtime, value gain and net NAV effect (`src/farmbench/tools/registry/machinery-repair.ts:311-317`, `:460-490`). The desk shows parts, labour, total and downtime (`equipment-desk.tsx:755-780`) but not the NAV effect or the condition after.
+- **Partly fixed - repair is not renewal.** Post-repair condition is posted by the engine (`machinery-repair.ts:370`, `:478-484`) and the wizard warns when condition is already high (`machine-plan.ts:92-98`), but no card shows the residual that will still price at resale.
+- **Remains - debt is bounded.** No upkeep card exists. `defer_upkeep`/`complete_upkeep` have no guided surface, and the only "Upkeep" text on the Equipment desk is a generic plan field (`equipment-desk.tsx:2199-2232`). The engine caps deferred accrual at 53 weeks a year (`src/farmbench/engine/finance-upkeep.ts:28`, `:60-72`).
+- **Newly found - the upkeep projection exists but is not rendered.** The wire contract has `infrastructure.upkeep?: UpkeepDeskView` with item count, due, deferred, a debt proxy and an enabling tool (`protocol.ts:2345-2357`), projected from the engine at `observation.ts:2546`, `:2591`, `:3619-3627`. No player component reads it (grep over `src/_astro/src` finds only the generic plan value).
+- **Partly fixed - replacement is a decision.** The auction check now names dependent orders, dependent fields and other machines with the same capability (`machine-dossier.ts:679-748`, `equipment-desk.tsx:1990-2032`). It still shows no machine quote, lien state or net after fees, and no repair-versus-replace comparison.
+- **Partly fixed - exactly once.** The engine derives a settlement once-key from machine, workshop job id, condition and applied gain, and returns `ALREADY_SETTLED` on a replay (`machinery-repair.ts:322-335`); the client has a plain-language line for that code (`language.ts:419`). The UI never shows the key, and `workshopJobId` on `MachineView` (`protocol.ts:3484`) is not rendered.
+- **Remains - compare quotes honestly.** The shop table is still vendor, total and days (`equipment-desk.tsx:1902-1975`); no condition before/after, residual resale, net NAV effect or downtime difference between shop and dealer.
+- **Remains - order a part within the job.** The parts table lists linked records (`machine-dossier.ts:313-340`, rendered `equipment-desk.tsx:1785-1830`) with no part picker, quantity bound or back-order days. `partsStatus` and the delivery rolling window exist on the view (`protocol.ts:3483`, `machine-dossier.ts:1009-1014`) but are not connected.
+- **Partly fixed - paused order names its blocker.** The work-order row now shows the paused reason, an unqualified operator, no daylight and machine service due (`work-orders-desk.tsx:137-146`); the paused rail adds a machine hold countdown (`:443-448`). Neither links to the machine or offers a repair verb.
+- **Remains - guided machine care is shallow.** The wizard previews machine id, name, condition, out-of-service state, repair time and warnings (`machine-plan.ts:43-113`, `machine-care-wizard.tsx:57-101`) but no parts, labour, downtime, condition after or residual.
+- **Remains - no repair receipt reconciliation.** The generic receipt stage (`action-dialog.tsx:1043`) does not freeze the quote or report whether the order resumed.
+- **Remains - the axe finding on the fleet list and quote card.** Not re-run this pass. The previous pass reported colour-contrast violations; the fleet row still depends on small muted badges and a gauge tone (`equipment-desk.tsx:247-290`), so the risk is unchanged.
 
 ## What the prompt asks for
 
@@ -54,58 +42,59 @@ Partially supported - the Equipment desk already has a fleet list with condition
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Fleet truth at a glance | partial | partial | no | machine row shows condition plus down/laid-up/repair badges (`equipment-desk.tsx:240-288`); dossier hours, service, fuel, resale (`:677-720`, `:1268-1465`); calibration board (`machine-dossier.ts:795-870`, `equipment-desk.tsx:1471-1560`); no hazard band |
-| Capacity is real and attributed | partial | partial | no | capacity board counts slots and active/queued/paused (`work-orders-desk.tsx:152-219`); per-machine booking calendar (`machine-dossier.ts:956-1000`, `equipment-desk.tsx:1669-1715`); fairness chips per enterprise (`work-orders-desk.tsx:361-385`); no starved enterprise at the capacity panel |
-| Repair is priced | partial | partial | no | quote parts/labour/total/downtime (`machine-dossier.ts:277-308`, `equipment-desk.tsx:721-738`, `:1565-1573`); shop compare (`machine-dossier.ts:376-598`, `equipment-desk.tsx:1717-1770`); no condition after or net NAV effect |
-| Repair is not renewal | partial | partial | no | post-repair condition appears only as a warning threshold (`machine-plan.ts:78-98`); no residual-at-resale line |
-| Debt is bounded | no | no | no | no upkeep debt card; the "Upkeep" text at `equipment-desk.tsx:2055-2057` is a generic plan field from a record |
-| Replacement is a decision | partial | partial | no | auction impact names dependent orders and machines sharing the capability (`machine-dossier.ts:691-748`, `equipment-desk.tsx:592-595`); no repair-versus-replace net |
-| Exactly once | partial | partial | no | generic receipt stage (`action-dialog.tsx:443-456`); no duplicate-repair message |
-| Compare quotes honestly | partial | partial | no | shop table has vendor, total and days only (`equipment-desk.tsx:1744-1770`); no downtime difference or condition after each |
-| Order a part within the job | partial | partial | no | parts table of linked records (`machine-dossier.ts:311-337`, `equipment-desk.tsx:1600-1667`); no part picker or back-order days |
-| Paused order names its blocker | partial | partial | no | resume plan next step (`machine-dossier.ts:599-630`, `equipment-desk.tsx:1565-1598`); paused rail with auto-cancel TTL and window (`work-orders-desk.tsx:26-74`, `:387-455`); no link to the machine |
-| Guided machine care | yes | - | - | wizard with a plan preview (`machine-care-wizard.tsx:55-163`, `machine-plan.ts:42-112`) |
+| Fleet truth at a glance | partial | partial | no | row condition + down/laid-up/repair (`equipment-desk.tsx:247-290`); dossier hours, service, fuel, resale (`:725-780`); calibration array (`protocol.ts:3503-3512`); no hazard band |
+| Capacity is real and attributed | partial | partial | no | counts only (`protocol.ts:4348-4355`, `work-orders-desk.tsx:152-219`); fairness per enterprise from queued orders (`:235-250`, `:356-385`); no starved enterprise per missing slot |
+| Repair is priced | partial | partial | no | UI parts/labour/total/downtime (`equipment-desk.tsx:755-780`); engine value gain and net NAV (`machinery-repair.ts:460-490`); no condition after in the UI |
+| Repair is not renewal | partial | partial | no | high-condition warning (`machine-plan.ts:92-98`); engine posts repaired condition (`machinery-repair.ts:370`); no residual-at-resale line |
+| Debt is bounded | no | no | no | `UpkeepDeskView` exists (`protocol.ts:2345-2357`) but is unrendered; no cap or posting list; engine cap (`finance-upkeep.ts:28`, `:60-72`) |
+| Replacement is a decision | partial | partial | no | auction dependents (`machine-dossier.ts:679-748`, `equipment-desk.tsx:1990-2032`); no quote/lien/net or repair-vs-replace |
+| Exactly once | partial | partial | no | engine once-key and `ALREADY_SETTLED` (`machinery-repair.ts:322-335`); code line (`language.ts:419`); no UI duplicate message |
+| Compare quotes honestly | partial | partial | no | vendor/total/days table (`equipment-desk.tsx:1902-1975`); no condition after, residual, NAV or downtime difference |
+| Order a part within the job | partial | partial | no | parts table of linked records (`machine-dossier.ts:313-340`, `equipment-desk.tsx:1785-1830`); no picker or back-order days |
+| Paused order names its blocker | partial | partial | no | reason/operator/daylight/service (`work-orders-desk.tsx:137-146`); machine hold (`:443-448`); no machine link or repair verb |
+| Guided machine care | yes | - | - | wizard with estimate preview (`machine-care-wizard.tsx:57-101`, `machine-plan.ts:43-113`) |
 
 Legend: **yes** = a player-facing surface exists with the requirement's content; **partial** = some fields appear but not the decision or the honest framing; **no** = nothing reaches the player.
 
 ## Gaps
 
-- The machine-care wizard previews the machine id, name, condition, out-of-service state, repair time and generic warnings (`machine-plan.ts:42-112`) but never the parts, labour, downtime, expected condition after or residual; the deciding numbers sit on a different card (`equipment-desk.tsx:721-738`).
-- The shop-compare table is vendor, total and days (`equipment-desk.tsx:1744-1770`): no condition before/after, no residual resale price, no net NAV effect, and no downtime difference between shop and dealer.
-- `repairQuote` sums linked quote records with no completion key (`machine-dossier.ts:277-308`), so a second completion has no stated effect anywhere in the UI.
-- `partsTable` lists linked part records but no order state or back-order days (`machine-dossier.ts:311-337`); there is no part picker bounded to the open job and no list of the orders that will wait.
-- The capacity board shows slot counts (`work-orders-desk.tsx:152-219`) but never names which enterprise is starving; only the separate fairness chips (`:361-385`) attribute waits, and they read queued orders, not missing machine slots.
-- The paused rail shows the auto-cancel countdown and resume window (`work-orders-desk.tsx:387-455`) but has no link to the machine or field that blocks it and no repair verb.
-- No upkeep debt card: nothing shows weeks accrued, posted amount, the yearly cap, the carryover marker or the weekly postings.
-- The fleet list has condition, down, laid up and repair days (`equipment-desk.tsx:240-288`) but not hours, fuel, service state or the count of orders a machine gates; those appear only after selecting the machine.
-- No breakdown-hazard band. Field conditions warn about weather for a linked field (`machine-dossier.ts:1253-1352`, `equipment-desk.tsx:1350-1395`) but nothing warns about wear.
-- The auction warning is strong (`machine-dossier.ts:669-683`) but the auction quote, lien state and net after fees are not in the same block, and the dealer catalog (`protocol.ts:2855-2880`) is a separate browser.
-- Delivery state from `rollingWindow` is shown (`equipment-desk.tsx:1393-1410`) but is not connected to parts back-orders or to the orders waiting on them.
-- The repair section has no quote-versus-posted reconciliation; the generic receipt does not freeze the quote it settles against.
+- The fleet row hides engine hours, service state, fuel, calibration and the orders a machine gates; they sit one selection away (`equipment-desk.tsx:247-290` vs `:725-780`).
+- The machine-care preview shows condition and generic warnings but not the parts, labour, downtime, condition after or residual (`machine-plan.ts:43-113`).
+- The shop-compare table has no condition before/after, residual resale price, net NAV effect or downtime difference (`equipment-desk.tsx:1902-1975`).
+- The engine's repair payload already carries `netNavCents`, `valueGainCents`, `chargedQuoteCents` and a settlement key (`machinery-repair.ts:322-335`, `:460-490`), but no protocol field or UI line exposes them.
+- The repair form asks the player to type `conditionGain` (1-100 points, default 20) and a vendor (`action-fields.ts:857-874`) instead of choosing between priced quotes.
+- The parts table has no order state, back-order days or waiting orders (`machine-dossier.ts:313-340`); delivery state exists elsewhere (`equipment-desk.tsx:699-711`).
+- The capacity board never names which enterprise is starving (`work-orders-desk.tsx:152-219`).
+- The paused rail shows a machine hold but not the machine id or a repair action (`work-orders-desk.tsx:443-448`).
+- The upkeep backlog projection is served and unrendered (`protocol.ts:2345-2357`, `observation.ts:3619-3627`); no yearly cap, carryover or weekly posting list appears.
+- No hazard band and no breakdown-risk number on any machine surface (`protocol.ts:3449-3504`).
+- The auction check omits the quote, lien state and net after fees, and the dealer catalog is a separate browser (`equipment-desk.tsx:1990-2032`, `:3362-3389`).
+- No quote-versus-posted reconciliation and no resumed/stayed-paused state on a repair receipt.
 
 ## Proposed UX
 
-- **Equipment desk header:** fleet chips by severity - "3 need service", "1 down", "2 orders gated" - instead of six flat counts (`equipment-desk.tsx:763-772`), with one "work blocked by machines" chip that opens the capacity panel.
+- **Equipment desk header:** fleet chips by severity - "3 need service", "1 down", "2 orders gated" - instead of the flat counts (`equipment-desk.tsx:806-830`), with one "work blocked by machines" chip that opens the capacity panel.
 - **Fleet table:** one row per machine with condition, engine hours, service due, fuel, calibration, hazard band and the orders it gates. Rows sort by "what blocks work" first; selecting a row opens the drawer.
 - **Machine drawer with tabs:** Care (condition, service, calibration, fuel), Quotes (shop vs dealer), Parts, Bookings, Sale. One tab visible; the others show a count.
-- **Repair dialog:** shop and dealer side by side with condition before, parts, labour, downtime, condition after (labelled estimate), the residual that will still price at resale, the net NAV effect and a window check ("will the order still make its window?"). The quote freezes when the dialog opens.
-- **Repair receipt:** the posted lines against the frozen quote, the settled condition (not full), whether the order resumed or stayed paused, and "Do another machine"; it stays until dismissed.
+- **Repair dialog:** shop and dealer side by side with condition before, parts, labour, downtime, condition after (labelled estimate), the residual that will still price at resale, the net NAV effect and a window check ("will the order still make its window?"). The quote freezes when the dialog opens, and the condition gain is a quote choice, not a typed field.
+- **Repair receipt:** the posted lines against the frozen quote, the settled condition (not full), whether the order resumed or stayed paused, and "Do another machine"; it stays until dismissed. A replayed job reads "already settled; nothing posted".
 - **Parts card:** a part picker limited to the open job, a quantity bounded to what the job needs, the back-order days and the orders that will wait, all before confirm.
 - **Capacity panel:** crew, machine and truck slots; each unavailable slot names the machine and the enterprise it starves, with a "repair it" link. The fairness chips move here so capacity and fairness are read together.
-- **Upkeep debt card:** weeks accrued, posted amount, the yearly cap, the carryover marker and the weekly posting list; a pay-down action if the engine offers one.
+- **Upkeep debt card:** render the existing `UpkeepDeskView` (`protocol.ts:2345-2357`) with item, due and deferred counts, the debt proxy, the yearly cap and its carryover marker, plus the weekly posting list; a pay-down action if the engine offers one.
 - **Auction preview:** condition, history, quote, lien state, fees, net, the dependent orders and the other machines that share the capability; "cancel the sale" stays available until confirm.
 - **Primary flow:** Equipment desk -> a machine with a red hazard band -> the drawer opens on Care -> see the service due and the gated orders -> open Quotes -> compare shop and dealer with condition after and residual -> choose -> the frozen quote previews -> confirm -> the receipt shows the settled condition and the order resumed -> the capacity panel updates its slot.
 - **Empty state:** "No machines yet. Buy a tractor and an implement from the Shop to start a fleet."
 
 ## Data and server needs
 
-- Extend the machine view with a hazard band, service interval, next service hours, fuel per machine, condition-at-resale basis and the list of work orders it gates.
-- Add frozen quote ids and per-quote lines (shop or dealer, parts, labour, downtime, expected condition gain, condition after) so the receipt can reconcile to the preview.
-- Add a repair completion key and its state so a repeated completion can be shown as a no-op.
+- Extend the machine view with a hazard band, service interval, next service hours, condition-at-resale basis and the list of work orders it gates (`protocol.ts:3449-3504` already has hours, service due, fuel and calibration).
+- Add frozen quote ids and per-quote lines (shop or dealer, parts, labour, downtime, expected condition gain, condition after, net NAV) so the receipt can reconcile; the engine payload already has these values (`machinery-repair.ts:460-490`).
+- Expose the repair settlement key and its state so a repeated completion is shown as a no-op (`machinery-repair.ts:322-335`).
 - Add parts order rows (part id, quantity ordered, back-order days, jobs waiting) to the equipment slice.
-- Add upkeep accrual, yearly cap, carryover and posting list to the finance or equipment projection.
-- Name the starved enterprise per capacity slot, or expose the slot-to-order mapping that would let the UI derive it.
-- Keep `redactSeeds` (`observation.ts`): machine holds and quote amounts must survive redaction.
+- Render the existing upkeep view and extend it with accrual, yearly cap, carryover and the posting list (`protocol.ts:2345-2357`; engine `finance-upkeep.ts:60-114`).
+- Name the starved enterprise per capacity slot, or expose the slot-to-order mapping that would let the UI derive it (`protocol.ts:4348-4355`).
+- Replace the caller-typed `conditionGain` with a quote picker (`action-fields.ts:857-874`).
+- Keep `redactSeeds` (`observation.ts:269`): machine holds and quote amounts must survive redaction.
 
 ## Accessibility
 
@@ -133,6 +122,7 @@ Legend: **yes** = a player-facing surface exists with the requirement's content;
 - **Trust risk: the repair looks like a full restore** - prevention: the condition after and the residual resale line are in the quote; recovery: the history shows the wear.
 - **A paused order looks like an idle one** - prevention: the queue row names its blocker and links to it; recovery: the machine card lists the orders it gates.
 - **The yearly upkeep cap is read as the total debt** - prevention: the upkeep card shows accrued, posted, the cap and what carries together; recovery: the finance desk lists each weekly posting.
+- **The player types a bigger condition gain than the repair can deliver** - prevention: the gain comes from a priced quote; recovery: the receipt shows the applied gain.
 
 ## Emotional experience and pacing
 

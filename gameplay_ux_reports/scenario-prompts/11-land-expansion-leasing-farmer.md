@@ -1,153 +1,160 @@
 # Land-and-capital expansion farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/11-land-expansion-leasing-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/11-land-expansion-leasing-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Land desk already has a parcel board, lease files, an auction table and a guided renewal wizard, and Finance covers credit, collateral, covenants and NAV buckets, but there is no parcel map, no lease structure board, no expansion ledger, no acquisition deal sheet with NAV effect, and the water and machinery consequences of new acres are not joined to the land decision.
+Partially supported. The Land desk publishes parcels, lease files with rent, term end and notice days, easements, an auction sheet with opening bid and reserve, related deadlines and a Guided renewal wizard (`src/_astro/src/components/game/land-desk.tsx:144-684`, `src/_astro/src/components/game/lease-renewal-wizard.tsx:61-424`). The Finance desk shows pledged lots with lien state and Pay off (`finance-desk.tsx:281-344`), and the Water desk surfaces rights, curtailment, drainage assets and a burst-pipe alert with repair action (`water-desk.tsx:600-624`). What is missing: no parcel map (only a table alternative, which is good for 360 px but not the visual anchor), no acquisition preview with fees/closing costs/cash→debt on one sheet, no NAV-bucket receipt, no payable-wall reconciliation, and no flex/crop-share settlement view. The Land desk is reached via Office → Land (`office-dialog.tsx:91-96`), not from a farmstead map card.
 
 ## What the prompt asks for
 
-- One read of standing before acting: borrowing headroom, covenant windows, the payable wall, auction and lease deadlines, water and infrastructure state.
-- Honest acquisition: auction bid or parcel purchase with engine reserves, fees and closing costs shown, and what the acreage becomes (fields, ids, liens) before money moves.
-- Tenure choice: compare fixed, flex, crop-share and grazing leases on rent, notice, renewal and share, including what settles automatically.
-- Productive ground: secure water rights, install tile, keep pumps and infrastructure repaired, and see where drainage or a burst pipe blocks field work.
-- Machinery sized to the acres: buy, lease or hire capacity and see whether new acres get a machine and a crew slot.
-- Bankability: service rent, term loans, property tax, upkeep and insurance, and see a covenant turn before it becomes a remedy.
-- A year-end close that reconciles cash, debt, receivables, land, machinery, water and automation to NAV and says whether expansion paid.
-- Acquisition preview with price or rent, fees, closing costs, cash before -> after, debt change, the deadline it lands against, and flex/share rent labelled "estimate until settlement".
-- An in-dialog receipt with the parcel or lease card, the disbursement or rent schedule, and NAV split into land, machinery, water, automation, cash and debt.
-- Warnings for rent due, notice closing, covenant near breach, curtailment, burst pipe and short machine capacity; never hide that rent is an installment, a flex rent is an estimate, or which lien blocks a sale.
-- A liened parcel cannot be sold from the UI, and the block names the loan and the release action.
-- Every rejection in the journal with the next valid action and preserved inputs.
-- Accessibility: keyboard path, no colour-only tenure/lien/covenant, units, a table alternative for the map, reduced motion, 8th-grade explanations of crop-share, flex lease, basis and covenant.
+- Know standing before acting: borrowing headroom, covenant windows, payable wall, auction/lease deadlines, water and infrastructure state in one read.
+- Acquire land honestly: bid at auction or buy with reserves, fees and closing costs shown; know what the acreage becomes before money moves.
+- Choose tenure: compare fixed, flex, crop-share and grazing leases on rent, notice, renewal and share; know what settles automatically.
+- Make the ground work: water rights, tile, repairs, and see where drainage or a burst pipe blocks field work.
+- Size machinery to acres: buy/lease/hire capacity and see whether new acres get a machine and crew slot.
+- Stay bankable: rent, term loans, tax, upkeep and insurance on time; see a covenant turn before remedy.
+- Close the year: reconcile cash, debt, receivables, land, machinery, water and automation to NAV.
+- A Land desk with parcel map, lease board, auction sheet, water card and expansion ledger; Finance desk and Workforce panel.
+- Acquisition preview: price/rent, fees, closing costs, cash before→after, debt change and deadline on one sheet; in-dialog receipt with NAV buckets separated.
+- Full keyboard path, no colour-only tenure/lien/covenant, units (acres, $/acre, mm, kWh, %), 360 px stack, axe-clean.
 
 ## Current UX support
 
+Legend: yes = reachable and complete; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Standing header: acres, cash, debt, NAV, deadlines | partial | no | no | `land-desk.tsx:229-251` shows parcels, acres, leased/owned and lease obligations only; cash, debt and NAV live on Finance (`finance-desk.tsx:1043-1083`) |
-| Parcel map and drawer | no | no | no | Parcels are a table (`land-desk.tsx:366-450`); no map or tenure tint |
-| Parcel drawer with liens, fields, water, verbs | partial | partial | no | Record details (`land-desk.tsx:309-363`) plus obligations; Buy/Sell/Lease are generic quick actions (`:654-679`) |
-| Lease board: structure, rent/share, next installment, notice countdown, renewal | partial | partial | no | `leaseFiles` keeps acres, rent, term end, notice days and obligations only (`land-plan.ts:171-204`); rows render at `land-desk.tsx:452-496`; renewal wizard at `lease-renewal-wizard.tsx:128-280` |
-| Flex/crop-share trigger and last settlement | no | no | no | No structure or settlement field in `LeaseFile` (`land-plan.ts:19-27`) or `leasePlan` (`lease-plan.ts:217-286`) |
-| Auction sheet: reserve, current bid, competitors, closing window, fees, closing cost | partial | partial | no | Table shows opening bid and reserve only (`land-desk.tsx:571-632`, `land-plan.ts:235-259`); `get_land_auctions` publishes lots and windows (`land-auctions.ts:132-180`) |
-| Credit, headroom, covenant state | partial | partial | no | Credit line (`finance-desk.tsx:1043-1083`), lender shelf (`:191-280`), borrowing base (`:1130-1185`), covenants (`:1815`); `covenantRows` (`finance-plan.ts:320`) |
-| NAV with buckets | partial | partial | no | `navBreakdown` renders on Finance (`finance-desk.tsx:754`, `finance-plan.ts:441`), not in an acquisition receipt |
-| Water rights, curtailment, tile, burst pipe | partial | partial | no | Water desk rights (`water-desk.tsx:915-991`), capacity (`:620-710`), tile/infrastructure (`:1815-1885`); no link from Land |
-| Machinery capacity against acres | no | partial | no | Workforce panel is crew only (`workforce-panel.tsx:44-174`); machines are on the Equipment desk, never compared to acres |
-| Expansion ledger | no | no | no | No ledger of acquisitions and lease payments with NAV effect in `land-desk.tsx` |
-| Lien block on sale | partial | partial | no | `release_lien` and `pay_off_lien` cards exist (`action-catalog.ts:1366-1390`); the Land table shows no lien marker |
-| Payable wall | partial | partial | no | Lease obligations list (`land-desk.tsx:634-652`) and Finance calendar; no single wall on the Land desk |
-
-Legend: yes = a dedicated, complete surface exists; partial = the capability exists but only through generic records, forms or a fragment; no = nothing in the dashboard.
+| Land desk reached from Office | yes | n/a | no | `office-dialog.tsx:91-96,285`; `land-desk.tsx:144-684`; no farmstead tile in `farm-board.tsx:480-585` |
+| Parcel map with tenure, liens, fields, water | no | n/a | no | `land-desk.tsx:371-449` is a table list; no map component; `farm-board.tsx:480-585` has no parcel tile |
+| Parcel drawer with basis, liens, fields, Buy/Sell/Lease | partial | partial | no | `land-desk.tsx:316-369` record details from fields; quick actions `:656-681` are catalog verbs with `title=reason` |
+| Lease board with structure, rent, notice countdown | partial | partial | no | `land-desk.tsx:454-498` lease files with rent, term end day, notice days; no structure or countdown |
+| Auction sheet with reserve, bids, fees, closing cost | partial | partial | no | `land-desk.tsx:573-634` opening bid and reserve only; no fees, closing cost or post-win estimate |
+| Guided lease renewal wizard | yes | n/a | n/a | `lease-renewal-wizard.tsx:61-424`, "Guided renewal" button `land-desk.tsx:236-240`; hidden walk-away note `:216` |
+| Water rights, curtailment, burst pipe repair | partial | partial | no | `water-desk.tsx:223-267` rights with curtailment %; `:608-624` burst alert with repair button; `:626-689` capacity gauges |
+| Credit / borrowing headroom / covenant lights | partial | partial | no | `finance-desk.tsx:830-876` NAV/collateral; `:1241-1252` lien reporting; `glossary.ts:370-376` covenant definition only |
+| Pledged asset lien state and payoff | yes | partial | no | `finance-desk.tsx:281-344` table with value/receipt/payoff/lien and Pay off button |
+| Machinery / contractor capacity vs acres | partial | partial | no | `work-orders-desk.tsx:151-214` crew/machine slots; `equipment-desk.tsx` fleet; no acquisition-to-capacity preview |
+| Payable wall reconciliation | no | no | no | No payable-wall component; deadlines at `land-desk.tsx:636-654`, loan rows at `finance-desk.tsx:876` |
+| NAV split into land/machinery/water/automation/cash/debt | partial | partial | no | `season-recap.ts:210` settled NAV row; `finance-desk.tsx:830-876` collateral; no bucketed acquisition receipt |
+| In-dialog acquisition receipt | no | n/a | n/a | Generic `action-dialog.tsx:115,492`; no "View the ledger" or bucket split |
+| Empty state teaching lease vs purchase | partial | n/a | no | "No parcel records reported" `land-desk.tsx:371-372`; not the prompt's teaching copy |
+| Glossary for crop-share, flex lease, basis, covenant | partial | no | no | `glossary.ts:483` crop-share, `:477` fee-simple, `:497` easement, `:370` covenant; no flex-lease entry |
 
 ## Gaps
 
-- The Land desk is a record browser, not a decision surface: there is no parcel map, no tenure tint and no field/water/improvement join in the drawer (`land-desk.tsx:309-363`).
-- Lease rows flatten tenure to id, acres, rent, term and notice; the flex/crop-share trigger, share settlement and renewal status the engine holds are never read (`land-plan.ts:171-204`).
-- No notice countdown on the lease row itself - only a mixed deadline list that also carries unrelated land deadlines (`land-desk.tsx:634-652`).
-- No auction sheet: current bid, competitor bids, closing window, fees and post-win closing cost are absent even though the tool returns the lots and windows (`land-auctions.ts:132-180`).
-- No acquisition deal sheet or NAV-bucketed receipt inside the Land desk; the player is sent to a generic action dialog, then to Finance for NAV.
-- No expansion ledger: the season's acquisitions and rent payments are not reconciled anywhere as "did it pay?".
-- Credit, covenants and the payable wall are separated from the land decision across two desks, so the standing read the prompt asks for takes three screens.
-- Water curtailment and burst pipes are visible on the Water desk but never linked from the parcel or lease they affect (`water-desk.tsx:915-991`, `:1815-1885`).
-- Machine and crew capacity is never matched to added acres; the workforce panel lists people, not capacity per acre (`workforce-panel.tsx:44-174`).
-- The parcel table has no lien marker, so a sale refusal is the first time the player learns about the lien.
+- `src/_astro/src/components/game/land-desk.tsx:371-449` — parcels are a searchable table, not a map; the table alternative is excellent for 360 px but the prompt's visual parcel map is absent.
+- `src/_astro/src/components/game/land-desk.tsx:573-634` — the auction sheet shows status, opening bid and reserve only; there is no competitor bid list, fee, closing-cost estimate or post-win cost sheet.
+- `src/_astro/src/components/game/land-desk.tsx:454-498` — lease files show rent, term end and notice days but not structure (fixed/flex/crop-share/grazing), share terms, renewal status or a notice-window countdown.
+- `src/_astro/src/components/game/lease-renewal-wizard.tsx:61-144` — the wizard opens a generic renewal form (`confirmLabel="Open renewal form"` at `:142`); it does not preview the new rent, notice obligations or NAV effect on one sheet.
+- `src/_astro/src/components/game/action-dialog.tsx:115,492` — receipts are generic; no acquisition/lease receipt with land/machinery/water/automation/cash/debt buckets or "View the ledger".
+- `src/_astro/src/game/season-recap.ts:210` — NAV is one settled row; there is no bucketed reconciliation of an acquisition to NAV.
+- `src/_astro/src/game/glossary.ts` — no "flex lease" entry; "crop-share" `:483` and "covenant" `:370` exist.
+- `src/_astro/src/game/suggestions.ts:103-459` — no "notice window closing" or "rent due soon" card; the `deadline` card `:436-446` is generic.
+- `src/_elysia/app/src/protocol.ts:2735-2839` — no typed `land` slice with a parcel map, acquisition preview or payable wall; records arrive as generic `EntityRecordView`s.
+- `src/_astro/src/components/game/water-desk.tsx` — rights and burst alerts exist, but there is no explicit "curtailed right blocks irrigation tonight" gate tied to a field work order.
 
 ## Proposed UX
 
-- **Land desk header**: owned acres, leased acres, cash, debt, NAV, the next three deadlines as chips, and a covenant status light. Each chip opens the relevant panel or action; nothing else is added above the fold.
-- **Parcel map** (diegetic, left) with a text table alternative: parcels tinted owned or leased, a lien icon and a water dot; selecting one opens a drawer.
-- **Parcel drawer**: tenure, basis, liens (with lender and loan), fields and ids, water rights, improvements, and Buy/Sell/Lease verbs. A liened sale button is disabled with "First Ag - loan L-12: release the lien first".
-- **Lease board**: one row per lease with structure, rent or share basis, next installment, notice window as a countdown chip, and renewal status. Flex leases state the trigger in one sentence; crop-share rows show the last settlement.
-- **Auction sheet**: parcel, reserve as context, current bid, competitors (when published), closing window, fees, and the post-win closing cost estimate. A bid is bounded by cash plus headroom.
-- **Acquisition deal sheet** in-dialog: price or rent, fees, closing costs, cash before -> after, debt change, the deadline it lands against, and NAV split into land, machinery, water, automation, cash and debt. Flex or share rent is labelled "estimate until settlement".
-- **Water card link** on the parcel and lease: curtailment percentage, burst-pipe alert and repair cost, with the fields it blocks.
-- **Machinery fit line** on the acquisition preview: "added 120 ac; combine capacity covers 80 ac; hire or lease 40 ac" with a link to the contractor wizard.
-- **Expansion ledger**: every acquisition and lease payment this season, with its NAV effect and a season total.
-- **Guided renewal** stays the front door; extend it to show structure and notice, not just term.
-- **Progressive disclosure**: header, then map/drawer, then lease board, then auction, then ledger - one drawer open at a time.
+- **Land desk header:** keep the count badges and add a one-line standing strip — cash, debt, NAV, next three deadlines as chips, covenant status word — reusing `farm-desk.tsx:216-282` cash rows and `StatStrip`.
+- **Parcel board:** keep the table as the 360 px and keyboard-friendly view (`:371-449`), and add an optional schematic plot list beside it showing owned/leased tint, field count, lien icon and water access; each row selects the existing parcel drawer. No external map library; the text table remains the accessible source of truth.
+- **Parcel drawer:** group facts (tenure, basis, liens, fields, water rights, improvements) and offer Buy / Sell / Lease verbs from the catalog with `title=reason`; an over-capacity or liened action reads its reason on the button face.
+- **Lease board:** upgrade each row with structure, rent or share basis, next installment, notice window countdown and renewal status; flex rows say "estimate until settlement" and show last year's settled amount.
+- **Auction sheet:** add competitor bids, reserve context, fees, closing-cost estimate and post-win cash/debt effect, when published; otherwise "not published". The Guided renewal wizard can be reused as an auction-bid wizard with a Review step.
+- **Acquisition preview and receipt:** one sheet with price/rent, fees, closing costs, cash before→after, debt change and the deadline it lands against; receipt splits NAV into land, machinery, water, automation, cash and debt with "View the ledger" (`action-dialog.tsx:115,492`).
+- **Water and infrastructure card:** keep rights with source/volume/curtailment (`water-desk.tsx:223-267`), drainage assets and the burst-pipe alert with repair cost (`:608-624`), and add a "curtailed right blocks irrigation tonight" reason on the field work order.
+- **Machinery capacity check:** on the acquisition preview, show whether the added acres get a machine and crew slot, using `work-orders-desk.tsx:151-214`; link to lease/hire capacity if short.
+- **Payable wall:** one list of rent, interest, property tax and lease installments posting once, reconciled to `season-recap.ts:874` enterprise money.
+- **Plan queue:** stage "which acres get inputs / which lease renews / next loan installment" in `PlanTray` (`plan-tray.tsx:15-125`).
+- **Empty state:** "No parcels yet. The auction sheet lists leases and sales; a lease needs no down payment — a purchase needs cash or credit."
+- **Glossary + suggestions:** add flex lease and notice-window entries; add notice-window and rent-due suggestions that open the lease board.
 
 ## Data and server needs
 
-- A `land` desk slice in `TurnContext`: parcels, leases, auctions, water links, expansion ledger rows and NAV buckets, instead of making `land-desk.tsx` rebuild them from records.
-- Lease rows must carry structure, trigger condition, share basis, last settlement, next installment day and notice-window days; the engine already owns these (`leases.ts:398`, `:1979`).
-- The acquisition preview needs engine-computed price, fees, closing costs, cash/debt delta and NAV buckets; `buy_land` (`leases.ts:788`) and `sell_land` (`:1062`) are the authority.
-- The auction view needs current bid, competitor bids, opens/closes window, fees and closing estimate from `get_land_auctions` (`land-auctions.ts:132-180`) and `bid_on_land_auction` (`:306`).
-- Cross-link `buy_water_right` (`water.ts:316`) and the water-right curtailment fields into the parcel row.
-- Expose machine/crew capacity per acre from the engine so the fit line is not a client guess; the contractor capacity is already in the contractor desk.
-- Expose covenant status and days-to-check from `covenantRows` (`finance-plan.ts:320`) on the Land header.
+- Add a typed `land` slice to `DeskViews` (`protocol.ts:2735-2839`) with parcels (tenure, basis, liens, field ids, water rights, improvements), lease files (structure, rent/share, notice day, renewal), auctions (bids, reserve, fees, closing cost) and a payable wall.
+- Publish an acquisition preview with cash before/after, debt change, fees, closing cost, deadline and added-acre capacity check; mark unpublished values "not published".
+- Publish a bucketed NAV delta for acquisitions: land, machinery, water, automation, cash, debt; reconcile to `season-recap.ts:874`.
+- Publish water-right volume, curtailment order and affected fields, plus burst-pipe repair cost and blocked fields (`water-desk.tsx:608-624` already reads a repair action).
+- Publish covenant headroom and windows with the reason before remedy, rather than a definition in `glossary.ts:370`.
+- Apply `redactSeeds` (`observation.ts:269-278,5474`); acres, cents, days and mm survive, seeds do not.
+- No new desk is required — Land, Finance, Water and the shared action dialog are the surfaces.
 
 ## Accessibility
 
-- Keyboard path: Land desk -> parcel or lease row -> drawer -> dialog -> confirm; focus is trapped in the dialog and restored to the row on close.
-- Tenure, lien and covenant states are words plus icons, never colour alone ("Leased", "Liened", "Watch").
-- Units everywhere: acres, $/acre, bushels, mm, kWh and % rates, with tabular figures.
-- The parcel map has a table alternative at every width; the lease board sorts by deadline.
-- Reduced motion removes map transitions and count-ups; NAV values appear final.
-- At 360 px the parcel drawer, auction sheet and lease board stack without horizontal overflow; bid, confirm and notice controls are 44 px.
-- Axe: Tenure and covenant states are text, and button names match their visible labels ("Submit bid").
+- Keyboard path: Office → Land → parcel/lease row → drawer → acquisition dialog → Confirm; focus trapped and restored by `use-focus-trap.ts:7-58` and `action-dialog.tsx:312-313`.
+- No colour-only tenure/lien/covenant: pattern, icon and word ("Leased", "Liened", "Watch"); existing `Badge` text at `land-desk.tsx:486-488` is the base.
+- Units everywhere with tabular figures: acres, $/acre, bushels, mm, kWh, % rates; `FieldList` at `land-desk.tsx:56-66` uses tabular figures.
+- Parcel map has a table alternative at every width (`:371-449`); keep it as the primary accessible view.
+- Reduced motion turns off map transitions and count-ups; NAV values appear final (`juice.ts:4-16`).
+- 360 px: parcel drawer, auction sheet and lease board stack without horizontal overflow; bid/confirm/notice controls ≥44 px.
+- Axe-clean with the Land desk and buy/lease dialogs open; button names match visible labels ("Submit bid"), not raw verbs.
+- 8th-grade copy; define crop-share, flex lease, basis and covenant on first use.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** farmland can be owned or rented; rent is recurring; a loan must be serviced; water and machines are needed to farm.
-- **Likely misconception:** that a lease's rent is its whole cost. The board must show rent plus share or flex terms, fees and the notice obligation, and the ledger is the correction.
-- **First success:** taking a lease and seeing the parcel's fields become plantable.
-- **Teaching order:** one fixed lease, then installment, then notice date, then a second structure, then water, then machinery, then credit and covenants.
-- **Safe practice:** practice mode; a bid is previewed and confirmed; a renewal is previewed with new terms; no parcel changes hand without a confirmation.
+- **Prerequisites:** farmland can be owned or rented; rent is recurring; a loan must be serviced; water and machines are required to farm.
+- **Likely misconception:** a lease's rent is its whole cost. The lease board must show rent plus share/flex terms, fees and the notice obligation; the expansion ledger is the correction (today only rent/notice badges exist at `:476-488`).
+- **First success:** taking a lease and seeing the parcel's fields appear plantable — the Guided renewal wizard (`lease-renewal-wizard.tsx:61-424`) is the closest existing flow.
+- **Teaching order:** one fixed lease → rent installment → notice date → second structure → water → machinery capacity → credit and covenants.
+- **Safe practice:** practice mode; bids previewed and confirmed; renewal previewed with new terms; no parcel changes hands without Confirm (`action-dialog.tsx:194-198`).
 
 ## Usability risks
 
-- **A missed notice silently renews the lease** - prevention: a countdown chip on the row and in the header; recovery: a "you are now in a new term" card with the next window and a renegotiation option.
-- **Flex or crop-share rent is read as fixed cost** - prevention: "estimate until settlement" plus last year's settled amount; recovery: the settlement receipt reconciles to the shared price.
-- **New acres are assumed to be workable** - prevention: the preview shows machine and crew capacity for the added acres; recovery: a link to lease or hire capacity.
-- **NAV is read as cash** - prevention: NAV is labelled as including land, machines and water, with cash on its own line; recovery: the bucket breakdown.
-- **Trust risk: the credit dialog defaults to a disabled product or an over-limit amount** - prevention: the first usable product is preselected and the amount is clamped with headroom shown; recovery: the field explains the cap and the next step.
-- **A missing water volume reads as zero** - prevention: "not measured - gauge last read 3 days ago"; recovery: a link to the gauge or curtailment order.
+- **Missed notice silently renews** - prevention: countdown chip on lease row and desk header; recovery: "you are now in a new term" card with next window and renegotiation option.
+- **Flex/crop-share rent read as fixed** - prevention: "estimate until settlement" and last settled amount; recovery: settlement receipt reconciles to shared price.
+- **New acres assumed workable** - prevention: acquisition preview shows machine/crew capacity; recovery: link to lease or hire capacity.
+- **Trust risk — NAV read as cash** - prevention: NAV labelled as value including land/machines/water, cash line separate (`finance-desk.tsx:854-876`); recovery: bucketed breakdown.
+- **Credit dialog defaults to disabled product or over-limit amount** - prevention: first usable product preselected and amount clamped with headroom shown; recovery: field explains cap and next step.
+- **Missing water-right volume reads as zero** - prevention: "not measured — gauge last read 3 days ago"; recovery: link to gauge or curtailment order.
+- **Lien blocks sale with no visible reason** - prevention: sale button names loan and release action (pattern at `finance-desk.tsx:328-342`); recovery: lien card keeps the release path.
 
 ## Emotional experience and pacing
 
-- **Before:** ambition and a slight knot - more acres, more obligations.
-- **During:** careful attention while reading a lease and a closing sheet, with small satisfactions as fields appear.
-- **After:** relief when rent and installments clear; pride as the map grows; unease when a covenant light turns.
-- **Peak and ending:** the auction win with fields appearing is the peak; the expansion ledger at year end - did it pay? - is the ending. Remove paperwork fog with one deadline list and one ledger.
+- **Before:** ambition and a slight knot — more acres, more obligations.
+- **During:** careful attention reading a lease and closing sheet; small satisfactions as fields appear.
+- **After:** relief when rent and installments clear; pride as the parcel list grows; unease when a covenant light turns.
+- **Peak and ending:** winning the auction and seeing fields appear (juice 3); expansion ledger at year end — did it pay? — is the ending (juice 0).
+- **Feeling to remove:** paperwork fog. One deadline list, one ledger.
 
 ## Juice and feedback moments
 
-- **Parcel acquired** (level 3): the map outline draws the new parcel and its fields settle; reduced motion: static outline and field list; sound: a quiet stamp, opt-in.
-- **Lease renewed** (level 3): the row stamps "Renewed" and the term timeline extends; reduced motion: static stamp; sound: one warm chime, opt-in.
-- **Notice deadline approaching** (level 2): a calm amber chip with days left and the action; reduced motion: static chip; sound: one low note, opt-in.
-- **Covenant back within limits** (level 2): the status light returns to clear with the headroom number; reduced motion: static value; sound: none.
-- **Payment posted** (level 1): the cash and debt rows update together; reduced motion: final values; sound: a soft ledger click, opt-in.
+- **Parcel acquired** (level 3): outline draws the new parcel and fields settle into place; reduced motion: static outline and field list; sound: quiet stamp, opt-in.
+- **Lease renewed** (level 3): row stamps "Renewed" and term timeline extends; reduced motion: static stamp; sound: warm chime, opt-in.
+- **Notice deadline approaching** (level 2): calm amber chip with days left and action; reduced motion: static chip; sound: one low note, opt-in.
+- **Covenant back within limits** (level 2): status light returns to clear with headroom; reduced motion: static value; sound: none.
+- **Payment posted** (level 1): cash and debt rows update together; reduced motion: final values; sound: soft ledger click, opt-in.
+- Decision surfaces (acquisition Review) stay at level 1 (`juice.ts:11-15`).
 
 ## Open questions
 
-- Is the parcel map or the lease board the better home screen for a student who owns nothing yet?
-- How much of the flex-rent trigger formula should be visible before the first settlement - the rule, or only the settled result?
-- Should the auction show a competitor personality, or stay an abstract reserve and bid?
+- Is parcel map or lease board the better home screen for a student who owns nothing yet? Today the lease board exists but the map does not.
+- How much of the flex-rent trigger formula should be visible before first settlement — rule or settled result?
+- Should the auction have a visible competitor personality, or stay an abstract reserve and bid?
+- Should covenant headroom be a light, a number or both? `glossary.ts:370` defines it but no UI publishes it.
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A lease row shows structure, rent or share basis, next installment and notice window with days remaining.
-- [ ] An auction preview shows reserve context, competitor bids, fees and closing costs before a bid is confirmed.
-- [ ] Acquired or leased acres materialize as plantable fields with visible ids, and no parcel is listed twice.
-- [ ] A liened parcel cannot be sold from the UI, and the block names the loan and the release action.
-- [ ] Water rights show source, volume left and curtailment, and a curtailed right blocks irrigation with a reason.
-- [ ] A burst pipe or failed asset is visible with repair cost and the fields it blocks.
-- [ ] Rent, interest, property tax and lease installments appear once on the payable wall and match the ledger.
-- [ ] NAV after an acquisition separates land, machinery, water, automation, cash and debt.
-- [ ] No tool name, JSON or internal loan id on the desk; a lien reads "First Ag - loan L-12".
-- [ ] Every number is bounded and unit-labelled: bid within cash plus headroom, acres, $/acre, mm, kWh and %, with term and installment defaults.
-- [ ] 360 px has no horizontal overflow and axe is clean; a test names the notice-window countdown and the lien block.
+- [ ] Lease row shows structure, rent/share basis, next installment and notice days remaining.
+- [ ] Auction preview shows reserve context, bids, fees and closing costs before bid.
+- [ ] Acquired/leased acres materialize as plantable fields with visible ids and no duplicate parcel.
+- [ ] Liened parcel cannot be sold from UI; block names loan and release action.
+- [ ] Water rights show source, volume and curtailment; curtailed right blocks irrigation with reason.
+- [ ] Burst pipe visible with repair cost and blocked fields.
+- [ ] Rent, interest, tax and installments appear once on payable wall and match ledger.
+- [ ] NAV after acquisition separates land, machinery, water, automation, cash and debt.
+- [ ] No tool name, JSON or internal loan id; lien reads "First Ag — loan L-12".
+- [ ] Every number bounded and unit-labelled: bid within cash+headroom, acres, $/acre, mm, kWh, %; defaults supplied.
+- [ ] Deal visible before commitment; acquisition ends in in-dialog receipt with NAV buckets; axe clean; 360 px no overflow.
+- [ ] A test names the notice-window countdown and the lien block.
 
 ## Core dependencies (out of scope)
 
-- Auction reserves, competitor bids, closing costs, capital gain, lease rent formulas (fixed, flex, crop-share, grazing) and notice/renewal dates are engine rules; the UI displays them.
+- Auction reserves, competitor bids, closing costs, capital gain, lease rent formulas and notice/renewal dates are engine rules; the UI displays them (`land-desk.tsx:573-634`).
 - Underwriting, rates, caps, disbursement timing, interest, covenant tests and remedies are engine authority.
-- Water-right volume and flow, tile drainage effects, burst-pipe outcomes, infrastructure repair costs and Night failures are engine state.
-- Machine prices, contractor capacity, automation service and power draw are catalog and engine truth.
-- Any value the engine does not publish (for example a market appraisal beyond engine NAV) keeps an honest unavailable state instead of a UI estimate.
+- Water volume/flow, tile drainage, burst-pipe outcomes, repair costs and Night failures are engine state (`water-desk.tsx:608-624`).
+- Machine prices, contractor capacity, automation service and power draw are catalog/engine truth.
+- Any value the engine does not publish (e.g. a market appraisal beyond engine NAV) keeps an honest unavailable state.
+- The parcel map, payable wall and bucketed NAV receipt require new server projections before they can be built; they are not designed around with UI estimates.

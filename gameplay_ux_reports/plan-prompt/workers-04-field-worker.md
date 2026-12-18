@@ -1,136 +1,135 @@
 # Field worker - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-04-field-worker.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-04-field-worker.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - a field hand can be hired, ramped and tasked, and the engine already prices onboarding, vague instructions and long days, but the work-order wizard cannot capture an instruction, the preview hides the ramp multiplier and fatigue afterwards, and a soil sample has no visible home while the lab waits.
+**Partially supported — the hire and assign path works, the lab wait is missing.** The crew surfaces are solid: `workerChoices` carries skill, wage, fatigue, hours, flags (injured/ill/leave) and an `owner` bit (`src/_astro/src/game/worker-plan.ts:19-70`), `taskWageEstimate` warns on fatigue and overtime (`worker-plan.ts:79-105`), `onboardingNote` explains a 14-day ramp (`src/_astro/src/game/crew-plan.ts:259-303`), and `WorkerCard` shows ramping days, duty count and overdue duty ids (`src/_astro/src/components/game/people-desk.tsx:415-441`). `workerOptions` disables unavailable hands with a reason (`entity-options.ts:122-139`). But the soil-test loop the prompt makes central — a pending result with an expected return day, a Soil lab status tab, and an inbox reading that stays pending for 1-3 days — has no counterpart in the dashboard: no pending-test projection, no instructions field with a clarity hint, and no hours breakdown that shows the onboarding multiplier. The field hand can be hired; the patient "assign, wait, read" loop cannot be played.
 
 ## What the prompt asks for
 
-- Hire, afford and keep field hands whose skills match the work on the fields, with the market candidate readable before paying.
-- Turn crop work into visible field progress: scouted, sampled, watered, harvested-support fields rather than paperwork.
-- Make the true cost of a new hand legible: the first-weeks ramp, long-day fatigue and overtime.
-- Teach patience: a soil test is a one-to-three-day investment and its result arrives with a recommendation.
+- Hire, afford and keep field hands whose skills match the work on your fields.
+- Turn crop work into visible field progress, not paperwork.
+- Make the true cost of a new hand legible: slower first weeks, long-day fatigue, overtime.
+- Teach patience: a soil test is a one-to-three-day investment in better decisions.
 - Keep every assignment recoverable when a hand is tired, hurt, absent or gone.
-- Provide crew cards, a worker drawer, field detail with a pending soil chip, a four-lane task board, a work-order dialog with a live preview, a soil lab tab and a field-hand empty state.
-- Never hide a soil test's expected return day behind Confirm, and never present a result as instant.
+- Guided Farm Crew card/panel, field quick actions, task board, plan queue, inbox soil-test results, journal.
+- Manual workforce, field-work and payroll tools with schema forms for hiring, assigning, training, paying.
+- AI crew job view with assignments, hours, onboarding progress, fatigue and pending soil-test queue.
+- Work order dialog with availability-grouped hand picker, hours stepper bounded by shift cap, optional instructions note with clarity hint, live preview and one Confirm.
+- Confirm block with hours breakdown including onboarding multiplier, wage cost, fatigue before → after and field outcome; receipt stage.
+- Accessibility: full keyboard path, text meters, spelled-out units, polite live region, reflow, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = end to end; **partial** = a projection or form exists but the decision-critical piece is missing; **no** = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Hire a field hand with matching skill | partial | partial | no | `hireRole` offers `Field hand` (`src/_astro/src/game/action-fields.ts:159-165`) with skill, candidate slot and wage inputs (`:633-648`); the seeded market read `get_hire_market` is registered (`src/farmbench/tools/registry/labor.ts:896-960`) but no dashboard component consumes it |
-| Onboarding ramp visible | partial | partial | no | 14-day constant and note builder (`src/_astro/src/game/crew-plan.ts:25, 262-302`), `rampDaysRemaining` chip (`people-desk.tsx:430-432`), roster column (`:1666-1668`); hire copy says the ramp applies below skill 0.8 (`labor.ts:322`) |
-| Vague instructions hinted and penalised | partial | partial | no | `VAGUE_HOURS_MULTIPLIER = 1.5` (`src/farmbench/engine/task-assignments.ts:203`), instruction audit plus `TASK_VAGUE` notice (`labor.ts:1437-1439`); the assign form has an optional `instruction` field (`action-fields.ts:365`) but the wizard only prints a sentence (`worker-task-wizard.tsx:144-146`) and has no input |
-| Preview: hours breakdown, wage, fatigue after, field outcome | partial | partial | no | Base-wage estimate (`src/_astro/src/game/worker-plan.ts:78-104`) rendered as a ticket (`worker-task-wizard.tsx:104-139`); ramp factor, overtime premium and `fatigue 42 -> 57` are computed in the engine plan (`task-assignments.ts:1040-1105`) and never surfaced |
-| Soil test pending with expected day | partial | partial | no | `SoilTestRecord` carries `sampledAt`, `availableAt` and `turnaroundBusinessDays` (`src/farmbench/engine/soil-test.ts:155-175`), drawn 25/60/15 (`:315-330`); tool text promises results in 1-3 business days (`src/farmbench/tools/registry/field-work.ts:1032-1037`); no field chip or pending card renders it |
-| Read soil results with a recommendation | partial | partial | no | `get_soil_report` returns history and completed results (`src/farmbench/tools/registry/observe.ts:904-909`); nutrient and pH rows appear on the crop desk (`src/_astro/src/components/game/crop-desk.tsx:918-953`); no inbox recommendation flow |
-| Task board Queued / Today / Waiting on results / Done | partial | partial | no | Four delegation lanes exist as Queued / Assigned / In review / Done (`src/_astro/src/game/crew-plan.ts:321-372`) drawn at `people-desk.tsx:1265-1423`; no Today lane and no waiting-on-results lane for lab samples |
-| Field detail with pending soil chip and recent work | partial | partial | no | Field environment board shows soil water, ponding, drainage and spray stop (`field-desk.tsx:1192-1250`); the field record detail lists raw fields (`:1400-1409`); no pending chip, no field work log |
-| Work-order dialog with hand compare | partial | partial | no | One hand at a time with a fatigue gauge and skill line (`worker-task-wizard.tsx:164-232`); no side-by-side compare, no instruction field, no field outcome |
-| Soil lab tab (in transit / at lab / ready) | no | no | no | No soil-test component exists under `src/_astro/src/components/game/`; the only read is the tool |
-| Overtime and above-eight-hours fatigue warning | partial | partial | no | Warnings above 8 h and above the shift cap (`worker-plan.ts:84-99`), ring tick at 10 h (`crew-plan.ts:906-948`); the 1.5x overtime band (`src/farmbench/engine/labor-system.ts:117, 168-210`) is never priced in the preview |
-| Rest or reassign a blocked assignment | partial | partial | no | `rest_worker` exists (`labor.ts:830-876`), coverage gaps name injury/fatigue (`crew-plan.ts:629-663`), absence hints list open tasks (`:474-509`) rendered at `people-desk.tsx:1851-1888`; the hint has no Reassign button |
-| Empty state for field hands | partial | partial | no | `No workers are employed yet.` (`people-desk.tsx:520-521`); no field-hand invitation with a Hire button and no "or do it yourself" line |
-| AI cockpit per hand-day job card | no | no | no | `AIScreen` is a job launcher with a log and timeline (`src/_astro/src/islands/AIScreen.tsx:1-120`); no crew, hours or soil queue is projected into it |
-
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+| Crew panel with field hands and onboarding badge | partial | yes | no | Worker cards with skill, wage, fatigue, ramp ("Ramping Nd") (`people-desk.tsx:291-441`); `onboardingNote` (`crew-plan.ts:259-303`) |
+| Availability-grouped hand picker with reasons | partial | partial | no | `workerOptions` groups/disables with detail (`entity-options.ts:122-139`); wizard list is flat (`worker-task-wizard.tsx:176-232`) |
+| Hours stepper bounded by shift cap, defaulted | partial | partial | no | `assign_task.hours` min 0 step 0.5 (`action-fields.ts:693-695`); wizard max 12 (`worker-task-wizard.tsx:245-247`) |
+| Instructions field with clarity hint | no | no | no | Only a hint line "Vague instructions cost extra hours" (`worker-task-wizard.tsx:145-147`); no input |
+| Hours breakdown incl. onboarding multiplier | no | no | no | Preview shows base wage only (`worker-task-wizard.tsx:107-120`); multiplier not projected |
+| Fatigue before → after + field outcome preview | no | no | no | No such lines in wizard preview (`worker-task-wizard.tsx:105-140`) |
+| Soil test pending with expected return day | no | no | no | No pending-test projection anywhere in `src/_astro/src` |
+| Soil lab tab with in transit / at lab / ready | no | no | no | No soil-lab surface |
+| Soil result in inbox with recommendation | no | no | no | Inbox is generic (`components/play/inbox-card.tsx`); no soil-specific card |
+| Injured/absent hand keeps queued work visible | partial | partial | no | Flags shown (`workforce-panel.tsx:124-138`); `absenceHints` exists (`crew-plan.ts:474-511`) but not attached to a task card |
+| Task board Queued/Today/Waiting/Done | partial | yes | no | Delegation board has four lanes (`people-desk.tsx:1264-1310`) but no "Waiting on results" lane |
+| Receipt with breakdown, cost, fatigue, outcome | no | partial | no | Shared receipt stage unused (`game-flows.tsx:216,295`) |
+| AI view of hand-days and pending soil queue | no | no | no | No such job view |
 
 ## Gaps
 
-- **The lab wait is invisible.** `availableAt` and `turnaroundBusinessDays` are stored on the record (`soil-test.ts:155-175`) but neither `TurnContext` nor any screen shows a pending sample, its expected day, or its result when it lands; the field card never says `Soil test pending (day 2 of 3)`.
-- **No inbox recommendation.** When a result is ready there is no entry with the nutrient reading and a next-action button, so patience has no payoff moment.
-- **The wizard cannot capture an instruction.** It has chore, worker and hours steps only (`worker-task-wizard.tsx:90-94`); the instruction field lives only in the Manual form (`action-fields.ts:365`), so the vague-brief lesson arrives after the penalty.
-- **The preview understates the cost.** It shows base wage only, not `6 h base x 1.25 onboarding = 7.5 h`, not the overtime premium, and not fatigue after the chore (`worker-plan.ts:78-104`).
-- **No hand compare.** A single-select list with a gauge is not a side-by-side of skill, fatigue, ramp and wage (`worker-task-wizard.tsx:164-232`).
-- **No waiting-on-results lane.** The delegation board tracks tasks, not samples (`crew-plan.ts:321-372`).
-- **No action on a blocked row.** The reassignment hint is text without a button (`people-desk.tsx:1851-1888`).
-- **Notice codes have no player text.** `TASK_VAGUE` and `TASK_NO_SHOW` are emitted (`labor.ts:1437-1439`) but `CODE_TEXT` has no entries for them (`src/_astro/src/game/language.ts:3-30`).
+- **No soil-test loop.** There is no projection of a pending sample, no expected return day, no status tab and no inbox recommendation. The prompt's defining "lab answers when the lab answers" beat has no surface; `crew-plan.ts` has no soil-related export.
+- **No instructions input.** The wizard tells the player vague instructions cost extra hours (`worker-task-wizard.tsx:145-147`) but provides no note field to write them, so the multiplier cannot be taught or avoided.
+- **No onboarding multiplier in the preview.** `taskWageEstimate` computes `baseCents` only (`worker-plan.ts:83`); the "6 h base × 1.25 onboarding = 7.5 h" breakdown the prompt requires is absent, even though `onboardingNote` knows the ramp (`crew-plan.ts:259-303`).
+- **No fatigue before → after or field outcome.** The preview is a base-wage ticket (`worker-task-wizard.tsx:107-120`) with warnings, not a decision block.
+- **The hand picker is flat.** `worker-task-wizard.tsx:176-232` lists all workers with a fatigue gauge and flags but no group headers; `workerOptions` groups them for schema forms (`entity-options.ts:122-139`), so the two surfaces disagree.
+- **Raw ids in the picker.** Chore ids at `worker-task-wizard.tsx:157` and worker ids at `:185` are in mono; `assign_task.targetId` explicitly allows typing an id (`action-fields.ts:697-701`).
+- **Absence hints not connected to tasks.** `absenceHints` (`crew-plan.ts:474-511`) exists but the delegation board only shows `attendance` text (`people-desk.tsx:1353-1355`), not a blocked-task card with `Reassign`.
+- **No "Waiting on results" lane.** Delegation lanes are `queued/assigned/in-review/done` (`people-desk.tsx:1280-1313`), not the prompt's four-column board with a lab-wait column.
 
 ## Proposed UX
 
-- **Crew panel -> Field hands:** cards with name, skill, `¢/h`, a day ring with hours, a fatigue meter plus its number, `Day 6 of 14 onboarding · 1.25x hours` and a status chip (`available`, `working`, `tired`, `injured`, `off today`).
-- **Worker drawer:** skills, a plain-language ramp line (`New hands take longer for 14 days; the multiplier shrinks as they learn`), recent work log, pending assignments and `Train` / `Schedule` buttons.
-- **Hire step:** read the seeded market row (candidate, skill, posted wage band) before committing, and show `$50 hiring cost` with the ramp consequence on the confirm.
-- **Work-order dialog:** task picker; a hand compare table (skill, fatigue, ramp, wage); an instruction field with a clarity hint (`A clear brief names the field, the job and what to check`) and a live `vague` badge; an hours stepper bounded by the shift cap; a preview block with `hours breakdown`, wage, overtime line, `fatigue before -> after` and the field outcome; one `Confirm`.
-- **Receipt after Confirm:** hand, breakdown, cost, expected outcome, then `Assign another` and `Done`; the journal line duplicates it.
-- **Soil test flow:** field card `Sample soil` -> pending chip `Results in 1-3 days · expected day 12` -> Soil lab tab with `in transit`, `at lab`, `ready` -> inbox entry `Soil test ready: River Bottom - pH 6.4, P 18 ppm` with `Read report`, `Fertilize`, `Irrigate`.
-- **Task board:** add `Today` and `Waiting on results` lanes; a sample sits in waiting with its expected day and moves to Done when its inbox entry opens.
-- **Blocked assignment card:** `No hand showed up for scouting - the task stayed queued` with `Reassign` and `Hire`.
-- **Primary flow:** a field card says `Needs scouting` -> compare hands -> write a brief and watch the estimate fall from 9 h to 6 h -> confirm -> journal line posts -> a sample waits two days -> the inbox result opens the recommendation.
-- **Empty state:** `No field hands yet. Hire your first hand in the Shop, or keep doing the work yourself.` with a Hire button.
+- **Crew panel / Field hands:** cards with name, skill, wage, today's hours, fatigue meter with numeric value, onboarding progress ("Day 6 of 14" via `onboardingNote`), and status chip (available/working/tired/injured/off today). Keep the "No field hands yet — hire in the Shop" empty state (`workforce-panel.tsx:84-88`).
+- **Work order dialog** on `WorkerTaskWizard`: field and task preselected from the card; hand picker grouped Available / Tired / Off today / Injured with the reason on each disabled row (reuse `workerOptions` at `entity-options.ts:122-139` and show name + skill + fatigue + onboarding, not the mono id); an optional short instructions note with a clarity hint; a `hours` stepper (1 → shift cap, default from estimate) with `h`; live preview; one Confirm.
+- **Confirm block:** "6 h base × 1.25 onboarding = 7.5 h · $142 wage · Fatigue 42 → 57 (estimate) · Scouting reveals pest pressure" — the onboarding multiplier as a labelled line, not folded into the total. End on the shared receipt stage (`game-flows.tsx:216,295`) showing the plan-queue entry with `Assign another`/`Done`, mirrored in the journal.
+- **Soil lab tab + pending chip:** add a "Waiting on results" column to the delegation board (`people-desk.tsx:1311-1313`) showing "Results in 1-3 days, expected day 12"; field detail gets a pending chip; when the result lands it appears in the inbox with the reading and a recommended follow-up (fertilize/irrigate/harvest support) and the chip clears. Never show `0` nutrients while pending.
+- **Recovery cards:** a tired/injured/no-show hand keeps the task on the board with `Reassign`/`Hire` and the absence reason from `absenceHints` (`crew-plan.ts:474-511`); a hand quitting while a sample is out keeps the sample in the lab tab with its expected day.
+- **Per mode:** Guided Farm makes the first scouting objective cheap and reversible with a first soil test on an affordable field; Manual keeps the workforce/field-work/payroll tools and raw forms; the AI cockpit shows each hand-day as a job card with tasks, hours, results and the pending lab queue, with `humanizeTool` labels (`decision-trace-panel.tsx:48-50`), no juice.
 
 ## Data and server needs
 
-- Project pending soil tests from `field.soilTests` with `availableAt`, `turnaroundBusinessDays` and sampling mode into `TurnContext`, and emit an inbox notice when `availableAt` passes (`soil-test.ts:155-175`; `src/_elysia/app/src/sessions/observation.ts`).
-- Publish the onboarding multiplier and days remaining on the worker row; `rampDaysRemaining` already exists (`src/farmbench/engine/observe-alerts.ts:4360`).
-- Add a fatigue-after estimate using the engine's own `fatigueGainForHours` (`src/farmbench/engine/labor.ts:163`) and the overtime band from `OWNER_OPERATOR_BANDS` (`labor-system.ts:31`), not a client guess.
-- Expose the instruction-quality result (`vagueReasons`) from the same planner `assign_task` uses (`task-assignments.ts:1000-1030`).
-- Add the waiting-on-results lane from soil-test records in the task queue projection (`crew-plan.ts:375-434`).
-- Add `CODE_TEXT` entries for `TASK_VAGUE`, `TASK_NO_SHOW` and `OPERATOR_EXHAUSTED` (`language.ts:3-30`).
+- Publish a pending-soil-test projection: `sampleId`, `fieldLabel`, `status: in-transit|at-lab|ready`, `expectedDay`, `resultDay`, `reading` and `recommendedAction`; nothing is inferred client-side.
+- Publish `hoursBreakdown[]` for an assignment (base, onboarding multiplier, vague-instruction multiplier) and `fatigueBefore/AfterEstimate` and `fieldOutcome` so the confirm block can be honest.
+- Publish `instructionsClarity` hint and whether a multiplier will apply before confirm; accept the note as a plain string.
+- Publish absence/blocked reasons per task via `absenceHints` so a reassignment card can name them; keep hand ids in titles only.
+- Return an assignment receipt (hand, breakdown, cost, fatigue, expected outcome, day) into inbox/journal. Privacy: farm labour and field data; AI cockpit calls keep autonomy labels.
 
 ## Accessibility
 
-- Keyboard path Crew -> hand -> action; Enter confirms, Esc cancels and focus returns to the trigger in the wizard (`ChoreWizard` shell).
-- Fatigue and ramp meters always carry a text value and an icon; colour is never the only signal (`MetricGauge` labels already do this).
-- Units spelled out: `h`, `¢/h`, `bu/acre`, `ppm`, `fatigue points`; money uses thousands separators (`money`).
-- Reduced motion stops meter animation; changes are announced politely.
-- Plan-queue rows keep large targets, and tables reflow into cards on narrow screens.
-- `Onboarding` is explained inline as `new hands take longer for their first 14 days`.
+- Full keyboard path Crew → hand → action; Enter confirms, Escape cancels, focus trapped and returned (`action-dialog.tsx:166,264`); fatigue/ramp meters carry text values and icons; colour is never the only signal.
+- Units spelled out (hours, $/hour, bu/acre, fatigue points) with thousands separators (`lib/format.ts`); reduced motion stops meter animation and changes are announced in a polite live region (`global.css:216-218,263-264`).
+- At 360 px the work order dialog stays one column with no horizontal overflow; hours stepper and Confirm keep 44 px targets; axe serious/critical clean; each hand option's accessible name is its visible label ("Ana, skill 0.6, tired"), not an index.
+- "Onboarding" is explained inline as "new hands take longer for their first 14 days" (reuse `glossary.ts`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student can open a field card, read a task and hire from the Shop.
-- **Likely misconception:** a new hand works at full speed, and a short note is enough. The ramp multiplies hours for 14 days and a vague brief adds half again as much time (`task-assignments.ts:203, 1040-1055`).
-- **First success:** hire a hand, assign scouting with a clear brief, and read the journal line with hours and findings.
-- **Teaching order:** hiring and the ramp badge, assignment with the hours preview, instructions, the soil-test wait, then training.
-- **Safe practice:** the first scouting task is cheap and reversible, and the first soil test sits on a field the student can afford to wait on.
+- **Likely misconception:** a new hand works at full speed. New hands carry an onboarding multiplier for 14 days and vague instructions add about half again as much time.
+- **First success:** hire a hand, assign scouting with clear instructions, and read the journal line with hours and findings.
+- **Teaching order:** hiring and onboarding badge → assignment with hours preview → instructions → the soil-test wait → training.
+- **Safe practice:** the first scouting objective is cheap and reversible; the first soil test is on a field the student can afford to wait on.
 
 ## Usability risks
 
-- **Writing a vague brief** - prevention: the instruction field shows a clarity hint and the preview carries the multiplier; recovery: edit the note before Confirm.
-- **Expecting a soil test instantly** - prevention: the pending chip shows `Results in 1-3 days, expected day 12`; recovery: the Soil lab tab tracks status.
-- **Assigning a tired hand** - prevention: the fatigue value and the `recovers 12 points overnight` note; recovery: `Assign someone else`.
-- **Losing queued work on a no-show** - prevention: the blocked task stays on the board with its notice; recovery: `Reassign` from the card.
-- **Trusting a preview that omits the ramp** - prevention: the preview uses the same factor as the engine; recovery: the journal line reconciles planned against actual hours.
-- **A pending sample read as zero nutrients** - prevention: the nutrient panel says `Not sampled` or `Results pending (day 2 of 3)`; recovery: the chip opens the Soil lab tab.
+- **Writing vague instructions** - prevention: instruction field shows a clarity hint and preview includes the multiplier; recovery: edit the note before confirm.
+- **Expecting a soil test instantly** - prevention: pending chip shows "Results in 1-3 days, expected day 12"; recovery: Soil lab tab tracks status.
+- **Assigning a tired hand** - prevention: fatigue value and "recover 12 points overnight" note; recovery: `Assign someone else`.
+- **Losing queued work on a no-show** - prevention: blocked task stays on the board; recovery: `Reassign`.
+- **Pending soil test read as zero nutrients** - prevention: nutrient panel says `Not sampled` or `Results pending (day 2 of 3)`, never `0`; recovery: pending chip opens the Soil lab tab.
+- **Unavailable hand looking selectable** - prevention: disabled hands keep their reason (`Off today`, `Fatigue 88`) in the picker; recovery: picker points at the next best hand.
+- **Confirm disabled by a skill floor with no face reason** - prevention: button reads "Needs skill 0.5 — Train / Pick another hand"; recovery: fix opens training or the picker with focus returned.
 
 ## Emotional experience and pacing
 
-- **Before:** optimism about the first hire.
-- **During:** learning the rhythm of assign, wait, read.
+- **Before:** optimism about the first hire. **During:** the rhythm of assign, wait, read.
 - **After:** satisfaction at a full field log; patience during lab waits.
 - **Peak and ending:** the first soil result arriving in the inbox is the peak; the evening handoff is the ending. Remove the feeling that the lab wait is a dead end.
 
 ## Juice and feedback moments
 
-- **Soil test lands** (level 2): the inbox entry appears with the reading and the field chip clears; reduced motion: instant entry; sound: none.
-- **Journal line posts** (level 1): the work line with hours and findings appears; reduced motion: same; sound: none.
-- **Onboarding completes** (level 2): the ramp badge disappears from the hand card; reduced motion: instant removal; sound: none.
+- **Soil test lands** (level 2): inbox entry appears with the reading and the field chip clears; reduced motion: instant entry; sound: none.
+- **Journal line posts** (level 1): work line with hours and findings appears; reduced motion: same; sound: none.
+- **Onboarding completes** (level 2): ramp badge disappears from the hand card; reduced motion: instant removal; sound: none.
 
 ## Open questions
 
-- Do students plan around a three-day lab wait, or forget the sample exists without a chip?
-- Is the ramp multiplier legible as growth rather than a penalty?
-- Should brief clarity be scored before the penalty, or only hinted?
+- Do students plan around a three-day lab wait, or do they forget the sample exists?
+- Is the onboarding multiplier legible as growth rather than a penalty?
+- Should instruction clarity be scored, or only hinted before the penalty?
+- Does a "Waiting on results" lane make the wait feel active or merely like a blank column?
 
 ## Acceptance criteria
 
 - [ ] A student can hire a field hand and assign scouting without reading JSON or a tool name.
-- [ ] The hours preview includes the onboarding multiplier before Confirm.
-- [ ] A soil test stays visibly pending for up to three days with an expected day, then arrives in the inbox.
+- [ ] The hours preview includes the onboarding multiplier before confirm.
+- [ ] A soil test stays visibly pending for up to three days with an expected day and arrives in the inbox.
 - [ ] Going over eight hours shows the fatigue consequence before commitment and recovers overnight.
 - [ ] A blocked assignment names the reason and offers the next valid action.
-- [ ] Injured or absent hands never silently drop queued work; it stays visible and reassignable.
-- [ ] The hand picker shows disabled reasons, and hours are bounded by the shift cap with a unit and a default.
-- [ ] The confirm block shows the hours breakdown, cost, `fatigue before -> after` and the outcome, and ends in a receipt.
-- [ ] A pending soil test reads `Results pending (day N of M)`, never 0 nutrients.
-- [ ] The dialog is axe clean, keyboard complete (Enter, Escape, focus return) and overflow-free at 360 px.
-- [ ] A test names the behaviour: a vague brief adds the multiplier, a tired hand is blocked with reassignment, and a no-show keeps the task on the board.
+- [ ] Injured/absent hands never silently drop queued work.
+- [ ] The hand picker is grouped with disabled reasons; hours are bounded, unit-labelled and defaulted.
+- [ ] The confirm block shows the hours breakdown, cost, fatigue before → after and outcome, ending in a receipt.
+- [ ] A pending soil test reads `Results pending (day N of M)`, never `0 nutrients`.
+- [ ] No raw tool name, JSON, worker id or enabling-tool name appears on a player surface.
+- [ ] At 360 px the dialog has no horizontal overflow, 44 px targets and axe-clean.
+- [ ] A test names that vague instructions add the multiplier, a tired hand is blocked, and a no-show keeps the task on the board.
 
 ## Core dependencies (out of scope)
 
-- The exact lab turnaround draw, peak-season ramp extension, the field skill floor and the fatigue formula live in the engine; the UX displays and explains them (`soil-test.ts:315-330`; `labor.ts:163`).
-- Off-duty life is intentionally not simulated; no housing, family or after-hours screens.
-- Payroll penalties and workers' compensation math are engine-side; show totals and plain-language reasons only.
+- The exact lab latency draw, ramp extension in peak seasons, the field skill floor and the fatigue formula live in the engine (`src/farmbench/engine/...`); the UX displays and explains them, not recompute.
+- Payroll penalties and workers' compensation math are engine-side; show totals and plain reasons only.
+- Off-duty life is intentionally not simulated — no housing or family screens.
+- A pending-soil-test projection with expected day and a per-task hours breakdown must be published by the server before the UI can promise the lab loop and breakdown described here.

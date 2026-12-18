@@ -121,21 +121,19 @@ describe('W1 honey pollination settlement invariants', () => {
 
     const settled = settle(state, 240, 'night', 0);
     const settledContract = settled.apiaryContracts?.[0];
+    const bookingFeeCents = Math.round(
+      contract.feeCentsPerHive *
+        contract.colonyIds.length *
+        POLLINATION_BOOKING_FEE_SHARE,
+    );
     expect(settledContract).toMatchObject({
       status: 'settled',
       settlementKind: 'booking',
       fulfilledColonies: 0,
       pollinationDelivered: false,
-      settlementNote:
-        'booking fee only: no field pollination delivery recorded; offered risk nectar season fallback differs from delivery basis',
+      settlementNote: `booking fee only: no field pollination delivery recorded; ${bookingFeeCents}c deposit posted at acceptance; offered risk nectar season fallback differs from delivery basis`,
     });
-    expect(settledContract?.settlementCents).toBe(
-      Math.round(
-        contract.feeCentsPerHive *
-          contract.colonyIds.length *
-          POLLINATION_BOOKING_FEE_SHARE,
-      ),
-    );
+    expect(settledContract?.settlementCents).toBe(bookingFeeCents);
     expect(() => assertStateInvariants(settled)).not.toThrow();
   });
 

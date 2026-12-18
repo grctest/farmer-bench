@@ -1,148 +1,137 @@
 # Irrigation window, stage weights and energy - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/water-04-irrigation-window-and-energy.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/water-04-irrigation-window-and-energy.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Water & Energy desk already has a cross-field irrigation planner sorted by stage weight then driest soil, a peak-window badge, per-field soil water, stress, source tariff and a refusal, a stage-window block, pivot uniformity, a sensor-confidence card with an "advice is an estimate" note, today's kWh and cents, and a settled per-field irrigation receipt; but days left in the window are not published, there is no stage sentence or closing warning, the amount slider is unbounded and not stage-defaulted, the energy estimate omits pump efficiency, and there is no month-to-date energy meter.
+**Partially supported.** The daily irrigation decision is well grounded in projections: `irrigationPlanner` sorts fields by stage weight then driest-first (`src/_astro/src/game/water-plan.ts:1098-1184`), the desk renders a planner table with a `×N peak` stage-weight badge, soil water, stress, source and tariff (`src/_astro/src/components/game/water-desk.tsx:1470-1545`), and the pass wizard previews litres, kWh and cents from a depth input (`src/_astro/src/game/water-plan.ts:297-332`; `irrigation-pass-wizard.tsx:394-424`). Stage weight and in-peak advice are read from published `irrigationWindowAdvice` (`water-plan.ts:369-404`). But the plan's "days left in the window" counter is explicitly absent — `irrigationPlanner` documents that the engine does not publish it (`water-plan.ts:1100-1102`) — there is no source comparison card with today's cents and reliability, no dedicated sensor-advice card in the planner, and the source selector is not exposed as a two-option Well/River choice in the wizard (source is inferred from the field's service). The "before the bill" decision exists; the "which source today" decision does not.
 
 ## What the prompt asks for
 
 - Turn irrigation into a readable daily loop: need, window, stage weight, source, cost, outcome.
-- Make crop stage legible: flowering needs a pass far more than emergence, and the game says so.
-- Show the energy bill per source before commitment and post it once after.
-- Warn when the window is closing, the soil is too wet, the pivot is uneven or sensor advice is uncertain.
-- Teach that advice is advice: sensor guidance is noisy and can be wrong, so check the field.
-- Provide a planner table, a stage card, an irrigation dialog, a pivot panel, a sensor advice card with a confidence chip, an energy meter and an empty state.
-- Bound the amount by the field's deliverable millimetres with the stage-suggested marker on the track and the unit beside the value.
-- Default the dialog to the suggested field, the cheaper available source and the stage-suggested amount.
-- Receipt on settled mm, litres, kWh, cents, stage weight and soil water after; deal line on the confirm button.
-- Warn on window closing, saturation, wilting point, uniformity below 85%, low sensor confidence and near annual limit.
-- Never hide the stage-weighted benefit difference or the source cost difference.
-- Recover from no right, well capacity, used limit, saturated soil, poor uniformity and burst.
+- Make crop stage legible: flowering deserves a pass far more than emergence, and the game says so.
+- Show the energy bill per source before commitment, post it once after.
+- Warn when the window is closing, soil is too wet, the pivot is uneven, or sensor advice is uncertain.
+- Teach that advice is advice: sensor guidance is noisy, so the player should check the field.
+- Guided Farm Irrigation card, planner strip, field water chips, suggestion cards, journal and inbox.
+- Manual `More Tools → Water/Crops` tools, field detail with soil water, stage and uniformity.
+- AI cockpit irrigation-planner job view showing each decision, stage weight and cost it saw, and the result.
+- Amount slider bounded by deliverable mm with a stage marker; source select carrying cents and reliability; defaults that make Review reachable without typing.
+- Deal line on the confirm button; in-dialog receipt with mm, litres, kWh, cents, stage weight and soil water after.
+- Accessibility: keyboard planner/dialog path, text labels for weight and confidence, units, reduced motion, tooltips, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
-Legend: yes = the surface does the player-facing job today; partial = something adjacent exists but the job is not done; no = nothing in the dashboard does it.
+Legend: **yes** = end to end; **partial** = a projection or form exists but the decision-critical piece is missing; **no** = absent.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Planner with stage, weight, soil, stress, source, pass | yes | partial | no | `Irrigation planner` table with `×N peak` badge, soil water / capacity, stress, source · tariff, Irrigate (`water-desk.tsx:1428-1545`); rows sorted by stage weight then driest (`water-plan.ts:1102-1182`) |
-| Stage explained in a sentence | partial | partial | no | Stage badge, window days and a note `In peak water window · stage weight N` (`irrigation-pass-wizard.tsx:724-753`, `water-plan.ts:342-403`); no "Flowering - water now protects the most yield" |
-| Days left in the window | no | no | no | Explicitly not published (`water-desk.tsx:1431-1434`, `water-plan.ts:1096-1100`); the engine publishes window length only (`water-rights.ts:877-900`) |
-| Energy per source before commit | partial | partial | no | Wizard estimate shows kWh and cents (`irrigation-pass-wizard.tsx:402-417`, `water-plan.ts:295-330`); source comparison table (`:754-816`); today's pass energy posted (`water-desk.tsx:679-685`) |
-| Energy meter, month to date | no | no | no | Only today's passes, kWh and cents from irrigation event records (`water-desk.tsx:299-332`, `:679-685`) |
-| Pivot uniformity visible | yes | partial | no | Pivot panel with `clog risk` / `uneven` / `good` and a gauge (`water-desk.tsx:1096-1154`); uniformity also on the service row (`:1621-1633`) |
-| Sensor advice labelled with confidence | partial | partial | no | Sensor confidence card with a gauge and the note "Sensor advice is an estimate, not truth" (`water-desk.tsx:1710-1767`); no confidence chip on the advice itself, and `schedule_irrigation` is a specialist form (`crop-animal-expansion.ts:293-...`) |
-| Bounded amount with stage marker | no | no | no | Slider 0-100, default 12 mm (`irrigation-pass-wizard.tsx:121`, `:601-628`); stage weight is text, not a marker |
-| Dialog defaults are decisions | no | no | no | Field defaults to the first field (`:120`), source to well when present (`:148-149`), never the cheaper or highest-stage |
-| Receipt with settled numbers | partial | partial | no | Wizard footer repeats the year's settled ML, kWh, cents and last pass (`irrigation-pass-wizard.tsx:449-460`); the action receipt is generic (`action-dialog.tsx:883-981`) |
-| Deal line on confirm | no | no | no | The confirm label is `Do it` (`action-dialog.tsx:432`); the wizard confirm is `Open irrigation form` (`irrigation-pass-wizard.tsx:541`) |
-| Warnings: window, saturation, wilting, uniformity, sensor | partial | partial | no | Wizard warnings cover burst, freeze and winterisation (`:254-269`); saturation and wilting only arrive from the engine gate (`water-rights.ts:689-721`); no closing or confidence warnings |
-| Refusal with next action | partial | partial | no | Engine gate alert with code, reason and enabling action (`irrigation-pass-wizard.tsx:479-511`, `observe-alerts.ts:3314-3346`); missing UI copy for several codes (`language.ts:3-376`) |
+| Planner with stage weight and soil water per field | partial | yes | partial | Planner rows with `stageWeight`, `soilWaterPct`, `stressPct`, sorted by weight (`water-plan.ts:1078-1184`; `water-desk.tsx:1470-1504`) |
+| Stage-weight badge with multiplier and peak flag | partial | yes | no | `×{stageWeight}` + "peak" badge (`water-desk.tsx:1481-1493`); advice fields (`water-plan.ts:369-404`) |
+| Days-left in window | no | no | no | Explicitly not published; "absent rather than guessed" (`water-plan.ts:1100-1102`) |
+| Energy cost in cents before commitment | partial | yes | partial | Estimate litres/kWh/cents labelled `estimate` (`irrigation-pass-wizard.tsx:400-423`; `water-plan.ts:297-332`) |
+| Source comparison (cents + reliability per option) | no | partial | no | Water service shows one source, tariff, reliability (`water-desk.tsx:1582-1606`); no two-option select |
+| Deliverable-mm bounded amount with stage marker | partial | partial | no | Depth number input 1-12 default (`irrigation-pass-wizard.tsx:608-630`); no stage marker on track |
+| Pivot uniformity warning below 85% | partial | yes | no | Uniformity gauge with 85% tone (`water-desk.tsx:1623-1635`); no service action in the card |
+| Sensor advice with confidence chip | partial | partial | no | `sensorConfidence` projects confidence (`water-plan.ts:836-897`); not surfaced in the planner |
+| Warnings (saturated, wilting, drought, low confidence) | partial | yes | no | Drought gauge and refusal reason in wizard (`irrigation-pass-wizard.tsx:468-495`) |
+| Pass ends on in-dialog receipt, announced | partial | partial | no | Settled-receipt block with last pass/wasted mm (`irrigation-pass-wizard.tsx:429-467`); generic receipt stage (`game-flows.tsx:216,295`) |
+| Power bill posted once with journal/inbox line | partial | partial | no | Settled cost shown from `irrigationSettlement` (`water-plan.ts:252-280`); no per-pass journal receipt at the desk |
+| Suggestion card "field X is flowering — irrigate today" | partial | no | no | Generic inference hints (`suggestions-panel.tsx:29-49`); no stage-specific irrigation suggestion |
+| AI job view with stage weight and cents used | no | no | no | Decision trace groups tool calls (`decision-trace-panel.tsx:230-232`) but no irrigation-specific job view |
 
 ## Gaps
 
-- No closing-day projection: `days left in window` is absent by design from the planner (`water-plan.ts:1096-1100`), so the "window closing in 2 days" warning cannot fire even though the engine knows the stage and calendar (`water-rights.ts:877-900`).
-- No stage sentence or multiplier explanation in words; the weight is a numeric badge (`water-desk.tsx:1479-1491`) and a note (`irrigation-pass-wizard.tsx:742-744`).
-- The energy estimate omits pump efficiency: `energyRate` reads a `kwhPerMl` record (`irrigation-pass-wizard.tsx:90-97`, `:160`) while the settled bill divides by `pumpEfficiency` (`water-rights.ts:792-808`, `:1858-1877`). The preview understates kWh and cents by roughly 1/0.65.
-- The source tariff in the wizard is the first matching record's (`irrigation-pass-wizard.tsx:157-159`), not the chosen source's.
-- No month-to-date energy meter; the desk shows only today's passes and the season water budget (`water-desk.tsx:679-685`, `:625-657`).
-- The pivot panel is read-only: `inspect_pivot` (with its `service` flag) is a specialist action (`field-work.ts:501-560`), not a `Service pivot` button on the gauge.
-- Sensor confidence is disconnected from the advice: the card lists sensor ids and a gauge (`water-desk.tsx:1710-1767`) but the `schedule_irrigation` advice never carries its confidence chip or a `verify in the field` hint.
-- The amount slider is not bounded by deliverable mm and has no stage marker (`irrigation-pass-wizard.tsx:601-628`); a request above capacity is only refused later by the engine (`water-rights.ts:749-769`).
-- Defaults are not decisions: the first field and the well are chosen regardless of stage weight, dryness or price (`irrigation-pass-wizard.tsx:120`, `:148-149`).
-- The planner's Irrigate button opens the form with no mm prefill (`water-desk.tsx:1518-1536`), so the stage suggestion is lost at the hand-off.
-- No irrigate-specific deal line in the summary builder (`action-summary.ts:414-443` shows only acres and volume).
-- The wizard has no receipt stage; it closes and opens the generic form (`irrigation-pass-wizard.tsx:271-286`).
+- **No window countdown.** `irrigationPlanner` deliberately omits days-left because the engine does not publish it (`water-plan.ts:1098-1102`). The planner therefore cannot say "2 days left" or warn that the window is closing, so the prompt's central daily urgency is missing.
+- **Source is not a player choice.** The wizard infers an active source from the field's service (`irrigation-pass-wizard.tsx:156-161`); there is no Well/River two-option select with today's cents and reliability on each option, so the "is today's water worth today's power bill" comparison cannot be made in the dialog.
+- **Amount is a number stepper, not a bounded slider with a stage marker.** Depth defaults to 12 with a plain number input (`irrigation-pass-wizard.tsx:608-630`); `IrrigationEstimateInput` takes arbitrary mm (`water-plan.ts:282-288`), and the deliverable-mm cap and stage-suggested marker are not drawn.
+- **Sensor advice is projected but not placed.** `sensorConfidence` (`water-plan.ts:836-897`) reads confidence, last reading and status, but the planner table (`water-desk.tsx:1470-1545`) has no advice/confidence column and the wizard has no "advice, verify in the field" card.
+- **Raw codes leak.** The wizard's "Engine gate" line renders `${nextRejectionCode} - ${nextRejectionReason}` (`irrigation-pass-wizard.tsx:375-383`) and the water service card does the same (`water-desk.tsx:1614-1621`); these are internal codes on a player surface.
+- **Field ids in mono.** Planner row headers render `row.fieldId` (`water-desk.tsx:1470-1472`), not a human field name.
+- **No receipt stage with `Do another field`/`Done`.** The settled block is a static footer (`irrigation-pass-wizard.tsx:429-467`) rather than the shared `ChoreWizard` receipt stage (`game-flows.tsx:295,316`).
+- **No per-pass journal line at the desk.** `irrigationSettlement` aggregates a crop year (`water-plan.ts:252-280`) but there is no "pass applied" inbox receipt staged in the dialog.
 
 ## Proposed UX
 
-- **Daily planner strip** above the table: `Today's water: 2 fields worth irrigating · Field 2 flowering ×1.5 · 14 mm suggested · River 880¢ cheaper than well`. Fields below the fold keep the full table.
-- **Planner table** stays one row per field but adds a stage sentence in the Stage cell (`Flowering - protects the most yield`), a suggested mm column with the unit, and a `days left` chip that reads `not published` honestly until the engine projects a closing day.
-- **Stage card** in the field detail: crop, days in stage, the sentence, the weight bar and the crop's peak stages as chips (`irrigationWindowAdvice` already returns `peakStages`, `water-rights.ts:877-900`).
-- **Irrigation dialog** keeps Field → Amount → Review. Amount: slider bounded by the field's deliverable mm with a stage-suggested marker and the unit beside the value; source: two cards with `today's cents` and `% reliable`; defaults: highest stage weight, then driest, then cheaper available source.
-- **Deal line** on Review: `Field 2 - flowering - 14 mm - 92 kWh - 1,012¢ - soil 38% after`.
-- **Receipt**: settled mm, litres, kWh, cents, stage weight, soil water after and any clamp, with `Do another field` / `Done`; the planner row behind it updates at the same time.
-- **Energy meter**: today and month-to-date kWh and cents split by source, with the last settled bill and the tariff used.
-- **Sensor advice card**: recommendation plus a `High` / `Medium` / `Low` confidence chip, the reading age, and `verify in the field`; low confidence renders the suggestion as a question, not an imperative.
-- **Pivot panel**: uniformity gauge with a word grade, clog risk, last inspection and a `Service pivot` button that opens the existing `inspect_pivot` with `service: true`.
-- Primary flow: planner → row (stage + days + mm) → dialog → bounded amount → source card → Review (deal line) → confirm → receipt.
+- **Irrigation planner table** (Guided Farm and Manual): one row per field with a human field name, crop + stage, `High/Medium/Low` weight chip showing the multiplier, soil-water bar, a days-left chip (when the server publishes it — otherwise "Not published", never `0`), suggested mm, source, estimated cents and an `Irrigate` button. Disable `Irrigate` with a visible reason when `nextRejectionCode` exists; the current button already uses `title={reason}` (`water-desk.tsx:1527-1531`) — promote that to face text.
+- **Stage card** in field detail: "Flowering — water now protects the most yield" with the weight bar, reusing `growth-stage.ts` and `StageWindow` (`water-plan.ts:334-405`).
+- **Irrigation dialog** built on `irrigation-pass-wizard.tsx` + `ChoreWizard`: amount slider bounded by deliverable mm with the stage-suggested marker drawn on the track and `mm` beside the value; a two-option source select (Well / River) whose options carry today's cents and reliability; a sensor-advice card with `High/Medium/Low` confidence chip and "advice — verify in the field"; preview block with mm, litres, kWh, cents, stage weight and soil water after.
+- **Deal line on confirm:** "Field 2 — flowering — 14 mm — 92 kWh — 1,012¢ — soil 38% after" using `irrigationEstimate` (`water-plan.ts:297-332`), labelled `estimate` until it settles.
+- **Receipt stage:** end on mm, litres, kWh, cents, stage weight and soil water after with `Do another field`/`Done`, announced politely; the planner row updates at the same moment. Reuse `SettlementTicket` (`game-flows.tsx:104`) and the shared receipt stage (`:295`).
+- **Empty state:** "No irrigation scheduled. Fields with a water right will appear here when they need water." Currently the planner shows an empty table with no such teaching copy.
+- **Per mode:** Guided Farm gets the planner, one scripted first pass and a stage-specific suggestion; Manual keeps the water service/zone/pivot detail and the raw tool forms for power users; the AI cockpit shows each pass's stage weight, cents and result with tool labels from `humanizeTool` (`decision-trace-panel.tsx:48-50`), no juice.
 
 ## Data and server needs
 
-- Project the window's closing day or days left per field, derived from the stage's window length and the stand's stage-entry day (`water-rights.ts:877-900`); until then keep the honest `not published` copy.
-- Publish per field `deliverableMmToday` and `bindingLimit` from the feasibility result (`water-rights.ts:643-779`) into the field observation (`observe-alerts.ts:3722-3779`).
-- Carry `pumpEfficiency` and the settled `energyKwhPerMl` on the source option so the estimate matches the bill (`water-rights.ts:792-828`).
-- Add month-to-date irrigation energy and cents to the water desk slice, from the retained irrigation events (`water-rights.ts:93-94`, `observe-alerts.ts:3746-3778`).
-- Publish the sensor advice with its accuracy band and age (`observe-alerts.ts:3348-3357` already defines confidence bands).
+- Publish `windowDaysLeft`, `suggestedMm` and `deliverableMmLimit` on the field's water budget so the planner can show a countdown and the slider can clamp with a visible reason (currently absent per `water-plan.ts:1100-1102`).
+- Publish per-source daily `centsPerMl`, `reliabilityPct`, `flowLpm` and `capacityUsed` as a two-option list on the field budget; `waterSourceOptions` (`water-plan.ts:1043-1077`) is the natural projection home.
+- Publish a plain-language `nextRejectionReason` alongside `nextRejectionCode` and stop rendering the code on the player surface (`irrigation-pass-wizard.tsx:380`, `water-desk.tsx:1616`).
+- Carry a per-pass receipt (mm, litres, kWh, cents, stage weight, soil water after, day) into the inbox/journal; energy cost posts once and is traceable to that pass.
+- Publish sensor advice with a confidence band and a "verify in the field" hint; redact nothing from the player — this is farm data, not model data — but keep AI cockpit tool calls labelled by autonomy.
 
 ## Accessibility
 
-- The planner table needs a text summary above it (already promised by the prompt) and row focus that is visible; Enter opens the row dialog and Escape returns focus to the row.
-- Stage weight and confidence use text labels plus bars, never colour alone (`water-desk.tsx:1479-1491`).
-- Every value carries a unit (`mm`, `kWh`, `¢`, `%`) with tabular figures (`water-desk.tsx:1442`).
-- Reduced motion: values update instantly and no sprinkler animation plays in the dialog (`global.css:216-218`).
-- Tooltips explain `stage weight`, `kWh` and `uniformity`; the slider keeps an accessible name with its unit (`irrigation-pass-wizard.tsx:620`).
-- At 360 px the table collapses to one card per field with no horizontal overflow; the Irrigate button and slider thumb keep 44 px targets.
+- Keyboard path: Tab through planner rows (visible focus), Enter opens the row's dialog, arrows adjust the slider, Escape closes back to the row with focus restored (`use-focus-trap.ts`; `action-dialog.tsx:166,264`).
+- Stage weight and confidence use text + icon + bars, never colour alone; all values carry units; the planner has a text summary above the table.
+- Reduced motion: numbers update instantly, no sprinkler animation (`global.css:216-218,263-264`); tooltips explain "stage weight", "kWh" and "uniformity" (reuse `glossary.ts`).
+- At 360 px the planner collapses to one card per field with no horizontal overflow; `Irrigate` and slider thumb keep 44 px targets; axe-clean with the dialog open; button names match visible text.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** fields need water and a pass costs energy.
-- **Likely misconception:** every pass is worth the same. The stage weight must put flowering above emergence and explain the multiplier.
-- **First success:** irrigate the flowering field on the suggested day and watch its stress indicator ease.
-- **Teaching order:** need and stage → the window → source cost → pivot uniformity → sensor caution.
-- **Safe practice:** the first guided pass is a fixed low amount at a medium stage.
+- **Prerequisites:** the student knows fields need water and a pass costs energy.
+- **Likely misconception:** every pass is worth the same. The `×N peak` badge must show flowering above emergence with the multiplier explained (`water-desk.tsx:1481-1493`).
+- **First success:** irrigate the flowering field on the suggested day and watch the stress indicator ease.
+- **Teaching order:** need and stage → window → source cost → pivot uniformity → sensor caution.
+- **Safe practice:** the first guided pass is a fixed low amount at a medium stage; the preview is labelled `estimate` so an early mistake costs little.
 
 ## Usability risks
 
-- **Watering a saturated field** - prevention: the soil water bar plus a saturated warning before Review; recovery: `Wait` or `Check drainage` (the engine refuses `SOIL_SATURATED`, `water-rights.ts:689-704`).
-- **Missing the window** - prevention: days-left chip with a closing warning; recovery: prioritise the highest stage weight (the planner already sorts by it, `water-plan.ts:1176-1181`).
-- **Trusting sensor advice blindly** - prevention: confidence chip plus `verify in the field`; recovery: `Inspect pivot` or walk the field.
-- **Ignoring low uniformity** - prevention: the grade warns below 85% (`water-desk.tsx:1114-1131`); recovery: service the pivot.
-- **A source disabled with no visible reason** - prevention: each source card states `well capacity used` / `river below cutoff`; recovery: the dialog switches the default and says it did.
-- **The energy estimate read as the bill** - prevention: an `est.` chip and the pump-efficiency line; recovery: the receipt repeats the settled kWh and cents.
+- **Watering a saturated field** - prevention: soil-water bar and saturated warning; recovery: wait or check drainage (the refusal already carries a reason at `irrigation-pass-wizard.tsx:485-495`).
+- **Missing the window** - prevention: days-left counter and closing warning (needs server projection); recovery: prioritise the highest stage weight.
+- **Trusting sensor advice blindly** - prevention: confidence chip + "verify in the field"; recovery: inspect the field before committing.
+- **Sensor advice dressed as settled fact** - prevention: advice card carries confidence and the word "advice", never a plain imperative; recovery: `Inspect pivot` or walk the field.
+- **A source option disabled with no visible reason** - prevention: each option states why ("well capacity used", "river below cutoff") and the dialog switches the default to the available source, saying so; recovery: the available source is preselected.
+- **Estimate read as settled bill** - prevention: `estimate` state on litres/kWh/cents (`irrigation-pass-wizard.tsx:406-422`); recovery: receipt repeats with a `settled` label and the journal matches.
 
 ## Emotional experience and pacing
 
-- **Before:** a calm morning decision.
-- **During:** prioritisation under cost - which field deserves water today.
+- **Before:** a calm morning decision. **During:** prioritisation under cost — which field deserves water today.
 - **After:** satisfaction when stress eases; honesty when the bill is high.
-- **Peak and ending:** the flowering pass that protects yield is the peak; the season's energy meter is the ending. Remove paralysis from too many numbers by keeping one suggested row above the table.
+- **Peak and ending:** the flowering pass that protects yield is the peak; the season energy meter (`water-desk.tsx:1284-1289`) is the ending. Remove paralysis from too many numbers.
 
 ## Juice and feedback moments
 
-- **Planner rows re-sort** (level 1): the stage badge moves with the row; reduced motion: same; sound: none.
-- **Pass settles** (level 2): the stress indicator eases, the water bar rises and cents post; reduced motion: instant values; sound: water, opt-in.
-- **Window closing** (level 1): the days-left chip turns amber with a reason; reduced motion: same; sound: none.
-- **Pivot serviced** (level 2): the uniformity gauge climbs back above 85%; reduced motion: instant; sound: none.
+- **Planner row updates** (level 1): rows re-sort by stage weight with the badge; reduced motion: same; sound: none.
+- **Pass applied** (level 2): stress indicator eases, water bar rises, cents post; reduced motion: instant values; sound: water, opt-in.
+- **Window closing** (level 1): days-left chip turns amber with a reason; reduced motion: same; sound: none.
+- **Pivot serviced** (level 2): uniformity gauge climbs back above 85%; reduced motion: instant; sound: none.
 
 ## Open questions
 
-- Do stage weights change what students choose, or do they follow the top suggestion blindly?
+- Do stage weights actually change what students choose, or is the planner suggestion followed blindly?
 - Is a cents figure before commitment enough for the energy decision to feel real?
-- Should the planner ever recommend not irrigating?
+- Should the planner ever recommend *not* irrigating, and how would that read?
+- How should a "days left" chip behave when the engine does not publish it — omit, or show a labelled estimate band?
 
 ## Acceptance criteria
 
 - [ ] A student can irrigate the most valuable field on the right day without reading JSON or a tool name.
-- [ ] The crop stage and its importance are visible before the pass.
-- [ ] The energy cost in cents is shown before every pass and posted once after.
+- [ ] Crop stage and its importance are visible before the pass.
+- [ ] Energy cost in cents is shown before every pass and posted once after.
 - [ ] The source comparison updates when the drought changes.
 - [ ] Low pivot uniformity is visible and costs yield.
 - [ ] Sensor advice is labelled with confidence and never presented as truth.
-- [ ] A failed pass explains the bound limit and the next action.
+- [ ] A failed pass explains the bound limit and the next action with a plain-language reason, not a code.
 - [ ] The pass appears in the journal/inbox and can be inspected.
-- [ ] A refused pass changes nothing.
-- [ ] No raw tool name, JSON or field id appears on a player surface; the field and source are labelled choices and ids live only in hover titles.
-- [ ] The amount is bounded by today's deliverable millimetres, unit-labelled and defaulted; a test names that the slider clamps at the limit with a visible reason.
-- [ ] The dialog ends on a receipt stage with the settled numbers, announced; the deal line is on the confirm button before commitment.
-- [ ] Sensor advice is labelled with confidence and a verify hint; a test names that low confidence never reads as certainty.
-- [ ] At 360 px the planner and dialog have no horizontal overflow, 44 px targets and axe is clean.
+- [ ] No raw tool name, JSON, field id or rejection code appears on a player surface.
+- [ ] The amount is bounded by deliverable mm, unit-labelled, defaulted, and clamps with a visible reason.
+- [ ] The dialog ends on a receipt stage with settled numbers, announced; the deal line is on the confirm button before commitment.
+- [ ] At 360 px the planner and dialog have no horizontal overflow, 44 px targets and axe-clean.
+- [ ] A test names that low-confidence sensor advice never reads as certainty and that an out-of-bound amount clamps with a reason.
 
 ## Core dependencies (out of scope)
 
-- Stage weights, crop coefficients, ET demand and yield response are engine calibration (`water-rights.ts:830-861`).
-- Source flow, reliability, drought cut and tariffs are catalog and weather-engine values (`catalog/water.ts`).
-- Pivot uniformity math and variable-irrigation factors are engine rules (`water-rights.ts:907-948`, `variable-irrigation.ts`).
-- Sensor noise and advice generation are engine behaviour (`sensor-irrigation.ts`); the UI only shows confidence.
+- Stage weights, crop coefficients, ET demand and yield response are engine calibration (`src/farmbench/engine/...`); the UI only displays the published `weight`/`inPeakWindow` (`water-plan.ts:369-404`).
+- Source flow, reliability, drought cut and tariffs are catalog/weather values; the UI quotes them.
+- Pivot uniformity math and variable-irrigation factors are engine rules; the UI reads the resulting gauge value.
+- Sensor noise and advice generation are engine behaviour; the UI only shows confidence. A published days-left and per-source list are required before the UI can promise the window countdown and source comparison.

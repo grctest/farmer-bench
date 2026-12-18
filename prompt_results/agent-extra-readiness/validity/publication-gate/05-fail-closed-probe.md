@@ -1,42 +1,74 @@
-# Stage 5 - Fail-closed probe (null verifier result)
+# Stage 5 - Fail-closed probe with a null verifier result
 
-## Probe design
+Prompt question: with a null verifier result, does the gate fail closed or
+silently pass? The prompt flags a suspected dead/advisory seam:
+`validityReleaseReport` evaluates without verifiers, so a null verifier result
+may not fail closed.
 
-Deliberately omit an independent verifier result and see whether publication is
-blocked. This session did not run a live model provider; the probe is a
-source-level trace (source-verified) of the exact branch, per the brief's
-constraint that no live provider is invoked.
+## Method
 
-## Trace: V1 with a null seed-commitment result
+I traced every verifier lookup in
+`src/farmbench/validity/gates.ts#evaluateValidityGates` and each gate's
+evaluation function, then checked what a `null` return does. No probe was run;
+this is a static trace with the exact comparison terms.
 
-1. `evaluatePublicationGate` reads evidence from `--evidence`
-   (publish-gate.ts:53-63).
-2. `createProductionVerifiers` is called with no `--season-seed` and no
-   `FARMBENCH_SEASON_SEED`: `seasonSeedCommitment = null`
-   (production-verifiers.ts:82-88).
-3. `recomputeCommittedSeedSetHash` returns null (production-verifiers.ts:118).
-4. `evaluateFairness` computes `expectedSeedSetHash = null` and
-   `commitmentVerified = false` (gates.ts:716-722).
-5. With no attempts, `fairnessRecomputationFromAttempts([])` returns null
-   (evidence.ts:196), so `fairnessVerified` is false (gates.ts:768-785).
-6. V1 `pass` is false, `validityReleaseReport.publishable` is false, and
-   `allowed` is false; the reason names V1 (publish-gate.ts:77-93).
-7. `productionVerifiersSatisfied` independently returns false for V1 evidence
-   with a null commitment (production-verifiers.ts:202-217).
+## Result: the suspected seam does not hold at the gate level
 
-## Trace: V3 with a null archive result
+Every verifier-backed gate fails when its verifier is absent or returns
+`null`:
 
-`evaluateArchives` treats a missing verifier as a failure for every archive
-(gates.ts:870-871); with no archives supplied it also fails
-(gates.ts:881). `productionVerifiersSatisfied` rejects a null or mismatched
-archive root (production-verifiers.ts:266-277).
+| Gate | Null-verifier behaviour | Code |
+| --- | --- | --- |
+| V1 | `commitmentVerified`, `rulesBound`, `scoringBound` and `fairnessVerified` all require a non-null recompute | `#evaluateFairness`, 741-747, 760-828 |
+| V3 | every archive is treated as failed when `verifyArchive` is undefined, and a `null` result fails | `#evaluateArchives`, 895-904 |
+| V6 | `verified` requires `recomputed !== null` | `#evaluateExploits`, 957-967 |
+| V7 | `verified` requires `recomputed !== null` | `#evaluateDominance`, 989-996 |
+| V9 | `verified` requires `recomputed !== null && clean(recomputed)` | `#evaluateSecurity`, 1088-1090 |
+| V10 | `verified` requires a safe-integer `recomputed` equal to the count | `#evaluateRankedSample`, 632-639 |
+| V11 | `verified` requires `recomputed !== null` plus matching counts | `#evaluateNightly`, 655-663 |
+| V12 (profile) | with a profile and no `verifyProfileParity`, `profilePass` is false | `#evaluateDisclosure`, 693-705 |
+| V13 | `verified` and `executedVerified` both require non-null results | `#evaluateCoverage`, 1103-1122 |
 
-## Verdict
+`#evaluateValidityGates(evidence, verifiers = {})` has an empty default
+(478-481), but with no verifiers the mandatory gates still fail: V1, V3, V6,
+V7, V9 and V13 all fail closed, and V8 remains red (see PG-05). The repository's
+own unit fixture encodes that expectation
+(`tests/unit/validity/release-verifiers.test.ts`, 135-152: with `{}` the
+failing ids are `V1, V3, V6, V7, V8, V9, V13, V10`).
 
-The brief's suspected seam - "`validityReleaseReport` evaluates without
-verifiers, so a null verifier result may not fail closed" - is **not
-reproduced** on the publication path: the function requires verifiers and the
-gates fail closed. The residual issue is that `evaluateValidityGates`'s default
-`{}` makes a verifier-free evaluation possible for library callers; its V1/V3/
-V6/V7/V9/V13 results still fail, but V2/V4/V5/V8/V10 can pass on self-attested
-sections.
+## Where the fail-closed property is weaker
+
+### PG-04 (Critical) - V1 seed-set binding (see [03-verifier-wiring.md](03-verifier-wiring.md))
+
+The verifier is present and returns a non-null value, but the value is never
+compared to the manifest-derived model seed set. A null verifier fails; a
+*wrong* verifier value of the right shape can still pass. This is the
+"advisory seam" the prompt suspected, in a different place than expected.
+
+### PG-10 (Medium) - Absent `stanceSeparability` passes V1
+
+`#evaluateFairness` treats an absent report as separable
+(`stanceSeparability === undefined || stanceSeparability.separable === true`,
+782-783), so omitting the evidence is a pass, not a fail. The producer
+`src/farmbench/runner/conduct.ts#buildStanceSeparabilityReport` (508) has no
+release caller. This is a genuine fail-open default and contradicts the
+evidence-over-claims rule in `lat.md/design-decisions.md`.
+
+- Fix: make the absent case fail on the release path (default `false`, or
+  require the report when `models.length > 1`).
+
+### PG-07 (Medium) / PG-08 (Medium) - Gates with no verifier at all
+
+V2 (837-878), V4 (916-930), V5 (932-946) and V8 (1008-1069) accept
+self-attested evidence with no independent recomputation hook. V12's seed is
+supplied by the same evidence it verifies, and an empty artifact list scans
+clean (see [02-evidence-assembly.md](02-evidence-assembly.md)).
+These are not "null verifier silently passes"; they are "there is no verifier
+to be null".
+
+### PG-11 (Medium) - V10's verifier result is tautological
+
+The verifier is `() => rankedAttemptCount ?? null` and the evidence is the same
+value when the file does not supply one
+(`src/farmbench/validity/publish-gate.ts`, 87-90, 172-183). It cannot disagree,
+so it adds no independence (see [04-gate-evaluation.md](04-gate-evaluation.md)).

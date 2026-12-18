@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the haul-and-settle wizard previews an estimate ticket with handling and a drying offer, warns on bin mixing, and shows destination capacity, while the Settlement desk renders a ticket receipt next to a ticket-versus-posted reconciliation; but the final ticket collapses to at most five generic line patterns, dockage is never itemized with both percentage and bushels, and a mismatched ticket does not block Settle.
+**Partially supported** - the haul-and-settle wizard previews an estimate ticket with handling and a drying offer, warns on bin mixing, and shows destination capacity, while the engine returns a structured settlement ticket with its lines and reconciles it against posted cash (failing closed on variance); but the dashboard still collapses the final ticket to at most five generic patterns, shows no dockage in bushels, and does not disable Settle when the desk's advisory reconciliation says mismatch.
 
 ## What the prompt asks for
 
@@ -27,31 +27,32 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Lot quality visible before booking | yes | yes | yes | The saleable-lots table shows grade, moisture and an expandable inspection panel (`market-depth.tsx:82-152`, `:220-253`); the haul wizard lot rows repeat grade and moisture (`haul-settle-wizard.tsx:159-185`). |
-| Inspection reveals defects and changes the grade | partial | partial | partial | Gauges read lot fields before hauling (`lot-quality.ts:274-334`); the engine assigns grade and dockage at settlement (`logistics.ts:1420-1435`), but the ticket receipt shows only five generic line patterns (`settlement-desk.tsx:55-61`, `:110-134`). |
-| Bin-mixing warning before the load is combined | partial | partial | no | `mixingWarning` fires only when `binMixingDockagePct` is already positive, i.e. after mixing (`lot-quality.ts:261-264`; shown at `market-depth.tsx:165-171` and `haul-settle-wizard.tsx:127-130`); there is no pre-mix split dialog or lower-grade price projection. |
-| Every ticket line labelled and summing to the total | partial | partial | partial | The receipt recognizes quantity, price, basis, discount and net only, and counts the rest as missing (`settlement-desk.tsx:55-61`, `:110-134`, `:279-282`); the action dialog's waterfall and line check are better (`action-dialog.tsx:1008-1055`, `settlement-preview.ts:292-347`). |
-| Ticket total equals the amount posted to cash or receivables | partial | partial | partial | The reconciliation panel shows ticket net, posted, difference and posted-to with a mismatch warning (`settlement-desk.tsx:550-601`, `ticket-reconcile.ts:40-73`); Settle stays enabled because quick actions are gated only by availability (`settlement-desk.tsx:607-629`). |
-| Drying or cleaning offers a cost and expected improvement | partial | partial | no | The estimate offers "Dry first: the ticket docks X for moisture" (`haul-plan.ts:64-68`, `haul-settle-wizard.tsx:124-127`); no cost, time or expected post-drying grade, and no cleaning offer. |
-| A rejected load stays with the player, reason and next step | partial | partial | partial | Engine refusals are returned before the lot moves (`logistics.ts:1420-1480`); the dialog shows a generic outcome (`action-dialog.tsx:512-537`) while plain-language copy exists (`language.ts:299-301`). |
-| Dockage lines show percentage and bushels | partial | partial | no | Inspection gauges show percentages only, several on a display scale (`market-depth.tsx:220-253`, `lot-quality.ts:287-332`); no bushels are shown on any ticket line. |
-| Pre-haul estimate labelled and ranged, final ticket distinct | partial | partial | no | The estimate ticket footer reads "estimate - not a promise" (`game-flows.tsx:119-136`) but carries no range; the final receipt uses the same `Receipt` component without a settled treatment (`settlement-desk.tsx:542-549`). |
-| In-dialog receipt with "Book another haul" | no | no | no | The haul wizard closes after confirm (`haul-settle-wizard.tsx:80-94`) and `ChoreWizard` has no receipt stage (`chore-wizard.tsx:24-75`); the generic action receipt says "Do another" (`action-dialog.tsx:974-978`). |
+| Lot quality visible before booking | yes | yes | yes | The saleable-lots quality detail shows grade, moisture and an expandable inspection panel (`market-depth.tsx:124-165`, `:376-408`); the haul wizard lot rows repeat grade and moisture (`haul-settle-wizard.tsx:160-186`). |
+| Inspection reveals defects and changes the grade | partial | partial | partial | Gauges read lot fields before hauling (`lot-quality.ts:277-336`); the engine runs the defect reveal and grade resolution at settlement (`logistics.ts:1727-1753`), but the desk ticket digest shows only five generic patterns (`settlement-desk.tsx:60-66`, `:115-144`). |
+| Bin-mixing warning before the load is combined | partial | partial | no | `mixingWarning` fires only when `binMixingDockagePct` is already positive, i.e. after mixing (`lot-quality.ts:264-267`; shown at `market-depth.tsx:135-137` and `haul-settle-wizard.tsx:129-131`); there is no pre-mix split dialog or lower-grade price projection. |
+| Every ticket line labelled and summing to the total | partial | partial | partial | The engine returns `settlementTicket` and `ticketLines` built from quantity, price, premium, shrink, drying, grade discount, cracked dockage, inspection dockage and queue cost (`logistics.ts:1990-2002`, `:2159-2162`); the desk recognizes only quantity, price, basis, discount and net and counts the rest as missing (`settlement-desk.tsx:60-66`, `:143`, `:302-305`). |
+| Ticket total equals the amount posted to cash or receivables | partial | partial | partial | The desk shows ticket net, posted, difference and posted-to with a mismatch warning (`settlement-desk.tsx:578-626`, `ticket-reconcile.ts:41-66`), and the engine refuses settlement on variance (`logistics.ts:2003-2026`); Settle stays enabled because quick actions are gated only by availability (`settlement-desk.tsx:632-652`). |
+| Drying or cleaning offers a cost and expected improvement | partial | partial | no | The estimate offers "Dry first: the ticket docks X for moisture" (`haul-plan.ts:66-70`, `haul-settle-wizard.tsx:126-128`); no cost, time or expected post-drying grade, and no cleaning offer. |
+| A rejected load stays with the player, reason and next step | partial | partial | partial | Engine refusals are returned before the lot moves (`logistics.ts:1795-1808`); the outcome banner shows the plain sentence plus the raw code and detail rows (`outcome-banner.tsx:451-462`, `:596-615`), and plain-language copy exists (`language.ts:299-303`). |
+| Dockage lines show percentage and bushels | partial | partial | no | The engine ticket carries `shrinkQuantityBu`, grade discount cents and dockage cents (`logistics.ts:1990-2002`); the desk shows percentages only from lot gauges, several on a display scale (`market-depth.tsx:376-408`, `lot-quality.ts:290-335`), and no UI ticket line shows bushels. |
+| Pre-haul estimate labelled and ranged, final ticket distinct | partial | partial | no | The estimate ticket footer reads "estimate - not a promise" (`game-flows.tsx:104-137`) but carries no range; the final receipt uses the same `ToolReceipt` component without a settled treatment (`settlement-desk.tsx:565-577`). |
+| In-dialog receipt with "Book another haul" | no | no | no | The haul wizard closes after confirm (`haul-settle-wizard.tsx:81-95`) and `ChoreWizard` has no receipt stage; the generic action receipt says "Do another" (`action-dialog.tsx:1127-1131`). |
 | Split lots before hauling | no | partial | no | No split action in the wizard; `split` appears only as a generic inventory tool, not in the haul flow. |
-| Empty state | yes | n/a | n/a | "No saleable lots in storage." (`haul-settle-wizard.tsx:154-157`); queue and receipt boards have their own empty lines (`settlement-desk.tsx:395-397`, `market-depth.tsx:563-566`). |
-| Keyboard, 360 px and axe | partial | partial | no | Queue rows and lot buttons are keyboard reachable (`settlement-desk.tsx:445-461`, `haul-settle-wizard.tsx:160-183`); no 360 px test and no axe test in `src/_astro/tests`.
+| Empty state | yes | n/a | n/a | "No saleable lots in storage." (`haul-settle-wizard.tsx:155-158`); queue and receipt boards have their own empty lines (`settlement-desk.tsx:418-419`, `market-depth.tsx:871-874`). |
+| Keyboard, 360 px and axe | partial | partial | no | Queue rows and lot buttons are keyboard reachable (`settlement-desk.tsx:452-484`, `haul-settle-wizard.tsx:161-184`); no 360 px test and no axe test in `src/_astro/tests`. |
 
 ## Gaps
 
-- The final ticket is a five-pattern digest, not a ticket: moisture shrink, grade discount, foreign-material dockage and handling can all fall outside `LINES` and are simply counted as missing (`settlement-desk.tsx:55-61`, `:133`, `:279-282`).
-- Dockage is never shown as both a percentage and bushels, and the inspection gauges are pre-haul lot readings, not the elevator's defect results (`market-depth.tsx:220-253`).
-- The bin-mixing warning is post hoc: it reads a dockage already persisted on the lot (`lot-quality.ts:261-264`), so it cannot stop the player from combining a grade A and grade C load or show the lower-grade price first.
-- The reconciliation is advisory. Settle is a quick-action button with no link to the mismatch state (`settlement-desk.tsx:550-601`, `:607-629`), so a mismatched ticket can still be settled.
-- The pre-haul estimate omits freight and queue cost even though both are published on the destination board (`destination-board.tsx:79-88`, `haul-plan.ts:35-74`), and it is a single number, not a range.
-- The drying offer has no cost, time or expected improvement, and there is no cleaning path, so the "improve the lot first" lesson cannot be acted on (`haul-plan.ts:64-68`).
+- The UI ticket is still a five-pattern digest, not a ticket: moisture shrink, grade discount, foreign-material dockage, drying and handling can all fall outside `LINES` and are simply counted as missing (`settlement-desk.tsx:60-66`, `:143`, `:302-305`). The engine now publishes the full itemized ticket (`logistics.ts:1990-2002`, `:2159-2162`), but the persisted receipt keeps only the posted net (`logistics.ts:2027-2034`, `market-depth.tsx:851-926`), so the lines are lost after the dialog closes.
+- Dockage is never shown as both a percentage and bushels on a player surface, and the inspection gauges are pre-haul lot readings, not the elevator's defect results (`market-depth.tsx:376-408`).
+- The bin-mixing warning is post hoc: it reads a dockage already persisted on the lot (`lot-quality.ts:264-267`), so it cannot stop the player from combining a grade A and grade C load or show the lower-grade price first.
+- The desk reconciliation is advisory. Settle is a quick-action button with no link to the mismatch state (`settlement-desk.tsx:578-626`, `:632-652`), so a mismatched persisted ticket can still be settled from the desk.
+- The pre-haul estimate is `quantity x net quote minus handling` (`haul-plan.ts:37-76`). It omits freight and queue cost even though the destination board publishes both (`destination-board.tsx:124-138`, `protocol.ts:1292-1304`), and it is a single number, not a range. The ranked buyer matrix exists as a curated action (`action-catalog.ts:1164-1169`, `get_elevator_matrix`, `logistics.ts:795-797`) opened from the Rank buyers button (`destination-board.tsx:173-185`), not embedded in the ticket.
+- The drying offer has no cost, time or expected improvement, and there is no cleaning path, so the "improve the lot first" lesson cannot be acted on (`haul-plan.ts:66-70`).
 - There is no split-lot action in the haul flow and no pre-haul grade projection if lots are combined.
-- The haul wizard has no receipt stage; after confirm the player is dropped out of the wizard (`haul-settle-wizard.tsx:80-94`).
-- The settlement receipt board stores posted net only, with line items named as not published (`market-depth.tsx:543-547`), so the receipt cannot teach the ticket after the fact.
+- The haul wizard has no receipt stage; after confirm the player is dropped out of the wizard (`haul-settle-wizard.tsx:81-95`).
+- The `inspect` field is offered as "Inspect the load first" (`action-fields.ts:725-728`) but the settlement result always lists `inspect` in `ignoredArgs` (`logistics.ts:2108-2113`), even though it is what surfaces the defect detail (`logistics.ts:2143-2151`). The copy contradicts itself.
+- Delivery queue rows show raw booking ids and raw status words (`settlement-desk.tsx:452-503`), and the estimate ticket subtitle prints the raw lot id (`haul-settle-wizard.tsx:120`).
 
 ## Proposed UX
 
@@ -65,11 +66,11 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Data and server needs
 
-- The final ticket as structured lines: defect name, percentage, bushels, discount cents, plus grade, moisture shrink and handling, and the posted amount and destination (`protocol.ts:1349-1367` carries only posted net today).
-- Defect results from the elevator's incoming inspection rather than only the pre-haul lot gauges (`logistics.ts:1420-1435` runs inspection at settlement).
+- The final ticket as structured lines already exists in the tool result (`settlementTicket`, `ticketLines`, `logistics.ts:2160-2162`); persist those lines with the receipt instead of only `netCents` (`logistics.ts:2027-2034`) so the desk can render them later.
+- Defect results from the elevator's incoming inspection rather than only the pre-haul lot gauges (`logistics.ts:1727-1753` runs inspection at settlement); the result already carries `inspectionDefect` when revealed (`:2143-2151`).
 - A pre-mix grade projection and a split action for the haul flow.
 - Drying and cleaning cost, time and expected post-treatment grade from the engine.
-- Freight and queue cost in the haul estimate, using the published `freightCentsPerKm` and `queueCostCentsPerHour` (`protocol.ts:1188-1197`).
+- Freight and queue cost in the haul estimate, using the published `freightCentsPerKm` and `queueCostCentsPerHour` (`protocol.ts:1301-1303`).
 - Ticket total and posted amount as one typed reconciliation on the selected ticket, so the Settle action can be disabled by state.
 - The ticket number, buyer, truck and lot names for the header, with ids confined to a disclosure.
 

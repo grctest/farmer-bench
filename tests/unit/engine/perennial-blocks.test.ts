@@ -2,13 +2,16 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { applyStructureWeatherDamage } from '../../../src/farmbench/engine/infrastructure-assets.ts';
 import {
   accountBalanceCents,
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
+  blockStructureId,
   establishBlock,
   harvestBlock,
   isPerennialCropId,
@@ -21,6 +24,7 @@ import {
   thinFruit,
 } from '../../../src/farmbench/engine/perennial-blocks.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
@@ -225,6 +229,47 @@ describe('orchard and perennial husbandry', () => {
     });
   });
 
+  test('removal discloses the NAV-basis haircut and leaves total NAV unchanged', () => {
+    const state = appleBlock();
+    const structureId = blockStructureId(FIELD);
+    const damaged = applyStructureWeatherDamage(state, {
+      eventId: 'test-storm',
+      severity: 1,
+      structureIds: [structureId],
+      clock: state.clock,
+    }).state;
+    const structure = damaged.structures.find(
+      (item) => item.id === structureId,
+    );
+    if (structure === undefined) throw new TypeError('missing block asset');
+    expect(structure.condition).toBeLessThan(100);
+    const structureWithBasis = structure as typeof structure & {
+      readonly fullResaleValueCents?: number;
+    };
+    const navBasisCents =
+      structureWithBasis.fullResaleValueCents ?? structure.resaleValueCents;
+    const navBefore = computeNav(damaged);
+    const withoutStructure: FarmState = {
+      ...damaged,
+      structures: damaged.structures.filter((item) => item.id !== structureId),
+    };
+    const carriedNavCents =
+      navBefore.total - computeNav(withoutStructure).total;
+    const removed = removeBlock(damaged, FIELD, damaged.clock);
+    expect(removed.ok).toBe(true);
+    if (!removed.ok) throw new TypeError('removal failed');
+    expect(removed.data['navBasisCents']).toBe(navBasisCents);
+    expect(removed.data['salvageValueCents']).toBe(structure.resaleValueCents);
+    expect(carriedNavCents).toBe(structure.resaleValueCents);
+    expect(removed.data['removalHaircutCents']).toBe(
+      navBasisCents - structure.resaleValueCents,
+    );
+    expect(removed.data['removalHaircutCents']).toBe(
+      navBasisCents - carriedNavCents,
+    );
+    expect(computeNav(removed.state).total).toBe(navBefore.total);
+  });
+
   test('perennial profiles, care windows and occupied fields are disclosed', async () => {
     const run = await createRun({ seed: 'orchard-disclosure' });
     const profilesSession = createSession(run);
@@ -242,7 +287,10 @@ describe('orchard and perennial husbandry', () => {
       ...run,
       state: {
         ...orchard,
-        clock: { ...orchard.clock, day: 200 },
+        clock: {
+          ...clockAtTick((200 - 1) * 4),
+          yearIndex: orchard.clock.yearIndex,
+        },
       },
     });
     const care = await invokeTool(blockedSession, 'prune_perennial_block', {

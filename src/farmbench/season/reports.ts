@@ -269,6 +269,25 @@ export function buildSeasonLeaderboard(
 }
 
 /**
+ * Projects one attempt's adapter identity to plain JSON before hashing.
+ * Canonical JSON accepts only plain values, so a manifest field that arrived
+ * as a class instance (or another non-plain object) is normalized here rather
+ * than by weakening canonical JSON itself.
+ */
+function adapterIdentity(manifest: AttemptManifest): Record<string, unknown> {
+  return JSON.parse(
+    JSON.stringify({
+      provider: manifest.provider,
+      modelKey: manifest.modelKey,
+      promptTemplateHash: manifest.promptTemplateHash,
+      modelSettings: manifest.modelSettings ?? null,
+      stance: manifest.stance,
+      inspectionProbability: manifest.inspectionProbability,
+    }),
+  ) as Record<string, unknown>;
+}
+
+/**
  * Refuses to merge attempts from different adapter identities into one board.
  * A prompt-template or inference-setting change mid-season makes runs
  * incomparable; they must be reported separately instead of silently
@@ -279,16 +298,7 @@ function assertNoAdapterDrift(manifests: readonly AttemptManifest[]): void {
   for (const manifest of manifests) {
     const model = JSON.stringify([manifest.provider, manifest.modelKey]);
     const identities = identitiesByModel.get(model) ?? new Set<string>();
-    identities.add(
-      canonicalHash({
-        provider: manifest.provider,
-        modelKey: manifest.modelKey,
-        promptTemplateHash: manifest.promptTemplateHash,
-        modelSettings: manifest.modelSettings ?? null,
-        stance: manifest.stance,
-        inspectionProbability: manifest.inspectionProbability,
-      }),
-    );
+    identities.add(canonicalHash(adapterIdentity(manifest)));
     identitiesByModel.set(model, identities);
   }
   for (const [model, identities] of identitiesByModel) {
@@ -582,6 +592,28 @@ export function seasonValidityEvidencePass(input: {
 export interface SeasonReportWriteOptions {
   /** Attempt states; validates declared harness replacement chains. */
   readonly attempts?: readonly SeasonModelAttempt[];
+  /** Effective run seeds checked against the public report. */
+  readonly seeds?: readonly string[];
+}
+
+/**
+ * Effective seeds that must stay private in a report. Base seeds are public
+ * commitments, so a run-1 effective seed equal to its base seed is excluded.
+ */
+function reportPublicationSeeds(
+  options: SeasonReportWriteOptions,
+): readonly string[] {
+  const baseSeeds = new Set<string>();
+  const effectiveSeeds = new Set<string>();
+  const add = (set: Set<string>, seed: unknown): void => {
+    if (typeof seed === 'string' && seed.length > 0) set.add(seed);
+  };
+  for (const seed of options.seeds ?? []) add(effectiveSeeds, seed);
+  for (const attempt of options.attempts ?? []) {
+    add(baseSeeds, attempt.baseSeed);
+    add(effectiveSeeds, attempt.seed);
+  }
+  return [...effectiveSeeds].filter((seed) => !baseSeeds.has(seed));
 }
 
 /**
@@ -630,7 +662,10 @@ export async function writeSeasonReport(
     ...report,
     ...(validity === undefined ? {} : { validity }),
   };
-  assertPublicArtifactDisclosesNoSeed(artifact);
+  assertPublicArtifactDisclosesNoSeed(
+    artifact,
+    reportPublicationSeeds(options),
+  );
   await writeFileAtomic(path, JSON.stringify(artifact, null, 2));
   return path;
 }

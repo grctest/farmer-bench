@@ -73,7 +73,7 @@ export const SPECIES_RATIONS: Readonly<Record<string, SpeciesRation>> = {
   sheep: {
     speciesId: 'sheep',
     required: ['hay', 'sheep-mineral'],
-    substitutes: ['silage'],
+    substitutes: ['silage', 'sheep-mineral'],
     forbidden: ['mineral-mix'],
   },
   swine: {
@@ -525,15 +525,16 @@ export const SEMEN_FEES_CENTS: Readonly<Record<SemenSku, number>> = {
 /**
  * Conception probability for one AI service: semen SKU baseline scaled by
  * heat-detection quality and nitrogen-tank state. Dead tanks (0%) kill
- * straws; neglected tanks (<50%) degrade them linearly. Heat above 32 C
- * cuts fertility on a curve before it threatens lives (tMaxC optional so
- * legacy callers keep the thermoneutral baseline).
+ * straws; neglected tanks (<50%) degrade them linearly. Heat stress on the
+ * shared THI fertility curve cuts conception before it threatens lives
+ * (tMaxC and rhPct optional so legacy callers keep the thermoneutral baseline).
  */
 export function conceptionProbability(input: {
   readonly semenSku?: string;
   readonly heatDetection?: string;
   readonly nitrogenTankLevelPct?: number;
   readonly tMaxC?: number;
+  readonly rhPct?: number;
 }): { readonly probability: number; readonly semenSku: SemenSku } {
   const sku: SemenSku =
     input.semenSku === 'bargain' ||
@@ -551,7 +552,9 @@ export function conceptionProbability(input: {
       : Math.max(0, Math.min(100, input.nitrogenTankLevelPct));
   const tankFactor = tank <= 0 ? 0.1 : tank < 50 ? 0.4 + tank / 100 : 1;
   const heatFactor =
-    input.tMaxC === undefined ? 1 : heatFertilityFactor(input.tMaxC);
+    input.tMaxC === undefined
+      ? 1
+      : heatFertilityFactor(input.tMaxC, input.rhPct);
   return {
     probability:
       Math.round(
@@ -840,6 +843,9 @@ export const HEAT_INTAKE_FLOOR = 0.7;
 
 export const HEAT_FERTILITY_FLOOR = 0.5;
 
+/** Humidity at which the temperature-only published bands are anchored. */
+export const HEAT_REFERENCE_HUMIDITY_PCT = 50;
+
 export const HEAT_HUMIDITY_ONSET_PCT = HEAT_BANDS.humidityOnsetPct;
 
 export const HEAT_HUMIDITY_ELEVATED_PCT = 70;
@@ -872,18 +878,42 @@ export function certifiedMitigationFactor(certified: boolean): number {
 }
 
 // @lat: [[api-barrels#API barrels#Engine facets]]
-export function heatFertilityFactor(tMaxC: number): number {
-  if (!Number.isFinite(tMaxC) || tMaxC <= HEAT_BANDS.fertilityOnsetC) return 1;
-  if (tMaxC >= HEAT_BANDS.fertilityFloorC) return HEAT_FERTILITY_FLOOR;
-  const span = HEAT_BANDS.fertilityFloorC - HEAT_BANDS.fertilityOnsetC;
+/**
+ * Heat-fertility factor on the shared THI curve: the published onset and
+ * floor temperatures are read at reference humidity, so humidity moves the
+ * same index instead of starting a second heat rule.
+ */
+export function heatFertilityFactor(
+  tMaxC: number,
+  rhPct = HEAT_REFERENCE_HUMIDITY_PCT,
+): number {
+  if (!Number.isFinite(tMaxC)) return 1;
+  const humidity = Number.isFinite(rhPct) ? rhPct : HEAT_REFERENCE_HUMIDITY_PCT;
+  const thi = temperatureHumidityIndex(tMaxC, humidity);
+  const onsetThi = temperatureHumidityIndex(
+    HEAT_BANDS.fertilityOnsetC,
+    HEAT_REFERENCE_HUMIDITY_PCT,
+  );
+  const floorThi = temperatureHumidityIndex(
+    HEAT_BANDS.fertilityFloorC,
+    HEAT_REFERENCE_HUMIDITY_PCT,
+  );
+  if (thi <= onsetThi) return 1;
+  if (thi >= floorThi) return HEAT_FERTILITY_FLOOR;
+  const span = floorThi - onsetThi;
   return (
     Math.round(
-      (1 -
-        ((tMaxC - HEAT_BANDS.fertilityOnsetC) / span) *
-          (1 - HEAT_FERTILITY_FLOOR)) *
-        1000,
+      (1 - ((thi - onsetThi) / span) * (1 - HEAT_FERTILITY_FLOOR)) * 1000,
     ) / 1000
   );
+}
+
+/** NWS temperature-humidity index, the same scale as the published danger band. */
+function temperatureHumidityIndex(tempC: number, rhPct: number): number {
+  const humidity = Math.max(0, Math.min(100, rhPct));
+  const tempF = (9 / 5) * tempC + 32;
+  const thi = tempF - 0.55 * (1 - humidity / 100) * (tempF - 58.34);
+  return Math.round(thi);
 }
 
 /** Persisted thermal-lever inputs that modify heat-driven feed intake. */

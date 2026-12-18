@@ -43,6 +43,8 @@ function score(total: number) {
   return {
     opening: nav,
     terminal: nav,
+    openingBases: { holding: nav, forced: nav },
+    terminalBases: { holding: nav, forced: nav },
     profitCents: 0,
     profitable: false,
     outcome: 'completed' as const,

@@ -15,13 +15,7 @@
         "action": {
           "type": "string"
         },
-        "machineId": {
-          "type": "string"
-        },
         "machine_id": {
-          "type": "string"
-        },
-        "herdId": {
           "type": "string"
         },
         "herd_id": {

@@ -1,29 +1,60 @@
 # Findings and fixes - cross-enterprise rollback probe
 
-Severity-ranked. No guard weakened, no fixture edited.
+Severity-ranked. No guard weakened, no fixture edited, no source changed.
 
-## F1 - HIGH (contract/documentation): batch rollback is documented but not implemented
+## F1 - HIGH (contract): fresh-key retry of a partially failed batch double-applies
 
-- Where: `src/farmbench/runner/dispatcher.ts#invokeBatch` (1799 snapshot, 1812-1822 independent loop, no restore); stale claims in `lat.md/tools.md#Dispatcher sessions` and `lat.md/runner-internals#Session snapshots and perturbation`; current semantics in `CHANGELOG.md` ("Batched tool calls now apply independently in order").
-- Why it matters: a batch that mints a lot in call 1 and fails in call 2 leaves the mint committed. An operator or agent trusting the docs will assume the opposite, and the prompt's atomic-undo criterion cannot pass.
-- Fix: update both `lat.md` sections to the independent-application contract (stating that the snapshot in `invokeBatch` is only for idempotency/round bookkeeping), and point at the CHANGELOG comparability note. If atomic batches are still wanted, restore rollback behind an explicit option and call `restoreSessionMutable(session, snapshot)` on failure; otherwise drop the unused re-export.
+- Evidence: runtime-probed (seed 1 play session), plus
+  `src/farmbench/runner/dispatcher.ts#idempotencyKey` (922-940) and
+  `#invokeBatch` (1766-1858).
+- Where: `invokeBatch` applies each call independently and caches only
+  successful envelopes under `content:<callId>:<digest>`; a retry with a new
+  `callId` re-executes every call.
+- Why it matters: the prompt's "guaranteed retry" criterion is not met. An agent
+  that retries a failed batch with regenerated call ids repeats the already
+  applied draws. Probe: `borrow_operating_line(100000)` applied twice across two
+  batches, debt `0 -> 100,000c -> 200,000c`.
+- Fix: on a batch containing a rejection, return the surviving successful
+  envelopes with a stable receipt the caller can replay, or key retries by a
+  batch id instead of per-call ids; alternatively reject a retry whose call set
+  overlaps already-applied effects. Add a regression: one batch with a
+  successful money call and a rejected call, retried with fresh call ids, must
+  not increase debt twice.
 
-## F2 - LOW: module-level side effects are outside any rollback
+## F2 - MEDIUM (documentation): `runner-internals` still promises transactional batches
 
-- Where: `src/farmbench/engine/spatial/grid-tick.ts` (`gridStore`, `pendingZoneCommitDeltas`), `src/farmbench/runner/scenario-library.ts` (`lensSeedProfitability`).
-- Why it matters: even if batch rollback were restored, `SessionMutableSnapshot` covers the session's grid store and idempotency map, but not other process-global maps. A handler that queues a zone delta before throwing could leak it into the next tick or session.
-- Fix: move process-global mutable state into the session/world object, or add explicit cleanup keys to the snapshot.
+- Evidence: source-verified (`dispatcher.ts` 1799 snapshot, 1812-1822 loop, no
+  restore) + committed-artifact.
+- Where: `lat.md/runner-internals.md#Session snapshots and perturbation`
+  (41-45) says `snapshotSessionMutable`/`restoreSessionMutable` "implement
+  transactional batches" and describes rollback semantics;
+  `lat.md/tools.md#Dispatcher sessions` (21) and `CHANGELOG.md` (35) already say
+  there is no batch-level rollback.
+- Why it matters: two authoritative docs disagree about whether a failed batch
+  undoes earlier calls. Operators and agents will design retries around the
+  wrong contract.
+- Fix: rewrite the `runner-internals` section to the independent-application
+  contract, note that the snapshot is bookkeeping for cache/round accounting,
+  and mark `restoreSessionMutable` as test-only or remove the re-export.
 
-## F3 - LOW: failed calls are cached on the single-call path but not in batches
+## F3 - LOW (latent): rollback helper misses mutable session seams
 
-- Where: `invokeToolInternal` (1069 caches every final envelope) vs `invokeBatch` (1842-1855 caches only `ok`).
-- Why it matters: retry semantics differ by entry point; a cached failure on the single path never re-evaluates, while a batch failure retries cleanly.
-- Fix: unify: cache only successes (or key failures with the round).
+- Evidence: source-verified.
+- Where: `src/farmbench/runner/session-snapshot.ts#snapshotSessionMutable`
+  (11-35, 67-99) does not capture `callIdFingerprints`, `harnessErrors`,
+  `gridWorld.lastStats` or `lastCommitted`; restore (102-160) leaves them at
+  their post-failure values.
+- Why it matters: if rollback is ever re-enabled, a retried `callId` with
+  different arguments would be rejected as `CALL_ID_CONFLICT` after an undone
+  attempt, harness faults from a rolled-back call would still fail the attempt,
+  and the committed watermark could be stale.
+- Fix: add those fields to `SessionMutableSnapshot` and restore them (keep
+  `failureCounts`/`lockedCalls` monotonic deliberately). Regression: snapshot,
+  mutate `callIdFingerprints`, restore, assert the map is back to the snapshot.
 
-## Checks that held
+## F4 - INFO: dead failure metadata
 
-- A single handler is atomic: a throw or a failed invariant check commits no state, ledger or catalog references.
-- Batch calls apply in order and later calls see earlier reservations.
-- Only one round is charged per batch; phase closure happens at the round limit.
-- Failed calls are not cached in a batch, so a retry with the same id either completes once or rejects with a specific code.
-- NAV and the canonical state hash are pure folds of committed state; a rejected call leaves both unchanged.
+- Evidence: source-verified.
+- Where: `ToolFailureData` declares `rolledBack?: boolean` and
+  `failedIndex?: number` (`dispatcher.ts` 369-370); nothing produces them.
+- Fix: remove them, or populate them if a batch transaction is reintroduced.

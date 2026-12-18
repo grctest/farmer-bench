@@ -1,5 +1,6 @@
 /** Maps forbidden agent capabilities to the mechanisms that deny them. */
 
+import { canonicalHash } from '../core/canonical.ts';
 import type { ProviderPreflightResult } from '../providers/preflight.ts';
 import {
   exportToolSchemas,
@@ -127,19 +128,24 @@ export interface CapabilityEnforcementReport {
   readonly errataGateEvidence?: ErrataGateEvidence;
 }
 
-/** Scans public payloads for operator secrets or undeclared capability tokens. */
+/** Scans public payloads for operator secrets or undeclared capability tokens.
+ *
+ * Matches are reported by position and digest, never by value, so the scan
+ * result can be published as evidence without echoing the credential.
+ */
 export function secretExposureScan(
   payloads: readonly unknown[],
   secrets: readonly string[],
 ): readonly string[] {
   const serialized = JSON.stringify(payloads);
-  return [
-    ...new Set(
-      secrets.filter(
-        (secret) => secret.length > 0 && serialized.includes(secret),
-      ),
-    ),
-  ];
+  const matched = new Set<string>();
+  secrets.forEach((secret, index) => {
+    if (secret.length === 0 || !serialized.includes(secret)) return;
+    matched.add(
+      `secret[${index}]:sha256:${canonicalHash(secret).slice(0, 12)}`,
+    );
+  });
+  return [...matched];
 }
 
 /** Authority liveness report with a short release-readout summary. */

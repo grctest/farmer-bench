@@ -5,7 +5,12 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { type ImageryOrder, imageryFresh } from './imagery.ts';
 import { infoDate } from './info-state.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from './ledger.ts';
+import { crpConservationConflict } from './programs.ts';
 import { filedSoilTestForYear, type SoilTestRecord } from './soil-test.ts';
 import type { EcosystemMarketRecordState, FarmState } from './state/types.ts';
 import {
@@ -30,6 +35,37 @@ declare module './state/advanced-systems-state.ts' {
     /** Day a verified record's credits were settled, for once-only dedupe. */
     readonly settledDay?: number;
   }
+
+  interface EcosystemMarketState {
+    /** Persisted high-water mark for engine-allocated record ids. */
+    readonly nextRecordSequence?: number;
+  }
+}
+
+/**
+ * Next engine-allocated record identity. The caller's recordId is never
+ * authority: the sequence is the higher of the persisted mark and any numeric
+ * id suffix, so a removed or duplicated record cannot collide with a new one.
+ */
+export function allocateEcosystemRecordId(state: FarmState): {
+  readonly id: string;
+  readonly sequence: number;
+} {
+  const records = state.ecosystemMarkets?.records ?? [];
+  const fromIds = records.reduce((highest, record) => {
+    const suffix = Number(record.id.slice(record.id.lastIndexOf('-') + 1));
+    return Number.isSafeInteger(suffix) ? Math.max(highest, suffix) : highest;
+  }, 0);
+  const prior = state.ecosystemMarkets?.nextRecordSequence;
+  const fromCounter =
+    typeof prior === 'number' && Number.isSafeInteger(prior) && prior >= 0
+      ? prior
+      : 0;
+  const sequence = Math.max(fromIds, fromCounter) + 1;
+  return {
+    id: `ECO-${state.clock.yearIndex}-${state.clock.day}-${sequence}`,
+    sequence,
+  };
 }
 
 /** Catalog contract years are multi-year; this option settles inside a season. */
@@ -414,17 +450,38 @@ export function ecosystemSettlementNoticeId(
   return `NOTICE-ECOSYSTEM-SETTLED-${record.id}`;
 }
 
-/** Stable ledger completion key making a record's credit payment at-most-once. */
+/**
+ * Stable ledger completion key making a field-year's credit payment
+ * at-most-once, even when two records claim the same field-year.
+ */
 export function ecosystemSettlementOnceKey(
-  record: Pick<EcosystemMarketRecordState, 'id'>,
+  record: Pick<EcosystemMarketRecordState, 'id'> &
+    Partial<
+      Pick<
+        EcosystemMarketRecordState,
+        'fieldId' | 'startedYearIndex' | 'lastVerificationYearIndex'
+      >
+    >,
+  yearIndex = record.lastVerificationYearIndex ?? record.startedYearIndex,
 ): string {
-  return `ecosystem:${record.id}`;
+  return `ecosystem:${
+    record.fieldId === undefined || yearIndex === undefined
+      ? record.id
+      : `${record.fieldId}:${yearIndex}`
+  }`;
 }
 
 /** Verifies an enrolled record and issues credits, or rejects a failed practice. */
 export function verifyEcosystemCredits(
   input: EcosystemVerificationInput,
 ): EcosystemMarketRecordState {
+  if (
+    input.record.status === 'cancelled' ||
+    input.record.status === 'expired' ||
+    input.record.status === 'rejected'
+  ) {
+    return { ...input.record, rejectionReason: 'record_not_active' };
+  }
   if (
     !input.practiceVerified ||
     (input.evidence !== undefined &&
@@ -478,6 +535,26 @@ export function ecosystemEnrollmentRecordForSeason(
 export function verifyEcosystemCreditsForYear(
   input: EcosystemVerificationInput,
 ): EcosystemMarketRecordState {
+  if (
+    input.record.status === 'cancelled' ||
+    input.record.status === 'expired' ||
+    input.record.status === 'rejected'
+  ) {
+    return { ...input.record, rejectionReason: 'record_not_active' };
+  }
+  const claimFieldId = input.evidence?.fieldId ?? input.record.fieldId ?? '';
+  if (
+    input.state !== undefined &&
+    crpConservationConflict(input.state, claimFieldId, input.yearIndex) !==
+      undefined
+  ) {
+    return {
+      ...input.record,
+      status: 'rejected',
+      creditsIssued: 0,
+      rejectionReason: 'PROGRAM_CONFLICT',
+    };
+  }
   if (!ecosystemEvidenceValid(input.evidence, input.record)) {
     return {
       ...input.record,
@@ -486,7 +563,6 @@ export function verifyEcosystemCreditsForYear(
       rejectionReason: 'invalid_evidence',
     };
   }
-  const claimFieldId = input.evidence?.fieldId ?? input.record.fieldId ?? '';
   const records = input.records ?? input.state?.ecosystemMarkets?.records;
   if (records !== undefined) {
     const conflict = ecosystemStackingConflict(
@@ -567,6 +643,17 @@ export function verifyEcosystemCreditsFromState(
   readonly reasons: readonly string[];
 } {
   const { record, program, evidence } = input;
+  if (
+    record.status !== 'enrolled' &&
+    record.status !== 'pending' &&
+    record.status !== 'verified'
+  ) {
+    return {
+      record,
+      accepted: false,
+      reasons: ['record_not_active'],
+    };
+  }
   if (!ecosystemEvidenceValid(evidence, record, state)) {
     return {
       record: { ...record, status: 'rejected', creditsIssued: 0 },
@@ -602,6 +689,28 @@ export function verifyEcosystemCreditsFromState(
       record: { ...record, status: 'rejected', creditsIssued: 0 },
       accepted: false,
       reasons: ['PROGRAM_CONFLICT'],
+    };
+  }
+  if (
+    crpConservationConflict(state, claimFieldId, state.clock.yearIndex) !==
+    undefined
+  ) {
+    return {
+      record,
+      accepted: false,
+      reasons: ['PROGRAM_CONFLICT'],
+    };
+  }
+  if (
+    hasLedgerOnceKey(
+      state.ledger,
+      ecosystemSettlementOnceKey(record, state.clock.yearIndex),
+    )
+  ) {
+    return {
+      record,
+      accepted: false,
+      reasons: ['FIELD_YEAR_SETTLED'],
     };
   }
   const verified = verifyEcosystemCreditsForYear({
@@ -642,7 +751,9 @@ export function ecosystemCreditsNavCents(
   return (state.ecosystemMarkets?.records ?? [])
     .filter(
       (record) =>
-        record.status === 'verified' && !ecosystemCreditsSettled(record),
+        record.status === 'verified' &&
+        !ecosystemCreditsSettled(record) &&
+        !hasLedgerOnceKey(state.ledger, ecosystemSettlementOnceKey(record)),
     )
     .reduce((sum, record) => {
       const program = programs.find(
@@ -746,6 +857,16 @@ export function expireEcosystemRecordsForState(
     }
     const paymentCents = ecosystemSettlementCents(record);
     if (paymentCents <= 0) return record;
+    const claimYear =
+      record.lastVerificationYearIndex ?? record.startedYearIndex;
+    if (
+      crpConservationConflict(state, record.fieldId ?? '', claimYear) !==
+      undefined
+    ) {
+      return record;
+    }
+    const onceKey = ecosystemSettlementOnceKey(record);
+    if (hasLedgerOnceKey(ledger, onceKey)) return record;
     ledger = postLedgerEntry(
       ledger,
       clock,
@@ -758,7 +879,7 @@ export function expireEcosystemRecordsForState(
           amountCents: paymentCents,
         },
       ],
-      ecosystemSettlementOnceKey(record),
+      onceKey,
     );
     cashChanged = true;
     settledIds.push(record.id);

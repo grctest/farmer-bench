@@ -17,10 +17,10 @@ import {
 } from '../engine/bees.ts';
 import { nearestSensitiveNeighbour } from '../engine/community.ts';
 import { recordViolation } from '../engine/compliance.ts';
+import { sprayDecisionWeather } from '../engine/crop-operations.ts';
 import type { ZonePlot } from '../engine/spatial-nutrients-spray-health.ts';
 import { productMode } from '../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../engine/state/types.ts';
-import { dailyWeather } from '../engine/weather.ts';
 
 /** Maps a label reason to the compliance violation kind it records. */
 function violationKindForLabelReason(reason: LabelViolationReason) {
@@ -92,7 +92,11 @@ export function applySprayLabelChecks(input: {
       modeOfAction: productMode(input.productId) ?? input.productId,
     };
   }
-  const weather = dailyWeather(input.seed, input.state.clock.day);
+  const weather = sprayDecisionWeather(
+    input.field,
+    input.seed,
+    input.state.clock.day,
+  );
   const windMph = weather.windMs * 2.2369362920544;
   const temperatureF = (weather.tMaxC * 9) / 5 + 32;
   const stage = input.field.cropStand?.stage;
@@ -342,7 +346,11 @@ export function checkZoneSprayBlocks(input: {
       })),
     };
   }
-  const weather = dailyWeather(input.seed, input.state.clock.day);
+  const weather = sprayDecisionWeather(
+    input.field,
+    input.seed,
+    input.state.clock.day,
+  );
   const windMph = weather.windMs * 2.2369362920544;
   const temperatureF = (weather.tMaxC * 9) / 5 + 32;
   const fieldStage = input.field.cropStand?.stage;

@@ -1,131 +1,136 @@
 # Potato harvester (2-row trailed) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-29-potato-harvester-2row.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-29-potato-harvester-2row.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the harvester, root-storage tools, clamp handling and lot passports exist, but there is no pre-lift dialog, no root-storage capacity preflight, no grade/cure panel and no bruise or damage feedback, so storage stays an invisible bottleneck rather than the drama the prompt wants.
+Partially supported, with a strong new finding on storage honesty. The catalog machine matches the prompt (150 hp, 2 ac/h, potato-only, 35-day lead, $68,000 / $35,700 / $1,530 per month), and the storage desk already converts root capacity between cwt, t and short tons (`storage-desk.tsx:65-83`) with used/free readouts (`391-411`). The harvest action, however, has no storage destination argument (`action-catalog.ts:264-272`), so "Choose storage" cannot be expressed in the guided form; the cure/grade panel exists only as generic root guidance (`lot-quality.ts:844-883`), and a full cellar does not block lifting in any player-visible preflight.
 
 ## What the prompt asks for
 
-- A shop card with the 2-row trailed badge, 1.8 m width, 2 ac/h, potato-only scope, 150 hp, three labelled prices, a 35-day delivery pill and a "Compare with hiring" button.
-- A pre-lift dialog: acres, expected tonnes/cwt, soil moisture, stone class, frost forecast, bruise-risk meter, storage destination with free capacity, pass hours and a cost preview.
-- A pass card (tonnes, storage fill, slow-pass note, boundary-respecting stop) and a cure/grade panel (cure stage, temperature band, grade chips, damage reasons, projected value).
-- A storage handoff that checks capacity and blocks lifting with an explained reason when the cellar is full.
-- A journal entry with acres, tonnes, grade, damage, fuel, hours, condition and cash, plus an in-dialog receipt.
-- Warnings for stones, frost, mud and a worn machine that reduce pace or raise breakdown risk.
-- The full lifecycle: acquire, lift, cure, store, service, repair, winter lay-up, resell.
-- An AI trace showing the planned lift, chosen pass, refusals and final cure/grade outcome.
+- Shop card: 2-row trailed, 1.8 m, 2 ac/h, "Potato only", 150 hp, three labelled prices, 35-day delivery, "Compare with hiring" with an honest unavailable state.
+- Pre-lift dialog: acres, expected tonnes/cwt, soil moisture, stone class, frost forecast, bruise-risk meter, storage destination and free capacity, pass hours, cost preview.
+- Choose storage = cellar/bin picker with free capacity and moisture, not a free-text id; default to the cellar with most free capacity; lot weight in cwt with t/short-ton equivalents, bounded by free capacity.
+- Field/harvester/tractor/operator pickers with current state; operator grouped Available / Off shift / Unavailable with reasons.
+- Pass card with progress, tonnes lifted, storage fill, a 2 ac/h slow-pass note and a stop control respecting the field boundary.
+- Cure/grade panel: cure stage, temperature band, grade chips (US No.1 / No.2 / cull), damage reasons and projected sale value; storage handoff shows capacity before/after with a full-block reason.
+- Warnings: stony ground, frost tonight, cellar 92% full with "store only 180 cwt", mud wear ×2.5, grounded.
+- In-dialog receipt with field, acres, tonnes, grade chips, damage reasons, fuel, hours, condition and cash, plus "Lift another field" / "Sell at grade".
+- Full-store preflight leaves potatoes and cash untouched; AI cockpit can replay the lift decision and outcome.
 
 ## Current UX support
 
+Legend: `yes` = whole requirement visible and operable; `partial` = visible but buried, static or generic; `no` = absent. Paths are relative to `src/_astro/src/` unless they name another package.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Shop card: prices, 35-day lead, hp | partial | yes | no | `shop-dialog.tsx:246-308`; lead from `equipment.json:887`; `2 ac/h` is in `DealerMachineView.acresPerHour` (`protocol.ts:2904`) but not rendered |
-| Compare own vs lease vs hire | partial | partial | no | `shop-dialog.tsx:324-425` compares new/used/lease; hire lives in the separate contractor desk and is not linked from the card |
-| Pre-lift dialog with risk and cost | no | partial | no | Harvest readiness shows moisture only (`crop-desk.tsx:2060-2148`); field conditions add frost/compaction (`machine-dossier.ts:1253-1351`) |
-| Storage destination with free capacity | partial | partial | no | `structureId` options are bare "Structure <id>" labels (`entity-options.ts:376-385`); `StorageDesk` shows free capacity separately (`storage-desk.tsx:404-446`) |
-| Storage-full blocks lifting | partial | partial | no | `BIN_FULL` preflight covers bushel lots only (`crop-completion-harvest.ts:679-737`); root lots are cwt so no preflight runs |
-| Pass card with tonnes and fill | partial | partial | partial | Work-order progress bar (`work-orders-desk.tsx:92-150`); no storage fill bar |
-| Cure/grade panel with damage reasons | partial | partial | no | Potato curing copy (`lot-quality.ts:858-860`), grade in the lot passport (`lot-quality.ts:441-447`); no damage reasons or projected value |
-| Root store: temperature, RH, clamp | partial | yes | no | `store_root_crop` (`storage.ts:2790-2798`), `configure_root_store` (`storage.ts:3198-3206`), clamp shown in `storage-desk.tsx:263,290` |
-| Journal entry with tonnes/grade/cash | partial | yes | partial | `ReceiptStage` (`action-dialog.tsx:883-981`), `OutcomeBanner`, `journal-panel.tsx:77-166` |
-| Stone/frost/mud/bruise warnings | partial | partial | no | Stone survey (`field-ops-plan.ts:35`), frost/wind in `machine-dossier.ts:1322-1349`; no bruise estimate |
-| Service/repair/lay-up/sale | partial | yes | no | `equipment-desk.tsx:1758-1791,1983-2047`; workshop groups `equipment-desk.tsx:65-73` |
-| AI trace of lift and outcome | no | no | partial | `DecisionTracePanel` only in `RunDetail.tsx:580`; rounds of tool calls, no grade outcome |
-| No raw store/machine/worker ids | no | no | no | `equipment-desk.tsx:271` prints the machine id; `Copy id` at `1349-1357`; lot and structure ids on every row |
-
-Legend: `yes` = the whole requirement is visible and operable; `partial` = some of it is visible or it is buried; `no` = absent. Paths are relative to `src/_astro/src/` unless they name another package.
+| Shop card with three prices + 35-day lead | yes | yes | no | `shop-dialog.tsx:139-179,455-541`; `equipment.json:864-889` |
+| Compare with hiring / honest unavailable | partial | partial | no | `action-catalog.ts:755-763` `hire-contractor`; no availability state |
+| Potato-only scope + 150 hp enforced | partial | partial | no | `shop-dialog.tsx:180-184`; `language.ts:523` `CROP_SCOPE_MISMATCH` |
+| Storage picker with free capacity + moisture | partial | partial | no | `storage-desk.tsx:391-411`; no destination arg in `action-catalog.ts:264-272` |
+| cwt with t / short-ton equivalents, bounded | yes | yes | no | `storage-desk.tsx:65-83` `rootCapacityEquivalent` |
+| Full cellar blocks lift with next step | no | partial | no | `language.ts:33,79` `STORAGE_FULL`; no preflight in harvest action |
+| Pre-lift deal: cost, capacity, grade-risk estimate | no | partial | no | `action-dialog.tsx:506-541` generic preview |
+| Pass card with fill + slow-pass note + stop | no | no | no | No pass-card component in `components/game/` |
+| Cure/grade panel with damage reasons | partial | partial | partial | `lot-quality.ts:844-883` root guidance; `protocol.ts:1578-1663` clamp views |
+| Stone/frost/mud warnings with effects | partial | partial | no | `language.ts:887`; `field-ops-plan.ts:9-20` stone survey readouts |
+| In-dialog grade receipt + "Lift another field" | no | yes | partial | `action-dialog.tsx:1043-1134` generic "Do another" |
+| Projected lot value kept separate from sale | partial | partial | no | `game/lot-quality.ts:38-60` quality factors; `sale-estimate.ts` |
+| Asset page service/repair/lay-up/resale | yes | yes | no | `equipment-desk.tsx:1419-1900`; `machine-care-wizard.tsx:14-54` |
+| No raw store/machine/worker id | partial | partial | partial | `equipment-desk.tsx:1338`; `machine-care-wizard.tsx:116`; `storage-desk.tsx:405-411` uses ids as keys |
+| AI trace of lift + refusal + grade | no | no | partial | `decision-trace-panel.tsx:48-57,115-190` |
 
 ## Gaps
 
-- The 2-row harvester is indistinguishable from every other machine in the UI: no potatoes anywhere in `src/_astro/src` except storage curing copy (`lot-quality.ts:623-624,838-859`).
-- The pacing number (2 ac/h) and the 35-day lead never meet the frost window; the delivery `DateWindow` (`equipment-desk.tsx:1584-1614`) shows arrival but not "after your lift window".
-- There is no pre-lift deal: the harvest dialog exposes machine and operator only (`action-catalog.ts:260-268`), and every risk input (`frostOverride`, `trafficOverride`, zone scope) is buried under "More arguments" (`action-dialog.tsx:623-692`).
-- The destination picker cannot tell a full cellar from an empty one: structure options carry no capacity (`entity-options.ts:376-385`) while the capacity is already on the storage desk.
-- Root lots have no storage preflight, so a full cellar surfaces as a late refusal or a stored-in-inventory lot rather than a block before the pass (the prompt itself lists this as a core dependency; `crop-completion-harvest.ts:679-737` confirms only bushel lots are checked).
-- Grade and damage are not money anywhere: the passport shows a grade string, but sugar/quality value factors and damage reasons are engine-only (`engine/crop-quality.ts`).
-- Cure is a sentence of guidance, not a stage with a temperature band and a countdown (`lot-quality.ts:858-860`).
+- The guided `harvest` action (`action-catalog.ts:264-272`) has only `machine_id` and `operator` as extra inputs — no storage destination, lot weight or cellar. "Choose storage" cannot be a guided step without a frontend catalog addition.
+- Full-storage preflight is absent on the harvest path: `language.ts:33,79` provides `STORAGE_FULL` copy, but nothing checks root-store capacity before Lift; the prompt explicitly says full-store preflight currently covers bushel lots only.
+- No cure/grade panel with grade chips and damage reasons: `lot-quality.ts:844-883` gives plain root guidance (cure at 10-15 °C, clamp 10-30 days) and `protocol.ts:1578-1663` projects clamp condition/days/alerts, but there is no in-flow grade sheet or damage attribution.
+- The projected sale value is not separated from the sale ticket in the dialog; `lot-quality.ts:38-60` computes quality factors without a labelled estimate badge.
+- No pass card with storage fill bar and stop control; the dialog has only preview and receipt stages (`action-dialog.tsx:480-505`).
+- Warnings (stone, frost, mud) are post-hoc codes (`language.ts:887`, `tool-codes.ts` frost root codes), not a pre-lift block with effects and next steps.
+- Raw ids persist in the asset card/care wizard (`equipment-desk.tsx:1338`, `machine-care-wizard.tsx:116`) and storage table keys (`storage-desk.tsx:405-411`).
 
 ## Proposed UX
 
-- **Shop card:** 2-row trailed badge, `1.8 m`, `2 ac/h`, `Potato only`, `150 hp`, and the three prices on labelled rows with the 35-day lead as a pill. "Compare with hiring" opens a small own/lease/hire table with cost per acre; if no potato-lift contractor exists the row says "not available yet" instead of inventing one.
-- **Lift plan card** for a mature potato field: one panel that answers "can I lift, where will it go, what will it cost?" - acres, expected cwt (with a band), storage destination and free capacity after the load, frost and stone chips, pass hours and a fuel/labour/wear total. Confirm is disabled with each unmet line named above it.
-- **Cellar handoff:** the destination picker lists every root store with free cwt and current moisture, disables a full or too-wet one with the reason written out, and links "Sell, move or expand storage".
-- **Pass card:** lifted tonnes counting up, storage fill rising, a "slow pass - 2 ac/h" note and a stop that respects the field boundary.
-- **Cure and grade panel:** cure stage (curing / holding), temperature band against the catalog 4-10 °C / 90-95% RH band, grade chips, damage reasons (stones, bruise, frost, disease) and projected sale value, labelled "projected from grade and days".
-- **Receipt:** field, acres, tonnes, grade chips, damage reasons, fuel, hours, condition and cash, with "Lift another field" and "Sell at grade".
-- **Suggestion:** "Book the lift before the frost window" appears only when a potato field is near maturity, with the harvester lead counted backwards.
+- **Shop + compare:** keep the labelled price table and 35-day delivery (`shop-dialog.tsx:455-541`); add `2 ac/h · potato only · 150 hp` and a "Compare with hire" action that shows an honest "not available yet" state if no potato-lift contractor exists (`action-catalog.ts:755-763`).
+- **Pre-lift dialog:** reuse `action-dialog.tsx` and add a destination cellar/bin picker with free capacity and moisture from `storage-desk.tsx:391-411`, a lot-weight stepper in cwt with live t/short-ton equivalents (`storage-desk.tsx:65-83`) bounded by free capacity, and a default to the cellar with most room. The operator picker groups Available / Off shift / Unavailable with the reason on each row.
+- **Storage honesty:** before Lift, show capacity before/after and block with "Your root cellar has no room. Sell, move or expand storage first." linked to the enabling tool. If the engine does not gate intake, show the warning without claiming a hard block.
+- **Pass + cure/grade:** a pass card with tonnes lifted, storage fill, a 2 ac/h note and a boundary-respecting stop; then a cure/grade panel built from `lot-quality.ts:844-883` and the clamp views (`protocol.ts:1578-1663`) with grade chips, damage reasons and a value labelled "projected from grade and days".
+- **Receipt:** extend `ReceiptStage` (`action-dialog.tsx:1043-1134`) with field, acres, tonnes, grade chips, damage reasons, fuel, hours, condition and cash, with "Lift another field" and "Sell at grade".
+- **Manual / AI cockpit:** Manual keeps the destination and lot-weight bounds on the harvest work-order form (`action-fields.ts:14-31`); the AI cockpit shows the lift decision, storage block and cure/grade as level-0 chips (`decision-trace-panel.tsx`).
 
 ## Data and server needs
 
-- The lift plan needs a joined projection: field acres, expected root yield and moisture, stone class, frost forecast, root-store free capacity and clamp state, machine condition and fuel. Much of it exists separately (`FieldDeskView`, `StorageDeskView`, `EquipmentDeskView`, `MachineView`), but no single response serves it.
-- `store_root_crop` already accepts `temperatureC`, `relativeHumidityPct`, `ventilationOn`, `clampCondition` and `clampHoldDays` (`storage.ts:2797-2798`); the frontend needs a curated form that surfaces them instead of raw arguments.
-- The structure picker needs capacity and moisture in `EntityOption.detail` (`entity-options.ts:376-385`); the storage desk already computes free space (`storage-desk.tsx:404-446`).
-- Root-storage capacity preflight at harvest is engine work (the prompt says so; the bushel-only check is `crop-completion-harvest.ts:679-737`).
-- The grade panel needs sugar-beet-style root quality fields published on the lot: grade, damage reasons, cure stage and days, and a projected value factor, not just a grade string (`protocol.ts:1474-1514`).
+- Add a storage-destination argument and root free capacity to the guided harvest action; `action-catalog.ts:264-272` has neither.
+- `storage-desk.tsx:65-83` already converts cwt/t/short ton and `391-411` gives used/free; project that into the pre-lift dialog rather than duplicating units.
+- Project grade chips, damage reasons (stones, bruise, frost, disease) and a labelled projected value; `lot-quality.ts:844-883` has only guidance text, and `protocol.ts:1578-1663` has clamp days/condition.
+- Project a frost/stone/mud preflight effect, or state it not published.
+- Full-store preflight for root stores is a core dependency; the UI must show capacity it can read but must not claim a block it cannot enforce.
+- A potato-lift contractor may not exist in the catalog (`action-catalog.ts:755-763`); show an honest unavailable state.
 
 ## Accessibility
 
-- Keyboard path field -> action -> storage -> confirm; the action dialog traps and restores focus (`action-dialog.tsx:137,229-235`).
-- Grade and damage must use text plus colour; the passport's tone classes (`lot-quality.ts:1058`) cannot be the only signal.
-- Units on every figure: `ac`, `cwt`, `t`, `%`, `h`, `L`, `°C`; tabular numbers in the receipt (`action-dialog.tsx:711-723`).
-- The storage fill bar needs an accessible label in the form "Cellar: 820 of 1,000 cwt" - the storage desk already does this with `role="meter"` (`storage-desk.tsx:476-489`).
-- Reduced motion is global (`styles/global.css:216,263-274`); the tonne count-up must end on the settled value and be skippable.
-- At 360 px the pre-lift panel and handoff stack in one column; the two-column `dl` in `FieldList` (`equipment-desk.tsx:206-216`) must collapse rather than overflow.
+- Keyboard path field → action → storage → confirm; focus trapped and restored (`action-dialog.tsx:166`).
+- Grade and damage use text plus colour; all quantities show units (ac, cwt, t, %, h, L) with tabular figures.
+- Storage fill bars have accessible labels in the style of `field-pass-planner.tsx:38-50` (`aria-valuetext`).
+- Warnings are sentences with a cause and a fix; reduced motion makes progress discrete (`styles/global.css:216-217,263`).
+- 360 px: pre-lift dialog and storage handoff stack in one column with no horizontal overflow; 44 px targets on stop control and grade chips; axe clean with the dialog open.
+- Accessible names match visible content ("Cellar: 820 of 1,000 cwt").
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has grown potatoes, knows they are stored before sale, and knows a harvester is potato-only.
-- **Likely misconception:** the harvester is the bottleneck. Storage is: a full cellar blocks lifting, and the 35-day lead means the machine must be planned before the frost window closes.
-- **First success:** lift one field with storage space free, watch the cure/grade panel, and find the stored lot with its grade and value on the storage desk.
-- **Teaching order:** own vs lease vs hire -> storage capacity -> pre-lift risks -> the pass -> cure and grade, matching the prompt's chain.
-- **Safe practice:** every refusal is non-destructive (no half-lifted potatoes, no cash moved), and the pass stops at a field boundary; the mud/frost force is an explicit override.
+- **Prerequisites:** the student has grown potatoes, knows they are stored before sale, and that the harvester is potato-only.
+- **Likely misconception:** the harvester is the bottleneck. Storage is: a full cellar blocks lifting, and the 35-day lead must be planned before the frost window.
+- **First success:** lift one field with storage free, then read the cure/grade panel and stored lot.
+- **Teaching order:** own vs lease vs hire → storage capacity → pre-lift risks (stone, frost, mud) → pass → cure and grade.
+- **Safe practice:** every refusal is non-destructive - no potatoes half-lifted, no cash moved - and the pass can stop at the field boundary.
 
 ## Usability risks
 
-- **Lifting into a nearly full cellar** - prevention: the lift plan shows destination and free capacity after the load, and a full store blocks with "Sell, move or expand storage first"; recovery: the enabling tool is linked (`storage-desk.tsx:780-813` already links alerts to their tool).
-- **Ignoring stone or frost risk** - prevention: chips state the effect ("stones can bruise tubers", "frost tonight") before confirm; recovery: wait, pick another field, or accept with an explicit damage warning.
-- **Treating the grade as a flag rather than money** - prevention: grade chips carry cwt and dollars; recovery: the sale estimate reconciles the projected value (`sale-estimate.ts:35-143`).
-- **Trusting a contractor option that does not exist** - prevention: an honest "not available yet" state; recovery: own or lease is offered.
-- **A storage option disabled with no reason** - prevention: every cellar stays listed with free capacity and a written "full" or "too wet" reason; recovery: the refusal links to sell, move or expand.
-- **Reading a projected lot value as the settled price** - prevention: label it "projected from grade and days" and keep it apart from the sale ticket; recovery: the journal reconciles projection and actual.
+- **Lifting into a nearly full cellar** - prevention: destination and free capacity in the pre-lift dialog with a block reason; recovery: enabling tool linked.
+- **Trust risk — projected lot value read as settled price** - prevention: label "projected from grade and days" and keep visually apart from the sale ticket (`lot-quality.ts:38-60`); recovery: journal reconciles projection and actual.
+- **Ignoring stone/frost/mud risk** - prevention: each warning states its effect and next action; recovery: wait, change field, or accept with damage warning.
+- **Contractor option that does not exist** - prevention: honest "not available yet"; recovery: own or lease offered.
+- **Disabled storage option without reason** - prevention: every cellar stays in the picker with free capacity and a "full"/"too wet" reason; recovery: refusal links to sell/move/expand.
+- **Grade treated as a flag rather than money** - prevention: damage and grade shown in cwt and dollars; recovery: sale value on the lot reconciles.
 
 ## Emotional experience and pacing
 
-- **Before:** protective tension - the crop you grew is at risk, and the frost clock is running.
-- **During:** a slow, careful pass with the storage bar in view, so pace reads as weight rather than lag.
-- **After:** pride at a good grade; candid loss at damage, never a scolding interface.
-- **Peak and ending:** the cure/grade panel settling is the peak; the stored lot and its value are the ending. Remove the surprise of a rejected load.
+- **Before:** protective tension - the crop you grew is at risk.
+- **During:** slow, careful pace with the storage bar in view.
+- **After:** pride at a good grade; candid loss at damage.
+- **Peak and ending:** the cure/grade panel settling is the peak; the stored lot and its sale value are the ending. Remove the surprise of a rejected load.
 
 ## Juice and feedback moments
 
-- **Lift pass** (level 2): tonnes count up while the storage fill rises; reduced motion: discrete updates; sound: opt-in harvester chain (`lib/sfx.ts:43-48`).
+- **Lift pass** (level 2): tonnes count up while the storage fill bar rises; reduced motion: discrete updates; sound: opt-in harvester chain.
 - **Grade panel** (level 2): grade chips settle with damage reasons attached; reduced motion: instant; sound: none.
-- **Storage-full block** (level 1): the reason and next tool appear in the dialog; reduced motion: same; sound: none.
-- **Frost warning** (level 1): the forecast chip turns amber with "lift now or protect"; reduced motion: same; sound: none.
+- **Storage-full block** (level 1): block reason and next tool appear in the dialog; reduced motion: same; sound: none.
+- **Frost warning** (level 1): forecast chip turns amber with "lift now or protect"; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Is 2 ac/h too slow to play, or does it sell the weight of harvest?
+- Is 2 ac/h too slow to be fun, or does it sell the weight of harvest?
 - Do students understand the cure window, or is it just a waiting timer?
-- How should the game show that storage is not free - shrink, loss rate, or a dollar figure?
+- How should the game show that storage is not free - shrink, a loss rate, or a dollar figure the engine can publish?
 
 ## Acceptance criteria
 
 - [ ] A student can compare owning versus hiring before buying.
-- [ ] The 35-day lead and the price/residual/lease figures are clearly distinct.
+- [ ] The 35-day lead and price/residual/lease figures are clearly distinct.
 - [ ] Potato-only scope, 150 hp and 2 ac/h are shown before the pass.
-- [ ] Storage capacity is checked before lifting, and a full store blocks with a next step.
-- [ ] Stone, frost, mud and bruise risk are visible before commitment.
-- [ ] The cure and grade outcome, including damage reasons, is visible afterwards in the journal and on the lot.
-- [ ] A bad lift is visibly worth less at sale, not just flagged.
+- [ ] Storage capacity is checked before lifting and a full store blocks with a next step.
+- [ ] Stone, frost, mud and bruise risks are visible before commitment.
+- [ ] The cure/grade outcome with damage reasons is visible afterwards.
 - [ ] Refused actions leave cash, crop and storage unchanged.
-- [ ] The AI trace can show the same lift decision and its outcome.
-- [ ] No raw store, machine or worker id appears in the lift dialog; all are pickers with human labels and current state.
+- [ ] Lot weight is bounded by free capacity and shown in cwt with t/short-ton equivalents.
+- [ ] The lift ends in an in-dialog receipt with grade chips and a next step.
+- [ ] No raw store/machine/worker id appears in the lift dialog.
+- [ ] At 360 px the pre-lift dialog has no horizontal overflow and axe is clean; a test asserts a full cellar blocks lifting.
 
 ## Core dependencies (out of scope)
 
-- Potato cure and grade modelling, stone ingestion and bruise math live in the engine; the UI can only display their results.
-- A potato-lift contractor service may not exist in the core catalog; the frontend must show an honest unavailable state rather than invent one.
-- Full-store preflight currently covers bushel lots only; root-store capacity checks are a core dependency, though the UI should still show cellar capacity from the root-store numbers it can read.
+- Potato cure and grade modelling, stone ingestion and bruise math are engine-owned; the UI displays only published results.
+- A potato-lift contractor service may not exist in the catalog (`action-catalog.ts:755-763`); show an honest unavailable state rather than inventing one.
+- Full-store preflight currently covers bushel lots only; root-store capacity checks are a core dependency. The UI can show cellar capacity from `storage-desk.tsx:65-83` but must not promise a block the engine does not enforce.
+- Repair quotes, downtime and auction economics are engine numbers.

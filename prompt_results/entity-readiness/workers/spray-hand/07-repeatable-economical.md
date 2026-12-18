@@ -1,22 +1,24 @@
-# Stage 7 - Repeatable and economical
+# Stage 7 — Repeatable and economical
 
-**Gate:** a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Technical support and economic viability are reported separately.
+**Verdict: Not verifiable.** Seed `farmbench-audit-sprayhand-01`, `standard`, 365-day horizon. Evidence: source-verified static only; **no runtime probe**.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
+| Requirement | Source symbol | Evidence |
 |---|---|---|
-| 365-day run | not executed | not verified |
-| Second season | certs and skill persist | source-verified |
-| Economics | priced inputs only | source-verified for prices only |
+| Second cycle / durability of credentials, skill, cooldowns, standing | `workforce.ts#attemptCertification` (persists cert/skill/attempts/cooldown), `advanceStandingDuties` (round counters), `advanceSprayStandingDuties` (roundCount), `labour-compliance.ts#advanceLabourComplianceNight` | source-verified (durable by construction); not executed |
+| Guard paths fail safely | `workforce.ts` (uncertified → gate), `application-constraints.ts` (REI/wind/buffer), `labour-compliance.ts#sprayPPEStocked`, `registry-work-orders.ts#createSprayWorkOrder` (all pre-mutation returns) | source-verified |
+| Idempotency replay | `dispatcher.ts#idempotencyKey`, `ledger.ts#hasLedgerOnceKey`/`postOnceKeyedLedgerEntry`, `community.ts` complaint key `NOTICE-SPRAY-DRIFT-<order>-<neighbour>` | source-verified |
+| Fixed-seed 365-day run reaches terminal state without harness faults | dispatcher + `runTick` + scoring chain | **not re-probed** (explicitly skipped per operator constraint) |
+| Technical support vs economic viability separated | — | source-only; economics not inferred |
 
-## Trace
+## Complete trace / reasoning
 
-- Tool: full season
-- Ledger: `scoreFarmRun`
-- Symbols: `runTick`
-- Class: not verified at runtime
+- A second spray cycle is reachable in source: certifications and skill persist on `labour.workers`, retry cooldown on `workerSeams`, stance/residue on `extendedSystems.sprayerHygiene`, neighbour standing in `state.neighbours`, and plant-back/REI stamps on fields. `advanceSprayStandingDuties` rotates assignees by `roundCount`.
+- Guard paths fail safely in source: every guard in `createSprayWorkOrder` returns before `createOperationWorkOrder`, so no chemistry is reserved and no crop quality is minted on rejection; a failed exam still commits its 6,000¢ fee and cooldown by design.
+- The economy settles wages, exam fees, chemistry, over-application waste, PPE and violation fines through `postLedgerEntry` and `scoreFarmRun`. **No claim of role profitability is made**: neither the scripted reference artifact (a committed artifact, not proof of today's source) nor a single seed establishes it.
+- Because no dispatcher probe or test command was run per the operator's hard constraint, this stage cannot be certified as "fully functional". A source-only audit may establish a defect or an impossibility; it cannot prove that a dispatcher path succeeds.
 
-## Assessment
+## Open finding
 
-Not verifiable source-only. Probe: fixed seed, one sprayer, two certified hands, 30 spray passes with one wind-blocked day.
+- None unique to this stage; SPRAY-01/02/07b carry into repeatability because they alter what a repeated compliant cycle actually enforces and pays.

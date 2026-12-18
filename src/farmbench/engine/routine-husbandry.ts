@@ -11,6 +11,7 @@ import type { SimClock } from './clock.ts';
 import { ORG_OWNER_ID } from './delegation.ts';
 import { workerAvailable } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
 import { recordTreatment } from './livestock-health.ts';
 import type { HusbandryProcedureRecord } from './state/herd-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -27,10 +28,19 @@ declare module './state/herd-state.ts' {
 }
 
 /**
+ * Species kept as housed herds. Pen cleaning follows the shared care interval
+ * (`care.ts#PEN_CLEANING_INTERVAL_DAYS`) for every housed species, so the
+ * housing roster is the species authority instead of a second hand list.
+ */
+const HOUSED_SPECIES: readonly string[] = Object.keys(HERD_HOUSING_CAPS);
+
+/**
  * Published routine procedures (provisional cost and complication bands) for
  * cattle/swine/sheep plus `tag_id`, which also admits poultry. Broiler
  * day-to-day work belongs to `SPECIES_CHORES` / `perform_species_chore`; add a
- * broiler procedure here only when a real paid intervention exists.
+ * broiler procedure here only when a real paid intervention exists. Pen
+ * cleaning is the exception: it follows the care interval for every housed
+ * species.
  */
 // @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
 export const ROUTINE_PROCEDURES = {
@@ -89,12 +99,12 @@ export const ROUTINE_PROCEDURES = {
   },
   pen_cleaning: {
     id: 'pen_cleaning',
-    label: 'Clean feedlot pen',
+    label: 'Clean housing pen',
     costCents: 1200,
     minSkill: 0.3,
     welfareDelta: 1,
     complicationRate: 0,
-    allowedSpecies: ['feedlot'],
+    allowedSpecies: HOUSED_SPECIES,
   },
 } as const;
 

@@ -1,21 +1,31 @@
-# Stage 5 — Profit
+# Stage 5 — Profit: does a fixed-seed spike year settle a real loss?
 
-Question: does a fixed-seed spike year settle a real loss versus a counterfactual seed without the spike?
+**Question (prompt §3.5):** does a fixed-seed spike year settle a real loss versus a counterfactual seed without the spike?
 
-## What works
+**Answer: MECHANICALLY YES, NOT EVIDENCED.** The spike's downstream effects are real state mutations that reach dual-basis NAV, so a spike year can settle a genuine loss. But there is no way to run the *same* seed with the spike off, and no committed paired lens isolates it; a different seed changes every other draw, so it is not a spike counterfactual.
 
-- **source-verified** the spike reaches three settled paths at once - flowering yield, livestock heat loss/value, and worker injury probability - so on a spiked seed the year is measurably worse than on a non-spiked one with the same base weather.
-- **source-verified** the draw is deterministic per seed/day, so a paired seed comparison is reproducible.
+**Probe status:** per operator constraint, no fixed-seed dispatcher probe was re-run and no tests were run. Everything below is static file/symbol evidence; the profit delta is established by the settlement wiring, not by a freshly executed run.
 
-## Gaps
+## What works (source-verified)
 
-- **committed-artifact** no paired lens is published; **source-verified** no lens in
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` isolates a
-  heat-spike arm. The loss is inferred from the paths, not measured.
-- There is no run-config toggle to force or suppress a spike (the prompt's caveat), so a controlled comparison would need an opening-state weather transform or a forced event.
-- A 5% daily probability over 90 summer days makes a spike almost certain somewhere in the summer (about 99%), so "spike vs no spike" is really "which days", not "whether" - a single-seed comparison is noisy.
-- No heat-safety alert means the agent's decisions (rest, shade) are not prompted by the event.
+- `src/farmbench/engine/scoring.ts#computeNav` (`:1032–1038`) delegates to `navCore` with `RAW_HAIRCUTS`; `#scoreFarmRun` (`:1291`) scores opening vs terminal on both holding and forced bases, and profit is `terminal.total - opening.total` (`lat.md/scoring.md#NAV and outcomes`; `lat.md/architecture.md#Run scoring`).
+- **Crop loss reaches value:** `floweringHeatFactor` → `thermalQuality` → daily-quality product → `cumulativeQuality` (stage 3). `scoring.ts:1490` prices growing stands through `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` (yield potential × cumulative quality × GDD progress, net of harvest cost), and harvest creates graded lots sold through the state-derived sale paths (`lat.md/crops.md#Yield and harvest`). The forced-liquidation growing haircut is owned by `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS` (`:1054–1079`, `growing: 0.85`).
+- **Herd loss reaches value:** `scoring.ts:677` books `livestockNavValueCents(herd, openingHerd) - herd.valueCents` into the herd bucket of `#environmentalQualityBreakdown` (`:569`); health and condition write-downs from thermal load therefore move NAV once. `lat.md/scoring.md#NAV and outcomes#Single-authority valuation adjustments` pins this as the single authority.
+- **Worker loss reaches cash:** a heat-amplified injury (`labor-system.ts#rollInjury:286–288`) posts a workers-comp claim to insurance/cash at Night (`labor-system.ts:838–849`; `lat.md/machinery-labor.md#Hiring, morale, and comp`), and removes the hand from availability — a real cost, not a notice.
+- Because `heatSpikeUpliftC` is seed/stream/day addressed (`weather.ts:1374–1385`), a given seed deterministically fixes which June–August days spike; the loss is reproducible on replay (`lat.md/design-decisions.md#Determinism first`).
 
-## Fix
+## What is broken / missing
 
-- Add a `heat_spike`/`no_heat_spike` lens pair by transforming the opening state or by exposing a run-config toggle that zeroes `HEAT_SPIKE_PROBABILITY`; publish crop yield, livestock value and injury deltas, and regenerate the reference artifact.
+1. **No paired spike/no-spike counterfactual (M6).** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` (`:1613–1624`) and `#V6_PERSONA_LENSES` (`:1670`) contain heat-named lanes — `flowering-heat-shatter-farmer` (`:843`), `heat-dome-extreme-farmer` (`:847`), `livestock-heat-load-farmer` (`:906`), `drought-heat-at-bloom-farmer` (`:1125`), `paired-heat-farmer` (`:1836–1841`) — but every one is an **opening-state transform**: `cropLens` stamps a yield proxy (160 vs 40), `herdLens` stamps health (HEALTHY vs WEAK), `lotLens` stamps a lot value, and `paired-heat-farmer` uses `cropTransform((arm) => choose(arm, 160, 40))`. None toggles weather or replays the seeded draw. They price a *proxy* for heat damage, not the spike itself. The committed reference artifact records 120 lens deltas on seed 3 (`lat.md/scoring.md#NAV and counterfactual evidence`); no `v6-` / spike id appears there.
+2. **No run-config toggle (L1).** `src/farmbench/engine/run-config.ts` has no `heatSpikeDisabled`/`heatSpikeEnabled` key (grep: no matches), and `heatSpikeUpliftC` takes only `(seed, day)`. The only "counterfactual" available is a different seed, which also changes the regime draw, market path, pest draws and every event — it cannot isolate the spike. This blocks a clean `careful - control` NAV delta for the lens.
+3. **Profit signal can be masked by the orientation/ET gaps.** H1 (no forecast of the hot day) means an agent cannot take the mitigating actions that would make the spike year profitable; L4 (no ET uplift) understates the water-stress component. The engine is capable of a loss; whether a *fixed-seed agent* can reliably avoid it is not observable through the current tool surface.
+
+## Fix (exact symbols)
+
+- **L1:** add an opt-in `heatSpikeDisabled?: boolean` to `src/farmbench/engine/run-config.ts#RunConfigSelection`/`#resolveRunConfig`, apply it through `#applyRunConfigToState`, and thread it into `src/farmbench/engine/weather.ts#heatSpikeUpliftC` (e.g. `heatSpikeUpliftC(seed, day, disabled)`), returning 0 when disabled. Keep it out of the default ruleset so golden/comparability hashes are unchanged; record `runConfigIdentity` so provenance shows which arm ran.
+- **M6:** register a new pair in `src/farmbench/runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES` (or `#COUNTERFACTUAL_LENSES`) that runs the **same seed** with `heatSpikeDisabled` false (spike arm) vs true (control), with `metric: 'nav'` and a real opening transform that plants a summer crop and stocks a heat-exposed herd. Then regenerate the committed reference artifact (`docs/reference/scripted-year-baseline.json`) via `scripts/check-reference-year.ts` and assert `careful - control` is strictly negative for the spike arm (or positive if the careful arm is the no-spike control), keeping `PUBLISHED_PROFITABILITY_FLOOR_CENTS` discipline.
+- **H1/L4:** see stages 1–3 — without a spiked forecast and ET channel, the paired NAV delta will understate the loss even after the toggle exists.
+
+## Docs / source cited
+
+`lat.md/scoring.md#NAV and outcomes`, `#NAV and counterfactual evidence`, `#Rankability and validity gates`; `lat.md/architecture.md#Run scoring`; `lat.md/season-workflows.md#Reports`; `src/farmbench/engine/scoring.ts:569–677, 1032–1038, 1291, 1490`; `src/farmbench/engine/crop-valuation.ts#growingCropValueCents`; `src/farmbench/engine/labor-system.ts:838–849`; `src/farmbench/runner/lifecycle-drivers-environmental.ts:843–849, 906–909, 1125, 1613–1624, 1670, 1836–1841`; `src/farmbench/engine/weather.ts:1374–1385`; `src/farmbench/engine/run-config.ts` (no spike key).

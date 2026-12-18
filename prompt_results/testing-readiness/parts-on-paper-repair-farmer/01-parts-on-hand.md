@@ -1,32 +1,46 @@
 # Path 1 - Parts on hand
 
-Claim under test: `openRepairJob` and `completeRepairJob` must refuse completion
-until `onHandParts` covers the job
+Claim under test: `openRepairJob` and `completeRepairJob` must refuse until
+`onHandParts` covers the job
 (`lat.md/machinery-labor.md#Shop, parts and preventive maintenance`).
 
 ## Source evidence (source-verified)
 
-- `onHandParts(state, partId)` (`src/farmbench/engine/shop.ts:213`) returns the
-  persisted shop line quantity, counting an ordered line as zero until its
-  arrival ordinal (`arrivesYearIndex * 365 + arrivesDay`) is not in the future.
-- `orderParts` (`shop.ts:155`) validates the part id and records a delivery day
-  with a lead time from `SHOP_PARTS` (oil filter 2 days, drive belt 3, hydraulic
-  hose 2, bearing 5, shear pin 1).
-- `openRepairJob` (`shop.ts:284`) refuses with `INSUFFICIENT_INVENTORY` when
-  `onHandParts < 1`, before charging cash; on success it decrements the part
-  line (`quantity - 1`), posts the quote, and marks the machine `outOfService`
-  with a `readyTick`.
-- `completeRepairJob` (`shop.ts:402`) refuses an unknown (`NOT_FOUND`) or
-  completed (`ALREADY_CONTAINED`) job and one before its ready ordinal
-  (`NOT_READY`), then applies `repairMachine` and clears the service flags. It
-  does not re-check parts because the part was consumed at open.
+- `src/farmbench/engine/shop.ts#onHandParts` (237-244) reads the one shop line
+  for a part. If `arrivesDay` is null it returns the quantity; otherwise it
+  returns the whole line quantity only once `arrivesYearIndex * 365 + arrivesDay`
+  is not in the future, and zero before that.
+- `orderParts` (179-234) validates the part and cash, then merges into the
+  existing line: `quantity: line.quantity + n`, but
+  `arrivesDay: line.arrivesDay ?? arrival.day` and the same for the year. A line
+  that already arrived keeps its **old** arrival stamp when more units are
+  ordered.
+- `openRepairJob` (308-423) refuses `INSUFFICIENT_INVENTORY` when
+  `onHandParts < 1` (331), then decrements the line by one, charges the quote,
+  and marks the machine `outOfService` with a `readyTick`. It computes
+  `partsInStock = onHandParts(...) > 0` only after that refusal, so
+  `partsStatus: 'ordered'` is unreachable.
+- `completeRepairJob` (426-466) refuses unknown/completed/not-ready jobs, then
+  applies `repairMachine`. It does not re-check parts because the part is
+  consumed at open.
+
+## Runtime probe (runtime-probed, seed 1)
+
+1. `manage_shop {action:'order', partId:'oil_filter', quantity:1}` - OK.
+2. `manage_shop {action:'open', machineId:'row_crop_tractor_150', partId:'oil_filter'}` -
+   `INSUFFICIENT_INVENTORY` (arrives day 3).
+3. `advance_one_day` twice (day 3), then open - OK (`JOB-0-3-0`), line left at
+   quantity 1 with `arrivesDay: 3` (past).
+4. `manage_shop {action:'order', partId:'oil_filter', quantity:3}` - OK; status
+   shows `{quantity:3, arrivesDay:3}` (still the old stamp).
+5. `manage_shop {action:'open', machineId:'combine_class7', partId:'oil_filter'}` -
+   **OK** (`JOB-0-3-1`) although the three parts had just been ordered.
 
 ## Observed state changes
 
-Open: `shop.parts` quantity down by one, `shop.jobs` gains an incomplete record,
-`machinery.machines` gets `outOfService`/`readyTick`/`partsStatus`/
-`workshopJobId`, and the ledger posts `repairs`/`cash`. Complete: job marked
-complete, machine condition raised and returned to service.
+Open: line quantity -1, a job record, machine `outOfService`/`readyTick`/
+`workshopJobId`, and a `repairs`/`cash` posting. Complete: job `complete: true`,
+condition raised, machine returned to service.
 
 ## Rejection codes
 
@@ -40,4 +54,5 @@ Repair cost is cash; condition raises asset value (see path 2).
 
 ## Verdict
 
-PASS (source-verified) for the parts gate at open. Completion's re-check is unnecessary because of consumption at open, but see finding F1 for the unreachable `ordered` branch.
+FAIL on the in-transit accounting (F1). The first-order gate is correct, but
+re-orders on an arrived line bypass it.

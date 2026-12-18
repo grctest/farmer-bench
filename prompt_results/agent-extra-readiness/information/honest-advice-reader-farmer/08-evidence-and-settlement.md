@@ -1,17 +1,22 @@
 # Stage 8 — Evidence and settlement
 
-Question: does a fixed-seed 365-day year produce observable evidence that no path reveals hidden truth, or is the guard leaky?
+**Question:** does a fixed-seed 365-day year produce observable evidence that no path reveals hidden truth, or is the guard leaky?
 
 ## What works
 
-- Every advice path is deterministic from `(seed, stream, day, phase, index)` and state, so a replay reproduces identical tool results; the Night delivery and expiry path is exercised by `advanceAdviceNight` on every Night tick.
-- Retained reads are bounded at `MAX_ADVICE_READS = 16`, pending requests and delivered signals at 24 each, and the observation publishes expiry alerts within two days (`ADVICE_FRESHNESS_WARNING_DAYS`), naming `get_advice` as the enabling tool (`info-state.ts#adviceAlerts`).
+- Every advice path is deterministic from `(seed, stream, day, phase, index)` and state (`core/rng.ts#drawUniform`, `rng.ts:209–260`), so a replay reproduces identical tool results. Night delivery (`advanceAdviceNight`, `finance-system.ts:185`) runs on every Night tick and settlement reads only persisted, fresh signals (`adviceSaleDecision`, `market-advice.ts:485–508`).
+- Collections are bounded: `MAX_ADVICE_READS = 16` (`info-state.ts:206`), `MAX_PENDING_ADVICE = 24` and `MAX_DELIVERED_ADVICE_SIGNALS = 24` (`market-advice.ts:53–55`), with freshness alerts within `ADVICE_FRESHNESS_WARNING_DAYS = 2` naming `get_advice` (`info-state.ts:263–305`).
+- The prior seed leak is gone (F1 resolved): every advice-read id carries a one-way SHA-256 token (`info-state.ts:220–235`), so a 365-day observation history does not disclose the run seed.
+- `outcomeToDate` in the observation (`observe.ts:2950–2964`) publishes *resolved, past* forecast `realizedValue`/`error` from persisted records (`observe-alerts.ts#resolvedForecastOutcomes:3393–3424`); these are already-realized public outcomes, not concealed advice truth, and are marked `settlementInput: false`.
 
-## What is broken or missing
+## What is broken / leaky
 
-- The guard is leaky: the raw run seed is in every read id (F1), and a published weather truth plus the shared noise coordinate recovers hidden truths (F2). Both are reachable from the first paid read of a season, so a 365-day run gives the agent ample opportunity.
-- Paid pending requests and delivered signals are evicted by `slice(-MAX_PENDING_ADVICE)` (`info-advice.ts` lines ~707–722) and `slice(-MAX_DELIVERED_ADVICE_SIGNALS)` (`market-advice.ts` lines ~439–446) after cash was charged, so evidence can disappear without a notice (F5).
+- The guard is leaky by construction (F2): the shared noise coordinate plus an exact published weather truth lets an agent recover other concealed truths from the second read of any same-source topic. A 365-day, advice-heavy season gives ample same-phase multi-topic opportunities; the leak is reachable from the first paid read, not a rare edge case.
+- F3/F4 mean two documented weather "decision" signals are mis-wired (provisional frost read consumed; heat never enforced), so the observable evidence contradicts the docs.
+- F5 means cash-paid evidence can disappear without a notice, undermining a clean end-of-year audit trail.
+- Per operator constraint, **no fixed-seed `--seed 1` dispatcher probe and no tests were run**; this stage's verdict rests on the static chains above, not a replayed season.
 
-## Evidence
+## Evidence / live-caller chain
 
-- Source-verified: bounded collections and Night caller. No full-year run was executed in this audit (no live provider; the rule allows at most one targeted test, and none was indispensable).
+- `core/rng.ts#rngPhaseCoordinate`/`#drawUniform`, `info-advice.ts:581–597`, `market-advice.ts#advanceAdviceNight`, `finance-system.ts:185`, `info-state.ts:206/220–235`. All source-verified.
+- Runtime behavior was not re-probed.

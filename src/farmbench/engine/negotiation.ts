@@ -277,6 +277,55 @@ export function openingCounterQuoteCents(input: {
   );
 }
 
+const COUNTER_CONCESSION_JITTER_FRACTION = 0.5;
+const ACCEPTANCE_TOLERANCE_PCT = 0.02;
+const ACCEPTANCE_TOLERANCE_MIN_CENTS = 2;
+
+function jitteredCounterConcession(
+  input: {
+    readonly seed: string;
+    readonly sessionId: string;
+    readonly profile: NegotiationProfile;
+    readonly openedDay: number;
+  },
+  round: number,
+): number {
+  const base = Math.max(
+    0,
+    Math.min(0.95, input.profile.per_round_concession_pct / 100),
+  );
+  const draw = uniform(
+    input.seed,
+    'negotiation',
+    input.openedDay,
+    `${input.sessionId}:counter:${round}`,
+    0,
+  );
+  return Math.max(
+    0,
+    Math.min(
+      0.95,
+      base * (1 + (draw - 0.5) * 2 * COUNTER_CONCESSION_JITTER_FRACTION),
+    ),
+  );
+}
+
+function counterConcessionProgress(
+  input: {
+    readonly seed: string;
+    readonly sessionId: string;
+    readonly profile: NegotiationProfile;
+    readonly openedDay: number;
+  },
+  round: number,
+): number {
+  let remaining = 1;
+  for (let step = 2; step <= round; step += 1) {
+    remaining *= 1 - jitteredCounterConcession(input, step);
+  }
+  return Math.min(1, 1 - remaining);
+}
+
 /** Computes the counterparty quote after `round` concessions. */
 export function counterQuoteForRound(input: {
   readonly seed: string;
@@ -291,13 +340,31 @@ export function counterQuoteForRound(input: {
   const opening = openingCounterQuoteCents(input);
   const reservation = seededReservationPriceCents(input);
   if (input.round <= 1) return opening;
-  const progress = Math.min(
-    1,
-    1 -
-      (1 - Math.min(0.95, input.profile.per_round_concession_pct / 100)) **
-        (input.round - 1),
-  );
+  const progress = counterConcessionProgress(input, input.round);
   return Math.round(opening + (reservation - opening) * progress);
+}
+
+function negotiationAcceptancePriceCents(input: {
+  readonly seed: string;
+  readonly sessionId: string;
+  readonly subjectKind: NegotiationSessionState['subjectKind'];
+  readonly reservationPriceCents: number;
+  readonly openedDay: number;
+  readonly round: number;
+}): number {
+  const draw = uniform(
+    input.seed,
+    'negotiation',
+    input.openedDay,
+    `${input.sessionId}:acceptance:${input.round}`,
+    0,
+  );
+  const tolerance =
+    ACCEPTANCE_TOLERANCE_MIN_CENTS +
+    Math.floor(input.reservationPriceCents * ACCEPTANCE_TOLERANCE_PCT * draw);
+  return negotiationDirection(input.subjectKind) === 'farmer_buys'
+    ? Math.max(1, input.reservationPriceCents - tolerance)
+    : input.reservationPriceCents + tolerance;
 }
 
 // @lat: [[enterprise-economics#Enterprise economics#Options and negotiation]]
@@ -336,10 +403,14 @@ export function createNegotiationSession(
     relationshipScore,
     openedDay: input.openedDay,
   });
+  const counterpartyKind: NegotiationSessionState['counterpartyKind'] =
+    input.subjectKind === 'lease'
+      ? 'landlord'
+      : input.profile.counterparty_kind;
   return {
     id: input.sessionId,
     counterpartyId: input.counterpartyId,
-    counterpartyKind: input.profile.counterparty_kind,
+    counterpartyKind,
     subjectKind: input.subjectKind,
     ...(input.subjectId === undefined ? {} : { subjectId: input.subjectId }),
     fairPriceCents: input.fairPriceCents,
@@ -444,10 +515,18 @@ export function submitNegotiationOffer(
     yearIndex: input.yearIndex,
     day: input.day,
   };
+  const acceptancePriceCents = negotiationAcceptancePriceCents({
+    seed: runSeed,
+    sessionId: session.id,
+    subjectKind: session.subjectKind,
+    reservationPriceCents: reservation,
+    openedDay: session.openedDay,
+    round,
+  });
   const accepted =
     direction === 'farmer_buys'
-      ? farmerOffer.priceCents >= reservation
-      : farmerOffer.priceCents <= reservation;
+      ? farmerOffer.priceCents >= acceptancePriceCents
+      : farmerOffer.priceCents <= acceptancePriceCents;
   if (accepted) {
     return {
       session: {
@@ -604,19 +683,21 @@ export function withdrawNegotiationSession(
   return { ...session, status: 'withdrawn', note: 'withdrawn' };
 }
 
-/** Expires a session once its date has passed without agreement. */
+/** Expires an open or accepted session once its published window has passed. */
 export function expireNegotiationSession(
   session: NegotiationSessionState,
   yearIndex: number,
   day: number,
 ): NegotiationSessionState {
-  if (session.status !== 'open' || !isExpired(session, yearIndex, day)) {
+  if (session.note === 'settled') return session;
+  if (session.status !== 'open' && session.status !== 'accepted') {
     return session;
   }
+  if (!isExpired(session, yearIndex, day)) return session;
   return { ...session, status: 'expired' };
 }
 
-/** Expires every open session whose offer window has passed. */
+/** Expires every live session whose offer window has passed. */
 export function expireNegotiationSessions(
   sessions: readonly NegotiationSessionState[] | undefined,
   yearIndex: number,

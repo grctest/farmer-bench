@@ -1,31 +1,72 @@
-# Deadline horizon - agent-readiness audit
+# Deadline-horizon farmer - audit report set
 
-Lens: payables, named contract dates and the RMA cutoff enter deadlines in time
-to act.
-Persona: an AI agent on a fixed-seed (`--seed 1`) season reads the deadlines
-slice each phase, watching whether an approaching payable, a named contract
-date and an RMA insurance cutoff appear before their action lapses.
+- **Prompt:** `prompts/extra-prompts/observability/05-deadline-horizon-farmer.md`
+- **Repository:** `/workspace/farmer-bench`
+- **Run date:** 2026-12-18
+- **Evidence mode:** static source and document trace only. Per the operator brief, no
+  tests, benchmarks, or season simulations were executed; every claim is a
+  file/symbol pair with its live-caller chain. No `--seed 1` dispatcher probe was
+  run.
+- **Fixed-seed probe design available for a later authorized run:** `farmbench run
+  --seed 1 --driver scripted_farm_year` (`src/farmbench/cli.ts:26`,
+  `src/farmbench/runner/scripted.ts#runScriptedFarmYears`, default
+  `executionPath = 'dispatcher'` at `src/farmbench/runner/scripted.ts:461-465`).
 
-**Verdict: READY-WITH-GAPS.** The observation merges a short near-term window
-with a 60-day named-deadline horizon and sorts them, so long-horizon dates are not crowded out by payables. But several named deadlines (premium due, policy dues, certification expiry) carry no enabling tool, and named deadlines older than seven days silently drop out even when unpaid.
+## Overall verdict
 
-## Stage documents
+**LIVE MECHANICS, UNTRUSTWORTHY DEADLINE FORESIGHT.** Every deadline seam is wired
+into a real settlement path, and both the 3-day payable window and the 60-day
+named window reach `Observation.deadlines`. But the named slice decays into
+permanently stale `-7` rows, several named dates have no enabling action, and the
+lease-notice deadline is split across two tools that do not know about each other.
+Over a full year the deadline list stops being a reliable "act now" signal.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | Deadline slice on every observation. |
-| 2 | Obligation source | [02-obligation-source.md](02-obligation-source.md) | Live state-derived payables, 30-day default. |
-| 3 | Payable window | [03-payable-window.md](03-payable-window.md) | Near-term is 3 days and has no lower bound. |
-| 4 | Named deadlines | [04-named-deadlines.md](04-named-deadlines.md) | 60-day horizon, some without tools. |
-| 5 | Deadline slice | [05-deadline-slice.md](05-deadline-slice.md) | Merged and sorted; -7 floor drops overdue. |
-| 6 | Action | [06-action.md](06-action.md) | Tool-bearing deadlines resolve; tool-less do not. |
-| 7 | Feedback | [07-feedback.md](07-feedback.md) | State-derived ids clear when settled. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | No deadline-horizon probe. |
+**Severity counts: Critical 0 / High 3 / Medium 7 / Low 9.**
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+## Deliverable index
 
-## Evidence labels
+| Document | Stage | Verdict |
+|---|---|---|
+| [01-tool-exposure.md](01-tool-exposure.md) | Tool exposure | WORKS-WITH-GAPS |
+| [02-obligation-source.md](02-obligation-source.md) | Obligation source | WORKS-WITH-GAPS |
+| [03-payable-window.md](03-payable-window.md) | Payable window | WORKS-WITH-GAPS |
+| [04-named-deadlines.md](04-named-deadlines.md) | Named deadlines | BROKEN |
+| [05-deadline-slice.md](05-deadline-slice.md) | Deadline slice | WORKS-WITH-GAPS |
+| [06-action.md](06-action.md) | Action | WORKS-WITH-GAPS |
+| [07-feedback.md](07-feedback.md) | Feedback | BROKEN |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Evidence and settlement | NOT-EVIDENCED |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | 3 High / 7 Medium / 9 Low |
 
-**source-verified** = read in this checkout; **committed-artifact** = committed
-doc/artifact; **runtime-probed** = none (no targeted test was indispensable);
-**historical** = CHANGELOG/lat.md past change.
+## Verdict vocabulary
+
+- **WORKS** - the stage is exposed, reachable, and settles correctly with no material gap.
+- **WORKS-WITH-GAPS** - the stage functions, but a named guarantee is incomplete or inconsistent.
+- **BROKEN** - the stage produces misleading or non-updating output on a normal run.
+- **NOT-EVIDENCED** - the code path exists but no committed evidence proves it end-to-end.
+
+## Reading scope
+
+The full non-test `lat.md` document set (excluding `plans/`, `deferred/`,
+`lat.md/tests/**` and `lat.md/.cache/**`) plus the root `README.md`, as section 1 of
+the prompt requires. The two focus documents are `lat.md/tools.md#Observations`
+and `lat.md/finance.md#Obligations, tax, and bankruptcy`.
+
+## Top findings
+
+1. **H1 - stale named deadlines never expire.** `src/farmbench/engine/observe-views.ts:5109-5119`
+   filters only on `daysUntil <= 60`, then rewrites every negative value to `-7`.
+   A deadline 100 days late is published as `-7` forever, and by late season a
+   dozen of them sort ahead of real upcoming dates in the 8-deadline prompt floor
+   (`src/farmbench/providers/prompt.ts:464`) and in the HUD pin
+   (`src/_astro/src/game/deadline-pin.ts:68-90`).
+2. **H2 - the lease termination notice has two authorities.** The compliance row
+   `filing:lease_notice` names `file_report`, which writes only
+   `filed:lease_notice:<day>`; lease auto-renewal reads only the
+   `lease_notice:<leaseId>:...` marker written by `give_lease_notice`. Filing the
+   report still auto-renews the lease at the missed-notice uplift.
+3. **H3 - named deadlines with no enabling action.** The RMA premium date, every
+   per-policy insurance date, and certification expiry are published without an
+   enabling tool; no premium-payment tool exists, and `apply_certification`
+   refuses renewal until after expiry.
+
+Each is expanded, with exact fixes, in [findings-and-fixes.md](findings-and-fixes.md).

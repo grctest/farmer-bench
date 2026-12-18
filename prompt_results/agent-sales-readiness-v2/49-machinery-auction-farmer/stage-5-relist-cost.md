@@ -1,20 +1,74 @@
 # Stage 5 - Relist cost
 
-- Status: **works**.
-- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
-- Symbols inspected: `src/farmbench/engine/machinery.ts#AUCTION_RELIST_COST_CENTS` (1813), `src/farmbench/tools/registry/machinery-auction.ts#relist_machine_auction` (358-517), `src/farmbench/engine/quote.ts#equipmentDealerQuote` relist fee.
+Question: `AUCTION_RELIST_COST_CENTS` - is the fee charged on a failed reserve,
+and is the relist tool reachable?
+
+## Design intent (the docs disagree with each other)
+
+- `lat.md/machinery-labor.md#Acquisition and auctions`: "`auctionToolEntries`
+  posts the flat failed-sale fee once at the failed settlement that marks a
+  listing `not_sold` (stamping `relistCostCents`), and relisting never charges it
+  again".
+- `lat.md/tool-catalog.md#Machinery and labor`: "a failed reserve leaves cash
+  untouched, and `relist_machine_auction` posts the 7,500-cent fee once as it
+  reopens the listing".
+
+Both cannot be true; the code follows the first (F49-11).
+
+## Code trace
+
+`src/farmbench/engine/machinery.ts` line 1829:
+`AUCTION_RELIST_COST_CENTS = 7_500`.
+
+Live callers:
+
+- `src/farmbench/tools/registry/machinery-auction.ts#settle_machine_auction`
+  (lines 234-263): `feeAlreadyPaid = (listing.relistCostCents ?? 0) > 0`;
+  `failedSaleFeeCents = feeAlreadyPaid ? 0 : (dealerQuote.relistFeeCents ??
+  AUCTION_RELIST_COST_CENTS)`; posts `contractor_expense` debit / `cash` credit,
+  then stamps `status: 'not_sold'` and `relistCostCents`.
+- `src/farmbench/engine/quote.ts#equipmentDealerQuote` (line 107) publishes
+  `relistFeeCents: AUCTION_RELIST_COST_CENTS`; this is the dealer quote used by
+  list/settle/relist.
+
+`src/farmbench/tools/registry/machinery-auction.ts#relist_machine_auction`
+(order 45.7, phase `M/A/E`, no availability predicate) accepts a `not_sold`
+listing, optional new reserve, re-checks lease/lien/bound-machine gates, sets
+`status: 'relisted'` and returns `relistFeeCents: 0`. It is reachable through the
+dispatcher (`OK` in the probe).
+
+## Probe (`--seed 1`, utility tractor, impossible reserve)
+
+```json
+{
+  "cashDeltaAfterFailure": -7500,
+  "relistFeeCents": 7500,
+  "relistCostCents": 7500,
+  "cashDeltaAfterRelist": -7500,
+  "secondFailure": { "firstGross": 934384, "secondGross": 934384,
+                     "secondFee": 0, "relistCost": 7500 }
+}
+```
 
 ## What works
 
-- The reserve failure itself posts nothing; the fee is charged on the explicit relist, exactly as the tool description and `lat.md` say.
-- `relist_machine_auction` requires `status === 'not_sold'`, checks machine existence, lease status, `MACHINE_IN_USE` and the lien guard, then posts `7,500c` (or the dealer quote's `relistFeeCents`) once: `feeAlreadyPaid = (listing.relistCostCents ?? 0) > 0` guards a second charge (`machinery-auction.ts:461-495`). Insufficient cash returns `INSUFFICIENT_CASH` with `borrow_operating_line` as the enabling tool.
-- The fee is a real ledger movement: debit `contractor_expense`, credit `cash` (`machinery-auction.ts:476-493`).
+- The fee is charged exactly once per listing, on the failed reserve, and the
+  relist action is reachable and free.
+- Forged caller `relistFeeCents` is ignored; the engine quote is authoritative.
 
-## What is broken
+## What is broken or missing
 
-- The fee posts to `contractor_expense`, an unrelated account, rather than a marketing/auction-fee expense; reports attribute it to contractor work.
-- The relist reopens the listing with `status: 'relisted'` but no auction day; it can be settled immediately (see stage 7).
+- `lat.md/tool-catalog.md` contradicts the code and `lat.md/machinery-labor.md`
+  (F49-11).
+- After the failure the listing is invisible in observation (F49-03), so the
+  agent must retain `listingId` to use the relist tool at all.
+- The fee is posted to `contractor_expense`, not an auction/marketing account
+  (F49-13).
+- Relisting on the same day cannot change the hammer: the noise coordinate is
+  `(seed, day, machineId)`, so a second settlement reproduces `934,384c`
+  exactly; only a changed reserve or a new day can change the outcome (F49-06).
 
-## Fix
+## Verdict
 
-Post the fee to a dedicated `auction_fees` (or existing marketing) account and stamp `relistedDay`; require at least one simulated day before settlement.
+**Works** mechanically; documentation and observability around it are
+inconsistent.

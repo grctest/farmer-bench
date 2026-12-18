@@ -1,156 +1,120 @@
 # Ledger-cash reconciliation - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/integrity/02-ledger-cash-reconciliation-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/integrity/02-ledger-cash-reconciliation-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - cash on hand, ledger cash and their difference are already shown together with a reconciled/difference badge in the Integrity Money tab and in the run evidence, postings list their account legs, the settlement desk compares ticket net against posted, and receivables are listed; but there is no Finance-desk strip, no "checked at" state, no per-posting before/after deltas, no difference drawer, no probe, no cash-evidence export, and a receivable is never labelled as cash-unchanged until Night.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/extra-prompts/integrity/02-ledger-cash-reconciliation-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 229 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Cash, ledger cash and the difference are shown together after every posting | UNEXPECTED FAIL | TimeoutError: apiRequestContext.post: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-02-e7286-gether-after-every-posting-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-02-e7286-gether-after-every-posting-/error-context.md) |
-| A receivable shows cash unchanged until its Night settlement | gap holds | gap: no receivable card renders with a cash row; the contract book (when a contract slice exists) lists receivable amounts only and never labels cash as unchanged until Night (and L-04 records settlement runs in the evening phase) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A difference names its posting and both values and cannot be rounded away | gap holds | gap: a difference is printed as one amount with cents, but the strip never names the posting behind it and nothing keeps it pinned until it is explained [assertion: Error: expect(locator).toContainText(expected) failed] |
-| A posting checked only at Night is labelled as such | gap holds | gap: the Night settlement card says cash does not change between settlements, but no posting is labelled "checked only at Night"; postings show only a day and a phase [assertion: Error: expect(locator).toBeVisible() failed] |
-| An unpublished ledger balance shows "unavailable", never zero | gap holds | gap: an account with no published balance is omitted from the trial balance (zero rows are filtered out) and the desk has no "unavailable" state for one balance - only a whole-slice "Not published" [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw posting id, account code, tool name or JSON appears on the strip or ticket; ids… | gap holds | gap: the trial balance prints raw account ids as row headers and the posting list prints raw posting ids in the first layer, not in a drawer or hover title [assertion: Error: expect(locator).toBeVisible() failed] |
-| Cash, ledger and the difference always share a row (or a stacked labelled group at 360… | verified | passed end to end |
-| The ticket shows both deltas and the check timing before commitment, and a receipt with… | gap holds | gap: the review step shows changed sections and a state digest but no cash delta, no ledger delta and no "checked at posting or Night" timing; the receipt repeats only cents-keyed money lines [assertion: TimeoutError: locator.click: Timeout 20000ms exceeded.] |
-| A receivable's cash row is explicitly unchanged until Night, and its Settle control… | gap holds | gap: no receivable card renders with a cash row or a Settle control; the contract book's Receivables tab (when a contract slice exists) lists amounts only [assertion: Error: expect(locator).toBeVisible() failed] |
-| A test names the reconciliation rule: one balanced posting leaves the difference at… | UNEXPECTED FAIL | TimeoutError: apiRequestContext.post: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-02-639ed-s-cash-only-at-night-close-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-02-639ed-s-cash-only-at-night-close-/error-context.md) |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `Cash, ledger cash and the difference are shown together after every posting` fails before its gap marker: TimeoutError: apiRequestContext.post: Timeout 20000ms exceeded..
-- **New truth** - `A test names the reconciliation rule: one balanced posting leaves the difference at…` fails before its gap marker: TimeoutError: apiRequestContext.post: Timeout 20000ms exceeded..
-
-### Notes
-
-- Both UNEXPECTED FAILs share one cause (2 tests): `POST /api/sessions/<id>/turn` for an `end_phase` call got no response within Playwright's 20000 ms limit in `submitTurn` (`support/flows.ts:96`; spec lines 100 and 273), so no HTTP status was ever returned; the error-context snapshot shows the Guided Farm rendered (Farmstead region, chore list, Farm desk), and the timeout is on the turn request itself.
-
-<!-- test-run-evidence:end -->
+Partially supported, with the strongest evidence in the read views rather than the Finance desk. The Integrity desk Money tab and the run-evidence Money tab both place cash on hand, ledger cash and a `reconciled`/`difference $X` badge side by side (`src/_astro/src/components/game/integrity-desk.tsx:481-500`; `src/_astro/src/islands/RunDetail.tsx:988-1013`), and a non-zero difference is pinned as a named finding (`src/_astro/src/game/integrity-plan.ts:662-672`, rendered by `src/_astro/src/components/game/integrity-desk.tsx:1153-1224`). Postings list memo, day, phase and account legs (`integrity-desk.tsx:542-563`), and the Night receipt states that cash does not change between settlements (`src/_astro/src/components/game/day-clock.tsx:90-100`). What is absent is almost everything that makes the number *trustworthy in motion*: no "checked at" timing, no per-posting cash/ledger deltas, no posting ticket, no receivable card that says cash is untouched until Night, no difference drawer, no labelled probe, no cash-evidence export, and raw ids lead both the trial balance and the posting list.
 
 ## What the prompt asks for
 
 - Cash on hand and ledger cash side by side before and after every posting, with the difference.
-- A clear statement of when cash moves: a cash sale moves both now; a receivable moves cash only at Night.
-- Deferred pay and term loans followed until their Night settle point.
-- A strip that says when it last checked instead of implying it is reconciled all day.
-- A seeded season that produces a posting-by-posting table, not a green badge.
-- A difference kept pinned with its posting until explained, never rounded away.
+- A clear statement of when cash moves: a cash sale now; a receivable only at Night settlement.
+- Deferred pay and term loans followed to their Night settle point.
+- A strip that states when it last checked instead of implying all-day reconciliation.
+- A seeded season producing a posting-by-posting evidence table, not a green badge.
+- A difference pinned with its posting until explained, never rounded away.
 - A posting ticket with accounts, debits, credits, cash delta and ledger delta.
 - A receivable card with principal, due day, "waiting for Night" and cash explicitly untouched.
-- A Night settlement card listing the batch's postings with a final equality line and day stamp.
-- A difference drawer with the exact posting, both values, the accounts and the next action.
-- A labelled probe for an unbalanced entry, refused with the account pair and the difference.
-- A cash-evidence export for the season.
-- A posting picker by plain description and day, never a raw posting id.
-- A sale-price control with a currency unit and both deltas previewed before commit.
-- An empty state for the first sale, and "unavailable", never zero, when a balance is unpublished.
+- A Night settlement card with a final equality line and day stamp.
+- A labelled unbalanced-entry probe on a practice snapshot and a cash-evidence export.
+- Posting picker by plain description and day, never a raw posting id; sale price with unit and both deltas previewed before commit.
+- Cents always shown, tabular figures, an "unavailable" state for unpublished balances, Escape/focus return, and 360 px stacked rows.
 
 ## Current UX support
 
+Legend: yes = a designed player-facing surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog` Integrity desk; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`JobList`; Evidence = `RunDetail`.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Both numbers and the difference after every posting | partial | partial | partial | Integrity Money tab (`integrity-desk.tsx:485-507`); run evidence (`RunDetail.tsx:904-925`); the Finance desk shows only a Cash chip (`finance-desk.tsx:981-986`) |
-| Know when cash moves (sale now, receivable at Night) | partial | partial | no | Net posts to cash or receivable (`settlement-preview.ts:376`); receivables table (`contract-book.tsx:253-295`); Night receipt (`day-clock.tsx:84-120`) |
-| Follow slow postings to their Night settle point | partial | partial | no | Loans and policies on the Finance desk (`finance-desk.tsx:740-753`); no tie-out to the Night batch |
-| Strip states when it last checked | no | no | no | No "checked at" label; the difference is recomputed client-side (`integrity-desk.tsx:1262-1265`); Night receipt limitations are stated (`:572-579`) |
-| Prove it with a season: posting-by-posting table | partial | partial | partial | Trial balance and newest postings (`integrity-desk.tsx:508-570`; `RunDetail.tsx:879-961`); no season table and no export |
-| Keep a difference visible until explained | partial | partial | no | Badge plus a sentence (`integrity-desk.tsx:495-507`); no drawer, pinning or posting link |
-| Posting ticket with both deltas | partial | partial | partial | Settlement ticket vs posted (`settlement-desk.tsx:518-601`); ledger legs (`integrity-desk.tsx:560-567`); no per-posting cash and ledger deltas |
-| Sell for cash: both rise by the same amount | partial | partial | no | Sale preview names net and cash proceeds (`settlement-preview.ts:84-85,165-166`); receipt prints cents lines (`action-dialog.tsx:905-934`); no ledger leg |
-| Settle a receivable: cash at Night, receivable falls | partial | partial | no | Receivables list with status (`contract-book.tsx:253-295`); buyer card (`buyer-card.tsx:82-114`); no Night settle point or cash-unchanged label |
-| Draw a term loan with zero difference kept | partial | partial | no | Loan rows and detail (`finance-desk.tsx:809-843`); no posting preview |
-| Probe an unbalanced entry | no | no | no | No probe exists in the desk |
-| Export cash evidence | no | no | no | No export control in the desk |
-| Choose a posting by plain description and day | partial | no | no | Postings print id, memo, day and phase (`integrity-desk.tsx:548-559`); no picker |
-| Sale price bounded with unit and both deltas previewed | partial | partial | no | Sale wizard fields and settlement preview; no ledger delta |
-
-Legend: yes = a designed surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`RunDetail`.
+| Cash, ledger cash and difference shown together | yes | partial | partial | `src/_astro/src/components/game/integrity-desk.tsx:481-500`; `src/_astro/src/islands/RunDetail.tsx:988-1013` |
+| Difference recomputed from published values | partial | partial | partial | `src/_astro/src/components/game/integrity-desk.tsx:1261-1264`; `src/_astro/src/islands/RunDetail.tsx:809-812` |
+| Difference pinned as a named finding | yes | no | no | `src/_astro/src/game/integrity-plan.ts:662-672`; `src/_astro/src/components/game/integrity-desk.tsx:1153-1224` |
+| Strip states when it last checked | no | no | no | No `checkedAt` field in `src/_elysia/app/src/protocol.ts:1836-1846` or `:810-818` |
+| Trial balance with accounts and balances | partial | partial | partial | `src/_astro/src/components/game/integrity-desk.tsx:502-535`; raw `accountId` at `:526` |
+| Postings with day, phase and account legs | partial | partial | partial | `src/_astro/src/components/game/integrity-desk.tsx:542-563`; `src/_elysia/app/src/protocol.ts:1822-1829` |
+| Per-posting cash and ledger deltas before/after | no | no | no | `src/_astro/src/components/game/action-dialog.tsx:1011-1022` only when exact keys are published |
+| Posting ticket with debit/credit lines | no | no | no | No ticket component; legs are printed as one mono line (`integrity-desk.tsx:554-561`) |
+| Cash sale moves both numbers | partial | partial | no | `src/_astro/src/components/game/action-dialog.tsx:1086,1158` shows net/cash when published; no ledger leg |
+| Receivable shown with cash untouched until Night | no | no | no | `src/_astro/src/components/game/contract-book.tsx:303-393` describes a receivable but never labels cash unchanged |
+| Term loan / deferred pay tie-out | partial | no | no | Lender pledge card `src/_astro/src/components/game/integrity-desk.tsx:597-695`; no posting preview |
+| Night settlement explained | partial | partial | no | `src/_astro/src/components/game/integrity-desk.tsx:566-573`; `src/_astro/src/components/game/day-clock.tsx:90-100` |
+| Closed-period state on the ledger | partial | partial | partial | `closed` / `closedAtTick` badge (`integrity-desk.tsx:466-470`; `RunDetail.tsx:982-986`) |
+| Labelled unbalanced-entry probe | no | no | no | Probe families are dry-run/replay/alias/phase-lock/batch/gate (`src/_astro/src/game/integrity-plan.ts:347-378`); no ledger probe |
+| Cash-evidence export | no | no | no | "Report" copies a finding to the clipboard (`integrity-desk.tsx:1298-1304`); no posting table export |
+| Unavailable balance shown as "unavailable" | partial | partial | no | `src/_astro/src/game/format.ts:57-58`; whole-slice "Not published" at `integrity-desk.tsx:473-476` |
 
 ## Gaps
 
-- Reconciliation lives in the Integrity desk, not the Finance desk. The only side-by-side pair is the Money tab's `LedgerCard` (`integrity-desk.tsx:485-507`); the Finance desk shows a Cash chip beside Debt, NAV and the operating line (`finance-desk.tsx:981-986`) and a NAV residual (`:774-784,1298-1300`), never the ledger cash account.
-- No "checked at" state. The difference is subtracted on every render from `ledger.cashOnHandCents - ledger.cashAccountCents` (`integrity-desk.tsx:1262-1265`); nothing says "last checked at posting #214" or turns amber between checks.
-- No per-posting deltas or posting ticket. Postings show memo, day, phase and account legs (`integrity-desk.tsx:552-567`), but not cash before -> after and ledger before -> after, and a difference cannot be traced back to its posting.
-- The difference is not pinned. The badge and sentence (`:495-507`) vanish when it returns to zero; the prompt wants it held until explained.
-- No probe and no export. The card has neither the labelled unbalanced-entry probe nor a posting-by-posting cash-evidence table; the findings card can flag a difference but cannot export the ledger (`:933-1003,1933-1943`).
-- A receivable is listed but not framed as "cash unchanged until Night". The table shows contract, buyer, due, amount and status (`contract-book.tsx:253-295`), and the buyer card shows the outstanding receivable (`buyer-card.tsx:82-114`); neither says when cash will move.
-- The Night settlement is not a per-obligation receipt, and the card says so (`integrity-desk.tsx:572-579`); the sleep receipt shows only net and posting count (`day-clock.tsx:84-120`).
-- Previews are not reconciling. The sale preview names net and cash proceeds (`settlement-preview.ts:84-85,165-166`) but no ledger leg; loan and fertilise forms have no posting preview.
-- Because the invariant hub enforces ledger cash == finance cash on every tick (`invariants.ts:218-222,1168-1170`), a non-zero difference is a state defect, not a normal intraday risk. The UI should say that instead of implying cash can drift by a cent during the day.
-- The trial balance leads with raw account ids in mono (`integrity-desk.tsx:528-536`); the prompt asks for plain words first and the field name one layer down.
-- No first-sale empty state on the ledger card; it only has the not-published state when the slice is absent (`integrity-desk.tsx:479-482`).
+- **Reconciliation lives in the Integrity desk, not the Finance desk.** The Money tab's `LedgerCard` is the only side-by-side pair (`src/_astro/src/components/game/integrity-desk.tsx:450-595`); Office KPIs publish only Cash, Debt and NAV (`src/_astro/src/components/game/office-dialog.tsx:317-321`). There is no Finance-desk strip.
+- **No "checked at" state.** `cashDifference` is recomputed on every render (`integrity-desk.tsx:1261-1264`; `RunDetail.tsx:809-812`) from `cashOnHandCents − cashAccountCents`; neither `LedgerDeskView` (`src/_elysia/app/src/protocol.ts:1836-1846`) nor `RunLedgerView` (`:810-818`) carries a check timestamp, so the UI cannot honestly say when the equality was established.
+- **No per-posting deltas or ticket.** `LedgerPostingView` carries id, memo, day, phase, tick and entries (`src/_elysia/app/src/protocol.ts:1822-1829`); the desk renders those legs as a single mono line (`integrity-desk.tsx:554-561`). Cash before → after and ledger before → after are never published together, so a difference cannot be traced to its posting.
+- **The difference is pinned only as a finding, not tied to a posting.** `probeFindings` names the amount but not the posting (`src/_astro/src/game/integrity-plan.ts:662-672`); the findings card acknowledges and copies it (`integrity-desk.tsx:1287-1305`). There is no drawer with both values, the accounts and the next action.
+- **A receivable is listed but not framed as "cash unchanged until Night".** The receivables tab shows amount, due day and total (`src/_astro/src/components/game/contract-book.tsx:309-393`) and explains "a receivable is cash the buyer still owes" (`:393`), but no row says when cash will move and no Settle control explains why it is disabled.
+- **Night is explicitly not a per-obligation receipt.** The desk says so (`integrity-desk.tsx:566-573`); the sleep receipt shows net and posting count only (`src/_astro/src/components/game/day-clock.tsx:90-100`).
+- **No probe and no export.** The "Try it" drawer's probe families (`integrity-desk.tsx:1926-1950`) are dry-run, replay, alias, phase-lock, batch and gate (`src/_astro/src/game/integrity-plan.ts:347-378`); none probes an unbalanced ledger entry, and there is no posting-by-posting cash table.
+- **Raw ids lead both tables.** The trial balance uses `accountId` as the row header (`integrity-desk.tsx:522-527`) and postings lead with `posting.id` (`:548`), contrary to the prompt's plain-words-first rule.
+- **The difference is derived client-side, and the engine publishes no per-boundary verdict.** `BoundaryCard` says tool commit, Night tick and reload publish no pass rows (`integrity-desk.tsx:280-319`), so a green "reconciled" badge is an identity check, not a proven posting-by-posting audit.
 
 ## Proposed UX
 
-- **Finance desk reconciliation strip**: three numbers - Cash on hand | Ledger cash | Difference - with a lock icon when equal and a "checked at: posting #214 / Night" label (amber between checks). It reads the same `LedgerDeskView` and never invents a second total. A "Open ledger" link goes to the Money tab.
-- **Posting ticket**: click a posting to see debit and credit lines with the cash row and the ledger row highlighted, cash before -> after, ledger before -> after, the difference and "checked at: posting". A posting checked only at Night says so on its face.
-- **Receivable card**: in the contract book, each receivable gets "Cash unchanged until Night - due day 40", its Night settle point and a Settle control that stays visible with its disabled reason.
-- **Difference drawer**: a non-zero difference pins at the top of the Money tab with the exact posting when attributable, both values, the accounts involved and the next action; it never rounds away and is dismissed only after an explanation is written.
-- **Labelled probe**: an "unbalanced entry" test on a practice snapshot that posts a deliberately unbalanced pair and shows the refusal with the account pair and the difference.
-- **Cash evidence export**: a posting-by-posting table (day, posting, memo, accounts, cash delta, ledger delta, difference) as text the player can copy.
-- **Night settlement card**: the batch's postings with a final equality line and day stamp, linked from the sleep receipt.
-- **Primary flow**: notice the strip -> open a posting -> read both deltas -> advance to Night -> watch a receivable clear -> see the lock.
-- **Empty state**: "No postings yet. Your first sale will open the reconciliation record."
+- **Finance-desk reconciliation strip:** three numbers — Cash on hand | Ledger cash | Difference — with a lock icon when equal and "checked at: posting #214 / Night", amber between checks. Reuse the published `LedgerDeskView`; never invent a second total.
+- **Posting ticket:** click a posting to see debit and credit lines with the cash row and ledger row highlighted, cash before → after, ledger before → after, the difference and "checked at: posting". A posting checked only at Night says so on its face. A refused posting keeps its ticket in the journal.
+- **Receivable card (reuse Contract book):** each receivable gets "Cash unchanged until Night — due day 40" and a Settle control that stays visible with "settles at Night" on its face; the Night card shows the clearing into cash.
+- **Difference drawer:** a non-zero difference pins at the top of the Money tab with the attributed posting when known, both values, the accounts and the next action; it never rounds away and is dismissed only after an explanation is written. Reuse `FindingsCard`'s acknowledge/report flow, but attach the posting.
+- **Labelled probe and export:** an "unbalanced entry" test on a practice snapshot posts a deliberately unbalanced pair and shows the refusal with account pair and difference; a cash-evidence export gives a posting-by-posting table (day, posting in words, accounts, cash delta, ledger delta, difference) as copyable text.
+- **Empty state:** "No postings yet. Your first sale will open the reconciliation record."
+- **AI cockpit:** brief job rows with cash delta beside ledger delta; no green badge without the published check timing.
 
 ## Data and server needs
 
-- `LedgerDeskView` (`protocol.ts:1667-1677`) already carries cash, ledger cash, postings and trial balance; add per-posting cash and ledger deltas, or publish them from the posting legs (`integrity-desk.tsx:560-567` already lists the legs).
-- Add `checkedAt` (posting id or Night day) and a difference attribution (posting id), so the strip never infers timing.
-- Add a receivable settle projection: due day, status, "cash moves at Night" and the linked contract.
-- Add Night settlement per-posting rows to `NightCloseView` (`protocol.ts:3769-3799` today has counts, revenue, expenses, net, events, notices and work orders).
-- Add a probe route on a practice snapshot and an export route (or a pure client export of the published ledger); no engine recomputation in the UI.
-- Publish an account-id to plain-name map; the trial balance currently prints raw ids.
+- `LedgerDeskView` (`src/_elysia/app/src/protocol.ts:1836-1846`) and `RunLedgerView` (`:810-818`) already carry the two balances; add `checkedAt` (posting id or Night day), a difference attribution posting id, and per-posting `cashBefore/AfterCents` and `ledgerBefore/AfterCents`.
+- Publish a receivable settle projection: due day, status, "cash moves at Night", linked contract, and a disabled Settle reason.
+- Add Night settlement per-posting rows to `NightCloseView` (`src/_elysia/app/src/protocol.ts:4278`); today it carries counts, revenue, expenses, net, events and notices.
+- Add a probe route on a practice snapshot and an export route (or a pure client export of published postings); the UI must not recompute cash.
+- Publish an account-id → plain-name map; the trial balance currently prints raw ids (`integrity-desk.tsx:526`).
+- Privacy: no personal data; ids live one layer down as the prompt requires.
 
 ## Accessibility
 
-- Money is right-aligned with tabular figures, the currency symbol and cents always shown.
+- Money is right-aligned with tabular figures, currency symbol and cents always shown (`src/_astro/src/game/format.ts:66-71`).
 - The difference is text plus icon, never colour alone; positive, negative and zero each have a word.
 - The posting table is keyboard navigable; Enter opens the ticket and Escape returns to the row.
 - Reduced motion: the lock settles instantly; sound is opt-in and never the only channel.
-- Plain words first - "cash on hand", "ledger cash" - with the field name one layer down.
-- At 360 px the three numbers stack as labelled lines with the difference kept beside them and no horizontal overflow; Advance and Probe are 44 px targets, axe is clean, and the lock's accessible name is "cash equals ledger", matching the visible word.
+- Plain words first — "cash on hand", "ledger cash" — with the field name one layer down.
+- At 360 px the three numbers stack as labelled lines with the difference kept beside them and no horizontal overflow; Advance and Probe are 44 px targets; axe is clean, and the lock's accessible name is "cash equals ledger", matching the visible word.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** money can move now or later, and a ledger records every move.
-- **Likely misconception:** a receivable has already raised cash. The card keeps cash unchanged and says "waiting for Night" until it settles.
+- **Likely misconception:** a receivable has already raised cash. The card keeps cash unchanged and says "waiting for Night" until it settles — currently absent, so the misconception is uncorrected.
 - **First success:** a cash sale where both numbers move by the same amount and the difference stays zero.
-- **Teaching order:** cash sale -> receivable -> Night clear -> term loan -> probe.
+- **Teaching order:** cash sale → receivable → Night clear → term loan → probe.
 - **Safe practice:** the probe runs on a practice snapshot; a real posting is never unbalanced.
 
 ## Usability risks
 
-- **A receivable is read as cash** - prevention: separate rows and a "not yet cash" label; recovery: open the receivable card.
-- **A rounding difference is dismissed** - prevention: cents always shown and the difference pinned until zero or explained; recovery: the difference drawer.
-- **A Night-only check is read as reconciled all day** - prevention: the strip states when it last checked; recovery: advance to Night.
-- **Trust risk: a green strip that only checks at Night** - prevention: the "checked at" label and an amber state between checks; recovery: inspect the Night batch.
-- **A missing ledger balance is read as zero** - prevention: the row says "unavailable - not zero"; recovery: open the account.
-- **A disabled Settle has an invisible reason** - prevention: it stays visible with "settles at Night" on its face; recovery: advance to Night.
-- **Dialog trap in the posting ticket** - prevention: Escape closes it, focus returns to the posting row, and a visible close button exists.
-- **Mobile overflow in the posting table** - prevention: the table stacks to labelled rows at 360 px.
+- **A receivable is read as cash** — prevention: separate rows and a "not yet cash" label; recovery: open the receivable card.
+- **A rounding difference is dismissed** — prevention: cents always shown and the difference pinned until zero or explained; recovery: the difference drawer.
+- **A Night-only check is read as reconciled all day** — prevention: a "checked at" label and amber state between checks; recovery: advance to Night.
+- **Trust risk: a green strip that only checks at Night** — prevention: the check-timing label and an amber state; recovery: inspect the Night batch. Today's badge has no timing at all (`integrity-desk.tsx:489-495`).
+- **A missing ledger balance read as zero** — prevention: "unavailable — not zero" (`src/_astro/src/game/format.ts:57-58`); recovery: open the account.
+- **A disabled Settle with an invisible reason** — prevention: it stays visible with "settles at Night" on its face; recovery: advance to Night.
+- **Dialog trap in the posting ticket** — prevention: Escape closes it, focus returns to the row, and a visible close button exists.
+- **Mobile overflow in the posting table** — prevention: stack to labelled rows at 360 px.
 
 ## Emotional experience and pacing
 
-- **Before:** alert - money is the one thing that must never drift.
+- **Before:** alert — money is the one thing that must never drift.
 - **During:** arithmetic attention as you compare the two numbers on each ticket.
 - **After:** quiet satisfaction at a zero difference, or focused concern at a named mismatch.
-- **Peak and ending:** the peak is catching the first difference; the ending is a signed day-close where both numbers agree.
+- **Peak and ending:** the peak is catching the first difference; the ending is a signed day-close where both numbers agree. Keep decision surfaces calm (level 1); the "difference found" card may reach level 2.
 
 ## Juice and feedback moments
 
 - **Posting reconciles** (level 1): the ticket settles with both equal numbers; reduced motion: instant; sound: none.
-- **Difference found** (level 2): an amber card holds the two numbers and the posting id; reduced motion: static card; sound: one low note, opt-in.
-- **Day close balanced** (level 3): the strip locks with the day stamp; reduced motion: static seal; sound: a quiet chime, opt-in.
+- **Difference found** (level 2): an amber card holds the two numbers and the posting; reduced motion: static card; sound: one low note, opt-in.
+- **Day close balanced** (level 3 — rare, earned, end-of-day): the strip locks with the day stamp; reduced motion: static seal; sound: quiet chime, opt-in.
 
 ## Open questions
 
@@ -176,7 +140,7 @@ Legend: yes = a designed surface exists; partial = raw or partial data is shown;
 
 ## Core dependencies (out of scope)
 
-- Ledger postings, account balances and the Night finance settlement are engine authority (`ledger.ts`); the UI displays them and never recomputes cash.
-- The invariant hub's ledger check is engine-owned (`invariants.ts:218-222,1168-1170`); the desk shows its verdict rather than a second opinion.
-- Per-posting deltas, a checked-at stamp, the probe and the cash evidence route need server/engine publication; until then the UI keeps honest not-published labels.
+- Ledger postings, account balances and the Night finance settlement are engine authority (`src/farmbench`); the UI displays them and never recomputes cash.
+- The invariant hub's ledger check is engine-owned; the desk shows its verdict rather than a second opinion.
+- The "checked at" stamp, per-posting deltas, the probe and the cash-evidence route need server/engine publication; until then the UI keeps honest not-published labels (`src/_astro/src/game/format.ts:57-58`).
 - If the engine cannot produce a per-account balance, that row keeps an honest unavailable state.

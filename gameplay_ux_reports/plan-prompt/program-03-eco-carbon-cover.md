@@ -1,113 +1,118 @@
 # Carbon cover ecosystem program - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/program-03-eco-carbon-cover.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/program-03-eco-carbon-cover.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the engine can enroll a cover-crop contract, verify credits against field evidence, settle once and claw back on early exit, but the dashboard exposes only the generic Programs desk and a three-step application wizard, so a student never sees a carbon rate, an evidence checklist, a stacking block or a carbon receipt.
+**Not supported as a player-facing flow; only generic scaffolding exists.** There is an "eco-credits" action group and a "Settle ecosystem credits" catalog entry (`src/_astro/src/game/action-catalog.ts:1286-1290`), and `settle_ecosystem_credits` has minimal field metadata (`field_id` → "Field", `recordId` → "Credit record"; `src/_astro/src/game/action-fields.ts:933-936`). Programs records render through the generic financials/timeline/spot-check/NAV sections (`src/_astro/src/components/game/programs-desk.tsx:110-446`). But there is no Ecosystem hub, no carbon-cover card with rate/term/uncertainty/fee, no enrollment wizard with a field picker and clawback checkbox, no evidence drawer with missing/stale/ready/rejected chips, no "Verify credits" verb with a readiness line, no stacking panel, no permanence timeline and no payment receipt with credit units. `verify_ecosystem_credits` and practice/evidence concepts appear only in engine and catalog data, not in any dashboard surface. This is the weakest-supported prompt in the batch: the theory's gating funnel fails at learnability because the player cannot see the program at all.
 
 ## What the prompt asks for
 
-- Enroll an eligible field only after seeing the per-acre-year credit rate, contract term, enrollment fee and registry fee.
-- Make verification evidence-based: the recorded cover practice plus soil-test, imagery or practice records must exist before credits pay.
-- Pay once per acre-year with a receipt showing credit, fee and net cash, and carry verified value into NAV without double counting.
-- Teach permanence: a contract timeline, a projected clawback and a short-term contract so one season can finish and pay.
-- Block the same acre-year from earning carbon plus water-quality or biodiversity credits.
-- Say in plain words that the credit rate is reduced by measurement uncertainty.
-- Guided Farm: an "Ecosystem income" card, an enrollment wizard, an evidence checklist with a Verify verb, a permanence timeline and a payment receipt.
-- Manual: Records -> Programs -> Ecosystem hub, field detail -> Ecosystem tab, More Tools entries, the ledger receipt.
-- AI cockpit: a trace of eligibility, evidence, verification and payment, or a specific rejection without a blind retry.
+- Enrol an eligible field and understand per-acre-year rate, term, enrollment fee and registry fee before committing.
+- Verification is evidence-based: cover practice + current soil test / fresh imagery / filed practice records.
+- Pay once per acre-year; show credit, fee and net cash on a receipt; carry value into NAV once.
+- Teach permanence with an early-exit clawback preview; a short-term contract allows a season to finish.
+- Prevent double-dipping: one acre-year cannot earn carbon plus water-quality or biodiversity credits.
+- Be honest about measurement uncertainty reducing the credit rate, in plain words.
+- Show an Ecosystem card in the plan queue and Holdings, an enrollment wizard, evidence checklist, contract timeline and payment receipt.
+- Manual: Records → Programs → Ecosystem hub, field detail → Ecosystem tab, More Tools entries for enrollment/verification/status, ledger receipt.
+- AI cockpit: trace eligibility → evidence → verify → payment, or a specific rejection without blind retry.
+- Loop: notice → choose → confirm → prove → get paid → continue or exit with clawback.
+- Accessibility: tabular units, text+icon+colour status, text permanence timeline, keyboard-complete wizard, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = carried end to end; **partial** = related surface exists but generic/incomplete; **no** = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Find the carbon program with rate, unit, term and fee | partial | partial | partial | Programs desk groups records by kind (`programs-desk.tsx:622-669`); catalog terms live only in `data/ecosystem-markets/programs.json`; no carbon card renders them |
-| Check field eligibility with the exact reason | no | no | partial | Wizard lists every field with no eligibility filter (`program-application-wizard.tsx:186-205`); engine rejects with `FIELD_PRACTICE_INELIGIBLE` (`programs.ts:1548-1551`); generic message (`language.ts:120-121`) |
-| Enroll with acres, rate, fees, term and clawback previewed | partial | partial | partial | Wizard preview is a few plan lines (`program-application-wizard.tsx:106-137`, `program-plan.ts:127-164`); confirm only opens the tool form (`program-application-wizard.tsx:81-86`) |
-| Evidence checklist naming each missing or stale item | no | no | partial | Checklist falls back to "Signed application / Acreage map / Practice records" (`program-plan.ts:189-192`); the `EvidenceDrawer` exists but is not wired to programs (`evidence-drawer.tsx:39`) |
-| Verify credits with a readiness line | no | no | partial | Verify tool exists (`advanced-systems.ts:2129-2211`); it appears only as a generic quick action button (`programs-desk.tsx:763-788`) |
-| Payment receipt with credit units, fee, net and NAV delta | partial | partial | partial | Generic receipt prints up to four cents fields (`action-dialog.tsx:883-975`); NAV delta card (`programs-desk.tsx:376-426`); no credit units or uncertainty line |
-| Stacking and duplicate enrollment explained | partial | no | partial | Plan warns when two records name the same field (`program-plan.ts:166-183`); engine blocks duplicates and conflicts (`programs.ts:1576-1601`); no panel shows the other contract |
-| Contract status and permanence timeline | partial | partial | partial | `programTimeline` renders dated keys (`program-plan.ts:364-395`, `programs-desk.tsx:163-215`); no years-remaining or exit consequence |
-| Exit preview and clawback liability | no | no | partial | Cancel tool posts the clawback (`programs.ts:1689-1815`); a clawback row appears only if the record reports it (`program-plan.ts:228-283`) |
-| AI trace of enroll, verify and settle | no | no | partial | `settle_` maps to market (`decision-trace.ts:88`) but enroll, verify and cancel fall to `other` (`decision-trace.ts:95-101`) |
-
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+| Ecosystem hub with program cards / rates / terms | no | no | no | No ecosystem hub component exists; Programs desk lists generic records (`src/_astro/src/components/game/programs-desk.tsx:599-666`) |
+| Carbon-cover card with rate, uncertainty, fee, term | no | no | no | No carbon-specific text in `src/_astro/src/components/game` (grep finds only `program-plan.ts`, `action-catalog.ts`, `language.ts`, `glossary.ts`) |
+| Enrollment wizard with field picker + clawback checkbox | no | no | no | `ProgramApplicationWizard` is program-record → acres → review, with no field eligibility, term or checkbox (`src/_astro/src/components/game/program-application-wizard.tsx:38-237`) |
+| Practice + evidence checklist | no | no | no | Wizard checklist is a static 3-item list only when no evidence keys exist (`src/_astro/src/components/game/program-application-wizard.tsx:127-134`; `src/_astro/src/game/program-plan.ts:187-194`) |
+| "Verify credits" verb with readiness line | no | no | no | No verify-credits UI; `verify_ecosystem_credits` appears only in engine/tool data (`src/farmbench/tools/input-schema-fallbacks.json`) |
+| Settle credits action exists | partial | yes | partial | Catalog "Settle ecosystem credits" (`src/_astro/src/game/action-catalog.ts:1286-1290`); fields `field_id`/`recordId` (`src/_astro/src/game/action-fields.ts:933-936`) |
+| Stacking conflict blocked + explained | partial | partial | no | Generic stacking warnings only: "avoid stacking two programs" when two records share a field (`src/_astro/src/game/program-plan.ts:168-185`) |
+| Permanence timeline + clawback preview | partial | no | no | Generic timeline shows clawback consequences only when a reported key shares a stem (`src/_astro/src/game/program-plan.ts:324-397`); no exit preview |
+| Payment receipt with credit units / fee / net / NAV delta | no | no | no | Financial rows are generic field-driven values (`src/_astro/src/components/game/programs-desk.tsx:110-156`); NAV delta exists but not tied to credits (`src/_astro/src/game/program-plan.ts:566-595`) |
+| Measurement uncertainty shown in plain words | no | no | no | No uncertainty text on any dashboard surface; `formatValue` appends "(est.)" only for keys matching estimate/projection patterns (`src/_astro/src/components/game/programs-desk.tsx:35-45`) |
+| Field detail Ecosystem tab | no | no | no | Field desk has no ecosystem tab (`src/_astro/src/components/game/field-desk.tsx:1-1707`) |
+| AI trace of eligibility / verify / rejection | no | no | partial | Domain-grouped tool decisions with rejected calls (`src/_astro/src/game/decision-trace.ts:175-248`; `src/_astro/src/components/game/decision-trace-panel.tsx:142-160`) |
 
 ## Gaps
 
-- **No Ecosystem hub or carbon-cover card.** The only program surface is the generic Programs desk list (`programs-desk.tsx:604-673`); the market desk shows a raw "Ecosystem credits" slice with record id, status and credits (`market-desk.tsx:1154-1158`, `observe-views.ts:1790-1806`).
-- **No rate, unit, term or fee on screen.** `ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR` and the catalog fees are never rendered (`ecosystem-markets.ts:40-46`); the wizard preview only echoes keys matching `/fee|cost|payment|grant|premium|rate/` from a record (`program-plan.ts:140-143`).
-- **The wizard is program-agnostic.** It picks a program record, not a program with a field eligibility list, and it has no term selector (`program-application-wizard.tsx:52-79`).
-- **The checklist is fabricated when the record has no evidence keys.** A carbon enrollment with no evidence fields is told to bring a "Signed application" and "Acreage map" (`program-plan.ts:189-192`), which teaches the wrong evidence model.
-- **Verify is a bare button.** No readiness line, no missing-evidence list, no expiry date; the disabled reason is only a tooltip (`programs-desk.tsx:768-780`).
-- **No carbon receipt.** The generic receipt has no acre-years, no uncertainty adjustment and no "estimate until verified" label (`action-dialog.tsx:883-975`).
-- **No stacking panel.** A conflict surfaces as a one-line warning keyed on shared raw field ids (`program-plan.ts:175-182`) or as a code (`language.ts:101-102`).
-- **No permanence surface.** The clawback sentence, the years-remaining list and the exit preview have no component.
-- **Raw ids on player surfaces.** Application ids are printed in mono in "Applications on file" (`programs-desk.tsx:582`) and in the record table (`programs-desk.tsx:642`).
-- **No teaching.** There is no carbon objective in `buildObjectives` (`tutorial.ts:97-173`), no glossary entry for carbon credit or permanence (`glossary.ts:725` defines only clawback), and no hint (`hints.ts:3-42`).
-- **AI trace is blind.** `domainOfTool` has no ecosystem prefix (`decision-trace.ts:3-95`), so an enroll/verify sequence is not grouped for review.
+- No dedicated surface for the program: the only player-visible hook is a generic "Settle ecosystem credits" button (`src/_astro/src/game/action-catalog.ts:1286-1290`), so a student cannot discover rate, term, fees or clawback before committing.
+- No `verify_ecosystem_credits` field metadata or guided entry; the verification verb is invisible even though the tool exists engine-side.
+- The generic wizard cannot express an eligible-field picker, term selector, read-only rate/fee lines or a clawback confirmation checkbox (`src/_astro/src/components/game/program-application-wizard.tsx:38-237`).
+- Stacking is only warned, not blocked, and the warning is a field-id string rather than a named conflict with the other contract (`src/_astro/src/game/program-plan.ts:168-185`).
+- No evidence state model (missing / stale / ready / rejected) anywhere in the frontend; "No supporting evidence is on file" is the only message (`src/_astro/src/game/program-plan.ts:191-194`).
+- No practice-record link: cover crops exist as a crop, but nothing connects "practice recorded" to a credit claim in the UI.
+- No payment receipt in credit units; `settle_ecosystem_credits` opens a generic form and the desk's financials cannot show `t CO2e` or uncertainty adjustment.
+- Unknown rate/uncertainty values disappear from the financial rows rather than reading "not yet measured" (`src/_astro/src/game/program-plan.ts:258-307`).
+- AI cockpit can show that a call was rejected (`src/_astro/src/components/game/decision-trace-panel.tsx:145-159`) but not the eligibility computation or evidence reason behind it.
 
 ## Proposed UX
 
-- **Ecosystem income card (Guided Farm, plan queue and Holdings):** one card per ecosystem program with an icon, the practice badge, `0.35 tCO2e / acre-year`, the term, the registry fee, and either "2 eligible fields - next: enroll Hill Quarter" or "No eligible field yet - plant a cover crop". One primary verb, one secondary "View contract".
-- **Carbon-cover detail card:** practice required, eligible crops as chips, the credit unit, the published rate, a one-sentence uncertainty note ("credits are reduced by measurement uncertainty"), term choices as radios, the registry fee line and a "next step" line.
-- **Enrollment wizard (four steps):** Field (eligible only, each row with acres and a reason), Term (short-term vs standard, with years), Review (rate x acres, uncertainty adjustment, gross estimate, enrollment fee, registry fee, net estimate, stacking result, clawback sentence), Confirm checkbox with the clawback sentence as its description. The final step repeats the deal in one block before the checkbox.
-- **Contract detail page:** status chip (pending evidence / verified / paid / clawed back / expired), acre-years, an evidence checklist with missing / stale / ready / rejected chips and a link to where each item comes from, verification history, payments, and a permanence timeline written as text ("Year 1 of 5, enrolled; 4 years remaining").
-- **Verify readiness:** the Verify button always carries a line beside it - "Practice recorded: yes. Soil test: missing (expires day 210)." - and never a silent grey state.
-- **Payment receipt:** a staged receipt with `acres x rate`, uncertainty adjustment, gross credit, registry fee, net cash and "added to NAV", ending on "Do another" / "Done".
-- **Stacking panel:** lists every other claim on the acre-year with program, acres and status, and blocks a conflicting enrollment with a plain sentence and a "View the other contract" link.
-- **Manual path:** Records -> Programs -> Ecosystem hub (three program rows), field detail -> Ecosystem tab, More Tools entries for enroll / verify / contract status, and the ledger receipt.
-- **AI cockpit:** group the ecosystem calls into one trace card showing eligibility, evidence read, verify result and settlement, with a rejection reason surfaced and no automatic retry.
+Reuse the **Programs desk** as the host, add an **Ecosystem hub** section inside it (no new desk), reuse the **ChoreWizard** pattern for enrollment/verification, the shared **action dialog** for commit/receipt, the **plan queue** for "log practice → file evidence → verify", the farm map / **field detail** for practice evidence, and the **AI cockpit** for traces.
+
+- **Ecosystem hub:** a small table of programs (carbon cover, water quality, biodiversity) with unit, published rate, term, fee, my enrolled acres, pending/paid credits and a status chip. Use `LedgerTable`/`StatusCard` (`src/_astro/src/components/common/game-ui.tsx:871`, `:624`).
+- **Carbon-cover card:** practice required, eligible crops, `t CO2e / acre-year` rate, a plain uncertainty sentence ("credits are reduced by measurement uncertainty"), term choices, registry fee and a "next step" line. Unset values use `NotPublished` (`:213`).
+- **Enrollment wizard:** steps Field → Term → Deal → Confirm. Field picker filtered to eligible fields, each row with acres and the exact practice/crop reason. Read-only rate/fee lines with units. A real checkbox whose description is "Leaving before the term ends returns credits you have already been paid." Escape closes with a discard guard and focus return (`src/_astro/src/components/game/action-dialog.tsx:264-275`).
+- **Deal-before-trigger block:** acres, rate with uncertainty adjustment, gross credit, enrollment fee, registry fee, net, term and clawback in one block, with gross labelled "estimate until verified".
+- **Contract detail:** status (pending evidence / verified / paid / clawed back / expired), acre-years, evidence checklist, verification history, payments and a text permanence timeline ("Year 1 of 3, enrolled; 2 years remaining"). Exit shows the projected clawback as read-only amber text before confirmation.
+- **Evidence drawer:** required kinds with missing / stale / ready / rejected chips, where to get each, and a link to the enabling screen. The "Verify credits" button carries the readiness line beside it and is never greyed out without a reason.
+- **Stacking panel:** show other ecosystem claims on the same acre-year and block a conflicting enrollment with "One acre-year can earn only one ecosystem credit" plus the other contract.
+- **Receipts:** enrollment receipt with dated contract, fees and evidence due date; verify receipt with acre-years × rate, uncertainty adjustment, gross credit, registry fee, net cash and "added to NAV", announced as a live region (`src/_astro/src/components/game/action-dialog.tsx:984-1012`).
+- **AI cockpit:** a credit trace card — eligibility reasons, evidence filed, verification result, payment, or a named rejection with no blind retry (`src/_astro/src/game/decision-trace.ts:175-248`).
 
 ## Data and server needs
 
-- Project `get_ecosystem_markets` (`advanced-systems.ts:295-345`) into a typed Ecosystem hub view: program terms, per-record status, credits, NAV and pending clawback.
-- Publish rate, unit, term, fee and uncertainty on the record so the card reads real numbers (`ecosystem-markets.ts:40-46`, `:810-830`, `:892`).
-- Register `enroll_ecosystem_market_season`, `verify_ecosystem_credits`, `settle_ecosystem_credits` and `cancel_ecosystem_enrollment` as curated actions with labels and units; only settle has curated fields today (`action-catalog.ts:1282-1287`, `action-fields.ts:906-909`).
-- Publish a settlement receipt projection from `ecosystemSettlementCents` and `ecosystemCreditsNavCents` (`ecosystem-markets.ts:380-385`, `:821-830`).
-- Add an ecosystem domain to `decision-trace.ts` so enroll, verify, settle and cancel group together (`decision-trace.ts:3-95`).
-- Surface the pending-clawback amount on the contract record before exit (`ecosystem-markets.ts:892`).
+- Project program catalog rows (rate, unit, term options, fees, eligible practices/crops) into the program view so the hub never hard-codes a program.
+- Project eligibility per field with the exact practice/crop reason, and evidence status with expiry dates.
+- Project the uncertainty adjustment and the credit unit (`t CO2e`) separately from dollars; never collapse them into a single settled figure.
+- Project stacking conflicts with the conflicting contract id and program label.
+- Project permanence term, years remaining and the projected clawback as read-only amounts.
+- Project an once-only settlement record and a NAV delta for the verify receipt.
+- Redaction/privacy: field and program ids are farm assets, not personal data; keep raw ids in disclosures, and do not expose operator identity in the cockpit trace.
 
 ## Accessibility
 
-- Keyboard path: Ecosystem card -> wizard field row -> term radio -> each fee line -> confirm checkbox -> Enroll; Escape closes with a discard guard and focus returns to the card.
-- Every number carries its unit (`tCO2e`, `acre-year`, `$`, `%`) with tabular figures; the uncertainty note is text, not a tooltip.
-- Status uses text plus icon plus colour (pending, verified, paid, clawback); the permanence timeline is also a plain text list.
-- The confirm checkbox is a real checkbox whose accessible description is the clawback sentence.
-- Reduced motion removes the credit counter animation; final values remain.
-- At 360 px the hub table becomes stacked program rows and the wizard stacks picker, numbers and confirmation with no horizontal overflow; rows, chips and the checkbox are 44 px; axe is clean on hub, wizard and receipt; visible labels match accessible names ("Verify credits", "Exit contract").
+- Credit units, rates and dollars use tabular figures with units always attached; `formatValue` already respects estimate-keyed fields (`src/_astro/src/components/game/programs-desk.tsx:35-45`).
+- Status uses text + icon + colour; the permanence timeline is also a text list.
+- The wizard is keyboard-complete: field → term → fee lines → confirm checkbox → Enroll; the confirm is a real checkbox with the clawback sentence as its description; Escape closes with a discard guard (`src/_astro/src/components/game/action-dialog.tsx:264-275`).
+- At 360 px the hub table becomes stacked program rows and the wizard stacks picker/numbers/confirmation with no horizontal overflow; rows, chips and the checkbox are 44 px; axe-clean on hub, wizard and receipt.
+- Names match visible content ("Verify credits", "Exit contract"); reduced motion disables any credit counter while keeping final values (`src/_astro/src/styles/global.css:216`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has planted or planned a cover crop and understands that a program may ask for evidence before it pays.
-- **Likely misconception:** enrolling is enough to be paid. The evidence checklist must show that the cover practice plus a current soil test or imagery is required.
-- **First success:** enroll one field on the short-term contract, file one piece of evidence, verify, and read a receipt with gross credit, registry fee and net cash.
-- **Teaching order:** the cover practice, the evidence kinds, verification, the payment receipt, then permanence and clawback.
-- **Safe practice:** the one-season contract lets a single season finish and pay before a multi-year commitment.
+- **Prerequisites:** the student has planted or planned a cover crop and understands a program may ask for evidence before paying.
+- **Likely misconception:** enrolling is enough to get paid. The evidence checklist must show the cover practice plus a current soil test, imagery or practice record.
+- **First success:** enrol one field with a short-term contract, file one piece of evidence, verify and read a receipt with gross credit, registry fee and net cash.
+- **Teaching order:** cover practice → evidence kinds → verification → receipt → permanence and clawback.
+- **Safe practice:** when a one-year contract is offered, a single season can finish and pay before a multi-year term.
 
 ## Usability risks
 
-- **Enrolling without the cover practice on record** - prevention: the eligibility check names the missing practice; recovery: a link to the field to plant or log it.
-- **Missing or stale evidence at verify time** - prevention: the checklist shows each evidence kind with its expiry date; recovery: Verify explains exactly what will fail and what to file instead.
-- **Stacking the same acre-year across programs** - prevention: the stacking panel blocks a conflicting enrollment; recovery: show the other contract and let the player choose which to keep.
-- **Clawback arriving as a surprise** - prevention: the permanence timeline and exit preview show the projected liability; recovery: a named ledger line with the reason stays visible.
-- **Verify disabled with no visible reason** - prevention: the readiness line names the missing evidence beside the button; recovery: the evidence drawer links to where each item is obtained.
-- **An unmeasured rate or uncertainty shown as settled** - prevention: values the engine has not published read "not yet measured", never a clean rate or $0; recovery: the receipt marks which line is provisional until verification.
+- **Enrolling without the cover practice on record** — prevention: eligibility check names the missing practice; recovery: link to the field to plant/log it.
+- **Missing or stale evidence** — prevention: checklist names each kind and expiry; recovery: verify button explains exactly what will fail and what to file.
+- **Stacking the same acre-year** — prevention: stacking panel blocks a conflicting enrollment; recovery: show the other contract and let the player choose.
+- **Clawback arriving as a surprise** — prevention: permanence timeline and exit preview show the projected liability; recovery: named ledger line with reason.
+- **Trust risk — an unmeasured rate shown as a settled number.** Prevention: "not yet measured" via `NotPublished` and "estimate until verified" on the gross; recovery: receipt marks provisional lines.
+- **Disabled option with invisible reason.** Prevention: verify button carries the readiness line naming the missing evidence; recovery: evidence drawer links to where each item is obtained.
 
 ## Emotional experience and pacing
 
-- **Before:** hopeful stewardship - good practice turning into income.
-- **During:** disciplined evidence gathering with mild uncertainty about the payout.
-- **After:** pride in a verified receipt and honesty about measurement uncertainty.
-- **Peak and ending:** the verified payment receipt is the peak; the permanence timeline at exit is the ending. Remove any greenwashing glow - the uncertainty note keeps it honest.
+- **Before:** hopeful stewardship — good practice turning into income.
+- **During:** disciplined evidence gathering with mild payout uncertainty.
+- **After:** pride in a verified receipt; honesty about measurement uncertainty.
+- **Peak and ending:** the verified payment receipt is the peak; the permanence timeline at exit is the ending.
+- **Feeling to remove:** any greenwashing glow — the uncertainty note keeps it honest.
 
 ## Juice and feedback moments
 
-- **Credits verified** (level 3): credits tick into the receipt and the uncertainty adjustment settles before the net; reduced motion: final values; sound: soft chime, opt-in.
-- **Contract signed** (level 2): the contract card stamps and year one fills on the timeline; reduced motion: instant fill; sound: none.
-- **Clawback preview** (level 1): the projected liability line appears in amber before the exit confirmation; reduced motion: same; sound: none.
+- **Credits verified** (level 3): credits tick into the receipt and the uncertainty adjustment settles before net; reduced motion: final values; sound: soft chime, opt-in.
+- **Contract signed** (level 2): card stamps and year one fills on the timeline; reduced motion: instant fill; sound: none.
+- **Clawback preview** (level 1): projected liability appears in amber before exit confirmation; reduced motion: same; sound: none.
 
 ## Open questions
 
@@ -117,24 +122,21 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can find the carbon program, enroll a field and read rate, term and fees without JSON.
-- [ ] Enrollment, exit and any clawback are previewed and confirmed before money moves.
+- [ ] A student can find the program, enrol a field and understand rate, term and fees without JSON or a tool name.
+- [ ] Enrollment, exit and clawback are previewed and confirmed before money moves.
 - [ ] Credits pay only with the real practice and required evidence, once per acre-year.
-- [ ] The payment receipt shows credit units, rate, fee and net cash, and the NAV change is visible.
-- [ ] A stacking conflict with water quality or biodiversity is explained, never silently allowed.
-- [ ] Early exit shows the clawback rule before confirmation and leaves a visible ledger line if charged.
+- [ ] The receipt shows credit units, rate, fee and net cash, and the NAV change is visible.
+- [ ] A stacking conflict is explained, never silently allowed; early exit shows the clawback rule.
 - [ ] Contract status, evidence deadlines and payments survive the year boundary and are inspectable.
-- [ ] No raw tool name, JSON or field id appears on the hub, wizard or receipt; every number carries its unit.
-- [ ] The wizard previews acres, rate with uncertainty, gross, fees, net, term and the clawback rule before the confirm checkbox.
-- [ ] Enrolling and verifying each end in a receipt stage with a next step, and the NAV delta is announced, not silent.
-- [ ] Verify is never disabled without the readiness line naming the missing evidence beside it.
-- [ ] At 360 px the hub and wizard have no horizontal overflow, targets are 44 px, axe is clean, and a test names the uncertainty-adjusted net calculation.
+- [ ] No tool name, JSON or field id appears on the hub, wizard or receipt; every number carries its unit.
+- [ ] The wizard previews acres, rate with uncertainty, gross, fees, net, term and clawback before the confirm checkbox.
+- [ ] Enrolling and verifying each end in a receipt stage with a next step, and the NAV delta is announced.
+- [ ] Verify is never disabled without the readiness line naming the missing evidence.
+- [ ] At 360 px the hub and wizard have no overflow, targets are 44 px, axe is clean, and a test names the uncertainty-adjusted net calculation.
 
 ## Core dependencies (out of scope)
 
-- Credit rates, unit conversion, uncertainty math, evidence resolution, clawback percentages, NAV valuation and multi-year contract accounting are engine-owned (`ecosystem-markets.ts:40-46`, `:425-463`, `:892`); the UI can only display them faithfully.
+- Credit rates, unit conversion, uncertainty math, evidence resolution, clawback percentages, NAV valuation and multi-year contract accounting are engine-owned; the UI can only display them faithfully (`src/farmbench/tools/input-schema-fallbacks.json` lists the relevant tool keys).
 - Catalog rows for programs, practices and eligible crops are content; the UI reads them and never invents a program.
 - Whether a contract carries across a run or season is a runner/persistence decision; the UI shows carryover when it exists and says so when it does not.
+- A guided enrollment/verification field contract — `settle_ecosystem_credits` currently exposes only `field_id` and `recordId` (`src/_astro/src/game/action-fields.ts:933-936`), and there is no `verify_ecosystem_credits` entry.

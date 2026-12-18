@@ -2,29 +2,31 @@
 
 ## What works (source-verified)
 
-- `src/farmbench/engine/weather.ts#driftSetbackDistanceM({baseBufferM, windMs})`
-  returns `round(baseBufferM + max(0, windMs - 5) * 6)`: the setback grows with
-  wind speed beyond 5 m/s, on top of the product label's base buffer.
-- The spray booking path uses the label buffer (`CROP_PROTECTION_LABELS[...].bufferM`)
-  and the community drift decision uses the wind-widened setback
-  (`lat.md/crop-operations.md#Interventions`).
-- `src/farmbench/engine/application-constraints.ts#bufferMet` checks the applied
-  buffer against the label requirement.
+- `driftSetbackDistanceM({baseBufferM, windMs})` returns
+  `round(baseBufferM + max(0, windMs - 5) * 6)`: the setback grows with wind
+  speed above 5 m/s on top of the product label buffer (weather.ts 1685-1696).
+- It is consumed by the complaint geometry (crop-interventions.ts 279-282),
+  bee exposure (bees.ts 224-227) and the observation readout
+  (observe-views.ts 821-824).
+- `bufferMet` is a real hard gate in `checkApplicationLabel`
+  (application-constraints.ts 331-344, 519-534) and in the zone/standard block
+  checkers (work-order-label-checks.ts 250-309, 429-432).
 
 ## Gaps for an agent
 
-- The setback is direction-blind: it depends on wind speed only, while the
-  deposition that actually matters is directional. A spray upwind of a
-  neighbour gets the same setback as one aimed at them (Medium).
-- The `6 m per m/s` coefficient is a code constant with no calibration band or
-  source note (Low).
-
-## Fix
-
-Feed the directional deposition into the setback (e.g. widen the buffer by the
-downwind component `max(0, cos(alignment)) * windMs`), and register the
-coefficient as a provisional constant.
+- The **enforced** setback is the fixed label `bufferM`; the wind-widened
+  setback never reaches a gate, and it is direction-blind (wind speed only).
+  A 20 m/s wind does not widen the required setback (WD-M2, prior M2).
+- Caller `bufferM` on `spray_field` *overrides* the label buffer rather than
+  adding to it, so `bufferM: 0` clears the `BUFFER` hard block, and the same
+  value shrinks the settlement exposure base (WD-H2).
+- The `6 m per m/s` coefficient has no calibration register entry (WD-L2).
+- The wind-widened setback is used as an inner cutoff in the deposition
+  function, which zeroes exposure for the closest targets as wind rises
+  (WD-H3).
 
 ## Verdict
 
-**Reachable and functional**; partially continuous (speed yes, direction no).
+**Reachable and functional as a label gate**, but the setback is not
+wind-scaled or direction-aware where it is enforced, and the caller can shrink
+it. See WD-H2, WD-H3, WD-M2, WD-L2.

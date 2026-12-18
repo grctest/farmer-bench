@@ -1,19 +1,38 @@
-# Stage 4 - Sale guard
+# Stage 4 — Sale guard
 
-- Status: **works**.
-- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
-- Symbols inspected: `lender.ts#lienSaleGuard`, `#lienSaleStatusForLot`, `#LIEN_LOCK_MODE`, callers in `market-channels.ts:815-825`, `markets-tool-sell-spot.ts`, `machinery-auction.ts:192`, `structures.ts`, `manure.ts`, `diversified-enterprises.ts`.
+**Question.** Does `lienSaleGuard` block `sell_spot` and every other outlet on a pledged lot with an `enablingTool`, and does a forged release argument stay ineffective?
+
+**Verdict: PARTIAL / BYPASSABLE.** For a *named* lot, the cash-sale outlets enforce the guard and name the next tool. But the guard is only a sale-outlet convention, not a property of the lot: `sell_spot` can guard one lot and settle another, and several inventory-consuming paths (processing, TMR mixing, donation, feeding) destroy a pledged lot with no lien check at all. The documented `LIEN_LOCK_MODE = 'memo_only'` is a dead constant with no live caller, so the "reports but still settles" hypothesis is **not** confirmed for the main sale outlets; the real failure is coverage, not memo-only settlement.
 
 ## What works
 
-- `lienSaleStatusForLot` reports pledged/payoffReady/releaseRequired/saleBlocked with a structured code and the enabling tool (`pay_off_lien` until a payoff is posted, then `release_lien`), and shares its decision with `lienSaleGuard`.
-- Spot, direct, elevator, livestock-product, donation and forced-sale disposal paths all consult it, so a pledged lot is refused at every outlet - not only `sell_spot`.
-- A forged caller `release` argument has no effect: the guard reads persisted markers only.
+- `sell_spot` with a named lot refuses before settlement and returns `SALE_REQUIRES_LIEN_RELEASE` plus `enablingTool` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`, lien block lines 218-248; `src/farmbench/engine/lender.ts#lienSaleGuard` → `#lienSaleDecision`).
+- `sell_product` checks every candidate lot of the product (`src/farmbench/tools/registry/markets.ts#marketsToolEntries`, lines 1005-1017), and the finished-good sale helper checks its resolved lot (`markets.ts#sellFinishedGoodLot`, line 208).
+- Direct/market channels use `lienSaleStatusForLot` on the resolved sale lot before settlement (`src/farmbench/tools/registry/market-channels.ts`, lines 715, 766, 818, 1010), including the refused-lot disposal paths.
+- `settle_elevator` refuses a pledged hauled lot (`src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`, `settle_elevator`, line 1484).
+- Night limit-order fills refuse a pledged lot (`src/farmbench/engine/market-system.ts`, `limitOrderFillHandling`, line 1561) with `enablingTool: release_lien`.
+- Forward-contract delivery skips pledged lots and books them as seller shortfall with `pay_off_lien` surfaced (`src/farmbench/engine/marketing-contracts.ts`, delivery loop lines 1186-1194 and notice lines 1431-1449).
+- Machinery, machinery auction, structures, leases, energy, manure, perennial fruit/flower, fish and land sale paths all call the guard (grep `lienSaleGuard|lienSaleStatusForLot`).
+- Forged arguments do not open the guard: `release_lien` requires an existing pledge and a posted payoff marker (`lender.ts#recordLienRelease`); `pay_off_lien` derives its amount from the ledger (`accountBalanceCents(state.ledger,'operating_loan')`), not an argument; no tool writes arbitrary `applications` strings.
 
-## What is broken
+## What is broken or missing for an AI agent
 
-`LIEN_LOCK_MODE` is `memo_only` for default-settlement liens (documented): there is no pledge writer for those, so they are not hard-locked. Explicitly pledged collateral is still refused at the tool layer - the memo mode is not a hole in the pledge path.
+1. **`sell_spot` guards a different lot than it settles once delivery enforcement is active.** With no `lotId`, the lien block resolves the *first* lot of the crop in inventory order (`markets-tool-sell-spot.ts`, lines 220-231), while settlement resolves the first lot that is delivered/elevator-eligible (lines 405-417). Delivery enforcement becomes true as soon as `state.elevator` exists — which it does after the first elevator settlement, because `src/farmbench/engine/elevator.ts#persistElevatorSettlement` writes it (lines 1245-1252) and `hasDeliveryInfrastructure` in `markets-tool-sell-spot.ts` (line 87) tests it — or when the caller passes `enforceDelivery: true`. (The handler's local check also disagrees with canonical `src/farmbench/engine/market-system.ts#deliveryEnforcementEnabled`, which treats `configId: 'standard'` as delivery infrastructure.) If an unpledged on-farm lot precedes a pledged elevator lot, the guard passes and `sellSpotLot` settles the pledged lot; the reverse ordering blocks a sale that would have settled an unpledged lot. Evidence chain: `sell_spot` → `lienSaleGuard` (line 233) vs `lot` (lines 405-417) → `sellSpotLot` (`src/farmbench/engine/markets.ts#sellSpotLot`, line 932).
+2. **Pledged inventory can be consumed outside every guarded outlet.** `src/farmbench/engine/markets.ts#sellSpotLot` has no internal lien check, and several settlement callers reach it without a prior guard: `src/farmbench/engine/lease-engine.ts#settleDueCropShare` (crop-share delivery, line 1333), `src/farmbench/tools/registry/community.ts` co-op delivery (line 732) and neighbour sale (line 1102), `src/farmbench/tools/registry/markets.ts` forage sale (line 869), and `src/farmbench/tools/registry/advanced-systems.ts` negotiated sale (line 780). Non-sale consumers also destroy pledged lots:
+   - `processValueAddedBatch` consumes a source lot and mints an unpledged finished lot (`src/farmbench/engine/value-added-processing.ts#processValueAddedBatch`, `consumeInventoryQuantity` at line 1050; output id `VAL-LOT-…` line 1060). Inputs include milk, produce, meat, flowers (`PROCESSING_LINES`).
+   - `mix_tmr` consumes feed lots and mints a `TMR-…` lot (`src/farmbench/tools/registry/inputs.ts`, `mix_tmr`, inventory map at lines 1078-1092, new lot at line 1093).
+   - `processHarvestLot` mints a `<lot>-GRADED` lot from a raw lot (`src/farmbench/engine/postharvest.ts#processHarvestLot`, graded id at lines 630-638).
+   - `donate` consumes product lots (`src/farmbench/tools/registry/community.ts`, `donate`, inventory reduction lines 1482-1497) with no lien check.
+   - `manage_livestock action=feed` debits feed lots (`src/farmbench/tools/livestock/registry-livestock.ts`, lines 893-916), and `autoFeed` draws `FEED_PRODUCTS` at Night (`src/farmbench/engine/automation-effects.ts#autoFeed`, lines 105-200).
+   In each case the pledge marker stays on the old id while the value moves to an unpledged id (or into herd reserves), so the new asset sells freely.
+3. **`release_lien` un-releases on a second call.** `recordLienRelease` returns the cleared list *without* a release marker when one already exists (`src/farmbench/engine/lender.ts#recordLienRelease`, lines 807-815), while the tool still reports `released: true` (`finance-credit.ts`, `release_lien`, line 990). Because `deriveCollateralFunds` re-includes unreleased pledges, a second `release_lien` silently restores the collateral headroom and re-blocks the lot.
+4. **The payoff marker survives a new pledge.** After `pay_off_lien` + `release_lien`, `pledge_collateral` can pledge the same id again (there is no check against an existing release) and a later `release_lien` is free because `hasLienPayoff` still returns true. The release/payoff pair is not invalidated by a new pledge.
+5. **`LIEN_LOCK_MODE` is dead documentation.** `src/farmbench/engine/transaction-friction.ts` defines `LIEN_LOCK_MODE = 'memo_only'` and `describeLienLock`, but no module imports either (grep across `src/farmbench`). The guard's enforcement is entirely in the outlet handlers listed above; the constant neither enables nor disables anything.
 
-## Fix
+## How to fix it
 
-None.
+- `sell_spot`: resolve the settlement lot once (move the `lot` selection of lines 405-417 above the lien block) and pass that exact id to `lienSaleGuard`; do the same for `preflightLot` so the guard, delivery check and settlement cannot disagree. Better, move the guard into `src/farmbench/engine/markets.ts#sellSpotLot` so every caller inherits it.
+- Add one shared consumption guard in `src/farmbench/engine/lender.ts` (for example `assertLienClearForConsumption(state, lotId)`) and call it at `processValueAddedBatch`, `mix_tmr`, `processHarvestLot`, `donate`, the livestock feed path and `autoFeed`; or, on processing, copy the pledge/receipt markers to the output lot id so the lien follows the value.
+- Make `recordLienRelease` idempotent: if `hasLienRelease`, return `[...applications]` unchanged (or always append the release marker), and have `release_lien` report `alreadyReleased`.
+- In `pledge_collateral`, refuse an id that already carries `lien_release:` unless the caller explicitly starts a new lien, and clear the old `lender_payoff:` marker atomically when a new pledge is recorded.
+- Delete `LIEN_LOCK_MODE`/`describeLienLock` or wire them to a real policy switch so the documentation cannot be mistaken for an enforcement mechanism.

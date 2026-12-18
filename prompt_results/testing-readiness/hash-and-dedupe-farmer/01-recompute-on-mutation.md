@@ -1,27 +1,28 @@
-# Recompute on mutation
+# 01 - Recompute on mutation
 
-## What the design promises
+Prompt requirement: `stateHash` and `canonicalHashCached` must reflect in-place changes, not a cached value (`lat.md/persistence.md#Canonical state and persistence`, `lat.md/provenance-integrity.md#Canonical hashing`).
 
-- `lat.md/persistence.md#Canonical state and persistence`: "`stateHash` delegates to `canonicalHashCached`, which serializes through the identity-keyed `canonicalStringifyCached` subtree cache."
-- `lat.md/design-decisions.md#Immutable state`: the snapshot's `stateHash` comes from uncached `canonicalHash` so an in-place mutation is always detected; `canonicalHashCached` remains for immutable read paths only, and `FARMBENCH_VERIFY_CACHE=1` re-encodes cache hits and throws `CanonicalCacheMutationError` on drift.
+## `stateHash` - recomputes (source-verified)
 
-The two committed docs contradict each other.
+`src/farmbench/engine/facade.ts#stateHash` (443-445) is `canonicalHash(state)`, and `canonicalHash` (`src/farmbench/core/canonical.ts`, 68-70) serializes fresh with `canonicalStringify`. No identity cache is consulted. `snapshot` (`facade.ts`, 431-439) uses the same function, so the scored snapshot hash sees an in-place change.
 
-## What the code does (source-verified)
+Runtime probe (seed 1): `snapshot(a).stateHash === stateHash(a.state)` held after advancing one day.
 
-- `src/farmbench/engine/facade.ts#stateHash` (443-445) is `canonicalHash(state)` - uncached. The `design-decisions` statement is correct; `persistence.md` is wrong.
-- `src/farmbench/core/canonical.ts#canonicalHashCached` goes through `canonicalStringifyCached`, a `WeakMap` subtree cache. `isCacheVerificationEnabled()` gates re-encoding of cache hits.
+## `canonicalHashCached` - returns a stale value by default (runtime-probed)
 
-## Runtime probe
+`src/farmbench/core/canonical.ts#canonicalHashCached` (78-80) hashes `canonicalStringifyCached`, whose `CANONICAL_STRING_CACHE` is a `WeakMap` keyed by object identity (17). On a cache hit the stored string is returned without re-encoding (124-135); verification with a fresh serializer happens only when `isCacheVerificationEnabled()` (`FARMBENCH_VERIFY_CACHE=1`, 29-31) is true.
 
-```
-bun -e 'const o={a:1,nested:{b:2}}; const first=canonicalHashCached(o); o.nested.b=3;
-        const second=canonicalHashCached(o); const fresh=canonicalHash(o); ...'
-=> {"first":"acea907eeb4a","second":"acea907eeb4a","fresh":"ffd35dd77b6f","cachedStale":true}
-```
+Probe:
 
-The cached digest is stale after an in-place mutation; the uncached digest reflects it. This is the documented contract (callers must keep cached objects immutable), not a bug in `stateHash`.
+- `o = {nested:{b:2}}`; hash once; `o.nested.b = 3`; `canonicalHashCached(o)` returned the pre-mutation digest while `canonicalHash(o)` changed.
+- With `FARMBENCH_VERIFY_CACHE=1`, the second call threw `CanonicalCacheMutationError` (`CANONICAL_CACHE_MUTATION`).
 
-## Verdict
+This is the documented caller contract ("callers must treat cached objects as immutable", 36-39; `lat.md/design-decisions.md#Immutable state`), and the engine spreads on update. It is still an unenforced default-mode contract: nothing at runtime catches a caller that mutates a cached subtree.
 
-The scored path is safe (uncached). The cached path is stale by design and only verifiable with an opt-in env flag. See findings F1/F2.
+## Read-time verification catches inconsistent state (runtime-probed)
+
+After mutating `finance.cashCents` in place and committing, `RunStore.readSnapshotStates` threw `PersistedDataError` with code `INVALID_PERSISTED_DATA` ("ledger cash must equal the finance cash balance") from `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow` (341-359). A tampered state is rejected on read rather than returned.
+
+## Doc mismatch
+
+`lat.md/persistence.md` line 31 says "`stateHash` delegates to `canonicalHashCached`". The current source uses uncached `canonicalHash` (443-445). See finding F2.

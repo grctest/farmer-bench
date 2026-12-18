@@ -1,16 +1,50 @@
 # Stage 6 - Sale
 
-## What works (source-verified)
+Question: does a condemned lot actually block sale, and does clean honey settle
+to cash? Source-verified; no runtime probe was run.
 
-- A withdrawal hold blocks honey sale (`honeyTradeBlocked` / `lotHoldActive` / `apiarySaleBlocked`), and clean honey settles through the buyer channel gate with grade multipliers.
-- The hold stamp is per lot (`honeyLotHoldUntilTick`), and the sale path re-checks at sale time.
-- Residue violations force the processing grade in `honeyGrade`.
+## What works
+
+- The apiary sale gate is `apiarySaleBlocked`
+  (`src/farmbench/engine/food-safety.ts` 1024-1039): it blocks `honey_extracted`
+  when any persisted residue flag is set (`honeyResidueViolationActive`,
+  1010-1017) or any colony's withdrawal clock is still active
+  (`honeyLotHoldUntilTick` + `lotHoldActive`, 506-522, 1030-1038).
+- Every honey outlet consults it: `honeyTradeBlocked`
+  (`src/farmbench/tools/livestock/registry-apiary-harvest.ts` 36-59) for
+  `manage_bees sell/trade` (`apiary.ts` 28-37), spot sale
+  (`src/farmbench/tools/registry/markets.ts` 986-1000), market channels
+  (`market-channels.ts` 964-976) and community donation/trade
+  (`src/farmbench/engine/community.ts` 384).
+- Harvest stamps the lot hold from the hive withdrawal clock
+  (`registry-apiary-harvest.ts` 290-296, 386-388) and the lot is also checked by
+  the generic consumption gate (`food-safety.ts#lotGradeHoldQuarantineBlock`
+  590-604; `markets-tool-sell-spot.ts` 428-447). Clean honey is priced by grade
+  multiplier and settles through the ledger
+  (`registry-apiary-harvest.ts` 358-372, 373-404).
+- The previous High H1 is resolved: `apiarySaleBlocked` no longer reads a
+  phantom apiary-level hold; `HoneyWithdrawalState` (481-488) declares only the
+  withdrawal tick and residue flags, and the sale gate agrees with them.
+- The withdrawal countdown is now visible: `get_bee_treatment_guard` returns
+  `withdrawalUntilTick`-derived state (`src/farmbench/tools/livestock/bees.ts`
+  56-82), observation has `holdCountdown` (`observe.ts` 1720-1727,
+  `observe-alerts.ts` 2735-2770), and the harvest refusal names days remaining
+  (`registry-apiary-harvest.ts` 106-123).
 
 ## Gaps for an agent
 
-- The food-safety residue read consults a phantom apiary-level hold instead of the per-lot stamp (High, cross-listed from the honey-storage audit H2) - so the read can miss a held lot even though the sale gate still blocks it.
-- The withdrawal end day is not on the lot card (Low).
+- The apiary-wide block and the per-lot hold are different facts: a lot can show
+  no hold while the sale gate refuses, or carry a hold after the apiary block
+  clears. Settlement is safe (the union of gates applies), but the evidence is
+  inconsistent (Low, L8).
+- The withdrawal observation alert has no enabling tool (`bees.ts` 937-943)
+  (Low, L6).
+- The sale refusal's enabling hint for a withdrawal says
+  `manage_bees action:harvest` (`registry-apiary-harvest.ts` 56,
+  `markets.ts` 997), which is not the recovery action for a held lot.
 
-## Fix
+## Verdict
 
-Read `lotHoldActive(lot)` in `apiarySaleBlocked` and delete the non-existent apiary-level field; show the hold end day on the lot.
+**Functional**: condemned/held honey is refused at every outlet and clean honey
+settles to cash. The prior phantom-hold High is gone; the remaining issue is
+readout consistency between the lot and apiary views.

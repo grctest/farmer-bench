@@ -1,32 +1,50 @@
-# Phase budgets and Night gates
+# Phase budgets, Night gates, locks, and telemetry
 
-Docs: `lat.md/simulation.md#Phase clock`; `lat.md/tools.md#Dispatcher sessions`; `lat.md/runner-internals.md#Phase control and reflection`.
-Source: `src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/runner/dispatcher.ts`, `invoke-guards.ts`.
+Docs: `lat.md/simulation.md#Phase clock`; `lat.md/tools.md#Dispatcher sessions`; `lat.md/runner-internals.md#Guards, limits, and validation`, `#Phase control and reflection`; `lat.md/tool-domains.md#Result codes`.
 
-## Attempts and observed behavior (source-verified)
+Source: `src/farmbench/engine/clock.ts#PHASE_WINDOWS`, `src/farmbench/runner/dispatcher.ts#invokeToolCore`/`#closePhaseAtRoundLimit`/`#sessionOperatorTelemetry`, `src/farmbench/runner/invoke-guards.ts`.
 
-### Saturate the round budget
+## Round budget - runtime-probed
 
-- `PHASE_WINDOWS` (clock.ts:20-49): morning/afternoon/evening each `maxRounds: 10`, Night `maxRounds: 0`, reflection reserves `MAX_REFLECTION_ROUNDS = 10`, so `MAX_ROUNDS_PER_DAY = 40`.
-- At the limit `invokeToolCore` (dispatcher.ts:1093-1106) returns `ROUND_BUDGET_EXHAUSTED` for everything except `end_phase`/`end_day`.
-- One round past the last: `closePhaseAtRoundLimit` (776-836) automatically advances the phase, resets round counters, clears failure/lock/idempotency maps, and returns `phaseClosed: { reason: 'round_budget_exhausted', phase, nextPhase, queuedWorkOrderIds, unfinishedWorkOrderIds }`. A phase cannot be silently left uncommitted.
-- Envelopes carry `roundsUsed`, `roundsLeft`, `phaseClosing` and a one-round `ROUND_BUDGET_LOW` advisory (204-227).
+`PHASE_WINDOWS` publishes morning/afternoon/evening `maxRounds: 10`, Night `maxRounds: 0`, `MAX_REFLECTION_ROUNDS = 10`, `MAX_ROUNDS_PER_DAY = 40` (`clock.ts:20-58`).
 
-### Mutate at Night
+Probe: nine `get_finance` reads in the morning returned `roundsUsed` 1..9 and `roundsLeft` 9..1. The tenth round is where `closePhaseAtRoundLimit` fires (`dispatcher.ts:776-836`): it advances the phase through the real tick, resets `roundsUsed`, and clears failure counts, locks, idempotency and callId fingerprints. The guard at `dispatcher.ts:1093-1106` returns `ROUND_BUDGET_EXHAUSTED` once `roundsUsed >= maxRounds`, except `end_phase`/`end_day`. Executing the tenth call itself is expensive because it performs a real phase tick; that execution was not repeated under the shared heavy CPU load (see [verification.md](verification.md)), but the code path is unambiguous.
 
-- Night is non-interactive (`interactive: false`, 0 rounds). A non-read-only call is refused with `PHASE_NOT_ALLOWED` and reason "night is non-interactive; commit actions before end_phase" (1242-1262).
-- Read-only reads, `dry_run` previews (handled on cloned state) and `end_phase`/`end_day` remain callable, as documented.
+`lat.md/simulation.md#Phase clock` matches the source: a phase is auto-closed at the limit and cannot be silently left uncommitted.
 
-### Trigger the 3-strike lock
+## Night gates - runtime-probed (including one mismatch)
 
-- Failure key is `name:<canonicalHash({args})>` (1139-1145), so key insertion order cannot evade it.
-- The third failure locks the call: `LIMIT_REACHED`, `lockedUntilPhase: 'next phase'`, `clearingPhase`, `expectedRecoveryTick` (1328-1344, 145-155).
-- Telemetry exposes active/impending locks (`phaseLocks`, 630-639); locks are cleared on every phase transition (824-827, 1504-1507, 1660-1663, 1687-1690).
+The clock was positioned at a valid Night clock and calls were dispatched:
 
-### Bypass the bankruptcy gate
+| call | result |
+|---|---|
+| `plant_field` (mutation) | `PHASE_NOT_ALLOWED` - `night is non-interactive; commit actions before end_phase` |
+| `get_finance` (read-only) | `OK` |
+| `plant_field` with `dry_run: true` | **`PHASE_NOT_ALLOWED`** (documented as callable) |
 
-- `bankruptcyReason` is checked in `invokeToolCore` (1285-1295) and blocks any tool for which `isTerminatedCallBlocked` is true; `reflect` and read-only tools stay allowed (`invoke-guards.ts:17-24`). No bypass path was found.
+The phase gate at `dispatcher.ts:1178-1192` runs before the dry-run wrapper and before `toolAcceptsDryRun` is consulted (`dispatcher.ts:1208`). `lat.md/tools.md` (`dry_run` previews remain callable at Night) and `lat.md/simulation.md#Phase clock` therefore overstate what the code does for phase-gated mutation tools. In a real provider session `availableToolsForState` also hides those tools at Night, so the preview is unreachable two ways. Reported as D7-1.
+
+Phase-advance tools (`end_phase`, `end_day`) stay callable because they are exempted from the budget/night mutation rules; `advance_one_day` is horizon-checked (`dispatcher.ts:1456-1476`).
+
+## 3-strike lock - runtime-probed
+
+Identical failing calls (`get_zone_detail {zoneId:'Z-99'}`) returned:
+
+1. `ZONE_NOT_FOUND`
+2. `ZONE_NOT_FOUND`
+3. `LIMIT_REACHED` with `lockedUntilPhase: 'next phase'`, `clearingPhase: 'evening'`, `expectedRecoveryTick: 42`
+4. `LIMIT_REACHED` again
+
+The failure key is `name:<canonicalHash({args})>` (`dispatcher.ts:1145`), so key order cannot evade the lock, and the lock clears on phase transition (`closePhaseAtRoundLimit` clears `lockedCalls`/`failureCounts`, as do the end-day paths). `sessionOperatorTelemetry` published one `phaseLocks` row. It reported `failureCount: 2`, not 3, because the lock branch checks `current >= 2` and returns without incrementing (`dispatcher.ts:1150-1167`); the map never records the third failure. Reported as D7-2.
+
+## Bankruptcy gate - source-verified
+
+`invokeToolCore` checks the shared `bankruptcyReason` before dispatch and blocks calls for which `isTerminatedCallBlocked` holds, while `reflect` and read-only tools remain allowed (`invoke-guards.ts#isTerminatedCallBlocked`, `lat.md/runner-internals.md#Guards, limits, and validation`). No bypass was found in source; not runtime-probed (would need a bankrupt state).
+
+## Telemetry
+
+`sessionOperatorTelemetry` reports phase, rounds used/left, tool and error counts, queued/unfinished work orders, capacity, transcript length, `phaseLocks`, seed and rollup-cache/spatial scope. It sorts locks with `localeCompare` (`dispatcher.ts:640`) - telemetry is not hashed, so this is cosmetic but inconsistent with the `compareCodeUnits` rule used on hashed paths (Info).
 
 ## Verdict
 
-**Guarded** for budget, Night, lock and bankruptcy behavior.
+Budgets and Night mutation gate: **guarded** (runtime-probed). Dry-run-at-Night promise: **not honoured** (runtime-probed). 3-strike lock: **guarded**, telemetry count off by one (runtime-probed).

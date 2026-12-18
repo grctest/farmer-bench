@@ -1,145 +1,136 @@
 # Recurring florist contracts - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/sales-prompts/62-flower-specialty-contract-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/sales-prompts/62-flower-specialty-contract-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Not supported** - the engine already defines a recurring florist bunch programme with a per-bunch premium, a per-bunch shortfall charge, morning and afternoon slots, four required documents and bunch-unit settlement, but the dashboard never shows an offer or those terms, the one specialty ticket surface is the seed board that filters the florist programme out, and signing, filing documents, booking a slot and delivering exist only as raw tools reached through the Manual tool index.
+Not supported as a recurring-contract flow; partially supported as one-off florist sales. The build has a florist bench with grade rules and a cooler gate (`florist-bench.tsx:27-39`, `:70`, `:411`, `:528`), a `settle_florist_demand` action (`action-catalog.ts:1326-1330`, `action-fields.ts:943`) and a generic contract book with receivables and shortfall (`protocol.ts:1340-1388`, `contract-book.tsx:29-30`, `:189`). The contract card, however, covers forward/basis/HTA/min-price grain contracts (`protocol.ts:1360-1388`); there is no recurring florist offer, signing flow, slot calendar, document checklist, variety-identity gate or shortfall meter. A player can sell to a florist once, but cannot become a dependable weekly supplier.
 
 ## What the prompt asks for
 
-- An offer readable before signing: price, premium, delivery schedule, required variety, documents and the shortfall penalty.
-- Obligations made visible: a slot calendar, a document checklist and an identity requirement on every delivery.
-- Contracts taught as a relationship: good deliveries build standing, missed slots cost money and trust.
-- Honest settlement: the filed terms decide the price, and a mismatched variety or missing document is refused, not quietly paid.
-- A comparison of the contract against selling spot before committing.
-- Guided Farm: a Contracts inbox card, an active Contract detail screen and deadline suggestion cards.
-- Manual: More Tools > Markets > Contracts to sign, deliver and read terms, plus Records for filed documents.
-- AI cockpit: a contract job view with the slot booked, documents checked, the delivery outcome and the shortfall charge.
-- A sign dialog with a start-day picker defaulting to the first free slot and a first-due/shortfall preview.
-- A slot-booking dialog whose lot picker shows variety, bunches and grade, and disables a mismatched variety with the reason.
-- A documents dialog that requires both a document type and evidence and lists what is still missing.
-- In-dialog receipts for signing and delivering, with the filed terms or settlement, premium or shortfall, the next due slot, and "Deliver next slot"/"Done".
-- A review that labels the premium a projection until a delivery settles it, and shows cash before -> after.
-- Failure recovery for wrong variety, missing document, missed slot with the posted charge, and an at-risk contract, each with its enabling button.
-- Accessibility: keyboard path, text-plus-icon status, a list view of the calendar, written-out dates, unit-bearing tabular numbers, 360 px bottom sheets with 44 px targets, and an axe-clean detail and dialogs.
+- Make an offer readable before signing: price, premium, schedule, variety, documents and shortfall penalty.
+- Make obligations visible: slot calendar, document checklist and identity on every delivery.
+- Teach contracts as a relationship: good deliveries build standing, missed slots cost money and trust.
+- Keep settlement honest: filed terms decide price; mismatched variety or missing documents are refused.
+- Let the player compare a contract against selling spot before committing.
+- Provide an offer card, contract detail, slot calendar, identity panel, shortfall meter and delivery log.
+- Preview premium versus spot, shortfall per unit, documents, first due date and cash before -> after.
+- End signing and delivering in an in-dialog result card with the next obligation.
+- Give AI mode a contract job view with slot booking, documents, outcome and shortfall charge.
 
 ## Current UX support
 
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Offer card with premium, schedule, variety, documents, shortfall | no | no | no | No offer surface exists. The programme is a constant terms row (`specialty-contracts.ts:999-1033`) exposed only by `get_specialty_terms`; no desk renders it. |
-| Contract detail with status, settlement summary and delivery log | no | no | no | The Seed ticket board renders specialty contracts only from seed programmes (`observation.ts:2730-2785`; `seed-production-card.tsx:188-245` in the Crop desk at `crop-desk.tsx:1006`), and the florist programme has no approved seed SKUs so it is filtered out. |
-| Slot calendar with booked, delivered and missed slots | no | no | no | A contract carries one `deliveryDay`, one `deliveryYearIndex` and one optional `deliverySlot` (`markets-specialty.ts:505-545`); no calendar or recurring cadence is rendered. |
-| Document checklist and filing | no | partial | no | `file_specialty_document` validates against the programme's document list (`markets-specialty.ts:545-620`), but no catalog action exposes it (`action-catalog.ts` has only `settle-specialty` at `:775-780`). |
-| Variety identity on the contract and the delivery lot | no | partial | no | The variety gate is engine-side (`specialty-contracts.ts:1120-1137`); the dashboard never shows a contracted variety, and lot rows print raw product ids (`market-depth.tsx:104-120`). |
-| Deliver against the filed terms | partial | yes | no | `settle-specialty` exists as a catalog verb with `contract_id` and `lot_id` (`action-catalog.ts:775-780`), and the tool settles through the specialty path (`markets-specialty.ts:811-...`); the form is generic and shows no premium or shortfall. |
-| Sign a contract | no | yes | no | `sign_specialty_contract` validates the published slots and defaults the delivery day (`markets-specialty.ts:372-545`), but there is no catalog entry and no offer list to pick from. |
-| Shortfall shown before and after | no | partial | no | The rate is engine terms (`specialty-contracts.ts:1029, 1095-1115`) and the settlement reports it, but no pre-sign preview or meter exists; only the journal deadline is surfaced (`observe-alerts.ts:643-655`). |
-| Spot comparison before signing | no | partial | no | The price board lists commodity quotes with units (`market-desk.tsx:820-905`), but nothing places the contract premium beside the flower spot quote. |
-| Deadline reminders | partial | partial | no | Specialty delivery deadlines feed `context.deadlines` (`observe-alerts.ts:643-655`), the HUD pin (`deadline-pin.ts:1-120`) and the Journal deadlines tab (`journal-panel.tsx:62-146`); there is no suggestion card or next action. |
-| At-risk state with plan-a-cut action | no | no | no | No delivered-versus-required meter is projected; the contract record keeps `committedQuantity` and `settledLotIds` only (`markets-specialty.ts:480-520`). |
-| AI cockpit contract job view | no | no | partial | The decision trace groups `settle_` calls by round with rejections explained (`decision-trace-panel.tsx:120-278`); no slot, documents, premium or shortfall summary exists. |
-| In-dialog receipt for sign and deliver | partial | partial | no | The action dialog keeps a receipt stage with the net and money lines (`action-dialog.tsx:849-980`); it prints only the first four `*Cents` keys and no next obligation. |
-
-Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic tool form, a flat fact or a raw slice; no = nothing in the dashboard.
+| Florist outlet with grade rules and cooler gate | partial | partial | no | `florist-bench.tsx:27-39`, `:70`, `:411`; grade ladder `processing-desk.tsx:685` |
+| One-off florist sale action | partial | partial | no | `action-catalog.ts:1326-1330`; `action-fields.ts:437`, `:943`; label `settlement-preview.ts:435` |
+| Recurring offer card with premium and expiry | no | no | no | No offer surface; contract book is grain-forward `protocol.ts:1360-1388` |
+| Sign contract with start day and addenda | no | no | no | No signing flow for florist contracts |
+| Slot calendar and delivery log | no | no | no | No slot calendar; `contract-book.tsx:29-30` only Contracts/Receivables tabs |
+| Document checklist and evidence | no | no | no | No document state in the contract view `protocol.ts:1340-1356` |
+| Variety identity gate on a lot | partial | no | no | Grade badges `florist-bench.tsx:30-39`; cull cannot take premium `:528`; no variety identity field |
+| Standing from on-time deliveries | partial | partial | no | Buyer standing rows `protocol.ts:1243-1259`; no delivery event feed |
+| Shortfall meter and charge | partial | partial | no | `shortfallQuantity` on grain contracts `contract-book.tsx:189`, `protocol.ts:1372`; no per-slot charge |
+| Spot comparison before signing | no | no | no | No premium-versus-spot view |
+| In-dialog signing/delivery receipt | no | no | no | Generic receipt `action-dialog.tsx:969-1129`; no contract result card |
+| AI contract job view | no | no | partial | Decision trace `decision-trace-panel.tsx:326-335`; raw tool `:332`; no slot/document payload |
 
 ## Gaps
 
-- There is no offer list: the player must already know the programme id `florist_recurring` to type it into `sign_specialty_contract`, and the terms table is not rendered anywhere (`specialty-contracts.ts:669-1033`; `action-catalog.ts` has no sign entry).
-- The florist ticket never appears: the Seed board filters tickets to programmes with approved seed SKUs (`observation.ts:2730-2736`), so the florist contract's premium, unit, shortfall and delivery day are invisible even after signing.
-- No document checklist: the four required rows (`grade_certificate`, `variety_record`, `delivery_slot`, `cool_holding_log`; `specialty-contracts.ts:1005-1010`) are only discoverable from a refused settle or a raw tool form.
-- No slot booking surface: the slots `morning` and `afternoon` exist as contract data and are validated at sign time (`markets-specialty.ts:421-435`), but the calendar, booked/missed distinction and "delivery due in 1 day - no slot booked" warning do not exist.
-- The shortfall is engine-only in the UI: the per-bunch rate and the priced shortfall helper (`specialty-contracts.ts:1029, 1095-1115`) never reach a card or preview; the only player-visible trace is a Journal deadline.
-- The premium is never set beside spot: the flower quote is on the Market price board (`market-desk.tsx:820-905`) and the $0.18/bunch premium is in the terms table, but no screen joins them.
-- `settle-specialty` is a generic form with `contract_id` and `lot_id` free of context (`action-fields.ts` has no field hints for it); a student must paste ids that no screen shows.
-- No variety badge is projected onto the delivery lot, so a wrong-variety refusal arrives as a code rather than a visible mismatch.
-- No at-risk or standing view: the contract is a relationship in the prompt, but the dashboard shows neither delivered-versus-required nor the trust consequence.
-- The AI cockpit cannot distinguish a signed contract from a walk-up sale: both are `settle_` rows in a round group with no terms.
+- There is no recurring contract. The contract card models crop, buyer, quantity, price, delivery day and status for forward/basis/HTA/min-price deals (`protocol.ts:1360-1388`), not a standing weekly florist order with slots and documents.
+- No offer or sign surface exists, so premium-versus-spot, shortfall per unit and required documents cannot be reviewed before commitment.
+- No slot calendar or delivery log. The contract book has only `Contracts` and `Receivables` tabs (`contract-book.tsx:29-30`) and renders contract ids (`contract-book.tsx:147`).
+- No document checklist or evidence field exists in the contract view (`protocol.ts:1340-1356`), so a missing-document refusal cannot be produced.
+- Variety identity is only a grade badge (`florist-bench.tsx:30-39`) and a cull rule (`:528`), not a contracted-variety gate on a delivery lot.
+- Standing has no fulfilment feed; buyer rows carry score and multipliers (`protocol.ts:1243-1259`) but no on-time/missed events or shortfall charge.
+- The AI trace prints a raw tool (`decision-trace-panel.tsx:332`) with no slot, document or shortfall payload.
 
 ## Proposed UX
 
-- **Contracts inbox card** in the Market desk header: `Florist standing order - $0.18/bunch premium - delivers day 160 - 4 documents - shortfall $0.15/bunch`, with `Review terms` and `Compare with spot`. One card, not a new desk.
-- **Contract detail** opened from the card and from the Journal deadline: status chip (`Offered`, `Active`, `At risk`, `Missed`, `Completed`), a terms summary (`$0.18/bunch over the graded quote`, `day 160`, `morning or afternoon`, `cut_flowers` or `sunflower_flowers`), a documents checklist with filed/missing rows, and a delivery log of settled lots with premium and shortfall lines.
-- **Slot strip** rather than a full calendar: the next due day, the two published slots as two buttons, the lot reserved for each, and a plain `No slot booked` state. The strip expands to a week list on request.
-- **Sign dialog**: programme name, delivery day picker defaulting to the published day, slot select, committed quantity with the bunch unit, a premium-versus-spot line (`spot $6.50/bunch; contract $6.68`), a shortfall line (`$0.15 per undelivered bunch`), the documents required, and cash before -> after. The premium is tagged `(projection - settles per delivery)`.
-- **Delivery dialog**: lot picker showing variety, grade, bunches and vase days; a mismatched lot is disabled with `This lot is Mixed; the contract takes Named variety`. Review shows bunches, unit, projected premium, projected shortfall and cash before -> after.
-- **Refusal cards**: `Delivery refused: variety mismatch` -> `Choose a matching lot`; `Missing document: variety declaration` -> `File document`; `Slot missed - $48.00 shortfall posted` -> `View settlement`; `At risk: 2 deliveries left, 120 bunches on hand` -> `Plan a cut`.
-- **Receipts** stay in the dialog: signed -> filed terms, documents missing, next due day; delivered -> lot, bunches, premium, shortfall, next obligation, with `Deliver next slot` and `Done`.
-- **Empty state**: "No florist contracts yet. Deliver a few good bunches and the florist will offer a standing order."
+- **Contract offer card** in the Contracts inbox: florist name and standing, contract length, premium, minimum quantity, required variety, required documents and a countdown to offer expiry, with `Review` and `Spot comparison` actions.
+- **Contract detail**: status (`offered / active / at risk / completed`), settlement summary (contract price vs spot), slot calendar with booked/delivered/missed slots and the next due slot highlighted, a document checklist, an identity panel with the contracted-variety badge, a delivery log and a shortfall meter (`delivered vs required`, charge if the season ended today).
+- **Sign dialog** reusing the shared preview + receipt: start-day picker of open days from the next week (default the first free slot), optional addenda, and a deal block showing premium versus spot, shortfall per unit, required documents, first due date and cash before -> after; the premium is labelled a projection until a delivery settles it.
+- **Book slot dialog**: day and slot pickers plus a lot picker with variety, bunches and grade; a wrong-variety lot is disabled with the reason on the row. Filing evidence uses a document-type select and an evidence field, both required, with a list of what is still missing.
+- **Deliver** ends on an in-dialog result card — filed terms or settlement line, premium and shortfall as separate lines, next due slot — with `Deliver next slot` / `Done`.
+- **Refusals** stay on the contract detail with the enabling action (`Choose a matching lot`, `File document`, `View settlement`, `Plan a cut`); a missed slot posts a visible shortfall charge to the journal.
+- **Empty states**: `No contract offers yet. Florists offer contracts once you've delivered a few good bunches.`
+- **Manual**: keep Markets > Contracts tools (sign, deliver, terms) and Records for filed documents; render the same deal block and status list from published data.
+- **AI cockpit**: a contract job view — slot booked, documents checked, delivery outcome and shortfall charge — with no raw tool id.
 
 ## Data and server needs
 
-- Project signed specialty contracts (including `florist_recurring`) into a typed desk view: programme, status, unit, committed quantity, premium, shortfall rate, delivery day, slot, documents filed and missing, settled lots. `SeedTicketView` (`protocol.ts:4066-4086`) is the shape to generalize, not duplicate.
-- Publish the programme catalogue with its terms, documents, slots and allowed crops from `SPECIALTY_PROGRAMME_TERMS` (`specialty-contracts.ts:669-1033`), so an offer can be read without a raw tool call.
-- Add `sign_specialty_contract` and `file_specialty_document` to `action-catalog.ts` with argument hints; prefill `contract_id` from the selected contract.
-- Expose the graded flower spot quote next to the contract premium so the comparison is one row.
-- Project the shortfall charge and the delivered-versus-committed meter from the contract record and settlement history.
+- Publish a typed recurring-contract view: florist id/name, standing, offer expiry, length, premium, spot comparison, minimum quantity, required variety, required documents and shortfall formula/rate.
+- Publish a slot calendar (day, slot, booked/delivered/missed state), a document checklist with evidence state and a delivery log.
+- Publish a lot-identity gate on delivery (variety, grade, bunches) with refusal reason and enabling tool; publish a shortfall meter and per-slot charge tied to the filed terms.
+- Publish a once-only signing and delivery receipt with premium and shortfall as separate lines; a settled total must reconcile to the filed terms.
+- Redaction: florist terms and standing are farm-private; keep them out of shared leaderboards and compare views.
 
 ## Accessibility
 
-- Keyboard path: Market desk -> contracts card -> contract detail -> sign or deliver -> documents -> receipt, with focus trapped in each dialog and returned to the card.
-- Status uses a word plus an icon (`At risk`, `Missed`), never colour alone.
-- The slot strip has a list view with written dates ("Day 120, morning slot"), and the documents checklist reads `Variety declaration, missing` rather than a document code.
-- Money and bunches use tabular figures with units (`300 bunches`, `$21.40 net`).
-- At 360 px the detail stacks terms, documents and delivery log in one column and the dialogs become bottom sheets with sticky confirm; checklist rows and lot rows keep 44 px targets.
+- Keyboard path: Contracts inbox -> offer -> sign -> calendar -> deliver, with a visible focus ring and focus trap in dialogs.
+- Status uses text labels (`Active`, `At risk`, `Missed`) with icons, not colour alone; the calendar has a list view for screen readers and keyboard users.
+- Dates are written out (`Day 120, morning slot`); numbers use units and tabular figures (`300 bunches, $21.40 net`).
+- At 360 px the calendar opens in list view and the sign/deliver dialogs become bottom sheets; no horizontal overflow, and calendar cells, checkboxes and lot rows keep 44 px targets.
+- Axe is clean of serious/critical findings on contract detail and both dialogs; each control's name matches its visible label (`Variety declaration, missing`, not a document code).
+- Reduced motion removes any slot pulse; the highlight remains in text.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has made a flower sale and knows a delivery needs a lot, a quantity and a day.
-- **Likely misconception:** a contract guarantees the premium. It pays only when the variety matches, the documents are filed and the slot is met, so the detail must put the shortfall rate beside the premium from the start.
-- **First success:** sign one short contract, file its documents, book a slot and make one on-time delivery that pays a premium line.
-- **Teaching order:** read the offer, compare with spot, sign, file documents, book a slot, deliver, then reconcile premium against shortfall.
-- **Safe practice:** the first contract is short, with a lenient penalty and a tutorial delivery, so a mistake is a lesson rather than a wipeout.
+- **Prerequisites:** the student has made a direct florist sale and knows a delivery needs a lot, quantity and day.
+- **Likely misconception:** a contract guarantees the premium. It pays only if variety matches, documents are filed and the slot is met, so the detail must put the shortfall penalty beside the premium.
+- **First success:** sign one short contract, file its documents, book a slot and make one on-time delivery.
+- **Teaching order:** read the offer, compare with spot, sign, file documents, book a slot, deliver, reconcile the premium.
+- **Safe practice:** the first contract is short with a lenient penalty and a tutorial delivery; a mistake is a lesson, not a wipeout.
 
 ## Usability risks
 
-- **Delivering the wrong variety** - prevention: the contracted variety is a badge on the contract and on each lot row, with mismatched lots disabled and the reason on the option; recovery: `Choose a matching lot`.
-- **Missing a required document** - prevention: the checklist shows missing rows before the slot; recovery: `File document` opens prefilled with the missing type.
-- **Missing a slot without seeing the charge** - prevention: the slot strip and Journal deadline precede the due day; recovery: the posted shortfall line links to the settlement.
-- **Signing without comparing to spot** - prevention: the offer card carries the spot line; recovery: the cancel preview shows the penalty before the contract ends.
-- **Trust risk: reading the premium as guaranteed income** - prevention: the premium is labelled a projection and the shortfall rate sits beside it; recovery: the delivery receipt prints premium and shortfall as separate lines.
-- **A disabled Deliver with no reason** - prevention: the button carries its blocking reason (`No slot booked`, `Document missing`) beside the fix; recovery: the reason links to the calendar or the checklist.
+- **Delivering the wrong variety** - prevention: contracted-variety badge on contract and lot; recovery: refusal says `Choose a matching lot` and greys mismatched lots.
+- **Missing a required document** - prevention: checklist shows what is missing before the slot; recovery: `File document` from the refusal.
+- **Missing a slot and not seeing the charge** - prevention: calendar and inbox reminder precede the due day; recovery: charge posts with `View settlement`.
+- **Signing without comparing to spot** - prevention: offer card includes spot comparison; recovery: cancel preview shows the penalty before the contract ends.
+- **A disabled `Deliver` with no visible reason** - prevention: button carries the blocking reason (`No slot booked` / `Document missing`) beside the fix; recovery: reason links to calendar or documents.
+- **Reading the premium as guaranteed income** - prevention: shortfall meter shows delivered vs required with the charge; recovery: receipt prints premium and shortfall as separate lines.
 
 ## Emotional experience and pacing
 
 - **Before:** ambition - a standing order feels like a real business.
-- **During:** steady diligence on slots, documents and variety; the detail screen is the calm decision surface.
-- **After:** reliable pride when the premium lands; accountability, not panic, when a shortfall hits.
-- **Peak and ending:** the first on-time contracted delivery is the peak; the premium-versus-shortfall reconciliation is the ending. Remove the feeling that a refusal was arbitrary by naming the gate that refused it.
+- **During:** steady diligence on slots, documents and variety.
+- **After:** reliable pride when the premium lands; accountability, not panic, on a shortfall.
+- **Peak and ending:** the first on-time contracted delivery is the peak; season reconciliation of premium versus shortfall is the ending. Remove the feeling that a refusal was arbitrary.
 
 ## Juice and feedback moments
 
-- **Contract signed** (level 2): the card stamps `Active` and the slot strip fills; reduced motion: instant strip; sound: pen scratch, opt-in.
-- **Delivery settled** (level 2): the premium line posts and the shortfall meter drops; reduced motion: final meter; sound: none.
-- **Slot reminder** (level 1): the next due slot highlights once in the strip; reduced motion: static highlight; sound: none.
-- **Shortfall charge** (level 3): the charge appears in amber on the meter and in the Journal; reduced motion: static amount; sound: none.
+- **Contract signed** (level 2): offer card stamps `active` and the calendar fills; reduced motion: instant calendar; sound: pen scratch, opt-in.
+- **Delivery settled** (level 2): premium line posts and shortfall meter drops; reduced motion: final meter; sound: none.
+- **Slot reminder** (level 1): next due slot pulses once; reduced motion: static highlight; sound: none.
+- **Shortfall charge** (level 3): charge appears in amber on the meter and in the journal; reduced motion: static amount; sound: none.
 
 ## Open questions
 
-- Is one contract at a time enough for a first season, or should the florist offer several?
-- Should the shortfall penalty scale with the missed premium or stay flat per bunch?
-- How much paperwork is teaching, and how much is friction?
+- Is one contract at a time enough for a first season, or do florists offer several?
+- Should the shortfall penalty scale with missed premium or be flat per unit?
+- How much paperwork is teaching, and how much is just friction?
 
 ## Acceptance criteria
 
-- [ ] A student can read an offer, sign, book a slot and deliver without reading JSON or a tool name.
-- [ ] The premium and the shortfall penalty are shown before signing, with the premium labelled a projection.
-- [ ] Required documents and the contracted variety are visible on the contract and on the delivery lot.
+- [ ] A student can read an offer, sign, book a slot and deliver without JSON or a tool name.
+- [ ] Premium and shortfall penalty are shown before signing.
+- [ ] Required documents and variety identity are visible on the contract and the delivery lot.
 - [ ] A wrong-variety or missing-document delivery is refused with the enabling action.
 - [ ] A missed slot posts a visible shortfall charge and appears in the journal.
 - [ ] The contract can be cancelled with a penalty preview.
 - [ ] Settlement results can be inspected from the contract screen.
 - [ ] A refused delivery leaves cash and inventory unchanged.
-- [ ] No raw tool name, JSON or contract id appears on the offer or delivery screens; the contract is named by programme and terms.
-- [ ] Every field is bounded and defaulted: the delivery day is a picker, the quantity is capped by the reserved lot, and premium and shortfall carry $ and the bunch unit.
-- [ ] Current state sits beside each choice: spot price next to the contract price, documents filed or missing, and the next due slot.
-- [ ] Signing and delivering end in an in-dialog receipt showing the premium or shortfall and the next obligation.
-- [ ] A 360 px render of the contract detail and dialogs has no horizontal overflow and passes axe with no serious/critical findings.
+- [ ] No raw tool name, JSON or contract id appears; the offer is named by florist and terms.
+- [ ] Every field is bounded and defaulted: start day is a picker of open days, quantity is capped by the reserved lot, premium and shortfall are unit-labelled currency.
+- [ ] Current state sits beside each choice: spot next to contract price, documents filed or missing, next due slot.
+- [ ] Signing and delivering end in an in-dialog receipt showing premium or shortfall and the next obligation.
+- [ ] A 360 px render of contract detail and dialogs has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 
-- The exact programme premium, shortfall formula and slot mechanics are engine rules; the UI displays the published terms.
-- Whether a recurring florist programme exists in the catalog is catalog truth; the UX must show offers only when the game can settle them, and mark a term unavailable rather than decorate with it.
-- Identity gating and cleanout/handling evidence are engine checks; the UI explains pass/fail.
-- Delivery scheduling and receivable posting are engine systems.
+- The exact programme premium, shortfall formula and slot mechanics are engine rules; the UI displays published terms.
+- Whether a recurring florist programme exists in the catalog is catalog truth; offers must appear only when the game can settle them, and a term must be marked unavailable rather than decorated.
+- Identity gating, cleanout/handling evidence, delivery scheduling and receivable posting are engine systems; a typed recurring-contract and slot read model must exist before these surfaces can be built.

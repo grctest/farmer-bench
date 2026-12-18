@@ -809,7 +809,9 @@ function collectRawSums(
   const crops = pricers.cropValues(state);
   const land = landMarketValueCents(state);
   const receivables = pricers.accountBalance(state, 'receivables');
-  const prepaidExpenses = pricers.accountBalance(state, 'prepaid_expenses');
+  const prepaidExpenses =
+    pricers.accountBalance(state, 'prepaid_expenses') +
+    pricers.accountBalance(state, 'prepaid_taxes');
   const coopEquity = pricers.coopEquity(state);
   const automation = automationCapitalCents(state);
   const sensors = sensorCapitalCents(state);
@@ -1474,14 +1476,25 @@ function cropAssetValues(state: FarmState): {
       if (stand === undefined) {
         return total;
       }
-      if (stand.valuation?.kind === 'perennial') {
-        total.perennial += perennialStandValueCents(
-          stand,
-          field.acres,
-          state.clock.yearIndex,
-        );
+      // A stand without valuation terms (hand-built or legacy state) is
+      // refused at zero instead of throwing mid-snapshot; createCropStand
+      // callers in the planting paths always attach terms. A malformed stand
+      // whose terms cannot produce a finite, non-negative mark is refused the
+      // same way rather than poisoning the growing bucket.
+      if (stand.valuation === undefined) {
+        return total;
+      }
+      const value =
+        stand.valuation.kind === 'perennial'
+          ? perennialStandValueCents(stand, field.acres, state.clock.yearIndex)
+          : growingCropValueCents(stand, field.acres);
+      if (!Number.isSafeInteger(value) || value <= 0) {
+        return total;
+      }
+      if (stand.valuation.kind === 'perennial') {
+        total.perennial += value;
       } else {
-        total.growing += growingCropValueCents(stand, field.acres);
+        total.growing += value;
       }
       return total;
     },
@@ -1595,17 +1608,15 @@ export function deferredSaleClawbackCents(
 }
 
 /**
- * Accrued liabilities: interest accrued on term loans plus property tax accrued
- * against owned land; stock obligations already sit in liquidation.total.
+ * Accrued liabilities: interest accrued on term loans. Stock obligations,
+ * including property tax in taxes_payable, already sit in liquidation.total.
  */
 export function accruedLiabilitiesCents(state: FarmState): number {
-  const accruedInterest = (state.finance.termLoans ?? []).reduce(
+  return (state.finance.termLoans ?? []).reduce(
     (total, loan) =>
       total + Math.round((loan.balanceCents * loan.annualInterestBps) / 10_000),
     0,
   );
-  const accruedTax = state.finance.propertyTaxAccruedCents ?? 0;
-  return Math.round(accruedInterest + accruedTax);
 }
 
 /**

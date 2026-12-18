@@ -2,7 +2,10 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { calibratedVarroaTreatmentCentsPerHive } from '../../../src/farmbench/engine/calibrated-livestock.ts';
+import {
+  calibratedVarroaTreatmentCentsPerHive,
+  calibratedWinterRationKg,
+} from '../../../src/farmbench/engine/calibrated-livestock.ts';
 import {
   apiaryWithdrawalActive,
   lotHoldActive,
@@ -179,9 +182,10 @@ describe('apiary tools', () => {
       syrupReserveValueCents: 1_800,
       valueCents: 21_800,
     });
-    // Feed ETA readout: reserve over the catalog daily ration.
+    // Feed ETA readout: reserve over the calibrated daily ration.
     const nectarDays = 240 - 60 + 1;
-    const dailyRationKg = (15 / ((365 - nectarDays) * 4)) * 4;
+    const dailyRationKg =
+      (calibratedWinterRationKg() / ((365 - nectarDays) * 4)) * 4;
     expect(fed.data).toMatchObject({
       feedEtaTicks: Math.floor(15 / dailyRationKg),
       beeFeedTicksRemaining: Math.floor(15 / dailyRationKg),
@@ -695,7 +699,7 @@ describe('apiary tools', () => {
     );
   });
 
-  test('persists storage-derived grade onto honey lots with no carryover cost', () => {
+  test('reports persisted storage grade without revaluing honey lots', () => {
     const initial = buildStartingState(catalog);
     const established = manageBees(
       initial,
@@ -731,16 +735,17 @@ describe('apiary tools', () => {
     );
     expect(stored.code).toBe('OK');
     expect(stored.data).toMatchObject({
-      storedGrade: 'processing',
-      keepable: false,
-      revaluedLots: 1,
+      storedGrade: 'A',
+      keepable: true,
+      revaluedLots: 0,
+      ignoredArgs: ['moisturePct', 'tempC', 'humidityPct', 'days'],
     });
     const after = stored.state.inventory.find(
       (lot) => lot.productId === 'honey_extracted',
     );
-    expect(after?.grade).toBe('processing');
-    expect(after?.valueCents ?? 0).toBeLessThan(before?.valueCents ?? 0);
-    expect(stored.state.apiary[0]?.storedGrade).toBe('processing');
+    expect(after?.grade).toBe('A');
+    expect(after?.valueCents).toBe(before?.valueCents);
+    expect(stored.state.apiary[0]?.storedGrade).toBe('A');
   });
 
   test('forage report uses run weather and seam-linked crop bloom', () => {

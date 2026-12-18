@@ -1,22 +1,38 @@
-# Verification record: `eco-carbon-cover`
+# Verification record: `eco-carbon-cover` (re-run)
 
-## What was checked and how
+## Method and evidence frame
 
-- Method: source-first static audit. No `bun test`, no full check chain, no live model provider, no dispatcher probe (none authorized).
-- Evidence frame: seed 1, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed).
-- Labels: **source-verified** for all current statements; **historical** only for prior-audit caveats. No **runtime-probed** or **committed-artifact** claim.
+- Source-first static audit only. No `bun test`, no check chain, no CI gate, no live model provider / LLM API, no dispatcher probe. Per operator instruction, the optional fixed-seed dispatcher probe was **skipped**: runtime behaviour was **not re-probed** and no claim below is `runtime-probed`.
+- Fixed frame used for recording (not executed): seed `3`, ruleset `realism_v1` with `standard` config tier, canonical `standard` opening scenario (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days / 1,460 ticks. Seed 3 avoids assuming seed-1 or generic reference profitability.
+- Labels: **source-verified** for every current statement; **historical** only for the prior pack's text. Committed JSON is read as current source data, not as proof that today's dispatcher behaves identically.
+- Prior report in this folder was read as a historical lead only; F-01..F-07 and its stage verdicts were re-derived, not carried forward. Its resolved items are re-verified in `findings-and-fixes.md#Resolved since prior audit`.
 
-## Source files inspected
+## Design docs read first (non-test, directly under `lat.md/`)
 
-- `src/farmbench/engine/ecosystem-markets.ts` (`ecosystemPracticeEligible` `:107`; `ecosystemCreditUnits` `:129`; `ecosystemEnrollmentRecord` `:152`; `ecosystemStackingConflict` `:288`; `ecosystemEnrollmentDuplicate` `:302`; `ecosystemEnrollmentRecordForSeason` `:465`; `verifyEcosystemCreditsForYear` `:478`; `verifyEcosystemCreditsFromState` `:557`; `expireEcosystemRecordsForState` `:723`; `ecosystemCreditPaymentCents` `:810`; `ecosystemNavCents` `:821`; `ecosystemPermanenceClawback` `:833`)
-- `src/farmbench/tools/registry/advanced-systems.ts` (`enroll_ecosystem_market` `:1992`; `verify_ecosystem_credits` `:2124`; `settle_ecosystem_credits` `:2206`; `get_ecosystem_markets` `:292`)
-- `src/farmbench/tools/registry/programs.ts` (`cancel_ecosystem_enrollment` `:1692`)
-- `src/farmbench/engine/state/invariants-advanced-systems.ts` (`assertEcosystemMarkets` `:910-965`)
-- `src/farmbench/engine/scoring.ts` (`defaultEcosystemCreditsCents` `:279-300`)
-- `src/farmbench/engine/compliance.ts` (`expireEcosystemRecordsForState` call `:321`)
-- `src/farmbench/catalog/data/ecosystem-markets/programs.json:5-20`
+`finance.md`, `marketing-channels.md`, `enterprise-economics.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `simulation.md`, `finance-night.md`, `scoring.md`, `catalog.md`, `catalog-loaders.md`, `invariants.md`, `compliance-trade.md`, `design-decisions.md`, `state-model.md`, `state-seams.md`, `tool-domains.md`, `provenance-integrity.md`, `error-model.md`, `scheduler.md`; plus root `README.md` and `CHANGELOG.md`. Targeted scans were also run across the remaining non-test `lat.md/*.md` files for ecosystem/program/NAV/invariant intent (`lat.md/tests/**` and `lat.md/.cache/**` were excluded; `plans/` and `deferred/` were not used for current status). `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` were used as the implementation map.
+
+## Source files inspected (current tree)
+
+- `src/farmbench/engine/ecosystem-markets.ts` — `allocateEcosystemRecordId` `:50-69`; `ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS:72`; rates `:76-83`; `ecosystemPracticeEligible:143-154`; `ecosystemRegistryFeeCents:157-162`; `ecosystemCreditUnits:165-185`; `ecosystemEnrollmentRecord:188-227` (permanence at `:225`); `ecosystemEvidenceValid:237-263`; `requiredActionsForPractice:266-276`; `ecosystemFieldPracticeEligible:279-312`; `ecosystemRecordActive:315-321`; `ecosystemStackingConflict:324-335`; `ecosystemEnrollmentDuplicate:338-351`; `ecosystemEvidenceKind:360-366`; `ecosystemCreditsSettled:400-408`; `ecosystemSettlementCents:416-427`; `ecosystemSettlementMarker:434-444`; `ecosystemSettlementOnceKey:457-472`; `verifyEcosystemCredits:475-519`; `ecosystemEnrollmentRecordForSeason:522-529`; `verifyEcosystemCreditsForYear:535-626`; `verifyEcosystemCreditsFromState:633-744`; `ecosystemCreditsNavCents:747-766`; `cancelEcosystemEnrollmentRecord:769-788`; `ecosystemRecordExpired:791-803`; `expireEcosystemRecords:806-826`; `expireEcosystemRecordsForState:834-928`; `ecosystemCreditPaymentCents:931-939`; `ecosystemNavCents:942-951`; `ecosystemPermanenceClawback:954-993`; `ecosystemYearsHeld:998-1005`; `ecosystemPendingClawbackCents:1008-1019`; `addYears:1022-1028`.
+- `src/farmbench/tools/registry/advanced-systems.ts` — `ecosystemTool:307-350`; `enrollEcosystemTool:2043-2193`; `verifyEcosystemTool:2195-2292`; `settleEcosystemTool:2294-2396`; `advancedSystemsToolEntries` export `:3096-3099`.
+- `src/farmbench/tools/registry/programs.ts` — `clampEcosystemPercentage:469-472`; `enroll_ecosystem_market_season:1512-1711`; `cancel_ecosystem_enrollment:1712-1838`; `programsToolEntries:502`.
+- `src/farmbench/tools/registry.ts` — `TOOL_REGISTRY:844-905`; `TOOL_BY_NAME:908-917`; `isAgentAdmitted:962-964`; `providerVisibleTools:968-970`; `availableToolsForState:1054-1088`; `exportToolSchemas:1157-1218`.
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs:252-304`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys:354-379` and `#numberArg:405-412`; `src/farmbench/tools/registry/schema-extras.ts#schemaWithExtraArgs:17-43`; `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor:1401-1420`, `#toolArgSchema:1841-1854` and `COMMON_TOOL_ARG_KEYS:1199+`; `src/farmbench/tools/input-schema-fallbacks.json` per-tool key tables.
+- `src/farmbench/engine/state/invariants-advanced-systems.ts#assertEcosystemMarkets:1009-1035`, `#assertEcosystemRecord:1038-1094` (uncertainty bound at `:1065`), `#optionalPercent:1341-1346`, hub call at `:319`; `src/farmbench/engine/scoring.ts` `defaultEcosystemCreditsCents:279-300`, `defaultPricers:302-310`, `computeNav:1032-1034`, ecosystem haircut `:1070-1071`, bucket reconciliation `:1398-1438`; `src/farmbench/engine/financial-lifecycle.ts:246-296`; `src/farmbench/engine/compliance.ts:316-324`; `src/farmbench/engine/observe-alerts.ts:1026-1042`; `src/farmbench/engine/observe-views.ts:1803-1821`, `:2138-2151`; `src/farmbench/engine/observe.ts:134-147`; `src/farmbench/engine/profit-opportunities.ts:360-364`, `:646-650`, `:924-925`; `src/farmbench/engine/verification.ts#evaluatePracticeEvidence:599-626`; `src/farmbench/engine/certifications.ts:507-508`; `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES:40-82`; `src/farmbench/runner/scripted.ts:684-713`; `src/farmbench/tools/tool-codes.ts` result-code registrations.
+- `src/farmbench/catalog/data/ecosystem-markets/programs.json:5-20`; `src/farmbench/catalog/ecosystem-markets.ts#ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS:20-26`, `#loadEcosystemMarketCatalog:30-36`, `#parseEcosystemMarketCatalog:39-63`.
+
+## Cross-checks performed
+
+1. **Caller-of-helper sweep** for `ecosystemPracticeEligible`, `ecosystemEnrollmentRecordForSeason`, `ecosystemShortTermProgram`, `ecosystemEnrollmentDuplicate`, `ecosystemStackingConflict`, `ecosystemEvidenceKind`, `verifyEcosystemCreditsFromState`, `ecosystemSettlementOnceKey`, `ecosystemSettlementCents`, `ecosystemNavCents`, `ecosystemCreditsNavCents`, `ecosystemPermanenceClawback`, `cancelEcosystemEnrollmentRecord`, `expireEcosystemRecordsForState`, `allocateEcosystemRecordId`, `ecosystemPendingClawbackCents`. Live callers found in `advanced-systems.ts`, `programs.ts`, `ecosystem-markets.ts`, `scoring.ts`, `financial-lifecycle.ts`, `compliance.ts`, `scripted.ts` (fixture only). No helper in this set is entirely dead; the gaps are in *which* outlet calls which guard.
+2. **Registry path** from `TOOL_REGISTRY` → `isAgentAdmitted`/`providerVisibleTools` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeToolCore` → handler → engine mutation → ledger → `assertStateInvariants`, per `lat.md/tools` and `lat.md/tool-domains`.
+3. **Result codes** emitted by the five ecosystem tools (`OK`, `UNKNOWN_PROGRAM`, `FIELD_REQUIRED`, `FIELD_PRACTICE_INELIGIBLE`, `PROGRAM_CONFLICT`, `VALIDATION_ERROR`, `INSUFFICIENT_FUNDS`, `ALREADY_ENROLLED`, `REJECTED`, `UNKNOWN_RECORD`, `NOT_VERIFIED`, `ALREADY_SETTLED`, `NOTHING_TO_SETTLE`) were checked against `src/farmbench/tools/tool-codes.ts`; all are registered.
+4. **Money/NAV parity** checked against `lat.md/finance#Ledger`, `lat.md/scoring#NAV and outcomes` and `src/farmbench/engine/scoring.ts#computeNav`; both NAV paths were found to subtract the registry fee (EC-05).
+5. **Prior caveats re-verified**: record-status gate (closed), enrollment guards (closed only in the programs-domain tool → EC-01), caller uncertainty (open → EC-04, plus the out-of-range invariant crash EC-08), program enumeration (open → EC-07), Night settlement window (open → EC-06), NAV quirks (open → EC-05), cash double-payment (closed at cash layer), duplicate id crash (closed, but a distinct uncertainty-driven invariant crash remains).
+6. **Boundary-type check** for `measurementUncertaintyPct`: the generated provider schema is `{type:'number'}` with no bounds, `numberArg` admits any finite number, and the invariant requires `[0,100]` — the chain is source-verified as an inconsistency (EC-08).
 
 ## Limits
 
-- No 365-day run proves repeatability; economics are a projection from published rates.
-- Settlement timing at expiry was traced, not exercised.
+- No 365-day run, replay, golden comparison, or fixed-seed dispatcher call was executed. Source-derived arithmetic can prove an impossibility (e.g. term-end Night settlement cannot occur in one season) but cannot prove a dispatcher path succeeds.
+- Economic figures (630 c/acre-year gross, 350 c/acre fee, +280 c net before cover establishment, 1,900–4,600 c/acre published cover seed profiles) are derived from current catalog/engine constants and are labelled source-derived, not measured outcomes.
+- The scripted `verifiedEcosystemState` fixture hand-builds `practiceVerified: true`; it is committed dated evidence of a counterfactual builder, not a live tool path and not proof of current dispatcher behaviour.
+- `git` status was not relied upon; the audit only wrote the eight markdown files in this report folder and changed no source, test, catalog, config, or `lat.md/` file.

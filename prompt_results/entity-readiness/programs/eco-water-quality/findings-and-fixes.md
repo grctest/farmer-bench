@@ -1,54 +1,66 @@
-# Findings and fixes: `eco-water-quality`
+# Findings and fixes: `eco-water-quality` (re-run)
 
-Evidence: source-verified. No runtime probe was run.
+Evidence class for every open finding: **source-verified** (derived from current source; no dispatcher probe, no runtime claim). Prior-audit items are **historical** leads only.
 
-## F-01 (High) In-season tool converts the 3-year contract to 1 year
+Severity ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localized schema/document/helper drift).
 
-- Where: `src/farmbench/tools/registry/programs.ts#enroll_ecosystem_market_season` (`:1512-1660`); `src/farmbench/engine/ecosystem-markets.ts#ecosystemShortTermProgram` (`:68-75`), `#ecosystemEnrollmentRecordForSeason` (`:465-472`).
-- Why it matters: the catalog contract and permanence term are 3 years, but this tool persists 1 year, so permanence (`min(3,1)`) and clawback obligations are gutted.
-- Fix: keep the catalog term on the record and shorten only the settlement/expiry window (e.g. a separate `settlementWindowYears`), or label the record `shortTerm: true` and keep `permanenceYears` from the program.
-- Positive regression: a season enrollment records `contractYears: 3` and `permanenceYears: 3`.
-- Negative regression: cancelling after one year still pays the 2× permanence clawback.
+**Open counts:** High 1 · Medium 3 · Low 2 · Total 6. No Critical finding was established; the resolved duplicate-id crash and field-year double payment no longer hold in current source.
 
-## F-02 (High) Unrestricted enrollment tool lacks id/duplicate guards
+---
 
-- Where: `src/farmbench/tools/registry/advanced-systems.ts#enroll_ecosystem_market` (`:2036-2112`).
-- Why it matters: a duplicate caller `recordId` violates the state invariant on the next tick (harness fault), and repeated records stack on one field-year.
-- Fix: reject an existing id and call `ecosystemEnrollmentDuplicate`/`ecosystemStackingConflict` before appending, as the season tool already does (`programs.ts:1575-1619`).
-- Positive regression: a unique id on a free field-year succeeds.
-- Negative regression: duplicate id or field-year is refused with no fee posted.
+## F-01 (High) — In-season enrollment collapses the 3-year permanence term to 1 year
 
-## F-03 (High) Cancelled/expired records can be re-verified
+- **Where:** `src/farmbench/tools/registry/programs.ts#enroll_ecosystem_market_season` (`:1539` builds `ecosystemShortTermProgram(catalogProgram)`, `:1627-1643` calls `ecosystemEnrollmentRecordForSeason`); `src/farmbench/engine/ecosystem-markets.ts#ecosystemEnrollmentRecordForSeason` (`:521-529`), `#ecosystemEnrollmentRecord` (`:199-225`, especially `:225` `permanenceYears: Math.min(input.program.permanence_years, contractYears)`), `#ecosystemShortTermProgram` (`:104-111`).
+- **Why it matters:** the `eco-water-quality` row carries `contract_years: 3` and `permanence_years: 3` (`programs.json:28,31`). The reachable in-season tool forces `contractYears = 1`, and because permanence is derived with `min(...)`, the record's `permanenceYears` becomes 1. `ecosystemPermanenceClawback` (`:963-976`) therefore stops applying the 2× permanence breach after one year, gutting the three-year permanence obligation advertised for this program. This is the prompt's EW-02, still open. The 3-year path exists only via `enroll_ecosystem_market`, which is why the capability is *partially* dead rather than absent.
+- **Exact fix:** decouple permanence from the settlement-shortening option. In `ecosystem-markets.ts#ecosystemEnrollmentRecord`, persist `permanenceYears: input.program.permanence_years` (do not `min` it with `contractYears`); keep `contractYears`/`termYears` as the settlement-window fields. If a shorter settlement window is needed, add a dedicated `settlementWindowYears` field rather than rewriting `contract_years` in `ecosystemShortTermProgram` (`:104-111`) — or stop calling `ecosystemShortTermProgram` in `programs.ts:1539` and pass only the window override into `ecosystemEnrollmentRecordForSeason`. Update `programs.ts:1703` so `data.contractYears` reports the true catalog term and a separate `settlementWindowYears: 1`.
+- **Positive regression:** enroll via `enroll_ecosystem_market_season`; assert `record.contractYears === 3` (or a documented 1-year settlement window with `permanenceYears === 3`) and `record.permanenceYears === 3`; verify, then cancel after 1 year and assert a 2× `permanence_breach` clawback.
+- **Negative regression:** cancel a season record with `yearsHeld >= 3` and assert `clawbackCents === 0` / `reason === 'none'` (subject only to any declared reversal).
 
-- Where: `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsForYear` (`:478-550`).
-- Fix: refuse unless status is `enrolled` or `pending`.
-- Positive regression: an enrolled record verifies.
-- Negative regression: a cancelled record returns `INVALID_RECORD_STATUS` and stays cancelled.
+## F-02 (Medium) — Advanced enrollment has no duplicate/stacking/acreage guard and charges a fee for an unverifiable claim
 
-## F-04 (Medium) Caller-declared measurement uncertainty
+- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#enrollEcosystemTool.invoke` — eligibility filter admits only `no_field`/`unknown_field` (`:2077-2086`), no `ecosystemEnrollmentDuplicate`/`ecosystemStackingConflict` call before the append (`:2087`, `:2173-2179`), and caller `measurementUncertaintyPct` is accepted (`:2117-2125`). Contrast `programs.ts#enroll_ecosystem_market_season.invoke` (`:1566`, `:1588-1622`).
+- **Why it matters:** a second `enroll_ecosystem_market` on the same field-year appends another active record; over-acreage (`acres_exceed_field`) and missing filed-practice evidence are downgraded to `pendingEvidence` while the 250c/acre fee still posts. Verification later refuses the record (`ecosystemEvidenceValid` with state rejects `record.acres > field.acres`, `ecosystem-markets.ts:250-262`), so no money is minted, but the agent pays a non-recoverable fee for an impossible claim and record hygiene diverges between the two entry points. This is the residual of EW-06 (the caller-id crash half is resolved).
+- **Exact fix:** in `advanced-systems.ts#enrollEcosystemTool.invoke`, after computing `records` (`:2087`), reject when `ecosystemEnrollmentDuplicate(records, programId, fieldId, state.clock.yearIndex)` or `ecosystemStackingConflict(records, fieldId, state.clock.yearIndex)` is defined, reusing the season tool's `ALREADY_ENROLLED`/`PROGRAM_CONFLICT` codes. Require `eligibility.ok` for any reason that cannot be remedied after enrollment — at minimum `acres_exceed_field` — before posting the fee; import the two helpers at the top of `advanced-systems.ts` (currently absent from its import list at `:21-30`). Keep the engine-allocated id.
+- **Positive regression:** a unique field-year with valid acres and filed `fertilize` evidence enrolls once and posts exactly one 250c/acre fee.
+- **Negative regression:** a repeat enrollment on the same field-year returns `ALREADY_ENROLLED` with no ledger entry; an acres-exceed-field attempt is refused with no fee posted.
 
-- Where: `advanced-systems.ts:2051-2059`; `ecosystem-markets.ts:612`.
-- Fix: derive uncertainty from the measurement kind and evidence; echo caller values as ignored.
-- Positive regression: a soil-test program applies its published default uncertainty.
-- Negative regression: a zero caller value does not change the applied uncertainty.
+## F-03 (Medium) — Caller-declared measurement uncertainty zeroes the soil-test haircut
 
-## F-05 (High) Acre-year can be paid twice through two records
+- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#enrollEcosystemTool.invoke` (`:2117-2125`), `src/farmbench/tools/registry/programs.ts#enroll_ecosystem_market_season.invoke` (`:1636-1642`), `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsForYear` (`:604-609`) with `advisory` false for `soil_test` (`:582-598`).
+- **Why it matters:** `programs.json:29` declares `measurement: soil_test`; the catalog publishes no default uncertainty, and the verifier uses `max(caller-or-record value, 0)` for soil-test programs. A caller can pass `measurementUncertaintyPct: 0` and receive the full 12 units/acre-year despite the measurement being an estimate (`provenance.confidence: low`, `programs.json:35-38`). This is EW-04, still open.
+- **Exact fix:** add a published per-measurement default (e.g. `ECOSYSTEM_DEFAULT_UNCERTAINTY_PCT: Record<EcosystemEvidenceKind, number>` in `ecosystem-markets.ts`, keyed by `ecosystemEvidenceKind(program)`) and use it as the floor: `const uncertainty = Math.max(input.measurementUncertaintyPct ?? record.measurementUncertaintyPct ?? DEFAULT, DEFAULT_FOR_KIND)`. Echo caller-supplied `measurementUncertaintyPct` in `ignoredArgs` on both enrollment tools (and remove it from the declared `schemaWithExtraArgs` at `programs.ts:1526` if it is no longer honoured).
+- **Positive regression:** a soil-test enrollment with no uncertainty argument applies the published soil-test default; credits are `round(acres × 12 × years × (1 − default/100), 3)`.
+- **Negative regression:** a caller-supplied `0` (or `100`) does not change the applied uncertainty from the published default.
 
-- Where: `ecosystemSettlementOnceKey` (`ecosystem-markets.ts:418-422`); `ecosystemStackingConflict` (`:288-299`).
-- Fix: add a persisted `fieldId:yearIndex` paid marker checked by both settlement paths.
-- Positive regression: one payment per field-year.
-- Negative regression: a second record on the same field-year settles zero.
+## F-04 (Medium) — Overlapping records on one acre-year can both verify and both count in NAV
 
-## F-06 (Medium) Permanence diluted by the contract term
+- **Where:** `src/farmbench/engine/ecosystem-markets.ts#ecosystemStackingConflict` (`:314-335`, matches `record.startedYearIndex === yearIndex`), `#verifyEcosystemCreditsFromState` (`:680-693`), `#ecosystemCreditsNavCents` (`:747-766`), `#ecosystemSettlementOnceKey` (`:453-472`).
+- **Why it matters:** the stacking guard matches the year a record *started*, not the year whose acre-year is claimed. Two records on the same field started in adjacent years can both be `verified` for the same verification year; the payment once-key prevents a second cash payment (resolved), but until settlement both records pass `ecosystemCreditsNavCents`'s filter (each has no ledger once key yet) and the same acre-year's credit is counted twice in NAV. Source-derived double-count; no runtime claim.
+- **Exact fix:** key the active-claim guard on the claim/verification year rather than `startedYearIndex` — change `ecosystemStackingConflict` to compare `record.lastVerificationYearIndex ?? record.startedYearIndex` against `yearIndex`, or maintain a persisted `fieldId:yearIndex` active-claim marker checked at enrollment and verification. Additionally dedupe `ecosystemCreditsNavCents` by `ecosystemSettlementOnceKey(record)` so at most one record per field-year contributes.
+- **Positive regression:** two records on one field started in different years → the second verification returns `PROGRAM_CONFLICT`; NAV counts one credit for that field-year.
+- **Negative regression:** two genuinely different fields in the same year each contribute their own credit to NAV (guard must not over-block).
 
-- Where: `ecosystem-markets.ts:189`; `ecosystemPermanenceClawback` (`:842-855`).
-- Fix: persist the program permanence term independently of the contract term.
-- Positive regression: an early exit inside 3 years pays the 2× clawback.
-- Negative regression: exit after 3 years pays zero.
+## F-05 (Low) — NAV subtracts the registry fee twice and the scoring fallback reads the legacy note
 
-## F-07 (Medium) NAV double-counts the registry fee and may diverge from settlement
+- **Where:** `src/farmbench/engine/ecosystem-markets.ts#ecosystemNavCents` (`:941-951`, `:948-950` subtracts `registryFeeCents`), `src/farmbench/engine/scoring.ts#defaultEcosystemCreditsCents` (`:279-300`, fallback at `:288` tests `(record.note ?? '') === 'credits settled'` instead of `ecosystemCreditsSettled`).
+- **Why it matters:** the registry fee is already expensed to `professional_fees` and credited from `cash` at enrollment (`advanced-systems.ts:2145-2164`; `programs.ts:1663-1682`). Subtracting it again from a verified-unsettled credit asset understates NAV by 250c/acre. The scoring fallback (used when no catalog pricer is supplied — `scoring.ts:309` calls `defaultEcosystemCreditsCents(state)` with the default empty `programs`) keys off the note string; current settlement always writes the note via `ecosystemSettlementMarker`, so today's paths agree, but a typed-marker-only record would be double-counted.
+- **Exact fix:** in `ecosystemNavCents`, return `ecosystemCreditPaymentCents(program, record.creditsIssued ?? 0)` without subtracting `registryFeeCents` (the fee is a sunk expense in the ledger). In `scoring.ts#defaultEcosystemCreditsCents`, replace the note-string test with `ecosystemCreditsSettled(record)` and prefer `ecosystemSettlementCents(record, program)` when a program is available.
+- **Positive regression:** a verified-unsettled record's `navCents` equals the amount `settle_ecosystem_credits` would pay; after settlement it contributes zero on both the catalog and fallback paths.
+- **Negative regression:** a record settled through a typed marker with no note contributes zero in the fallback path.
 
-- Where: `ecosystem-markets.ts#ecosystemNavCents` (`:821-830`); `src/farmbench/engine/scoring.ts:284-299`.
-- Fix: price NAV at the settlement amount without re-subtracting the paid fee, and test the typed marker in the fallback.
-- Positive regression: NAV equals the amount the settle tool pays.
-- Negative regression: a settled record contributes zero on both paths.
+## F-06 (Low) — Ecosystem programs are not enumerable from the public tool surface; `verification: registry` is inert
+
+- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#ecosystemTool.invoke` (`:317-347`, `data` contains only `records`, `totalNavCents`, `totalPendingClawbackCents`), `src/farmbench/tools/registry/observe.ts#...` (`:1383-1400`, `get_programs` lists only FSA/CRP), `src/farmbench/engine/ecosystem-markets.ts` (no read of `program.verification`), `src/farmbench/catalog/data/ecosystem-markets/programs.json:30`.
+- **Why it matters:** an agent must guess `programId: 'eco-water-quality'` and its rate/fee/term from docs or catalog; no public read discloses them, and the row's `verification: "registry"` attribute has no live caller even though the state-backed verifier is registry-backed in substance. Low, localized schema/drift gap (EW-05 program enumeration).
+- **Exact fix:** add `programs: programs.map(p => ({programId: p.id, kind: p.kind, practice: p.practice, creditUnit: p.credit_unit, creditPriceCents: p.credit_price_cents, registryFeeCentsPerAcre: p.registry_fee_cents_per_acre, contractYears: p.contract_years, permanenceYears: p.permanence_years, measurement: p.measurement}))` to `get_ecosystem_markets`'s `data`. Either consume `program.verification` in `verifyEcosystemCreditsFromState` (route `registry` rows through the state-backed path) or remove the field from `EcosystemProgramSchema` (`catalog/schemas.ts:1332-1336`) and the row so the catalog stops advertising an inert attribute.
+- **Positive regression:** `get_ecosystem_markets` on a fresh run lists `eco-water-quality` with `creditUnit: lb-N-reduced`, 900c, 250c/acre, 3/3 years.
+- **Negative regression:** a program whose `verification` is not `registry` cannot clear a registry-style claim if the field is made authoritative.
+
+---
+
+## Resolved since prior audit (do not re-report as open)
+
+1. **Prior F-03 / EW-03 — cancelled/expired record re-verifiable (resolved):** status gates now exist in `verifyEcosystemCredits` (`ecosystem-markets.ts:478-484`), `verifyEcosystemCreditsForYear` (`:538-544`) and `verifyEcosystemCreditsFromState` (`:646-656`); settle additionally requires `status === 'verified'` (`advanced-systems.ts:2311-2313`).
+2. **Prior F-02 caller-id crash (resolved):** both enrollment tools use `allocateEcosystemRecordId` (`ecosystem-markets.ts:45-69`); the caller `recordId` is only pre-checked or echoed in `ignoredArgs`, so it can no longer collide with `assertEcosystemRecord`'s unique-id check (`invariants-advanced-systems.ts:1045`). The duplicate *field-year* half remains open as F-02.
+3. **Prior F-05 / EW-01 double payment (resolved for cash):** `ecosystemSettlementOnceKey` is keyed by `fieldId:verificationYear` and checked by the verify guard (`ecosystem-markets.ts:704-715`), the explicit settle tool (`advanced-systems.ts:2347-2350`) and the Night sweep (`:868-869`). Residual NAV double-count is F-04, not a second payment.
+4. **Hand-built flags / caller prices (resolved, consistent with prompt's post-remediation note):** `practiceVerified` is not a tool argument and is injected only after state checks (`ecosystem-markets.ts:722`); `loggedActions` must match persisted agent-filed operations-log rows (`:237-263`); settlement has no price argument (`advanced-systems.ts:2294-2396`). Certification-habitat and low-drift-ticket bindings (`certificationHabitatWorkRecorded`/`certificationLowDriftTicketRecorded`) are adjacent resolved items, outside this entity's core loop.

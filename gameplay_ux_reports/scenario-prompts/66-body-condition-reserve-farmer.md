@@ -1,126 +1,125 @@
-# Body condition and reserve management - gameplay UX analysis
+# Body condition and reserve - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/66-body-condition-reserve-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/66-body-condition-reserve-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the herd page has a condition gauge, reserve meters with reported-versus-estimate labels, ration completeness, a mineral/copper panel and withdrawal clocks, and pasture stocking shows the overstock penalty, but there is no condition trend or history, no shortage-tier ladder, no freeze chip with usable litres, no forage-budget control and no watched-versus-neglected season comparison.
+Partially supported - the herd page is now a real condition-and-reserve read: a ConditionGauge, ReserveMeters with "Estimate"/"Reported" badges and danger/warning day tones, tabs with full arrow-key navigation, a RationCard, a MineralsPanel, withdrawal clocks, a sale gate and a reproduction timeline (`src/_astro/src/components/game/animals-desk.tsx:527-565`, `668-693`, `805-961`, `1920-2099`). The server publishes exactly `conditionScore`, `feedDaysRemaining`, `waterDaysRemaining` and `frozenWaterFraction` per herd (`src/_elysia/app/src/protocol.ts:3883-3889`), and `herd-plan.ts` has pure readers for reserve meters, condition band, mineral and ration (`herd-plan.ts:499`, `616`, `1430`, `1505`). What is missing is the *watch-and-intervene* loop: no condition trend sparkline with bounded history, no explicit start/stop tracking control, no shortage tier ladder, no top-up sheet with a lot picker/kg stepper and a persistent receipt, no forage-budget desk (pasture "Days of cover" is explicitly not published, `animals-desk.tsx:2599-2602`), and no season summary separating technical support from economic viability. The strongest new finding is that the honesty scaffolding already exists - reserve meters label estimates and the pasture card declines to compute cover days - so the remaining work is composition and previews, not new semantics.
 
 ## What the prompt asks for
 
-- **Read condition honestly:** body-condition score per species and detail level, a bounded history, and a trend that starts from real scores and updates each Night.
-- **Keep reserves ahead of need:** feed and water cover in days, reserve quality, frozen-water share, and a top-up that lands before the hunger and thirst tiers bite.
-- **See a shortfall fairly:** which heads are short, which tier, and what production is lost - or an honest statement that the engine does not publish it.
-- **Avert mortality:** a timely top-up must change survival on the next Night, and the player must see that it did.
-- **Recover:** rebuild reserves, set a forage budget, read cover-day alerts, and watch condition rebound.
-- **Judge the economics:** watched versus neglected versus frozen versus under-fed herds by survival, production, cull value, inventory, cash and NAV.
-- Screens: herd card, Condition screen, Reserves screen, Shortage card, Forage desk, mortality journal, season summary.
-- Never hide the reserve quality discount, the frozen share, or an unavailable readout; a missing engine number is unavailable with a reason, never filled in by the UI.
+- A herd card with condition badge and reserve chips, a Condition screen (score, trend sparkline, history table), a Reserves screen (feed days, water days, quality, freeze chip, top-up), a Shortage card, a Forage desk (budget, cover days, alerts), a mortality journal and a season summary.
+- Condition score per species/detail level with bounded history and a trend that starts from real scores and updates each Night.
+- Feed and water cover in days, reserve quality, frozen-water share, and a top-up that lands before hunger/thirst tiers bite, with kilograms, cash, cover-days-after, quality discount and "what happens if you wait" in the preview.
+- A shortage ladder (full/reduced/critical/loss) naming affected heads and production loss, or an honest "Tier detail unavailable".
+- A timely top-up that changes survival/production on the next Night and is visible in the journal and trend.
+- Recover: rebuild reserves, set a forage budget, read cover-day alerts, watch condition rebound; compare watched/neglected/frozen/under-fed herds on survival, production, cull/sale condition, inventory, cash and NAV.
+- Review mortality by date range with head, cause, movement and value removed; cull value never implies a condition adjustment the engine does not apply.
+- Keyboard path with arrow-key tabs, word+icon status, tabular units, sparkline text summary, reduced motion, 8th-grade terms, 360 px stacked sheet with 44 px steppers and axe-clean surfaces.
 
 ## Current UX support
 
+Legend: yes = a named dashboard surface covers it; partial = a raw record, generic form or read tool covers part of it; no = nothing in the dashboard covers it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Condition score with trend and bounded history | partial | partial | no | Score appears only as a detail sentence or a wool/litter row (`animals-desk.tsx:565-592`, `:1199-1204`, `:1306-1311`; `herd-plan.ts:614-650`); history exists in state (`herd-state.ts:280`) and is appended at Night (`livestock-tick.ts:1726-1732`) but is not projected |
-| Tracking start/stop with a "not tracked" state | no | partial | no | `track_condition` is a real tool (`animal-care.ts:904-957`) with no Guided catalog entry and no desk state |
-| Feed and water cover days | partial | partial | no | `ReserveMeters` shows days, reserve and an Estimate/Reported badge (`animals-desk.tsx:424-462`; `herd-plan.ts:497-550`); batch panel repeats feed/water days (`animals-desk.tsx:1256-1267`) |
-| Reserve quality and frozen share | no | partial | no | `frozenWaterFraction` is parsed (`herd-plan.ts:1448-1472`) and projected (`protocol.ts:3408-3414`) but never rendered; water quality and drinkable litres stay in the engine view (`observe-views.ts:4204-4223`) |
-| Shortage tier with affected heads and production loss | no | no | no | Per-head hunger/thirst tiers and cohort flags exist in the engine (`livestock-reserves.ts:422-480`, `:556-608`) but nothing reaches the desk |
-| Freeze front warning and usable litres | partial | partial | no | Heat index and wind chill on the grazing tab (`animals-desk.tsx:1655-1690`); winterisation lives on the Water desk (`water-desk.tsx:1215-1275`) |
-| Top-up feed/water with preview of cost, cover after, quality, tier | partial | partial | no | Feed and water actions exist (`action-catalog.ts:392-412`); the generic dialog has no reserve-after, quality discount or projected tier |
-| Forage budget reaching cover-day alerts | no | partial | no | `manage_forage` exists (`registry-work-order-forage.ts:39`) but is not in the Guided catalog; the pasture reserves card refuses days of cover (`animals-desk.tsx:2504-2515`); grazing cover is read-only (`:1686-1694`) |
-| Mortality journal with cause and value | partial | partial | no | The disposal slice is projected (`observe-views.ts:1576-1607`) and rendered on the Market desk (`market-desk.tsx:1051`), not beside the herd |
-| Condition rebound after intervention | no | no | no | No history view anywhere |
-| Cull quote honest about condition | partial | partial | no | Linked cull records on the Sell tab (`animals-desk.tsx:2008-2025`); the engine cull price does use condition (`observe-views.ts:1551-1560`), so the label question is live |
-| Season summary separating technical support from economics | no | no | no | `season-recap.ts` has only a herd-value row (`season-recap.ts:163-174`) |
-| Accessible ring names, units, reduced motion | partial | partial | no | Gauges carry labels and units (`animals-desk.tsx:434-446`); no sparkline exists yet to animate |
-| First-use explanations (condition score, cover, AUM) | partial | partial | n/a | AU and AUM are explained (`glossary.ts:240-254`); condition score and reserve cover are not |
-
-Legend: yes = a named dashboard surface fully covers it; partial = a named piece covers part of it; no = nothing in the dashboard covers it.
+| Herd card with condition + reserve chips | yes | partial | no | Herd page home tab shows ConditionGauge and ReserveMeters side by side (`animals-desk.tsx:2046-2051`). |
+| Condition score with direction/trend | partial | partial | no | Gauge shows a value, label, detail and tone (`animals-desk.tsx:668-693`, `herd-plan.ts:616`); no arrow or sparkline. |
+| Bounded condition history table | no | no | no | `herdHistory()` exists (`herd-plan.ts:1932`) but is not rendered as a condition score/date/source table. |
+| Start/stop condition tracking control | no | partial | no | No tracking toggle; `track_condition` is a Manual tool, not a card control. |
+| Feed/water cover in days | yes | partial | no | ReserveMeters show "days remaining" with Estimate/Reported badge and on-hand quantity (`animals-desk.tsx:527-564`). |
+| Frozen share on water | partial | partial | no | Server publishes `frozenWaterFraction` (`protocol.ts:3887`); no freeze chip on the herd card. |
+| Top-up sheet with lot/kg picker and preview | no | partial | no | Feed action opens a generic form (`animals-desk.tsx:579-597`); no lot picker, kg stepper with cover-days-after or quality discount. |
+| Shortage tier ladder + affected heads/loss | no | no | no | No tier surface; `saleBlock`/`saleGate` exist (`herd-plan.ts:786`, `855`) but not a condition shortage ladder. |
+| Next Night survival/production effect visible | no | no | no | No journal line tying a top-up to survival; journal panel is generic. |
+| Forage budget + cover-day alerts | no | no | no | Pasture reserves show hay/silage quality but "Days of cover" is not published (`animals-desk.tsx:2570-2603`). |
+| Mineral / copper safety read | yes | partial | no | MineralsPanel with band, dose, toxic threshold, margin, inventory, deficiency flags, withdrawal and sale gate (`animals-desk.tsx:805-961`). |
+| Mortality journal review | no | partial | no | No mortality-by-date surface; gate/attribution cap is shown (`animals-desk.tsx:930-946`). |
+| Cull value condition caveat | no | no | no | Cull quote exists (`animals-desk.tsx:1924`) with no condition-adjustment caveat. |
+| Season summary watched vs neglected | no | no | no | No such comparison. |
+| Glossary / keyboard | partial | yes | no | `reserve` glossary entry (`glossary.ts:832-839`); full arrow-key tabs (`animals-desk.tsx:1961-1979`). |
 
 ## Gaps
 
-- The "condition" gauge is really a health/welfare band (`herd-plan.ts:614-650`); body-condition score is a footnote and has no scale, trend or history.
-- `conditionScoreHistory` is persisted and appended each Night (`herd-state.ts:280`, `livestock-tick.ts:1726-1732`) but is absent from the herd projection (`herdDetailView`, `observe-views.ts:4068-4106`), so no sparkline or table can exist.
-- `track_condition` is not offered in Guided, so a herd cannot enter or leave tracking from the desk, and the "not tracked" state has no copy.
-- Frozen-water share is parsed and then dropped; the water meter shows litres on hand, not usable litres after freeze (`animals-desk.tsx:451-454`).
-- Hunger/thirst tiers and affected heads are engine-internal (`livestock-reserves.ts:556-608`); the Shortage card cannot exist.
-- No top-up sheet: the feed dialog shows a kg stepper but not cover days gained, quality discount or the projected tier if nothing is done.
-- No forage-budget input in Guided, and cover alerts are read-only rows.
-- Mortality and dead-stock deadlines are on the Market desk, away from the herd that lost the animals.
-- No season comparison by herd outcome; the recap has a single herd-value line.
+- **No trend or history.** The condition gauge is a single value (`animals-desk.tsx:668-693`); `herdHistory()` (`herd-plan.ts:1932`) is unused for condition, so "watch the trend, not the score" is impossible.
+- **No top-up sheet.** Feed is a prefilled generic action (`animals-desk.tsx:579-597`); there is no feed-lot picker, kg stepper bounded by lot quantity, cover-days-after, quality discount, frozen share or projected tier-if-no-action.
+- **No shortage ladder.** Even where the engine does not publish worst tier or affected heads, the card does not say "Tier detail unavailable" - the prompt's honesty rule is unimplemented.
+- **No forage budget or cover days.** The pasture ReservesCard explicitly withholds days of cover (`animals-desk.tsx:2599-2602`), so alerts cannot be computed client-side.
+- **No tracking control** on the card; starting/stopping condition tracking is a Manual tool only.
+- **No top-up receipt** and no Night-effect journal line; the generic receipt stage keeps only call lines (`action-dialog.tsx:1043-1083`).
+- **No season summary** separating technical support from economic viability, and no cull-value caveat.
+- **Frozen share is published server-side but not surfaced** on the water chip (`protocol.ts:3887`).
 
 ## Proposed UX
 
-- **Herd card (Animals board):** species portrait, condition score with a direction arrow, feed and water rings in days, a frozen-water chip, a shortage-tier chip, and one verb chosen by state - Top up, Set forage budget, Start tracking.
-- **Condition tab:** the current score on a species-appropriate scale, a 30-day sparkline, a history table (date, score, source), and a "tracking off" state with a Start button that explains it costs nothing.
-- **Reserves tab:** feed and water rows with kg or L, days of cover, quality grade, freeze share and a top-up sheet that previews reserve after the top-up.
-- **Shortage card:** a tier ladder (full, reduced, critical, loss) with affected heads and production loss; when the engine does not expose tier detail, say "Tier detail unavailable" and link to reserves.
-- **Forage desk section:** budget input, cover days per source, and alerts when cover drops under the target.
-- **Mortality journal:** dead-stock rows on the herd page with head, cause, movement record and value removed, plus the disposal deadline.
-- **Top-up sheet:** feed-lot picker, kg stepper bounded by the lot, cost, cover days before -> after, quality discount, freeze share, and the projected tier labelled an estimate.
-- **Primary flow:** herd card -> read score and rings -> top up feed -> preview (kg, cost, cover after) -> confirm -> Night passes -> gauges settle and a new condition point lands -> set a forage budget -> season summary.
-- **Empty state:** "No herd is being tracked. Open a herd and start condition tracking - it costs nothing and gives you a daily score and trend."
+- **One herd workspace**, reusing the existing tabbed Herd page (`animals-desk.tsx:1980-2099`): Home (condition + reserves), Feed (ration + top-up), Health (minerals + shortage + mortality), Forage (budget + cover days) and a Season comparison card. No new desk shell.
+- **Condition screen:** species-appropriate score with a direction arrow, a 30-day sparkline sourced from real scores (`herdHistory()` at `herd-plan.ts:1932`), and a bounded history table with date, score and source. An untracked herd shows "tracking off" with a Start tracking button on the refusal; the control is explicit, not inferred.
+- **Reserves screen:** feed and water rows with kg/litres, days of cover (`animals-desk.tsx:527-564`), quality grade and a freeze chip from `frozenWaterFraction` (`protocol.ts:3887`). Lead with cover days, not kilograms; show the frozen share beside the water level.
+- **Top-up sheet (reuse `action-dialog.tsx`):** feed-lot picker from inventory, kg stepper bounded by the lot's available quantity, and above Confirm in "The deal" (`action-dialog.tsx:753-784`) kilograms drawn, cash/inventory cost, cover days before→after, the lot's quality discount, frozen share and the projected tier if nothing is done (labelled an estimate). A blocked Top up writes "lot empty", "cash short" or "usable litres 120 of 400" on the control with the number (`action-dialog.tsx:846-858`). After Confirm keep the receipt - kg/litres, cost, cover before→after, tier at last Night - until dismissed, with "set a forage budget" as the next step; if the Night has not run, say "takes effect tonight".
+- **Shortage card:** a tier ladder (full/reduced/critical/loss) with affected heads and production loss. Where the engine does not publish tier detail, say "Tier detail unavailable" with the reason and a link to reserves - never infer a tier from colour or condition.
+- **Forage desk:** budget input, cover days per forage source, and alerts when cover drops under target; where no daily consumption is published, keep the existing "Days of cover not published" (`animals-desk.tsx:2599-2602`) rather than computing it.
+- **Mortality journal:** a date-range review with head, cause, movement record and value removed; mark cull quotes as "not condition-adjusted" (`animals-desk.tsx:1924`).
+- **Season summary:** watched vs neglected vs frozen vs under-fed herds on survival, production, cull/sale condition, inventory, cash and NAV, with technical support separated from economic viability.
+- **Primary flow:** open herd → read condition trend → read cover days/freeze → top up before freeze → read Night result and journal → set forage budget → compare herds. Daily feed/water checks appear as crew work orders (`workforce-panel.tsx`); automation never removes the manual top-up.
 
 ## Data and server needs
 
-- Project `conditionScoreHistory`, the BCS trend and the last-changed day into `HerdDetailView` (`observe-views.ts:4068-4106`).
-- Project the shortage tiers (worst hunger/thirst, affected heads, production loss or an explicit unavailable reason) from `livestock-reserves.ts:556-608`.
-- Project frozen fraction, usable litres, drinkable share and heater state into the herd card (`observe-views.ts:4204-4223`).
-- Surface `track_condition` in the Guided catalog and project its tracking state (`animal-care.ts:904-957`).
-- Project the forage budget and cover-day alerts (`manage_forage`, `registry-work-order-forage.ts:39`).
-- Extend the top-up preview with kg drawn, cost, cover after, quality discount and the projected tier.
-- Project herd-level season aggregates (survival, production, cull value, cash, NAV) from engine scoring.
-- Keep mortality causes, tiers and future projections engine-owned; show "unavailable" rather than inferring them from colour or condition.
+- A condition history series (score, date, source) with a bound; `herdHistory()` exists client-side (`herd-plan.ts:1932`) but needs a published condition-score series.
+- A top-up preview: cover days before/after, quality discount on the chosen lot, frozen share and a projected tier-if-no-action, all labelled estimates until the Night.
+- A shortage-tier projection with worst tier, affected heads and production loss, plus an explicit "not published" flag (engine gap BC-02).
+- Forage budget and cover-day alerts; the client currently states days of cover are not computed (`animals-desk.tsx:2599-2602`).
+- A Night result tying a top-up to survival/production for the journal and trend, and a mortality dataset by date range.
+- Whether body condition reaches cull value (BC-03) is an engine gap; the UI must label the cull quote "not condition-adjusted" until it is closed.
+- Privacy: farm-state projections only (`redact.ts:25-45`).
 
 ## Accessibility
 
-- Keyboard path: herd card -> tabs with arrow keys (`animals-desk.tsx:1853-1916`) -> top-up sheet -> confirm; focus is trapped and restored.
-- No colour-only status: condition direction, freeze and shortage each carry an icon and a word (`animals-desk.tsx:432-455`).
-- Units everywhere with tabular figures: kg, days of cover, % frozen, and condition on its scale (`animals-desk.tsx:434-446`).
-- The condition sparkline needs a text summary and a table toggle; the history table needs date and source headers.
-- Reduced motion removes ring and sparkline animation; the numbers are final.
-- 8th-grade copy; condition score, reserve cover and AUM-style jargon explained on first use (`glossary.ts:240-254`).
-- At 360 px the reserves sheet stacks kg, cover days and cost as full-width rows with no horizontal scroll, and the top-up steppers meet 44 px.
-- Axe serious/critical clean on the herd card and the top-up sheet; the reserve ring's accessible name reads "feed cover 6 days, 340 kg", matching the visible ring.
+- Keyboard path: herd card → tabs (arrow keys, already implemented at `animals-desk.tsx:1961-1979`) → top-up sheet → Confirm, with focus trapped and restored (`action-dialog.tsx:264`).
+- No colour-only status: condition direction, freeze and shortage carry an icon and a word; gauge tone already pairs with a label (`animals-desk.tsx:682-688`).
+- Units with tabular figures: kg, days of cover, % frozen and condition on its scale (`animals-desk.tsx:537-557` models badge + quantity).
+- The condition sparkline needs a text summary and a table toggle; the history table serves as the text view.
+- Reduced motion removes ring and sparkline animation; numbers are final.
+- Explain condition score, reserve cover and jargon on first use; `reserve` has a glossary entry (`glossary.ts:832-839`), condition score does not.
+- At 360 px the reserves sheet stacks kg, cover days and cost as full-width rows with no horizontal scroll and 44 px steppers; axe serious/critical clean; the reserve ring's accessible name reads "feed cover 6 days, 340 kg".
 
 ## Player mental model and learnability
 
 - **Prerequisites:** animals need feed and water daily; a short animal loses condition; a score is a snapshot while a trend is a direction.
-- **Likely misconception:** "The trough is full, so the herd is safe." Days of cover, quality and frozen water decide safety. The card leads with cover days, not kilograms, and shows the frozen share beside the water level.
-- **First success:** topping up before a freeze and seeing the herd survive the Night with no loss.
-- **Teaching order:** read the condition score, then the trend, then cover days, then top up, then read a shortage tier, then set a forage budget, then compare herds.
-- **Safe practice:** practice herd; top-ups are reversible by the next day's consumption; tracking can be started and stopped freely; nothing irreversible happens without a confirmation.
+- **Likely misconception:** "the trough is full, so the herd is safe." Cover days, quality and frozen water decide safety; lead with cover days and show frozen share beside the water level.
+- **First success:** topping up before a freeze and seeing the herd survive the Night with no loss - currently the nearest proxy is reading the estimate-labelled reserve meter.
+- **Teaching order:** condition score → trend → cover days → top up → shortage tier → forage budget → compare herds.
+- **Safe practice:** practice herd; top-ups reversible by next-day consumption; tracking started/stopped freely; nothing irreversible without confirmation.
 
 ## Usability risks
 
-- **A full trough is read as a safe reserve** - prevention: cover days sit next to kilograms and the shortage card names the day the reserve runs out (`animals-desk.tsx:424-462`); recovery: the top-up sheet shows days gained.
-- **The condition score is read as today's feed** - prevention: a trend arrow plus a last-changed date; recovery: the history table with dates and sources (`herd-state.ts:280`).
-- **Frozen water looks like an empty tank** - prevention: a freeze chip with usable litres, not just litres on hand (`observe-views.ts:4204-4223`); recovery: heat or break ice, or move the herd.
-- **Trust risk - a tier readout is silently missing** - prevention: when the engine does not publish the worst tier or affected heads, say "Tier detail unavailable" with the reason and link to reserves; never infer a tier from colour or condition.
-- **Cull value implies a condition adjustment it does not have** - prevention: label the cull quote as not condition-adjusted; recovery: link to the quote's line items (`observe-views.ts:1551-1560`).
-- **A disabled Top up with no visible reason** - prevention: when the lot is empty, cash is short or water is frozen, the button says the usable litres or the shortfall; recovery: the sheet offers another lot, heat water, or a smaller kg.
-- **A missing water value is read as an empty tank** - prevention: "usable litres not published" with the last reading and its date; recovery: the next Night's settled gauge.
+- **A full trough read as a safe reserve** - prevention: cover days beside kilograms and a shortage card naming the run-out day; recovery: top-up sheet shows days gained.
+- **Condition score read as today's feed** - prevention: trend arrow plus "last changed" date; recovery: history table with dates and sources.
+- **Frozen water looks like an empty tank** - prevention: freeze chip with usable litres (`protocol.ts:3887`); recovery: heat/break ice or move the herd.
+- **Trust risk - tier readout silently missing** - prevention: "Tier detail unavailable" with reason and link to reserves, never infer from colour; recovery: reserves screen.
+- **Cull value implies a condition adjustment it does not have** - prevention: label cull quote not condition-adjusted; recovery: link to quote line items.
+- **A disabled Top up with no visible reason** - prevention: lot empty/cash short/water frozen written on the button with usable litres/shortfall (`action-dialog.tsx:846-858`); recovery: another lot, heat water or smaller kg.
+- **A missing water value read as an empty tank** - prevention: "usable litres not published" with last reading and date; recovery: next Night's settled gauge.
 
 ## Emotional experience and pacing
 
 - **Before:** vigilance - a dry forecast and a herd to keep safe.
-- **During:** steady attention, with a real pulse of urgency when the freeze front or a tier change lands.
+- **During:** steady attention with a real pulse of urgency when a freeze front or tier change lands.
 - **After:** relief when no head is lost; honest gravity, not gamified cheer, when one is.
-- **Peak and ending:** surviving the first freeze is the peak; the year-end herd summary is the ending. Remove helplessness: every loss names a cause and what still can be done, and remove grind: never make the player repeat an unchanged chore more than it teaches.
+- **Peak and ending:** surviving the first freeze; ending is the year-end herd summary. Remove helplessness - every loss names a cause and what can still be done - and grind: never repeat an unchanged chore more than it teaches.
 
 ## Juice and feedback moments
 
-- **Reserve ring crosses a tier** (level 2): the ring turns amber and a short label changes once; reduced motion: static ring and label; sound: one low tone, opt-in.
-- **Condition trend tick** (level 1): a single dot lands on the sparkline after the Night; reduced motion: the dot appears; sound: none.
-- **Freeze front arrives** (level 2): a calm frost vignette on the water chip; reduced motion: static chip with icon and text; sound: soft wind, opt-in.
-- **Freeze survived recap** (level 3): a short "no losses" card beside the reserve graph; reduced motion: static recap; sound: quiet, no fanfare.
+- **Reserve ring crosses a tier** (level 2): ring turns amber and a short label changes once; reduced motion: static ring/label; sound: low tone, opt-in.
+- **Condition trend tick** (level 1): a dot lands on the sparkline after the Night; reduced motion: dot appears; sound: none.
+- **Freeze front arrives** (level 2): calm frost vignette on the water chip; reduced motion: static chip with icon/text; sound: soft wind, opt-in.
+- **Freeze survived recap** (level 3): short "no losses" card beside the reserve graph; reduced motion: static recap; sound: quiet, no fanfare.
+- Decision surfaces stay at level 1; no cheer for a survival that was simply avoided.
 
 ## Open questions
 
-- Should condition be one 1-5 score, or a species-specific scale with weight shown separately?
-- How many days of cover is the right default warning threshold before a student learns to set their own?
-- Is a mortality loss better taught by a single named animal or by an aggregate head count?
+- Should condition be one 1-5 score or a species-specific scale with weight shown separately, given the server publishes a single `conditionScore` (`protocol.ts:3884`)?
+- How many days of cover is the right default warning threshold before a student sets their own?
+- Is a mortality loss better taught by a single named animal or an aggregate head count, given no per-head mortality projection exists today?
 
 ## Acceptance criteria
 
@@ -128,21 +127,20 @@ Legend: yes = a named dashboard surface fully covers it; partial = a named piece
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Condition score, trend and bounded history are visible for every tracked herd, with an explicit "not tracked" state.
-- [ ] Feed and water cover days are shown with quality and frozen share before a top-up is confirmed.
+- [ ] Feed and water cover days are shown with quality and frozen share before a top-up.
 - [ ] A shortage-tier change names affected heads and production loss, or states that the engine does not publish them.
 - [ ] A top-up before a freeze changes the next Night's survival and the journal records it.
 - [ ] A forage budget set from the desk reaches the cover-day alert.
 - [ ] Condition rebound after intervention is visible in history.
 - [ ] Cull value never implies a condition adjustment the engine does not apply.
-- [ ] The season summary separates technical support from economic viability.
-- [ ] The top-up form uses a feed-lot picker and a kg stepper bounded by the lot's available quantity, with cover days beside it.
-- [ ] The top-up receipt - kg, cost, cover before -> after - stays in the sheet until dismissed, and the Night's settled result follows it.
+- [ ] The top-up form uses a feed-lot picker and a kg stepper bounded by the lot's available quantity.
+- [ ] The top-up receipt stays in the sheet until dismissed, and the Night's settled result follows it.
 - [ ] A missing tier or usable-litres value shows "unavailable", never "full" or zero.
-- [ ] At 360 px the reserves sheet has no horizontal overflow, and axe reports no serious or critical violation on the herd card or sheet.
+- [ ] At 360 px the reserves sheet has no horizontal overflow, and axe is serious/critical clean.
 
 ## Core dependencies (out of scope)
 
-- Body-condition derivation per species and detail level, trend history bounds, reserve coverage math, quality discounts, freeze fraction, sequential allocation, hunger and thirst tiers, and mortality tiers are engine-owned (`livestock-reserves.ts:36-200`, `:422-480`); the UI displays their results.
-- Whether standard detail publishes worst tier and affected heads (BC-02), and whether body condition reaches cull value (BC-03), are engine gaps. The UI shows an honest unavailable state until they are closed.
-- Forage budget enforcement and cover-day alert thresholds are engine rules.
-- Season herd aggregates and NAV treatment are engine scoring truth.
+- Body-condition derivation per species/detail level, trend bounds, reserve coverage math, quality discounts, freeze fraction, sequential allocation, hunger/thirst tiers and mortality tiers are engine-owned; the UI displays results (`herd-plan.ts:499-687`).
+- Whether standard detail publishes worst tier and affected heads (BC-02) and whether body condition reaches cull value (BC-03) are engine gaps; the UI shows honest unavailable states until they close.
+- Forage cover days are not currently published (`animals-desk.tsx:2599-2602`); the UI does not compute them.
+- A condition history series and a Night top-up effect projection are needed before the trend and mortality journal can be real; until then those surfaces say "not published".

@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the Settlement desk already shows elevator capacity, per-day slot headroom, queue days, handling and idle rates, and a Haul & settle wizard chains Book → Haul → Settle; but there is no net-ranked destination list on the board, no delivery calendar or missed-window notice, the "Delivery queue" table is not fed by real delivery bookings, and the haul form cannot supply the `fieldId` the engine requires.
+**Partially supported** - the Settlement desk now has a real Delivery queue table (status, due day, remaining units, next action), the Haul & settle wizard wires "Rank buyers" to the actual `get_elevator_matrix` tool with the selected lot pre-filled, and receiving hours are finally projected into `ElevatorView`; but the board still shows unranked shared slots with raw slot ids, nothing renders the receiving hours, the haul form still cannot supply the `fieldId` that `haul_load` requires, there is no delivery calendar, truck picker, missed-window notice or booking receipt, and "Queue 0 days" still cannot be distinguished from "no queue data".
 
 ## What the prompt asks for
 
@@ -12,7 +12,7 @@
 - Destinations ranked by net return, not posted price, with the ranking used by the booking.
 - The daily cap enforced on booking and hauling, with an overbook refused for a stated reason.
 - Queue wait made real: the truck waits, settlement slips, and the player feels it.
-- A missed window that is consequential and recoverable: standing drops, terms change, and standing can be rebuilt.
+- A missed window that is consequential and recoverable: standing drops, terms change, standing can be rebuilt.
 - Guided Farm: an Elevator card with slot meters, a Haul planner, a delivery calendar and a missed-window notice.
 - Manual: the booking form, the destination ranking table and the truck assignment panel.
 - AI cockpit: the model's destination choice, booking, haul and the queue wait it experienced.
@@ -27,53 +27,55 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Slot capacity visible before booking | partial | partial | partial | The destination board renders a booked-capacity gauge, a "X of Y bu committed - Z bu free" sentence and per-day rows with free bushels and Open/Nearly full/Full labels (`destination-board.tsx:90-131`, `haul-plan.ts:152-214`); freight is only a per-km rate and there is no per-destination queue or net. |
-| Rank destinations by net | partial | partial | partial | "Rank buyers" opens the real `get_elevator_matrix` tool (`destination-board.tsx:132-149`, `haul-settle-wizard.tsx:64-78`), which ranks by net after basis, premium, drying, freight and queue (`logistics.ts:444-557`, `:804-952`); but the board itself lists unranked shared slots and the matrix result renders as flat dotted key/value rows (`preview-details.ts:17-63`). |
-| Daily cap enforced with a reason | partial | yes | partial | `schedule_delivery` returns `SLOT_FULL` with booked, capacity and the next available day (`logistics.ts:1363-1393`), explained in plain words (`language.ts:217-218`); the board shows no remaining-slot figure beside the Book action, and the haul tool re-checks the same-day booking (`logistics.ts:1059-1102`). |
-| Queue wait real and visible | partial | partial | partial | The board shows a "Queue N days" badge from the elevator slice (`destination-board.tsx:76-78`, `haul-plan.ts:205`) and the wizard repeats it (`haul-settle-wizard.tsx:139-144`); wait hours and idle cost are only visible after a matrix/settle result (`logistics.ts:913-918`, `elevator.ts:181-218`). |
-| Missed window changes standing and can be won back | partial | partial | no | The bargain card publishes delivery standing and the miss penalty (`buyer-card.tsx:38-91`, `buyer-standing.ts:64-153`), and contract delivery/payment deadlines appear in the journal (`observe-alerts.ts:612-640`); there is no missed-window notice, no standing delta, and no rebook path. |
-| Book → haul → settle chain tracked | partial | partial | partial | `deliveryStage` maps status text to the next link and the wizard lists bookings with their next stage (`haul-plan.ts:8-23`, `haul-settle-wizard.tsx:219-249`); the "Delivery queue" table is fed by a fuzzy record matcher over kinds such as contract/ticket because `scheduled` items are excluded from entity records (`integrity-plan.ts:294-322`, `records.ts:19-31`). |
-| Truck capacity, driver and assignment | no | partial | no | Only a "serviceable trucks" count exists in the Work Orders desk (`work-orders-desk.tsx:194-205`); the haul form offers a machine id but no truck picker, capacity or driver (`action-fields.ts:683-688`). |
-| Delivery calendar / week strip | no | no | no | No week strip exists; the nearest is the deadlines tab listing contract delivery days (`journal-panel.tsx:546-637`, `observe-alerts.ts:612-640`). |
-| Empty state for the haul flow | partial | n/a | n/a | "No saleable lots in storage." (`haul-settle-wizard.tsx:154-157`); no "Nothing to haul. Harvest a lot or free up a truck." and no empty state on the destination board rows. |
-| Booking receipt with "Book another" | no | no | no | The haul wizard closes after it opens the next action (`haul-settle-wizard.tsx:80-94`); the generic action receipt says "Do another" (`action-dialog.tsx:974-978`). |
-| Keyboard, 360 px, axe | partial | partial | no | Lot buttons are real buttons with `aria-pressed` (`haul-settle-wizard.tsx:160-183`); the wizard and board have no 360 px or axe test, and the prompt-specific e2e cases are all `test.fixme` stubs (`ux_playwright/specs/sales-prompts/31-haul-booking-queue-farmer.e2e.ts:17-24`). |
+| Slot capacity visible before booking | partial | partial | partial | The board renders a booked-capacity gauge, a "X of Y bu committed - Z bu free" sentence and per-day rows with free bushels and Open/Nearly full/Full labels (`destination-board.tsx:138-168`, `haul-plan.ts:154-214`); freight is only a per-km rate and there is no per-destination queue or net. |
+| Rank destinations by net | partial | partial | partial | "Rank buyers" opens the real `get_elevator_matrix` (`destination-board.tsx:169-186`), wired in the wizard with the lot pre-filled (`haul-settle-wizard.tsx:65-79`); the engine ranks by net after basis, premium, drying, freight and queue (`logistics.ts:432-526`, `:914-932`); the board itself lists unranked shared slots and the result renders as flattened dotted rows (`preview-details.ts:20-64`, `outcome-banner.tsx:596-609`). |
+| Daily cap enforced with a reason | partial | yes | partial | `schedule_delivery` returns `SLOT_FULL` with booked, capacity and `nextAvailableDay` (`logistics.ts:1346-1378`), explained in plain words (`language.ts:223`); `haul_load` re-checks the same day (`logistics.ts:1069-1087`); the board shows no remaining-slot figure beside the booking action. |
+| Queue wait real and visible | partial | partial | partial | The board shows "Queue N days" (`destination-board.tsx:124-126`, `haul-plan.ts:205`) and the wizard repeats "Elevator queue N days" (`haul-settle-wizard.tsx:140-145`); wait hours and idle cost appear only inside a matrix/settle result (`logistics.ts:898-899`, `observe-views.ts:1969-1974`). |
+| Missed window changes standing and can be won back | partial | partial | no | The buyer card publishes delivery standing and the miss penalty (`buyer-card.tsx:39-92`), the Night miss sweep posts a loss and a standing hit with a `DELIVERY_WINDOW_MISSED` notice (`market-system.ts:1023-1064`), and contract default markers appear in the book (`contract-book.tsx:274-283`); there is no missed-window notice, standing delta or rebook path in the dashboard. |
+| Book → haul → settle chain tracked | partial | partial | partial | `deliveryStage` maps status text to the next link (`haul-plan.ts:7-25`) and the wizard lists bookings with their next stage (`haul-settle-wizard.tsx:219-250`); the Delivery queue table is real (`settlement-desk.tsx:417-511`) but is fed by a fuzzy record matcher because `scheduled` items are excluded from entity records (`integrity-plan.ts:296-330`, `records.ts:20-33`). |
+| Truck capacity, driver and assignment | no | partial | no | Only a serviceable-trucks count exists in the Work Orders desk (`work-orders-desk.tsx:194-205`); the haul form offers a machine id with no truck capacity, driver or availability reason (`action-fields.ts:719-724`). |
+| Delivery calendar / week strip | no | no | no | No week strip exists; the nearest surface is the receiving-day list inside the board (`destination-board.tsx:152-168`). |
+| Empty state for the haul flow | partial | n/a | n/a | "No saleable lots in storage." (`haul-settle-wizard.tsx:155-158`), "No delivery bookings yet" (`:215-218`) and "No delivery bookings on file." (`settlement-desk.tsx:418-419`); none offers "harvest a lot or free up a truck". |
+| Booking receipt with "Book another" | no | no | no | The wizard closes after it opens the next action (`haul-settle-wizard.tsx:81-95`); the generic receipt ends with "Do another" (`action-dialog.tsx:1127-1131`). |
+| Keyboard, 360 px, axe | partial | partial | no | Lot and booking buttons are real buttons with `aria-pressed` (`haul-settle-wizard.tsx:160-184`, `:220-250`); the e2e spec now runs `axeClean` and `noOverflow360` but marks the delivery-calendar and Escape-focus expectations as expected failures (`ux_playwright/specs/sales-prompts/31-haul-booking-queue-farmer.e2e.ts:284-299`). |
 
 ## Gaps
 
-- The net-ranked matrix is computed by the engine but deliberately not projected: `MATRIX_NOT_PUBLISHED` names destination net estimates, per-buyer capacity and buyer distance/terms as unavailable on the board (`haul-plan.ts:129-145`), even though `get_elevator_matrix` returns all of them (`logistics.ts:929-947`).
-- `haul_load` reads `fieldId` first and returns `UNKNOWN_FIELD` without it (`logistics.ts:968-973`), but the curated haul inputs list only lot, machine, destination and quantity (`action-fields.ts:683-688`), and the generated schema drops arguments the description never mentions (`registry.ts:363-384`). The Guided Farm haul can therefore refuse on a field the form never asked for.
-- The "Delivery queue" is a digest over contract/ticket-like records, not delivery bookings: `scheduled` is in the record skip list (`records.ts:19-31`) and the matcher accepts `contract|ticket|elevator|...` kinds (`integrity-plan.ts:294-322`). A player's actual booked delivery may not appear at all.
-- Queue is expressed as days-to-next-slot, not the wait hours that price the idle cost (`haul-plan.ts:205`, `elevator.ts:181-218`); when the elevator publishes no slots, `queueDays` is coerced to 0 (`observation.ts:527-551`), so "Queue 0 days" can mean "no data".
-- Receiving hours (`deliverySlots`) are computed in the engine observation (`observe-views.ts:1934-1962`) but dropped by the `ElevatorView` projection (`protocol.ts:1188-1197`, `observation.ts:527-551`), so the player cannot see when the elevator accepts loads.
-- No missed-window state is surfaced per booking; the penalty exists only as a standing/penalty fact on the buyer card and at settlement (`buyer-card.tsx:38-91`, `logistics.ts:2044-2046`).
-- Freight is absent from the haul estimate, which uses the lot net quote minus handling only (`haul-plan.ts:35-74`), although a per-km rate and queue idle rate are published (`destination-board.tsx:79-88`).
+- `haul_load` still reads `fieldId` first and returns `UNKNOWN_FIELD` when it is missing (`logistics.ts:954-958`), while the curated haul inputs list only lot, machine, destination and quantity (`action-fields.ts:719-724`). The booking helper now falls back to the first field (`logistics.ts:636-637`), so book-and-haul is partly repaired, but the haul tool itself is not.
+- The Delivery queue is a digest over delivery/contract/ticket-like records, not `state.scheduled`: `scheduled` is in the record skip list (`records.ts:20-33`) and the matcher accepts `delivery|booking|ticket|contract|elevator|...` kinds (`integrity-plan.ts:296-330`). A contract with a `remaining` field can appear as a "booking" with status "not reported".
+- Queue is expressed as days-to-next-slot, not the wait hours that price the idle cost (`haul-plan.ts:205`, `observe-views.ts:1969-1974`); when no slots are published `queueDays` is `Math.max(0, ...[])`, so "Queue 0 days" means "no data" as often as "no wait" (`observe-views.ts:1969`).
+- Receiving hours and delivery slots are computed and projected (`observe-views.ts:1947-1971`, `protocol.ts:1298-1300`, `observation.ts:596-605`) but no frontend component renders `deliverySlots` or `operatingHoursPerDay` (no matches under `src/_astro/src`), so the player still cannot see when the elevator accepts loads.
+- No missed-window state is surfaced per booking; the penalty exists only as a standing fact on the buyer card and in settlement notices (`buyer-card.tsx:52-65`, `contract-book.tsx:274-283`).
+- Freight is absent from the haul estimate, which uses the lot net quote minus handling only (`haul-plan.ts:37-76`), although a per-km rate is published (`destination-board.tsx:127-136`).
 - No truck panel beyond a count, no driver assignment on the booking, and no delivery calendar.
-- The rank button is disabled with a tooltip when the board has no action host (`destination-board.tsx:132-149`), so the ranking is unreachable from some placements.
+- The rank button is disabled with a tooltip when the board has no action host (`destination-board.tsx:169-186`), so ranking is unreachable from some placements.
+- New: receiving-day rows print the raw `slotId` in mono (`destination-board.tsx:38`) and the board silently truncates to `maxRows` (`destination-board.tsx:103`, `haul-plan.ts:198`) with no "showing 7 of N" line.
+- New: the wizard's quantity input has `min={0}` and no max or unit chip (`haul-settle-wizard.tsx:201-214`); the engine refuses zero bushels (`logistics.ts:985-995`, `:1334-1341`) and the lot quantity is not enforced in the input.
+- New: an unrecognised booking status maps to `unknown`, and the wizard then offers `settle_elevator` as the next action (`haul-plan.ts:7-25`, `haul-settle-wizard.tsx:57-62`), a plausible dead end for a booking that has not hauled yet.
 
 ## Proposed UX
 
 - **Haul board** (one card in the Settlement desk, replacing the loose destination list): a header sentence ("Riverton pays best today after freight and queue"), then one row per buyer with rank number, buyer name, net per bushel, and a compact component line (headline · basis · freight · queue). A "why this rank" expander opens a waterfall from headline to net, one component per line, with units.
-- **Slot meter and week strip**: seven day cells per destination, each a text state ("Open 3,000 bu", "Nearly full", "Full", "No receiving today"), arrow-key navigable, Enter books the focused day, with the numeric remainder in the accessible name.
-- **Book sheet**: destination and truck pickers built from the board's own rows (each option shows capacity, driver and availability, unavailable ones disabled with the reason), quantity bounded to the load and the remaining daily slot with a unit chip, and a confirm block repeating slot, window, freight, expected wait and net beside Book.
+- **Slot meter and week strip**: seven day cells per destination, each a text state ("Open 3,000 bu", "Nearly full", "Full", "No receiving today"), arrow-key navigable, Enter books the focused day, with the numeric remainder in the accessible name and the receiving hours in the header.
+- **Book sheet**: destination and truck pickers built from the board's own rows (each option shows capacity, driver and availability; unavailable ones stay listed with the reason), quantity bounded to the load and the remaining daily slot with a unit chip, and a confirm block repeating slot, window, freight, expected wait and net beside Book.
 - **Queue view**: the load in line with estimated wait hours, its idle cost and the settlement day it implies; the ticket later replaces the estimate.
-- **Missed-window notice**: a single calm card naming the window, the standing hit and its effect on terms, with "Rebook" and a "rebuild standing" hint; the truck and load are never lost.
+- **Missed-window notice**: one calm card naming the window, the standing hit and its effect on terms, with "Rebook" and a "rebuild standing" hint; the truck and load are never lost.
 - **Receipt stage** in the same sheet: reserved slot, window, freight, wait and net, with "Book another".
 - Primary flow: read the board → open the rank → book a slot → haul → watch the queue → read the ticket → recover or rebook.
 
 ## Data and server needs
 
-- A typed projection of `get_elevator_matrix` (ranked destinations with `netRevenueCents`, `basisCentsPerBu`, `premiumCentsPerBu`, `transportCostCents`, `queueWaitHours`, `queueIdleCostCents`, `remainingCapacityBu`, `acceptedTodayBu`) into `SalesDeskView` (`protocol.ts:1398-1420`) instead of a tool-only result.
-- `ElevatorView` gains `deliverySlots` and operating hours, already computed at `observe-views.ts:1934-1962` but dropped by `elevatorView` (`observation.ts:527-551`).
-- Delivery bookings as a typed row (id, destination, due day, status, remaining units, next action) read from `state.scheduled`, which `records.ts:19-31` currently skips.
-- A missed-window field per booking plus the standing delta, from the existing `deliveryStanding`/`deliveryMissPenaltyCents` model (`buyer-standing.ts:64-153`).
-- Truck and driver identity and availability in the haul form (`observe-views.ts` capacity slice already counts serviceable trucks).
-- The run's delivery-enforcement flag in the market slice, so the board can say whether a sale needs delivery.
+- A typed projection of `get_elevator_matrix` (ranked destinations with `netRevenueCents`, `basisCentsPerBu`, `premiumCentsPerBu`, `transportCostCents`, `queueWaitHours`, `queueIdleCostCents`, `remainingCapacityBu`, `acceptedTodayBu`) into `SalesDeskView` (`protocol.ts:1505-1529`) instead of a tool-only result.
+- `ElevatorView.deliverySlots` is now projected (`protocol.ts:1298-1300`, `observation.ts:596-605`); it needs a rendering surface, and `queueDays` needs an "unknown" state instead of 0 (`observe-views.ts:1969`).
+- Delivery bookings as a typed row (id, destination, due day, status, remaining units, next action) read from `state.scheduled`, which `records.ts:20-33` currently skips.
+- A missed-window field per booking plus the standing delta, from the existing standing/miss-penalty model (`buyer-card.tsx:52-65`).
+- Truck and driver identity and availability in the haul form (`observe-views` capacity slice already counts serviceable trucks).
+- The run's delivery-enforcement flag in the market slice, so the board can say whether a sale needs delivery (`logistics.ts:275-280`).
 
 ## Accessibility
 
 - Week strip and rank rows are keyboard operable: arrows move, Enter books, Escape closes the sheet and returns focus to the board row that opened it.
-- Slot meters carry numeric labels ("3,000 of 5,000 bushels left") and full/nearly-full are words as well as tints (`destination-board.tsx:124-126`).
+- Slot meters carry numeric labels ("3,000 of 5,000 bushels left") and full/nearly-full are words as well as tints (`destination-board.tsx:49-51`).
 - Queue time and money use tabular figures with units; a table summary sentence states the ranking ("Ranked by net: Riverton pays $0.12/bu more after freight").
 - Reduced motion removes any truck movement on the map and keeps the numeric updates; no meaning is carried by motion.
 - At 360 px the board is one column of destination cards, the week strip scrolls only inside its labelled region with text day labels, and Book stays 44 px in a sticky footer.
@@ -90,12 +92,13 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 ## Usability risks
 
 - **Booking on posted price alone** - prevention: net per bushel sits beside the headline and the rank number labels it "(quoted)"; recovery: the waterfall shows the freight and queue deductions that reordered the board.
-- **Overbooking past the daily cap** - prevention: remaining slot bushels are shown before Book; recovery: the refusal names the next open day (`logistics.ts:1363-1393`, `language.ts:217-218`) and reserves nothing.
+- **Overbooking past the daily cap** - prevention: remaining slot bushels are shown before Book; recovery: the refusal names the next open day (`logistics.ts:1349-1378`) and reserves nothing.
 - **Missing a window and losing standing** - prevention: a window-closing countdown and the standing consequence before the day passes; recovery: "Rebook" plus a note on how standing is rebuilt.
 - **Trusting freight or queue as exact when they are charged** - prevention: both are marked "(estimate)" with a range until the ticket posts; recovery: the receipt compares charged against estimated.
 - **A full window read as still bookable** - prevention: Full with 0 bu remaining and Book disabled with the reason on its face; recovery: "Rank alternatives" offers the next best buyer.
-- **A missing queue reading read as no wait** - prevention: "wait unknown" when no slot data exists, never "Queue 0 days" (`observation.ts:527-551`); recovery: the estimate range appears after the board refreshes.
-- **Estimate dressed as settled** - prevention: the haul estimate ticket is stamped "estimate - not a promise" (`game-flows.tsx:103-137`) and the posted ticket is visually distinct; recovery: the settlement receipt board shows the posted net (`market-depth.tsx:543-618`).
+- **A missing queue reading read as no wait** - prevention: "wait unknown" when no slot data exists, never "Queue 0 days" (`observe-views.ts:1969`); recovery: the estimate range appears after refresh.
+- **A raw slot id read as a buyer name** - prevention: rows lead with the buyer name and keep the slot id in a disclosure (`destination-board.tsx:38`); recovery: the elevator header names the receiver.
+- **Estimate dressed as settled** - prevention: the haul estimate ticket is stamped "estimate - not a promise" (`game-flows.tsx:105-132`) and the posted ticket is visually distinct; recovery: the settlement receipt board shows the posted net (`market-depth.tsx:856-924`).
 
 ## Emotional experience and pacing
 
@@ -138,4 +141,4 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Daily elevator caps, queue throughput, freight rates and slot counts are engine and catalog calibration.
 - Standing penalties and their effect on terms are marketing-channel rules.
 - Truck capacity and driver availability come from the machinery and labour systems.
-- Per-buyer receiving capacity bands are engine truth inside `get_elevator_matrix`, not a UI calculation.
+- A persisted per-destination queue backlog (instead of a computed wait) is engine work.

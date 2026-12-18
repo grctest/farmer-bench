@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { sprayEfficacyForField } from '../../../src/farmbench/engine/agronomy-spray-efficacy.ts';
 import {
   dayOrdinal,
@@ -70,7 +71,10 @@ function completedSprayOrder(
   sprayerMachineId: string,
   calibratedDay?: number,
 ): FarmState {
-  const clock = { ...state.clock, day: 200 };
+  const clock = clockAtTick(
+    (state.clock.yearIndex * 365 + 200 - 1) * 4 +
+      PHASES.indexOf(state.clock.phase),
+  );
   const effectData = {
     kind: 'spray_field' as const,
     productId: 'herbicide-broadleaf',

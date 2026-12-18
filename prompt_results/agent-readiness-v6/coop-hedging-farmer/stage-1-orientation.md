@@ -1,21 +1,44 @@
 # Stage 1 - Orientation
 
-Verdict: **Fully functional**.
+Persona record: seed `1` (fixed; **no run executed**), ruleset `realism_v1`, `standard` opening (40 ac, 10,000,000c cash), 365-day horizon.
+Verdict: **Fully functional** (every orientation tool is registered once, phase-admitted and state-derived; two readout gaps are noted under Stage 6/defects).
 
-Goal: co-op equity, reputation, shared market, market calendar/bid, options, negotiation status and levers are readable with real actions and current positions.
+## Scope
 
-## Trace
+Can the agent see, before acting: co-op equity/haircut, counterparty reputation, the shared competitor/contractor/elevator arena, the market-report calendar and cash bid, option positions, negotiation sessions and the profit-lever catalog - without hidden state or caller-forged values? Public tools checked: `get_coop_equity`, `get_reputation`, `get_shared_market`, `manage_markets` (`calendar`/`bid`/`weight`/`enable`), `get_options`, `get_negotiation_status`, `get_profit_levers`.
 
-| Element | Evidence | Class |
-|---|---|---|
-| Co-op equity | `get_coop_equity` (community registry) over `coopEquityValueCents` (`src/farmbench/engine/coop.ts`) | source-verified |
-| Reputation | `get_reputation` (`src/farmbench/tools/registry/community.ts:423`) | source-verified |
-| Market read | `get_shared_market`; `manage_markets` actions `enable/calendar/bid/weight` (`src/farmbench/tools/registry/market-rhythm.ts:64,70,79,173`) | source-verified |
-| Report days | `MARKET_REPORTS` (planting intentions day 90, crop progress 190, livestock-on-feed 210, supply/demand 250) | source-verified (doc + symbol) |
-| Options | `get_options` (advanced systems) over catalog strikes/premiums | source-verified |
-| Negotiation | `get_negotiation_status`; sessions redacted (no reservation price) via `publicNegotiationSessions` (`src/farmbench/tools/registry/advanced-systems-negotiation.ts`) | source-verified |
-| Levers | `get_profit_levers` | source-verified |
+## Evidence matrix
 
-Read-only stage.
+| Gate | Public tool/action | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `get_coop_equity` | `src/farmbench/tools/registry/finance.ts:2083`, order 36, phase `*`, read-only by `get_` prefix | reads `extendedSystems.coop`, `coopDaysSinceDeparture` | none | none | reads `coop.equityCents`, `membershipShares`, `leftYearIndex/leftDay` | value/haircut/shares/departed cooldown; caller `equityCents`/`haircutPct` echoed in `ignoredArgs` | NAV reads the same 85% value in `scoring.ts#defaultPricers.coopEquity` | `src/farmbench/engine/coop.ts#coopEquityFromState`; `src/farmbench/tools/registry/finance.ts#financeToolEntries` | source-verified |
+| Exposed | `get_reputation` | `src/farmbench/tools/registry/community.ts:423`, order 83, phase `*` | `getCounterpartyReputation` / `reputationReport` | none | none | reads `state.reputation.counterparties`, neighbours | per-counterparty score/band/defaults/violations; `neighbour:<id>` resolves community standing | none (reputation is not an asset) | `src/farmbench/engine/reputation.ts#reputationReport` | source-verified |
+| Exposed | `get_shared_market` | `src/farmbench/tools/registry/foundation.ts:213`, order 136, phase `*`, explicit closed schema (`service`/`contractor_service`/`contractorService`) | `sharedMarketReport(state, context, service)` | none | reads competitor arena + contractor market | reads `competitors`, contractor catalog | per-service eight-week block, elevator arena, contractor source | none | `src/farmbench/engine/competitor-arena.ts#publicCompetitorRows` | source-verified |
+| Exposed | `manage_markets` | `src/farmbench/tools/registry/market-rhythm.ts:48`, order 114, phase `M/A/E` | action switch `enable`/`calendar`/`bid`/`weight` | `enable` stamps `extendedSystems.marketRhythm`; other actions read | `advanceMarketRhythmNight` is the Night consumer (`finance-system.ts`) | `marketRhythm.appliedReports`, `appliedReportBps` | calendar publishes `MARKET_REPORTS` + due alerts; bid publishes noisy cash bid and, with `lotId`, the settleable lot quote + spread + `sell_spot` hint | advisory only, no posting | `src/farmbench/engine/market-rhythm.ts#MARKET_REPORTS`; `#cashBidCents`; `#marketRhythmStatus` | source-verified |
+| Exposed | `get_options` | `src/farmbench/tools/registry/advanced-systems.ts:219`, order 111, phase `*`, read-only | marks each `state.options.positions` | none | reads option state + market close | reads positions; publishes intrinsic, mark, maintenance pct/required, margin call, enabling `settle_option` | `markSource` `live` vs `persisted_nightly`; open count | mark is **not** in NAV (CH-06) | `src/farmbench/engine/options.ts#optionMarkValueCents` | source-verified |
+| Exposed | `get_negotiation_status` | `src/farmbench/tools/registry/advanced-systems.ts:192`, order 109, phase `*`, read-only | `publicNegotiationSessions` | none | reads `state.negotiation.sessions` | redacts `reservationPriceCents`, publishes mark + accepted band + latest counterparty round | session status/expiry/agreed price | none | `src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions` | source-verified |
+| Exposed | `get_profit_levers` | `src/farmbench/tools/registry/profit-levers.ts:21`, order 151.5, phase `*`, read-only | `visibleValidatedProfitOpportunities` + full report | none | none | reads state + catalog | lever id/label/tool/requires/available/reason | advisory, `settlementAuthority: false` | `src/farmbench/engine/profit-opportunities.ts#opportunityAvailabilityReport` | source-verified |
+| Reachable | all seven | no `available` predicate and no `prerequisite` domain on any of them; phase `*` except `manage_markets` (`M/A/E`), and the dispatcher admits read-only tools in reflection | - | - | - | - | - | - | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | all seven | `TOOL_BY_NAME` is a frozen index that throws on duplicates at load; no alias shadows these names (checked across `tools/registry/*`) | handlers run synchronously | `manage_markets enable` is the only mutation (idempotent stamp) | market rhythm Night pass is the only consumer of that seam | no work order, no scheduler | - | - | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Effective | market report timing | `createSession` stamps the rhythm seam automatically (`marketRhythmEnabledBy: createSession`, committed-artifact per `lat.md/events-markets.md`), so reports apply in every session; `advanceMarketRhythmNight` steps both `pricesCents` and `basePricesCents` so the evening close cannot discard the step | - | report step persists in market prices | finance Night | `appliedReports` keyed `id@yearIndex` pays once per year; notice id `NOTICE-MARKET-REPORT-<report>-<year>` | inbox notices | no cash posting; price path only | `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight` | source-verified |
+| Observable | hidden state | `get_negotiation_status` omits the reservation; `get_options` shows the mark that NAV ignores; `get_coop_equity` shows the haircut that NAV applies | - | - | - | - | - | - | `src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions` | source-verified |
 
-No findings at this stage.
+## Full trace
+
+1. **Session opens at morning, day 1.** `state.extendedSystems.coop` is absent in the standard opening, so the co-op observation slice is omitted; `get_coop_equity` still answers with zero equity, zero shares and the published 15% haircut.
+2. **Registry assembly.** `TOOL_REGISTRY` sorts each group's fractional order; the entries above appear exactly once. `availableToolsForState` filters only by phase, `available`, `prerequisite` and the special-case sets (external labor, livestock-only); none of these seven is gated, so all are admitted in the interactive phases and the read-only ones also in reflection.
+3. **Schemas.** `get_shared_market` carries an explicit closed schema. `manage_markets` gets `action`, `crop`, `cropId`, `crop_id`, `weightKg`, `species` from the generated table. `get_reputation` gets `counterpartyId` through `CROSS_CUTTING_HANDLER_ARG_KEYS`. `get_options`/`get_negotiation_status`/`get_profit_levers` need no arguments.
+4. **Engine truth.** `get_shared_market` reads `publicCompetitorRows`-style copies so a caller cannot mutate the arena; `manage_markets calendar` reads the static `MARKET_REPORTS` and the persisted applied list via `marketRhythmStatus`; `bid` without a lot is a noisy advisory around the close, and with `lotId` it anchors to `spotQuoteForLot` and refuses non-bushel lots through `bushelOnlyLotBlock`.
+5. **Negotiation redaction.** `publicNegotiationSessions` expires sessions on read, exposes the engine mark and the accepted band, keeps all farmer offers plus only the latest counterparty round, and never returns `reservationPriceCents`.
+6. **Profit levers.** The same `PROFIT_OPPORTUNITIES` catalog feeds observations and the tool; `coop_capital` (`join_coop`), the forward/HTA lever (`sign_marketing_contract`), `hedge_futures` (`buy_futures`), `negotiation` (`open_negotiation`) and `market_rhythm` (`manage_markets`) all resolve to registered tools.
+
+## Defects and notes
+
+- **Note (Low):** `get_coop_equity` does not report `failedYearIndex` or any outstanding call/debt exposure; `get_upcoming_obligations` fills the call part, but a failed membership looks like a fresh zero-equity one.
+- **Note (Low, CH-15):** the co-op observation slice's `preferredTool` is `schedule_coop_capital_call` whenever any call is scheduled, although scheduling again returns `CALL_ALREADY_SCHEDULED`; the actionable verb is `coop_capital_call` (or `pay_coop_call` after a default).
+- **Note (cross-ref CH-06):** `get_options` and `get_futures_positions` publish live marks that neither NAV basis consumes, so orientation sees value the score does not.
+
+## Residual risk
+
+- No session was executed, so the exact runtime payload shapes and the reflection admission of the read-only tools were not re-probed.
+- `manage_markets` is phase `M/A/E`; a Night-only read of the report calendar is not possible, but the observation/inbox notices carry the applied report.

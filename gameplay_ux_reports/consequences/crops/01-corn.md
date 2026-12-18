@@ -1,178 +1,148 @@
 # Corn - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/consequences/crops/01-corn.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/consequences/crops/01-corn.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Crop desk already carries stress and risk chips, stand and replant, rotation history, harvest readiness with labelled moisture, bins, alert-based loss explanations, a variety table and a labelled sale estimate, but the planting-window card, stage ribbon, tassel-stress card, harvest-window card and bin heat/aeration controls that carry the prompt's causal story are missing, and several published readings are unread.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/consequences/crops/01-corn.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 241 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| A late planting shows frost risk and the date factor before commit | gap holds | gap: C-02/C-05 - the plant form has no date control at all: no frost band and no date factor before commit; the calibrated window prices late tiers at 0.5%/day (131-140) and 1.5%/day (141+) but early planting is unpriced, and the tiers are only counted on the Needs-you board [assertion: Error: expect(locator).toBeVisible() failed] |
-| Water and N stress at tassel are visible before yield is lost | gap holds | gap: there is no R1/tassel card, no Ky diagnostic and no 30 °C heat note; water and N are generic field chips, not flowering-stage stress. The engine already carries Ky 1.3 overall and 1.5 at VT_R1 (verification #9) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A wet lot shows moisture, heat and spoilage before the sale, not only after | gap holds | gap: C-01 - the bin strip shows no mycotoxin risk index and no spoilage to date, has no heat trend, and offers no Dry or Aerate controls; a missing moisture renders nothing instead of "not measured", and unharvested carryover is never priced [assertion: Error: expect(locator).toBeVisible() failed] |
-| Every outlet consumes the same grade, moisture and mycotoxin truth | gap holds | gap: the grain sale gate has no mycotoxin row and no per-outlet view; contract, PHI, traceability, moisture, sample grade and buyer test are built engine-side but not shown together, even though settledLotPriceCents is the one pricing authority (verification #12) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A recovery is charged once and leaves residual damage on the record | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('AMENDMENTS') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('AMENDMENTS') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-004/consequences-crops-01-corn-4856e-idual-damage-on-the-record-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-004/consequences-crops-01-corn-4856e-idual-damage-on-the-record-/error-context.md) |
-| Weed seedbank, compaction and the continuous-corn penalty survive the year boundary | gap holds | gap: C-01/C-04 - rotation history is current-run only; the weed seedbank is a hidden raw value, unharvested corn never carries over into the fitness of the next crop, and the continuous-corn penalty (5/10/15% at 2/3/4+ seasons) can be dodged by not harvesting [assertion: Error: expect(locator).toBeVisible() failed] |
-| Hybrid, field, header, lot and outlet are pickers; no seed SKU, lot id or outlet id is… | gap holds | gap: no hybrid picker exists - variety is a free-text input, and machine options print raw ids like (planter_8row); seed lots on the desk are labelled by SKU (seed-corn) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Plant date is bounded to the window with the optimum marked and the date factor shown… | gap holds | gap: C-02 - the plant form has no date field, so there is no bounded date, no Apr 25-May 20 optimum marker and no date factor; the window only appears in the season wizard and the harvest window (Sep 20-Nov 10) is a warning rather than a gate [assertion: Error: expect(locator).toBeVisible() failed] |
-| Drying target moisture is bounded and defaults to the safe-storage line; the drying… | gap holds | gap: there is no drying control and no drying receipt - bins have no Dry action, target-moisture default or shrink line; the delay penalty after maturity (0.3%/day plus the shatter curve, verification #5) is also unshown [assertion: Error: expect(locator).toBeVisible() failed] |
-| The sale preview shows bushels, price, moisture discount, dockage and cash after;… | gap holds | gap: the Crops desk has no sale preview with bushels, price, moisture discount, dockage and cash after, and no settled stamp exists anywhere; the estimate ladder is shown without the settlement that replaces it [assertion: Error: expect(locator).toBeVisible() failed] |
-| The field page and bin table at 360 px have no horizontal overflow; axe is… | gap holds | gap: there is no corn sale dialog on the Crops desk to open; only the generic plant form exists [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `A recovery is charged once and leaves residual damage on the record` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('AMENDMENTS') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('AMENDMENTS') resolved to 2 elements:.
-
-
-
-### Notes
-
-- The recovery test failed before its gap marker: the `AMENDMENTS` region is absent from the farm office dialog.
-- `A recovery is charged once and leaves residual damage on the record`: the `AMENDMENTS` text locator hits a strict mode violation with 2 matches - a paragraph `Nutrients, amendments, seed, and spray labels rep…` and the heading `Amendments` (`getByRole('heading', { name: 'Amendments' })`).
-<!-- test-run-evidence:end -->
+Partially supported. The dashboard publishes the pieces of a corn season - stand emergence and a replant verdict (`src/_astro/src/components/game/field-stand-card.tsx:440-541`), a harvest-moisture readout that labels estimates and prints safe-storage and severe gates (`src/_astro/src/components/game/crop-desk.tsx:2086-2123`), storage heating and wet-holding flags (`src/_astro/src/components/game/storage-desk.tsx:297-313`), and grade, dockage and mycotoxin discounts (`src/_astro/src/game/lot-quality.ts:57-182`). The verbs exist (`plant`, `spray`, `irrigate`, `harvest`, `dry-grain`, `sell-spot` in `src/_astro/src/game/action-catalog.ts:159`, `:235`, `:254`, `:264`, `:834`, `:713`). What is missing is the player's causal chain: no V6-VT-R1-R6 stage ribbon, no planting-date control with the optimum marked, no tassel-stress card and no field-level history that carries weed seedbank or compaction across the year boundary.
 
 ## What the prompt asks for
 
-- Baseline: field id, stand GDD and stage, plant date against the Apr 25-May 20 optimum, soil moisture, compaction, weed seedbank, N sufficiency, seed and fertiliser stock, queued work and opening NAV in one place.
-- Trigger: name the omission in the player's words - planted past the window, frost at V6-VT, no spray at high leaf wetness, no harvest by Nov 10, or a wet lot binned warm.
-- Immediate damage: the first persisted change - a failed or thinned stand, infection pressure, compacted ground, or a lot with moisture, grade and dockage.
-- Delayed degradation: planting-date loss, frost, crusting, hail and green-snap, water and N stress at tassel, shatter and lodging, and wet-holding shrink under visible bounds.
-- Spread: pressure to the next field, the shared combine and crew, the common bin, the buyer and next year's continuous-corn penalty.
-- Persistence: a thin stand, compaction, weed seedbank, pathogen pressure, a wet lot and a receivable survive the year boundary.
-- Observation: cause, severity, field and lot ids, deadline and the enabling action while the loss is still reversible.
-- Recovery: replant, spray, drying, aeration and disposal priced honestly, charged once, residual damage kept.
+- Baseline: field id, stand GDD/stage, plant date vs the Apr 25-May 20 optimum, soil moisture, compaction, weed seedbank, N sufficiency, seed/fertiliser stock, queued work and opening NAV in one place.
+- Trigger in player words: planted past the window, frost at V6-VT, no spray at high leaf wetness, no harvest by Nov 10, or a wet lot binned warm.
+- Immediate damage: a failed/thinned stand, infection pressure, compacted ground or a lot with moisture, grade and dockage.
+- Delayed degradation: planting-date loss, frost, crusting, hail/green-snap, water and N stress at tassel, shatter/lodging and wet-holding shrink under visible bounds.
+- Spread: next field, shared combine/crew, common bin, buyer and next year's continuous-corn penalty.
+- Persistence: thin stand, compaction, weed seedbank, pathogen pressure, wet lot and receivable survive the year boundary.
+- Observation: cause, severity, field and lot ids, deadline and enabling action while loss is reversible.
+- Recovery: price replant, spray, drying, aeration and disposal once, with residual damage kept.
 - Refusal and valuation: every outlet consumes the same grade, moisture and mycotoxin truth, including contract fallback.
-- Settlement: seed, fuel, drying, inventory, cash and NAV reconciled exactly once.
+- Settlement: reconcile seed, fuel, drying, inventory, cash and NAV exactly once.
+- Keep hybrid/field/header/lot/outlet as pickers; no SKU, lot id or outlet id typed.
+- Keep estimates labelled and missing measurements as "not measured"/"not tested", never dry or clean.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
+Legend: yes = dedicated player surface; partial = generic form, read-only gauge or shared component; no = nothing in the dashboard reads or lets the player do it.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field header: stage, GDD to 1,425, stand, soil moisture, N, weeds, compaction | partial | partial | no | Stress chips `crop-plan.ts:71-174`; risk strip `crop-plan.ts:201-433`; stand card `field-stand-card.tsx:438`; N planner `crop-desk.tsx:1245`; GDD is only a percent `crop-plan.ts:111-119` |
-| Planting card: window, optimum, soil-temp gate, frost outlook, date factor | partial | partial | no | Window and optimum in the season wizard `season-plan.ts:106-126`; soil-temp gauge `season-plan.ts:134-150`; late tiers only counted `farm-desk.tsx:96-112` |
-| Tassel card: water-stress band at R1 with Ky, N top-dress, heat note | partial | partial | no | Soil-water gauge `crop-plan.ts:133-147`; N planner MRTN `crop-desk.tsx:1324-1334`; no R1 card, no Ky, no 30 °C note |
-| Harvest card: moisture, shatter and lodging risk, Sep 20-Nov 10 window | partial | partial | no | Harvest readiness `crop-plan.ts:743-914`; moisture gauge `crop-desk.tsx:2080-2118`; no window or shatter/lodging |
-| Grain bin page: moisture, safe line, mycotoxin risk, heat, days held, spoilage | partial | partial | no | Bins strip `crop-plan.ts:963-988`, `crop-desk.tsx:2187-2235`; Storage desk `storage-desk.tsx:252-312`; mycotoxin index is on the sale lot only `protocol.ts:1079` |
-| Sale gate: 460¢/bu, grade, moisture discount, refusal codes, release action | partial | partial | yes | Estimate rows `sale-estimate.ts:35-143`; ordered gate `sale-estimate.ts:188-298`; `SaleGateBanner` in `grain-sale-wizard.tsx:156-163`; no mycotoxin row |
-| Stage ribbon V6-VT-R1-R6 | no | no | no | `growthBand` maps stages but is used only on the farm map tile `farm-board.tsx:104-118` |
-| History tab: every event with its cause and magnitude | partial | partial | no | Rotation timeline seasons only `crop-desk.tsx:1920-2040`; session History desk `history-desk.tsx:792` |
-| Warnings name the cause, severity and next action | partial | partial | partial | Loss explanations from alerts `crop-plan.ts:928-952`; Needs-you board `farm-desk.tsx:40-160`; journal delta is cash and counts only `feedback.ts:13-21` |
-| Estimates labelled, settled values stamped | partial | partial | no | Estimate prop on the moisture gauge `crop-desk.tsx:2083-2092`; sale wizard's "Estimate only" note `grain-sale-wizard.tsx:152-155`; no "settled" stamp |
-| Missing is not zero | partial | partial | no | `harvestReadiness` says "not published" in words `crop-plan.ts:884-894`; an absent moisture in the bin strip renders nothing `crop-desk.tsx:2203-2208` |
-| Year-boundary persistence visible | partial | partial | no | Prior seasons `crop-plan.ts:1018-1087`; continuous-corn note `crop-plan.ts:521-522`; weed seedbank raw stays hidden `crop-plan.ts:289-310` |
+| Field header: crop, stage, GDD, stand, moisture, N | partial | partial | no | `FieldDesk` GDD `src/_astro/src/components/game/field-desk.tsx:225-233`; `StandCard` `src/_astro/src/components/game/field-stand-card.tsx:440-541` |
+| Planting window / optimum / date factor / frost band | partial | no | no | `plantingWindows` `src/_astro/src/game/crop-plan.ts:642`; frost pocket `field-desk.tsx:1098`, `:1290`; date not bounded in `plant` `action-catalog.ts:159-167` |
+| Stand emergence, crust loss, replant verdict | yes | partial | no | `StandCard` `field-stand-card.tsx:440-541`; population vs target gauge `:504-540` |
+| Weed seedbank / compaction readout | partial | partial | no | pest pressure vs threshold `field-stand-card.tsx:383-393`; no named seedbank or compaction row |
+| Tassel water and N stress at R1 | no | no | no | no tassel surface in `crop-desk.tsx` or `field-desk.tsx`; generic `irrigate`/`fertilize` `action-catalog.ts:225-262` |
+| Harvest readiness: moisture estimate, safe band, window | yes | partial | no | `readiness.moisture` `crop-desk.tsx:2086-2123`; `grainMoistureGates` `src/_astro/src/components/game/market-desk.tsx:1246` |
+| Grain bin: moisture, heat, spoilage, days held | yes | partial | no | `storage-desk.tsx:251-313`, lot table `:847-869` |
+| Mycotoxin / grade / dockage on a lot | yes | partial | no | `lot-quality.ts:57-182`; sample grade `:182-184` |
+| Plant / spray / irrigate / harvest / dry verbs | partial | yes | no | `action-catalog.ts:159`, `:235`, `:254`, `:264`, `:834` |
+| Sale gate: price, moisture discount, refusal, release | yes | partial | no | `SaleGateBanner` `src/_astro/src/components/game/sale-gate-banner.tsx:48-140`; `buyerComparison` `lot-quality.ts:345` |
+| Work orders / crew / machine / missed aeration duty | partial | partial | no | `WorkOrdersDesk` `src/_astro/src/components/game/work-orders-desk.tsx:77`, capacity `:184-200` |
+| Estimate vs settled distinction on readouts | yes | partial | no | forecast line `field-stand-card.tsx:286-295`; readiness estimate `crop-desk.tsx:2089-2101` |
+| History: cause, magnitude, field/lot chain | partial | partial | no | `HistoryDesk` `src/_astro/src/components/game/history-desk.tsx`; `JournalPanel` `journal-panel.tsx:129` |
+| Year-boundary carry-over of weed/pathogen/compaction | no | no | partial | History tab lists current records `animals-desk.tsx:2130-2135`; `carryover-plan.ts` |
+| Preview + receipt with delta and cost | yes | yes | no | `Stage` `src/_astro/src/components/game/action-dialog.tsx:115`; receipt `:1043-1085` |
 
 ## Gaps
 
-- No planting-window card on the field page: `plantingWindows` is read only by the season wizard (`season-plan.ts:106-126`), and the engine's late-planting tiers with `lossPerDay` and `replantTool` (`observe.ts:2092-2100`) are only counted as "N late-planting tiers" in the Needs-you board (`farm-desk.tsx:96-112`).
-- No stage ribbon: `growthProgress` exists (`growth-stage.ts:55-66`) and renders only in the farm-map tile (`farm-board.tsx:104-118`); the field page shows the stage as a chip inside a seven-chip cap (`crop-plan.ts:65`, `crop-plan.ts:166-173`).
-- No tassel card: the catalog marks corn's water-sensitivity peak as tassel (`corn_early.json:52`) and `crop-nutrients.ts:86` penalises corn at VT when N is short, but the field page has no R1-specific surface, no Ky diagnostic and no heat note.
-- Harvest readiness has no harvest window or required horizon, and no shatter or lodging risk (`crop-plan.ts:743-914`).
-- The bin strip shows moisture, holding-window and silo-heating flags (`crop-plan.ts:963-988`) but not the mycotoxin risk index the sale lot publishes (`protocol.ts:1079`), and no spoilage-to-date.
-- The grain sale gate has no mycotoxin block row: `grainSaleGate` builds contract, PHI, traceability, moisture, sample grade and buyer test (`sale-estimate.ts:193-294`), so a mycotoxin refusal arrives only from the outlet.
-- N sufficiency has no target: the planner shows uptake fraction and MRTN (`crop-desk.tsx:1291-1300`) but never the 148 lb/ac reference the prompt uses.
-- The variety table is read-only (`crop-desk.tsx:1078-1180`) while the plant form's variety is a free-text optional input (`action-fields.ts:521-524`); nothing links the two.
-- No per-field event history with cause and magnitude; the rotation timeline lists seasons and yield only (`crop-desk.tsx:1920-2040`).
-- The field-page GDD is a percentage, not accrued GDD against the 1,425 target (`crop-plan.ts:111-119`).
-- A missing bin moisture renders as nothing rather than "not measured" (`crop-desk.tsx:2203-2208`).
+- There is no stage ribbon. `FieldDesk` prints `standStage` as a plain table cell (`field-desk.tsx:783-827`) and `StandCard` prints emergence/crust/replant (`field-stand-card.tsx:440-541`); no V6/VT/R1/R6 marker or GDD-to-1,425 progress appears.
+- Planting date is not a bounded control with the optimum marked. `plantingWindows` exists in `crop-plan.ts:642`, but the `plant` verb (`action-catalog.ts:159-167`) exposes only `machine_id` and `operator` extras, so the date factor and frost band are never shown before commit.
+- No tassel card exists. Water stress and nitrogen sufficiency are not projected on the field page; `irrigate` and `fertilize` are generic amount verbs (`action-catalog.ts:225-262`) with no `lb/ac` default against a 148 reference.
+- The field card does not separate canopy colour from stand/water/N stress - the misconception the prompt names - because no such rows exist (`field-desk.tsx:225-233`, `field-stand-card.tsx:322-396`).
+- Weed seedbank and compaction are named in the prompt but absent: `ConditionList` shows pH, soil water, WFPS, trafficability, drainage and pest pressure (`field-stand-card.tsx:322-396`), not seedbank or compaction.
+- The bin entry check is not visible: `storage-desk.tsx:251-313` shows moisture and heating flags, but there is no "not measured" gate before a wet lot is binned.
+- Drying has no bounded target control: `dry-grain` is `manage_storage` with `fixedArgs: { action: 'dry_batch' }` (`action-catalog.ts:834-839`), so the safe-storage default and points-removed receipt are not designed.
+- History does not cross the year boundary; the tab lists linked current-session records (`animals-desk.tsx:2130-2135`).
+- Raw ids print as labels (`lot.lotId` `storage-desk.tsx:190`, `herd.id` `animals-desk.tsx:1985`) and the inbox renders `entry.tool` (`journal-panel.tsx:533`) despite `toolLabel` (`tool-labels.ts:66`).
+- Buttons are 28 px (`button.tsx:25`), below 44 px.
 
 ## Proposed UX
 
-- **Entry:** Crops desk -> field card -> Field page (the existing active-field panel `crop-desk.tsx:1542-1600`), keeping the catalog and inputs cards below it.
-- **Field header:** crop badge, stage ribbon `V6 · VT · R1 · R6` with GDD markers, current stage highlighted, `GDD 780 / 1,425`, stand `0.94 of 0.955`, and one alert chip row (frost, water, N, weeds, compaction).
-- **Planting card:** a date band with the Apr 15-Jun 5 window, the Apr 25-May 20 optimum shaded, today marked, the soil-temperature gate, the frost outlook band and the projected yield factor as an estimate. Past the optimum, one line per late tier: "9 days late · -2%/day · replant now or accept the thinner stand", with the replant action.
-- **Tassel card (appears at R1):** water-stress band with the Ky factor and what it multiplies, a heat note against 30 °C, and a Side-dress N button carrying the MRTN rate and cost.
-- **Harvest card:** the existing moisture gauge (safe storage, market, severe gate), plus shatter and lodging risk chips and the Sep 20-Nov 10 window with days left and the required harvest horizon.
-- **Bin card:** per lot - moisture, safe line, heat risk, mycotoxin risk index, days held, spoilage to date - with Dry and Aerate buttons that prefill `manage_storage`.
-- **Sale gate:** add Mycotoxin and Continuous-corn rows to the ordered gate; keep the estimate ladder and add a "settled" stamp when the engine ticket lands.
-- **Primary flow:** field page -> planting card shows a late date and the tier loss -> replant or accept -> tassel card shows water stress -> irrigate -> harvest card shows moisture above the market band -> dry in the bin card -> sale gate prices the moisture discount -> the ticket settles once.
-- **Empty state:** "No corn field yet. Plant corn from the Crops desk; you need seed and a prepared field."
+**Mode presentation.** Guided Farm shows the field and bin pages at level 2, with a level-3 harvest ticket and a calm level-2 bin-heat warning; the stage ribbon and gauges freeze under reduced motion and the receipt is always ARIA-live (`src/_astro/src/components/game/action-dialog.tsx:1065`). Manual keeps plant, spray, irrigate, harvest and dry in schema forms at level 1 (`src/_astro/src/game/action-catalog.ts:159`, `:235`, `:254`, `:264`, `:834`), with bounded numbers and no animation behind the form. The AI cockpit presents field jobs as status, tool-call chips and deltas in the log/timeline (`src/_astro/src/islands/AIScreen.tsx:87`, `:253`, `:636`) with cancel (`:406`), at juice 0-1. The autonomy label stays visible (`src/_astro/src/components/game/farm-summary.tsx:299`, `:303`).
+
+- **Entry and header:** Crops desk → field card → field page. Header carries crop, stage chip, GDD to target, stand fraction, soil moisture, N sufficiency, weed pressure and compaction with units; the autonomy line stays (`farm-summary.tsx:303`).
+- **Planting card (reuse `plantingWindows`, action dialog):** a date picker bounded to the open window with the optimum marked, showing the date factor and frost band as labelled estimates before commit; hybrid and field as pickers, acres bounded by the field.
+- **Stand card (reuse `StandCard`):** emergence, crust loss, population vs target and the engine's replant verdict; "Replant" appears inside the card with seed and field-work cost and a receipt that keeps the thinned stand on record.
+- **Tassel card (new):** water-stress band at R1, N top-dress action with `lb/ac` bounded and defaulted to the deficit, and heat note against the ceiling; the `irrigate`/`fertilize` verbs are reused but wrapped in a preview that names the stress.
+- **Harvest and drydown card (reuse `readiness.moisture`, `grainMoistureGates`):** estimated moisture, shatter/lodging risk, the harvest window and required horizon; a lot is created with moisture, grade and combine loss.
+- **Grain bin page (reuse `StorageDesk`):** moisture with "not measured" distinct from a low reading, safe-storage line, mycotoxin risk index, heat risk, days held and spoilage to date; Dry/Aerate actions are one-tap priced actions ending on a receipt with points removed and shrink.
+- **Sale gate (reuse `SaleGateBanner`, `buyerComparison`, `lot-quality`):** bushels × price, moisture discount, dockage, mycotoxin reason and cash after; a refused lot keeps the reason and the next valid outlet.
+- **Records and plan queue:** stage scout → spray → harvest → dry; a skipped aeration duty appears as a missed task in `WorkOrdersDesk`; keep the history expander for field and lot causes. No new desk is required.
 
 ## Data and server needs
 
-- Project the stand's planting day and the crop's late-planting tiers, date factor and frost band (`observe.ts:2092-2100`) into the field block beside `gddFraction`.
-- Publish the phenology stage code (V6/VT/R1/R6) or a numeric stage index so the ribbon is engine truth, not a client regex (`growth-stage.ts:20-53`).
-- Expose the flowering water-stress diagnostic (the Ky factor) and the heat threshold from the engine.
-- Add harvest window days, shatter and lodging risk to the field harvest block (`observe-views.ts:3060-3120`).
-- Carry the mycotoxin risk index into the bin projection and a mycotoxin row in `grainSaleGate` (`sale-estimate.ts:188-298`).
-- Publish the N target reference and the continuous-corn penalty factor from the rotation verdict (`crop-plan.ts:1052-1074`).
+- Session GET publishes `session.view()`, `latestTurnContext()` and `currentInbox()` (`src/_elysia/app/src/routes/sessions.ts:58-65`); preview and history routes exist (`:144-159`, `:182`). The UI needs per-field projection of: GDD/stage, plant date and date factor, frost band, soil moisture, compaction, weed seedbank, N sufficiency, tassel water stress, shatter/lodging risk, harvest horizon, and per-lot moisture, grade, dockage, mycotoxin index, heat and days held.
+- Publish the bounded plant date and hybrid choice through the tools endpoint (`sessions.ts:163`) and the action schema; the client must not invent a date factor.
+- Publish the drying result (points removed, shrink) on the receipt; `dry-grain` currently carries no target (`action-catalog.ts:834-839`).
+- Keep raw ids in technical details; use `toolDisplayName` (`tool-labels.ts:80`) for inbox rows instead of `entry.tool` (`journal-panel.tsx:533`).
+- Server redaction covers provider keys and provenance (`src/_elysia/app/src/redact.ts:26-45`, `:47-74`); preserve autonomy label (`farm-summary.tsx:299`, `:303`).
 
 ## Accessibility
 
-- Keyboard path: Crops desk -> field button -> card tabs -> action -> confirm; the field selector is already a button with `aria-pressed` (`crop-desk.tsx:1815-1822`).
-- The stage ribbon needs a text alternative (`Stage R1, tassel, day 84`) and must not rely on colour alone; the chip tones already pair words with colour (`crop-desk.tsx:170-216`).
-- Estimates stay visually distinct from settled values and always carry a text label, not only a dotted style (`crop-desk.tsx:2083-2118`).
-- Numbers in bu/ac, GDD, %, lb/ac, ¢/bu and bu, tabular and unit-labelled.
-- Reduced motion freezes the ribbon and gauge animations; no flashing on a frost or bin-heat event.
-- At 360 px the ribbon scrolls as labelled segments, the bin table stacks, and Plant and Harvest are 44 px targets.
-- Axe clean on the field page with the planting and sale dialogs open; "Sell lot" includes the bushels it will sell.
+- Keyboard: Crops desk → field → tab/action → confirm; dialog focus trap and Escape discard (`action-dialog.tsx:76`, `:264`).
+- Stage, stress, frost and mycotoxin are icon + text, never colour alone; estimates carry a text label (`crop-desk.tsx:2089`).
+- Numbers carry bu/ac, %, lb/ac, ¢/bu and bu in tabular figures (`field-stand-card.tsx:325-396`, `action-dialog.tsx:769`).
+- 44 px targets are not met by `size="sm"` (28 px, `button.tsx:25`); plant and harvest need 44 px.
+- At 360 px the stage ribbon and bin table must stack; `LineTable` and wide field tables need one-column fallbacks (`field-desk.tsx:783-827`).
+- Reduced motion: stage ribbon and gauges settle instantly; sound opt-in; ARIA live receipt remains (`action-dialog.tsx:1065`).
+- Axe-clean with planting and sale dialogs open; "Sell lot" accessible name includes bushels (`action-inputs.tsx:388` pattern).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** corn needs heat, water, nitrogen and a harvest before frost; grain above safe moisture spoils.
-- **Likely misconception:** "a green field is a healthy field." The field card must separate canopy colour from stand, water and N stress so the invisible limits are visible.
-- **First success:** planting inside the optimum window and watching the stand come up clean.
-- **Teaching order:** plant window -> scout and spray -> tassel water and N -> harvest moisture -> drying and storage -> sale and refusal -> continuous-corn legacy.
-- **Safe practice:** practice mode with a fixed seed; planting and spraying are previewed, and a bad lot can be fed or disposed instead of sold.
+- **Likely misconception:** "a green field is a healthy field." The field card must separate canopy colour from stand, water and N stress.
+- **First success:** planting inside the optimum window and watching a clean stand come up.
+- **Teaching order:** plant window → scout/spray → tassel water and N → harvest moisture → drying/storage → sale/refusal → continuous-corn legacy.
+- **Safe practice:** Practice mode with a fixed seed; planting and spraying previewed; a bad lot can be fed or disposed instead of sold.
 
 ## Usability risks
 
-- **A late planting looks fine until frost** - prevention: the planting card shows the date factor and the frost band before commit; recovery: replant or accept, both priced.
-- **Wet grain is binned as if dry** - prevention: the bin entry check reads the safe-storage line and shows the gap; recovery: dry or aerate and keep the spoiled share visible.
-- **A mycotoxin refusal is read as a UI bug** - prevention: the sale gate names the test, the threshold and the release path; recovery: the history tab shows the lot's chain.
-- **Trust risk: a projected yield is trusted as final** - prevention: estimates carry a label and distinct style; recovery: the settled value replaces it with a visible "settled" stamp.
-- **A bin at unknown moisture is treated as dry** - prevention: "not measured" is distinct from a low reading and the entry check blocks without one; recovery: measure, then dry or aerate.
-- **A date past the optimum is accepted without a visible cost** - prevention: the date control marks the optimum and shows the factor at the chosen date; recovery: the preview prices the loss.
+- **A late planting looks fine until frost** - prevention: planting card shows date factor and frost band before commit; recovery: replant or accept, with both costs shown.
+- **Wet grain is binned as if dry** - prevention: bin entry check reads safe-storage moisture and shows the gap, with "not measured" distinct; recovery: dry or aerate, spoiled share kept visible.
+- **A mycotoxin refusal is read as a UI bug** - prevention: sale gate names test, threshold and release path; recovery: history shows the lot's chain.
+- **Trust risk: projected yield is trusted as final** - prevention: label and style estimates differently; recovery: settled harvest replaces it with a "settled" stamp.
+- **A date past the optimum is accepted without visible cost** - prevention: date control marks the optimum and prices the loss in preview; recovery: replant stays an option.
+- **Disabled option with invisible reason** - prevention: keep refused outlets/hybrids listed with the gate reason under the control (`action-inputs.tsx:221-223`); recovery: dry and retry.
 
 ## Emotional experience and pacing
 
 - **Before:** ownership and quiet optimism - the field is an investment.
-- **During:** attention at tassel and harvest, with a knot when the forecast turns.
+- **During:** attention at tassel and harvest, with a knot when the forecast turns; decision surfaces stay calm.
 - **After:** relief for a clean lot, sober acceptance for a discounted one.
-- **Peak and ending:** the peak is the settled harvest ticket; the ending is the December bin review. Remove shame without removing weight - the UI teaches, it does not scold.
+- **Peak and ending:** the settled harvest ticket is the peak; the December bin review is the ending. Remove shame, keep weight.
 
 ## Juice and feedback moments
 
-- **Stand emerges** (level 2): rows fill in over a beat with the stand fraction counting to the settled value; reduced motion: final rows; sound: soft rustle, opt-in.
-- **Harvest ticket settles** (level 3): bushels, moisture discount and grade land on one ticket; reduced motion: final ticket; sound: a short mechanical thrum, opt-in.
-- **Bin heat warning** (level 2): a calm amber card with the moisture gap and the aeration action; reduced motion: static card; sound: one low note, opt-in.
-- **Stage passes VT** (level 2): the ribbon advances one segment and the tassel card unfolds; reduced motion: instant; sound: none.
+- **Stand emerges** (level 2): rows fill over a beat and stand fraction counts to the settled value; reduced motion: final rows; sound: soft rustle, opt-in.
+- **Harvest ticket settles** (level 3): bushels, moisture discount and grade on one ticket; reduced motion: final ticket; sound: mechanical thrum, opt-in.
+- **Bin heat warning** (level 2): calm amber card with moisture gap and aeration action; reduced motion: static card; sound: one low note, opt-in.
 
 ## Open questions
 
 - How much of the yield-factor math should a student see before it becomes a spreadsheet?
 - Should a refused lot stay in the bin view or move to a dedicated problem-lot queue?
-- Does the continuous-corn penalty teach rotation better as a next-season forecast or as a settled bill?
+- Does the continuous-corn penalty teach rotation better as a next-season forecast or a settled bill?
+- Can a stage ribbon be useful without a crop-specific stage model in the observation?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A late planting shows frost risk and the date factor before commit.
+- [ ] A student can plant, scout, harvest, dry and sell without reading JSON or a tool name.
+- [ ] Every expensive or irreversible action has preview and confirmation (`action-dialog.tsx:115`).
+- [ ] Results appear in journal/inbox and are inspectable (`journal-panel.tsx:129`).
+- [ ] A late planting shows frost risk and date factor before commit.
 - [ ] Water and N stress at tassel are visible before yield is lost.
-- [ ] A wet lot shows moisture, heat and spoilage before the sale, not only after.
+- [ ] A wet lot shows moisture, heat and spoilage before the sale.
 - [ ] Every outlet consumes the same grade, moisture and mycotoxin truth.
 - [ ] A recovery is charged once and leaves residual damage on the record.
-- [ ] Weed seedbank, compaction and the continuous-corn penalty survive the year boundary.
-- [ ] Hybrid, field, header, lot and outlet are pickers; no seed SKU, lot id or outlet id is typed or shown as a label.
-- [ ] Plant date is bounded to the window with the optimum marked and the factor shown before commit.
-- [ ] Drying target moisture is bounded and defaults to the safe-storage line; the receipt shows points removed and shrink.
-- [ ] The sale preview shows bushels, price, moisture discount, dockage and cash after; estimates are labelled and settled values stamped.
-- [ ] The field page and bin table at 360 px have no horizontal overflow; axe is serious/critical clean with the planting and sale dialogs open.
+- [ ] Weed seedbank, compaction and continuous-corn penalty survive the year boundary.
+- [ ] Hybrid, field, header, lot and outlet are pickers; no id typed or used as label.
+- [ ] Drying target bounded and defaulted to safe storage; receipt shows points removed and shrink.
+- [ ] Sale preview shows bushels, price, discount, dockage and cash after; estimates labelled.
+- [ ] Field page and bin table at 360 px have no horizontal overflow; axe serious/critical clean.
 
 ## Core dependencies (out of scope)
 
-- The GDD, stress, frost and disease models are engine calibration; the UI displays them and never recomputes them.
-- Moisture discounts, grade bands and mycotoxin thresholds are catalog and engine truth.
+- GDD, stress, frost and disease models are engine calibration; the UI displays them and never recomputes.
+- Moisture discounts, grade bands and mycotoxin thresholds are catalog/engine truth.
 - Settlement, bin spoilage and NAV are engine settlement; the UI reconciles the ticket but never mints a price.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- A crop-specific stage ribbon, bounded plant-date factor and year-boundary persistence of weed/compaction need engine observation support; without it the UI keeps an honest unavailable state rather than inventing a stage or a factor.

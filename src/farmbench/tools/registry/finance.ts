@@ -49,8 +49,11 @@ import {
   coopCallDebtKey,
   coopCapitalCallTerms,
   coopDefaultExposure,
+  outstandingCoopCallDebtCents,
+  settleDefaultedCoopCallPayables,
 } from '../../engine/coop-system.ts';
 import {
+  COVENANT_COLLATERAL_SALE_MARKER,
   COVENANT_NEW_DEBT_MARKER,
   CREDIT_DISBURSEMENT_KIND,
   CREDIT_RATE_TENOR_ARG_KEYS,
@@ -70,6 +73,7 @@ import {
   EMERGENCY_MICRO_PERIOD_PCT,
   emergencyMicroDistressReason,
   emergencyMicroLoanDrawCents,
+  hasCovenantMarker,
   hasPendingCreditDisbursement,
   isCreditProduct,
   lenderStandingTermFactor,
@@ -437,7 +441,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             openCovenantBreaches(applications, state.clock.yearIndex).length ===
               0 &&
             creditRatingFromApplications(applications) !== 'D' &&
-            !applications.includes('collateral_sold_without_consent');
+            !hasCovenantMarker(
+              applications,
+              COVENANT_COLLATERAL_SALE_MARKER,
+              state.clock.yearIndex,
+            );
           const consentGranted = consentRequested && publishedConditionsMet;
           const nextApplications =
             consentGranted && !applications.includes(consentKey)
@@ -2607,10 +2615,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const debtKey = coopCallDebtKey(state.clock.yearIndex);
-        const debtCents = Math.max(
-          0,
-          Math.round(state.programsState?.funds?.[debtKey] ?? 0),
-        );
+        const debtCents = outstandingCoopCallDebtCents(state);
         if (debtCents <= 0) {
           return {
             state,
@@ -2650,37 +2655,44 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             { accountId: 'cash', direction: 'credit', amountCents: debtCents },
           ],
         );
+        const funds = { ...(state.programsState?.funds ?? {}) };
+        for (const key of Object.keys(funds)) {
+          if (key === debtKey || key.startsWith(`${debtKey}:`)) funds[key] = 0;
+        }
         return {
-          state: {
-            ...state,
-            ledger,
-            finance: {
-              ...state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-            },
-            programsState: {
-              applications: state.programsState?.applications ?? [],
-              funds: { ...(state.programsState?.funds ?? {}), [debtKey]: 0 },
-            },
-            extendedSystems: {
-              ...state.extendedSystems,
-              coop: {
-                ...coop,
-                equityCents: coop.equityCents + debtCents,
+          state: settleDefaultedCoopCallPayables(
+            {
+              ...state,
+              ledger,
+              finance: {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
               },
-            },
-            notices: [
-              ...state.notices,
-              {
-                id: uniqueNoticeId('NOTICE-COOP-CALL-PAID', state.notices),
-                day: state.clock.day,
-                yearIndex: state.clock.yearIndex,
-                phase: state.clock.phase,
-                code: 'COOP_CALL_PAID',
-                message: `Defaulted co-op call paid: ${debtCents}c restored to equity`,
+              programsState: {
+                applications: state.programsState?.applications ?? [],
+                funds,
               },
-            ],
-          },
+              extendedSystems: {
+                ...state.extendedSystems,
+                coop: {
+                  ...coop,
+                  equityCents: coop.equityCents + debtCents,
+                },
+              },
+              notices: [
+                ...state.notices,
+                {
+                  id: uniqueNoticeId('NOTICE-COOP-CALL-PAID', state.notices),
+                  day: state.clock.day,
+                  yearIndex: state.clock.yearIndex,
+                  phase: state.clock.phase,
+                  code: 'COOP_CALL_PAID',
+                  message: `Defaulted co-op call paid: ${debtCents}c restored to equity`,
+                },
+              ],
+            },
+            state.clock,
+          ),
           code: 'OK',
           data: { debtKey, paidCents: debtCents },
         };

@@ -111,12 +111,20 @@ describe('P0 energy integrity', () => {
     );
     expect(converted.ok).toBe(true);
     if (!converted.ok) return;
-    const low = settleEnergyContracts(converted.state, rich.clock, {
-      windMultiplier: 0.4,
-    });
-    const high = settleEnergyContracts(converted.state, rich.clock, {
-      windMultiplier: 1.6,
-    });
+    const low = settleEnergyContracts(
+      converted.state,
+      { ...rich.clock, day: 365 },
+      {
+        windMultiplier: 0.4,
+      },
+    );
+    const high = settleEnergyContracts(
+      converted.state,
+      { ...rich.clock, day: 365 },
+      {
+        windMultiplier: 1.6,
+      },
+    );
     expect(low.ok).toBe(true);
     expect(high.ok).toBe(true);
     if (!low.ok || !high.ok) return;
@@ -143,9 +151,13 @@ describe('P0 energy integrity', () => {
     );
     expect(converted.ok).toBe(true);
     if (!converted.ok) return;
-    const settled = settleEnergyContracts(converted.state, rich.clock, {
-      solarMjSeasonTotal: 1000,
-    });
+    const settled = settleEnergyContracts(
+      converted.state,
+      { ...rich.clock, day: 365 },
+      {
+        solarMjSeasonTotal: 1000,
+      },
+    );
     expect(settled.ok).toBe(true);
     if (!settled.ok) return;
     const metered = settled.state.extendedSystems?.power?.exportMeterKwh ?? 0;

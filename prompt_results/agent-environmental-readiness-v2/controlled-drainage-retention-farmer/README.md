@@ -1,27 +1,35 @@
-# Controlled drainage retention — agent-readiness audit
+# Audit index — the controlled-drainage-retention farmer
 
-Lens: a blocked tile outlet retains a growing share of rainfall, delaying drainage and field
-reopening after rain. Persona: an AI agent running one fixed-seed 365-day season through the
-public tool surface (no live model provider), restricted to tile-drained fields.
+Lens: a blocked tile outlet retains a growing share of rainfall, delaying drainage and field reopening after rain. Audit is **source-verified** against the current `src/` tree and the non-test design docs (`lat.md/land-water.md`, `lat.md/weather.md`, `lat.md/crops.md`, plus the other non-test `lat.md` pages and root `README.md`).
 
-**Verdict: READY-WITH-GAPS.** Retention is state-derived and consumed by the field weather tick,
-and outlet tools mutate state; but a blocked outlet uses a fixed 0.25 derate, and no paired
-wet-spell lens exists.
+Runtime note: per operator instruction, **no tests were run and no fixed-seed dispatcher probe was re-executed**. Stage 5 conclusions rest on static file/symbol evidence only; no live model provider was invoked.
 
-## Stage documents
+Verdict: **READY WITH GAPS** — the outlet actions are exposed, reachable and functional, the retention factor *is* consumed by the live field-weather tick, and physics reaches trafficability and work-order gates. The lens-specific gaps are that a *blocked* outlet uses a fixed 0.25 coefficient derate with no "day blocked" tracker, retention is age-only and its growth is frozen in the coefficient path, and there is no paired outlet-management counterfactual to evidence a profit delta.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Outlet mode, blocked flag, coefficient, trafficability readable. |
-| 2 | Retention | [02-retention.md](02-retention.md) | 0.35 → 0.6 over 30 days, bounded. |
-| 3 | Physics | [03-physics.md](03-physics.md) | Retention raises the ponding threshold; coefficient derates. |
-| 4 | Reopening | [04-reopening.md](04-reopening.md) | Trafficability follows retained water. |
-| 5 | Profit | [05-profit.md](05-profit.md) | No paired outlet-management lens. |
+## Stage documents (section 3 of the prompt)
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+1. [01-orientation.md](01-orientation.md) — does the field readout expose outlet mode, blocked flag, drainage coefficient and trafficability?
+2. [02-retention.md](02-retention.md) — does `controlledDrainageRetention` grow with days blocked and bound the retained share from state?
+3. [03-physics.md](03-physics.md) — do the effective coefficient and `tileDrainageForSoilWater` change the daily water balance on the very next tick?
+4. [04-reopening.md](04-reopening.md) — does trafficability follow the retained water so field work is genuinely delayed?
+5. [05-profit.md](05-profit.md) — static evidence for a work-window and yield cost versus an open outlet (no runtime probe).
 
-## Evidence labels
+## Roll-up
 
-**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
-**runtime-probed** = executed here (none; no targeted test was indispensable);
-**historical** = CHANGELOG/lat.md past change.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes, plus the **Resolved since prior audit** subsection.
+
+## Finding counts
+
+| Severity | Count |
+|---|---|
+| Critical | 0 |
+| High | 0 |
+| Medium | 3 |
+| Low | 3 |
+| Total | 6 |
+
+## Top findings
+
+- **F1 [Medium]** A blocked outlet is a literal `0.25` coefficient derate and no `outletBlockedDay` is persisted, so "retention grows with days blocked" is not modelled for the blocked-outlet path (`tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`, `FieldDrainage`).
+- **F2 [Medium]** `controlledDrainageRetention` is age-only (no soil water/weather) and the effective-coefficient path freezes it at age 0 (`tile-drainage.ts#outletControlFactor`).
+- **F3 [Medium]** No paired `drainage_retained`/`drainage_free` counterfactual lens, so there is no fixed-seed full-year NAV evidence for the outlet edge (`runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`).

@@ -183,7 +183,7 @@ export function rotationAcceptance(input: {
     );
   }
   const intervalPenalty =
-    yearsSince === null
+    yearsSince === null || requiredIntervalYears <= 0
       ? 0
       : Math.max(
           0,

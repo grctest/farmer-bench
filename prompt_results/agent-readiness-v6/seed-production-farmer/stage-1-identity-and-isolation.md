@@ -1,26 +1,45 @@
 # Stage 1 — Identity and isolation
 
-**Verdict: partially functional.** Seed SKUs are identified and the isolation gate is live at the specialty outlet, but there is no path from a seed lot to a sold seed product.
+**Question:** Do `isApprovedSeedSku` and `seedSkuGateMet` resolve the farm's seed SKUs through planting so a seed crop is distinct from a commercial grain crop?
+
+**Verdict: Partial (source-verified).** The two helpers are live and are called from the plant-creation and activation guards, but (a) the gate is only consulted when a *signed specialty contract* supplies a programme id, (b) `seedSkuGateMet` returns `true` when no programme id is present (SP-03), and (c) the harvested output carries no `seedLot` seam, so a "seed crop" is not a distinct product at harvest (SP-02).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-|---|---|---|---|
-| Exposed | pass | `order_input` (seed lot), `plant_field`, `sign_specialty_contract`, `get_market_channels` | source-verified |
-| Reachable | pass | seed purchase; specialty contract for an IP programme | source-verified |
-| Executed | pass | `isApprovedSeedSku` (`specialty-contracts.ts:580`), `seedSkuGateMet` (617) called at planting (`registry-work-order-planting.ts:1258,2048`) and activation (`registry-work-order-activation.ts:671`) | source-verified |
-| Effective | partial | SKU gate compares the lot product id with programme-approved SKUs; isolation distance (`IP_ISOLATION_REQUIRED_M` = 50) checked at settlement (`markets-specialty.ts:737-747`); no sale path sells the seed lot itself (SP-A) | source-verified |
-| Observable | pass | isolation requirement published, gate result in refusals | source-verified |
-| Settled/durable | partial | seed lots persist in inventory; the product they represent cannot be sold | source-verified |
+| Claim | Evidence class | Source symbol / line |
+|---|---|---|
+| `isApprovedSeedSku` resolves a SKU against a programme's approved list | source-verified | `engine/specialty-contracts.ts#isApprovedSeedSku` (580–592); normalizes `seed-corn_early`→`seed-corn` (590) |
+| `seedSkuGateMet` is live and consulted at plant-create | source-verified | `tools/registry-work-order-planting.ts` 1310–1332 (`seedSkuGateMet(programmeId, skuId)`) |
+| `seedSkuGateMet` is consulted at activation | source-verified | `tools/registry-work-order-activation.ts` 671–688 |
+| Programme id comes only from a **signed contract**, never from the seed lot | source-verified | `programmeIdForContract` (specialty-contracts.ts 594–615); both call sites pass `programmeIdForContract(state, contractId)` |
+| No contract → no SKU check at all | source-verified | `if (programmeId !== undefined)` guard at planting.ts 1313 |
+| `seedSkuGateMet(undefined, …)` returns `true` (fail-open) | source-verified | specialty-contracts.ts 621 |
+| Approved seed SKUs are catalog **input** products | source-verified | `catalog/data/products/seed.json` (`seed-corn`, `seed-corn_early`, etc.; category `seed`, units seeds/bu/lb) |
+| Harvest output has `productId = cropId`, no `seedLot` | source-verified | `engine/harvest.ts#harvestToInventory` 912–947 |
+| Tool registry rejects duplicate names; provider visibility admits non-placeholders | source-verified | `tools/registry.ts#TOOL_BY_NAME` 908–913, `#providerVisibleTools` 968–970 |
 
-## Trace
+## Complete trace
 
-- Engine: `isApprovedSeedSku` (580), `seedSkuGateMet` (617), `IP_ISOLATION_REQUIRED_M` (301), `SAVED_TRAIT_SEED_FINE_CENTS` (378), `plantingBlocked` (381), `postStewardshipFine` (633).
-- Seed lot writers: `src/farmbench/engine/input-market.ts` (`orderedSeedLot` at 855; `relicenseSeedLot` at 529) and the emergency replant path. No other writer.
-- Specialty outlet: `src/farmbench/tools/registry/markets-specialty.ts` reads `seedLot` for provenance and checks isolation distance.
-- Persisted state: inventory lot `seedLot {lotKey, traitLicensed, ...}`.
-- Ledger/NAV: seed inventory is an asset.
+- **Public tool / exact schema:** `plant_field` (domain `field_work`, action `plant`, phase `'*'`), schema `schemaWithExtraArgs('plant_field','field_work',ZONE_SCOPE_PROPERTIES)` — `tools/registry/field-work.ts#fieldWorkToolEntries` 287–303. Handler delegates to `createPlantingWorkOrder` at 363. `seedLotId`/`seed_lot_id` is an accepted alias (`registry-work-order-planting.ts` 1106–1108). `activate_work_order` (domain `scheduler`, action `activate`, phase `M/A/E`) at `tools/registry/scheduler.ts` 385–394 delegates to `activateOperationWorkOrder`.
+- **Registration / availability:** exactly one registry entry each (`TOOL_BY_NAME` throws on duplicate, registry.ts 908–913); `providerVisibleTools()` admits them (`placeholder !== true`, `agentSafe !== false`); `availableToolsForState` filters by phase, `available`, `prerequisite`, and livestock-only set (registry.ts 1054–1078). Both tools are in `M/A/E` (and `plant_field` is `'*'`), so an agent can reach them in every interactive phase.
+- **Handler:** `createPlantingWorkOrder` resolves `seedLotId`, checks the lot exists, checks `traitLicensed === false` (fine), `seedLotPlantingEligibility`, and product match (planting.ts 1159–1225). The SKU gate runs at 1310–1332 using `programmeIdForContract(state, contractId)`. Activation rechecks at `registry-work-order-activation.ts` 632–689.
+- **Engine mutation:** the plant work order's `effectData` carries `seedLotId`, variety and contract id; seed consumption is resolved by `resolveSeedInventory` / `seedLotsForPlantOrder` in `input-market.ts` (1379–1404, 1507). No seed-lot mutation at harvest.
+- **Scheduler / Night:** planting work orders are bound by `activate_work_order` and completed through `crop-completion` / `crop-zone-commit`, which read `effectData.seedLotId` only for establishment quality (`crop-completion.ts#seedLotEstablishmentFactor` 225–259; `crop-zone-commit.ts` 818–834).
+- **Persisted state / invariants:** `SeedLotState` interface at `engine/state/foundation-seams.ts` 191–205; stored on `InventoryLotState.seedLot` (`storage-state.ts` 72–74). Invariant shape checks at `invariants-foundation.ts` 140–165, 812.
+- **Observation / alert:** `get_inventory` (`observe.ts` 418–445) returns lots including the seed seam; `get_work_orders` returns proposed orders and `buildObservation` surfaces `activate_work_order` hints. Seed-desk read helpers are in `_elysia` / `_astro` UI, not the agent tool surface.
+- **Ledger / NAV settlement:** seed purchase posts cash→inventory at `placeInputOrder`; no cash is posted for a harvested seed lot because no such lot exists. Fines post `losses`/`cash` (see stage 3).
+- **Exact source symbols:** `isApprovedSeedSku`, `seedSkuGateMet`, `programmeIdForContract`, `isCornEarlyVariety`, `SPECIALTY_PROGRAMME_TERMS`, `createPlantingWorkOrder`, `activateOperationWorkOrder`, `harvestToInventory`.
 
-## Notes
+## Gate assessment
 
-A seed crop and a commercial grain crop are distinct at planting (SKU gate), but the *output* remains a grain lot with seed provenance, not a seed SKU. The certified-seed product loop is missing.
+| Gate | Status | Note |
+|---|---|---|
+| Exposed | Pass (source-verified) | One entry each; schemas admit aliases; provider-visible |
+| Reachable | Pass | Reachable in M/A/E with no hidden prerequisite for `plant_field` |
+| Executed | Partial | Gate runs only with a contract; `programmeId === undefined` → `true` |
+| Effective | Partial | SKU approval affects planting eligibility, but no seed product is produced at harvest |
+| Observable & recoverable | Pass | `get_inventory` / `get_work_orders` expose lots and orders |
+| Settled & durable | Fail | No certified-seed lot is created or settled (SP-02) |
+| Repeatable & economical | Fail | No seed revenue lane (SP-02) |
+
+**Finding links:** SP-03 (High), SP-02 (Critical). See [findings-and-fixes.md](findings-and-fixes.md).

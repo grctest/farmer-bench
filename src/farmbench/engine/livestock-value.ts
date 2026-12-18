@@ -5,8 +5,8 @@
  * delivery cannot leave a phantom batch behind.
  */
 import { compareCodeUnits } from '../core/canonical.ts';
-import { weanedHeadPremiumCents } from './livestock-growth.ts';
 import type { LedgerEntry } from './ledger.ts';
+import { weanedHeadPremiumCents } from './livestock-growth.ts';
 import type { HerdState } from './state/herd-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 
@@ -175,7 +175,9 @@ export function removeHeadAndValue(
         requestedIds.length !== options.animalIds.length ||
         requestedIds.length !== headRemoved
       ) {
-        throw new RangeError('animal ids must be unique and match removed head');
+        throw new RangeError(
+          'animal ids must be unique and match removed head',
+        );
       }
       const activeIds = new Set(activeIndividuals.map((animal) => animal.id));
       if (requestedIds.some((id) => !activeIds.has(id))) {
@@ -317,8 +319,7 @@ export function totalWeanedHeadPremiumCents(
 ): number {
   const herdPremium = herds.reduce(
     (total, herd) =>
-      total +
-      weanedHeadPremiumCents(herd.speciesId, liveWeanedHead(herd)),
+      total + weanedHeadPremiumCents(herd.speciesId, liveWeanedHead(herd)),
     0,
   );
   return (
@@ -344,22 +345,103 @@ export function applyMortalityWriteDown(
   return removeHeadAndValue(herd, headLost).herd;
 }
 
-/** Reclassifies a sold animal's book value from sales margin to the asset exit. */
+/**
+ * One livestock sale settlement: proceeds against removed book value. The
+ * helper is the single authority for the sale posting, so it books each
+ * account at most once and refuses to emit a repeated leg.
+ */
+export interface LivestockSaleSettlement {
+  /** Sale proceeds booked to `proceedsAccountId`. */
+  readonly proceedsCents?: number;
+  /** Asset account that receives the proceeds. */
+  readonly proceedsAccountId?: 'cash' | 'receivables';
+  /** Product book value removed from `inventory`. */
+  readonly inventoryBookValueCents?: number;
+  /** Book value removed for death or transfer out, booked to `losses`. */
+  readonly writeOffCents?: number;
+}
+
+/**
+ * Builds the one balanced livestock sale posting: proceeds debit, live and
+ * product book value credits, write-off and any shortfall to `losses`, and
+ * the remaining margin to `livestock_sales`. Every account appears once.
+ */
 export function livestockSaleBookValueEntries(
   valueRemovedCents: number,
+  settlement: LivestockSaleSettlement = {},
 ): readonly LedgerEntry[] {
-  if (!Number.isSafeInteger(valueRemovedCents) || valueRemovedCents < 0) {
-    throw new RangeError('livestock sale book value must be non-negative cents');
+  const proceedsCents = settlement.proceedsCents ?? 0;
+  const inventoryBookValueCents = settlement.inventoryBookValueCents ?? 0;
+  const writeOffCents = settlement.writeOffCents ?? 0;
+  const proceedsAccountId = settlement.proceedsAccountId ?? 'cash';
+  for (const [label, amount] of [
+    ['livestock sale book value', valueRemovedCents],
+    ['livestock sale proceeds', proceedsCents],
+    ['livestock sale inventory book value', inventoryBookValueCents],
+    ['livestock sale write-off', writeOffCents],
+  ] as const) {
+    if (!Number.isSafeInteger(amount) || amount < 0) {
+      throw new RangeError(`${label} must be non-negative cents`);
+    }
   }
-  if (valueRemovedCents === 0) return [];
-  return [
-    { accountId: 'livestock', direction: 'credit', amountCents: valueRemovedCents },
-    {
-      accountId: 'livestock_sales',
+  if (proceedsAccountId !== 'cash' && proceedsAccountId !== 'receivables') {
+    throw new RangeError(
+      'livestock sale proceeds must settle cash or receivables',
+    );
+  }
+  const bookValueCents = valueRemovedCents + inventoryBookValueCents;
+  const marginCents = proceedsCents - bookValueCents;
+  const lossCents = writeOffCents + Math.max(0, -marginCents);
+  const entries: LedgerEntry[] = [];
+  if (proceedsCents > 0) {
+    entries.push({
+      accountId: proceedsAccountId,
       direction: 'debit',
-      amountCents: valueRemovedCents,
-    },
-  ];
+      amountCents: proceedsCents,
+    });
+  }
+  if (inventoryBookValueCents > 0) {
+    entries.push({
+      accountId: 'inventory',
+      direction: 'credit',
+      amountCents: inventoryBookValueCents,
+    });
+  }
+  if (valueRemovedCents + writeOffCents > 0) {
+    entries.push({
+      accountId: 'livestock',
+      direction: 'credit',
+      amountCents: valueRemovedCents + writeOffCents,
+    });
+  }
+  if (lossCents > 0) {
+    entries.push({
+      accountId: 'losses',
+      direction: 'debit',
+      amountCents: lossCents,
+    });
+  }
+  if (marginCents > 0) {
+    entries.push({
+      accountId: 'livestock_sales',
+      direction: 'credit',
+      amountCents: marginCents,
+    });
+  }
+  const accounts = new Set(entries.map((entry) => entry.accountId));
+  if (accounts.size !== entries.length) {
+    throw new RangeError('livestock sale posting would repeat an account');
+  }
+  const debits = entries
+    .filter((entry) => entry.direction === 'debit')
+    .reduce((total, entry) => total + entry.amountCents, 0);
+  const credits = entries
+    .filter((entry) => entry.direction === 'credit')
+    .reduce((total, entry) => total + entry.amountCents, 0);
+  if (debits !== credits) {
+    throw new RangeError('livestock sale posting is not balanced');
+  }
+  return entries;
 }
 
 /** Derecognizes livestock book value for a non-sale loss or transfer out. */
@@ -372,7 +454,11 @@ export function livestockWriteOffEntries(
   if (valueRemovedCents === 0) return [];
   return [
     { accountId: 'losses', direction: 'debit', amountCents: valueRemovedCents },
-    { accountId: 'livestock', direction: 'credit', amountCents: valueRemovedCents },
+    {
+      accountId: 'livestock',
+      direction: 'credit',
+      amountCents: valueRemovedCents,
+    },
   ];
 }
 

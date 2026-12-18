@@ -138,9 +138,23 @@ function encode(
   try {
     let encoded: string;
     if (Array.isArray(value)) {
-      encoded = `[${value
-        .map((item) => encode(item, active, cache, verify))
-        .join(',')}]`;
+      const items: string[] = [];
+      for (let index = 0; index < value.length; index += 1) {
+        const descriptor = Object.getOwnPropertyDescriptor(
+          value,
+          String(index),
+        );
+        if (descriptor === undefined) {
+          throw new TypeError('Canonical JSON does not allow sparse arrays');
+        }
+        if (!Object.hasOwn(descriptor, 'value')) {
+          throw new TypeError(
+            'Canonical JSON does not allow accessor properties',
+          );
+        }
+        items.push(encode(descriptor.value, active, cache, verify));
+      }
+      encoded = `[${items.join(',')}]`;
     } else if (value instanceof Map) {
       const entries: [string, unknown][] = [];
       for (const [key, item] of value) {

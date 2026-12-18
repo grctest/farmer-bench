@@ -162,7 +162,7 @@ describe('multi-round negotiation', () => {
         session: refusedSession,
         profile,
         fairPriceCents: 50_000,
-        priceCents: hidden + 1,
+        priceCents: hidden * 2,
         yearIndex: 0,
         day: 20,
       });
@@ -205,6 +205,74 @@ describe('multi-round negotiation', () => {
         openedDay: 20,
       }),
     );
+  });
+
+  test('counteroffers do not invert to the hidden reservation', async () => {
+    const catalog = await loadNegotiationCatalog();
+    const profile = catalog.profiles.find(
+      (candidate) => candidate.counterparty_kind === 'buyer',
+    );
+    if (profile === undefined) throw new TypeError('missing buyer profile');
+    const base = {
+      seed: 'negotiation-inversion',
+      sessionId: 'N-INVERT',
+      profile,
+      subjectKind: 'output' as const,
+      fairPriceCents: 50_000,
+      relationshipScore: 60,
+      openedDay: 20,
+    };
+    const session = createNegotiationSession({
+      ...base,
+      counterpartyId: 'buyer-1',
+      openedYearIndex: 0,
+    });
+    const reservation = session.reservationPriceCents ?? 0;
+    const opening = openingCounterQuoteCents(base);
+    const concession = Math.min(0.95, profile.per_round_concession_pct / 100);
+    const progress = (round: number) =>
+      Math.min(1, 1 - (1 - concession) ** (round - 1));
+    const rounds = [2, 3, 4, 5];
+    const quotes = rounds.map((round) =>
+      counterQuoteForRound({ ...base, round }),
+    );
+    const implied = quotes.map(
+      (quote, index) =>
+        opening + (quote - opening) / progress(rounds[index] ?? 2),
+    );
+    expect(new Set(implied).size).toBeGreaterThan(1);
+    expect(implied).not.toContain(reservation);
+    for (let index = 0; index + 2 < quotes.length; index += 1) {
+      const q1 = quotes[index] ?? 0;
+      const q2 = quotes[index + 1] ?? 0;
+      const q3 = quotes[index + 2] ?? 0;
+      const p1 = progress(rounds[index] ?? 2);
+      const p2 = progress(rounds[index + 1] ?? 3);
+      const p3 = progress(rounds[index + 2] ?? 4);
+      expect(opening + (q2 - q1) / (p2 - p1)).not.toBe(reservation);
+      expect(opening + (q3 - q1) / (p3 - p1)).not.toBe(reservation);
+    }
+  });
+
+  test('lease subjects open as landlord negotiations', async () => {
+    const catalog = await loadNegotiationCatalog();
+    const profile = catalog.profiles.find(
+      (candidate) => candidate.counterparty_kind === 'supplier',
+    );
+    if (profile === undefined) throw new TypeError('missing supplier profile');
+    const session = createNegotiationSession({
+      seed: 'lease-subject',
+      sessionId: 'N-LEASE',
+      profile,
+      counterpartyId: 'landlord-hansen',
+      subjectKind: 'lease',
+      subjectId: 'river_bottom_80',
+      fairPriceCents: 4_000_000,
+      relationshipScore: 50,
+      openedYearIndex: 0,
+      openedDay: 10,
+    });
+    expect(session.counterpartyKind).toBe('landlord');
   });
 
   test('the status tool never leaks the reservation price', async () => {

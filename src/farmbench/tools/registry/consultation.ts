@@ -33,6 +33,28 @@ export const CONSULTATION_TOOL_ALIASES: Readonly<Record<string, string>> = {
   request_consultation: 'manage_consultation',
 };
 
+/**
+ * Brief/question aliases for `consult_union_rep`. Each required branch
+ * re-declares its property so strict Ajv can compile the schema.
+ */
+const UNION_REP_BRIEF_PROPERTIES = {
+  brief: { type: 'string' },
+  question: { type: 'string' },
+} as const;
+
+const UNION_REP_BRIEF_ANY_OF = {
+  anyOf: [
+    {
+      required: ['brief'],
+      properties: { brief: UNION_REP_BRIEF_PROPERTIES.brief },
+    },
+    {
+      required: ['question'],
+      properties: { question: UNION_REP_BRIEF_PROPERTIES.question },
+    },
+  ],
+} as const;
+
 /** Single entry point for the opt-in consultation domain. */
 export const consultationToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -189,8 +211,7 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
           case 'status': {
             const requests = consultationsFor(state);
             const yearRequests = requests.filter(
-              (request) =>
-                request.requestedYearIndex === state.clock.yearIndex,
+              (request) => request.requestedYearIndex === state.clock.yearIndex,
             );
             const perSpecialistUsed: Record<string, number> = {};
             const perSpecialistUsedLifetime: Record<string, number> = {};
@@ -345,13 +366,12 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
         type: 'object',
         additionalProperties: false,
         properties: {
-          brief: { type: 'string' },
-          question: { type: 'string' },
+          ...UNION_REP_BRIEF_PROPERTIES,
           requestKey: { type: 'string' },
           key: { type: 'string' },
           letterId: { type: 'string' },
         },
-        anyOf: [{ required: ['brief'] }, { required: ['question'] }],
+        ...UNION_REP_BRIEF_ANY_OF,
       },
       description:
         'Direct booking of the union representative for a labour grievance. Reads brief/question and books the same paid, state-priced union_rep consultation as manage_consultation request (5000c, 1-day lag, labour topic); requestKey dedupes a routed letter. The reply gates payroll and is advisory, never hidden farm truth.',

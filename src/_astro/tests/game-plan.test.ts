@@ -8,6 +8,7 @@ import {
   movePlanEntry,
   planCallCount,
   planCalls,
+  planFromCalls,
   planRounds,
   removePlanEntry,
   withCallIds,
@@ -82,6 +83,33 @@ describe('guided farm plan', () => {
         { name: 'scout_field', args: {} },
       ]),
     ).toEqual({ ok: false, reason: 'Phase advance must be the last call' });
+  });
+
+  test('validates a loose staging list against the same cap', () => {
+    const twelve = Array.from({ length: MAX_PLAN_CALLS }, () => ({
+      name: 'scout_field',
+      args: {},
+    }));
+    expect(canAddToPlan(planFromCalls(twelve), [{ name: 'x', args: {} }])).toEqual(
+      {
+        ok: false,
+        reason: `A plan holds at most ${MAX_PLAN_CALLS} calls`,
+      },
+    );
+    expect(
+      canAddToPlan(planFromCalls(twelve.slice(0, 11)), [
+        { name: 'x', args: {} },
+      ]),
+    ).toEqual({ ok: true });
+    expect(planCallCount(planFromCalls(twelve))).toBe(MAX_PLAN_CALLS);
+  });
+
+  test('refuses work after a phase-ending call in a staging list', () => {
+    const staged = planFromCalls([{ name: 'end_phase', args: {} }]);
+    expect(canAddToPlan(staged, plant.calls)).toEqual({
+      ok: false,
+      reason: 'The plan already ends the phase; run it before adding more',
+    });
   });
 
   test('clears to the empty plan', () => {

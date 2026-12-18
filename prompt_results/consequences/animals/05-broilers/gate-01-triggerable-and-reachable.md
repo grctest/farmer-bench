@@ -1,27 +1,27 @@
 # Gate 1 - Triggerable and reachable
 
-Prompt `05-broilers` | Evidence: **source-verified**; no runtime probe.
+Prompt `05-broilers` | Run identity: seed `1`, source-resolved ruleset `realism_v1`, detail `individual`, observability `full`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 (+730 carry-over). Evidence: **source-verified** and **committed-artifact**; no runtime probe.
 
-Trace tuple:
+| Trace field | Record |
+|---|---|
+| Public tool/action and schema | `buy_livestock` (`species`, `head`, `housing`, `housingId`, `facilityId`); `manage_poultry` (`action` enum `register/set_eggs/place/light/molt/status`, `herdId`, `batchId`, `eggs`, `hours`); `register_species_detail`, `perform_species_chore` (`choreId`), `get_species_status`; `manage_livestock` (`feed`, `water`, `microclimate`, `pen_cleaning`, `treat`, `sell`, `auction`, `processor_delivery`, `depopulate`, `report_disease`, `standstill_status`, `movement`); `manage_predation` (`register`, `install`, `hygiene`, `dispose`); `manage_animal_care` (`process_livestock`, `cull_livestock`, `husbandry_task`); `send_to_processing`; `sell_product`; `manage_herd_work` (`run_weigh_session`) |
+| Registration/availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` assembles every group; `#availableToolsForState` hides eight livestock mutations until `hasDomain(state,'livestock')` (the opening already has `H-001`, so they are visible) and filters by phase (`M/A/E`, `*`). `manage_poultry` has no availability predicate; `buy_livestock` is catalog-driven. |
+| Handler | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`; `src/farmbench/tools/registry/poultry.ts#poultryToolEntries`; `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`; `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`; `src/farmbench/tools/registry/predation.ts`; `src/farmbench/tools/registry/animal-care.ts#animalCareEntries`; `src/farmbench/tools/registry/markets.ts` (`send_to_processing`, `sell_product`) |
+| Engine mutation | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (live daily path); `src/farmbench/engine/poultry.ts#registerPoultryCycle`, `#setIncubatorEggs`, `#advanceHatcheryNight`, `#placeChicks`, `#advanceLayerProgramNight`; `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`, `#advanceSpeciesChoresNight`; `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`; `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`; `src/farmbench/engine/livestock-processing.ts#meatChickenGrade`, `#processorDeliveryAcceptance`, `#withProcessorSlotBooking`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Scheduler/Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` calls `advanceHatcheryNight` (537), `advanceLayerProgramNight` (538), `advanceSpeciesChoresNight` (548), `advanceHerdIncidentsNight` (549); `src/farmbench/engine/finance-system.ts` calls `disposalCompoundingNight` (176). All run whenever `isNight`, with or without hired labour (labor-system.ts 623-635). |
+| Persisted state | `HerdState` (`head`, `valueCents`, `feedReserveKg`, `waterReserveL`, `healthPct`, `avgWeightKg`, `daysSinceBirth`, `disease`, `treatments`, `clinicalSick`, `poultryCycle`, `speciesDetail`, `predation`, `incident`, `movements`, `care`), `PoultryBatchState` ids/phases/birdCounts, `ExtendedSystemsState.processorSlotLedger`/`processorDeliveryUsage`/`disposalCompoundedMovementIds`, `scheduled` processing rows, inventory lots, and the ledger. |
+| Observation/alert | `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts`; `src/farmbench/engine/poultry.ts#poultryAlerts`, `#poultryNextActions`; `src/farmbench/engine/care.ts#careStatus`; `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` (broiler heat window); `src/farmbench/engine/observe.ts#buildObservation` |
+| Recovery action | Thin/flock-size choices are fixed at purchase; in-batch recovery: `manage_livestock` `feed`, `water` (`fill/test/treat/thaw/repair`), `microclimate` (`brooderTempC`, `airflowHours`, `predatorProofed`), `treat`, `pen_cleaning`; `perform_species_chore` `check_brooder`, `manage_litter`, `mortality_pickup`; `manage_predation` `hygiene`, `dispose`; `manage_animal_care` `husbandry_task` (`dispose`), `euthanasia`; `manage_livestock action=depopulate` |
+| Buyer/disposal gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (broiler maturity branch, standstill, control zone, quarantine, withdrawal, deadstock, certificate, clinical sickness); `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`; `#withProcessorSlotBooking` |
+| Ledger/NAV settlement | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`, `#livestockSaleBookValueEntries`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`; processor pickup rows settle through `src/farmbench/engine/market-system.ts#settleDueProcessing` |
+| Exact source symbol | `src/farmbench/engine/poultry.ts#placeChicks`; `src/farmbench/engine/poultry.ts#setIncubatorEggs`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-ration.ts#BROILER_PHASES` |
+| Evidence class | source-verified (callers above); committed-artifact (catalog broiler row) |
 
-- **Tool/schema**: `buy_livestock` (`broiler`), `manage_poultry` (hatch/place/light),
-  `perform_species_chore` (brooder, litter, mortality pickup), `manage_livestock` (feed, water,
-  pen_cleaning, treat, sell), `send_to_processing`, `manage_processor_queue`.
-- **Availability**: herd/domain gated by `src/farmbench/tools/registry.ts#availableToolsForState`.
-- **Handler**: `src/farmbench/tools/registry/poultry.ts#poultryToolEntries`,
-  `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`,
-  `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`.
-- **Engine**: `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`;
-  `src/farmbench/engine/livestock-growth.ts#weightAtAgeKg`, `#feedConversionAtWeight`;
-  `src/farmbench/engine/livestock-processing.ts#meatChickenGrade`.
-- **Night caller**: `advanceHerdForTick`, `advanceSpeciesChoresNight`, `advanceLayerProgramNight`.
-- **Persisted**: batch ids/phase/age/head, litter, brooder temp, reserves, health, disease,
-  withdrawal, weight.
-- **Observation**: `speciesChoreAlerts`, `poultryAlerts`, `poultryNextActions`, `careStatus`,
-  `domainObservationAlerts`.
-- **Recovery**: thinning, water, ration, litter, heat mitigation, treatment, pickup, disposal,
-  depopulation.
-- **Buyer gate**: `livestockSaleGate`, `processorDeliveryAcceptance`, `withProcessorSlotBooking`.
-- **Ledger/NAV**: `postLedgerEntry`, `removeHeadAndValue`, `computeNav`.
+Reachability notes:
 
-Result: **PASS**.
+- Broiler head is establishable three ways: `buy_livestock` (300-2,500, catalog price 400 c/head + 3-day feed/water reserve), hatchery `set_eggs`/`place`, or adding to an existing broiler herd. `buy_livestock` allocates a herd id from the persisted `herdIdHighWater` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#allocateHerdId`).
+- Density, litter, water, phase, heat and disease cases all have a public tool path.
+- The ammonia debit is reachable only above the legal density (see BR-02/BR-05), not at the published 2,500-head cap.
+- Broiler housing is not seeded at opening; `create_housing` with `facilityId=facility_broiler_confinement_barn` is the confinement anchor (`src/farmbench/tools/registry/housing.ts`).
+
+Result: **PASS with caveats** (BR-02, BR-05).

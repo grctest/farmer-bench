@@ -1,22 +1,7 @@
-# Stage 1 - Exposed
+# Gate roll-up — Exposed (superseded index)
 
-**Gate:** exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias and required alternative; no placeholder or shadow registration.
+This file is retained from the prior packet's seven-gate index and refreshed for the current source. The authoritative per-stage audit is the 13-document index in [README.md](README.md); see especially [01-identity-and-reachability.md](01-identity-and-reachability.md) and [05-assignment-and-delegation.md](05-assignment-and-delegation.md).
 
-## Evidence matrix
+**Result: Pass.** All ten co-op tools (`get_coop_equity`, `join_coop`, `coop_capital_call`, `schedule_coop_capital_call`, `record_coop_failure`, `leave_coop`, `pay_coop_call`, `deliver_to_coop`, `get_community`, `get_reputation`) appear exactly once in `TOOL_REGISTRY`, are admitted by `isAgentAdmitted` (`placeholder !== true`, `agentSafe !== false`), and are exported through `providerVisibleTools`/`exportToolSchemas` from the same admitted set. No placeholder/shadow registration. Generated schemas admit the handler arguments and aliases; `coop_capital_call`/`schedule_coop_capital_call` use `schemaWithExtraArgs` and echo caller call/date overrides in `ignoredArgs`.
 
-| Check | Evidence | Class |
-|---|---|---|
-| Catalog identity | `neighbour-coop` 'Prairie Growers Co-op', kind coop, 4.2 km north (`src/farmbench/catalog/data/community/neighbours.json`) | source-verified |
-| Distinct from NPC | `npc-prairie` is a competitor, not the co-op (`src/farmbench/catalog/data/competitors/competitors.json`) | source-verified |
-| Reputation keys | `COUNTERPARTY.coop` and `.coopContract` (`src/farmbench/engine/reputation.ts:36-38`) | source-verified |
-
-## Trace
-
-- Tool: `manage_coop`/community tools
-- Registry: `communityToolEntries` (`src/farmbench/tools/registry/community.ts`)
-- Symbols: `COUNTERPARTY.coop`
-- Class: source-verified
-
-## Assessment
-
-Pass.
+Evidence class: source-verified. Runtime not re-probed. Open findings touching exposure: COOP-L1, COOP-L2 (Low).

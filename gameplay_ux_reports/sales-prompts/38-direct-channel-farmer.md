@@ -1,138 +1,136 @@
 # Direct channels - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/sales-prompts/38-direct-channel-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/sales-prompts/38-direct-channel-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the engine models channels properly (standing-scaled premium, daily capacity, packing labour, certification gate, standing deltas) and the guided sale can route to `sell_direct` with a dry-run preview, but the dashboard has no channel board, no capacity meter, no packing panel, no standing drawer, and the channel itself is a free-text field rather than a named picker.
+Partially supported, but not as a channel system. The build has a florist bench with grade rules and a serviceable-cooler gate (`florist-bench.tsx:70`, `:411`, `:528`), buyer-standing rows with score, band, price and terms multipliers (`protocol.ts:1243-1259`), and a `settle_florist_demand` action (`action-catalog.ts:1326-1330`, `action-fields.ts:943`). There is no direct-channel board, no per-channel capacity, no packing-labour line and no standing-to-premium feedback loop. A sale is a generic action with a generic preview and receipt (`action-dialog.tsx:753`, `:969-1129`), so the prompt's personal, capacity-limited, labour-charged experience is not delivered.
 
 ## What the prompt asks for
 
-- A channel board with a card per channel: premium range, standing badge, capacity meter and open/locked state.
-- Honest daily capacity with the remaining amount always shown, and an over-capacity sale refused with the remaining figure.
-- Packing labour as minutes and cost beside the order, read-only, deducted from the premium on the receipt.
-- Certification gates with a plain reason and a path to unlock.
-- Standing that rises and falls from real fulfilment and feeds tomorrow's premium.
-- Named customers and orders with due times.
-- An in-dialog receipt: gross, premium, labour, fees, net, capacity used and standing change.
-- Today's premium labelled as today's, with standing's effect stated as tomorrow's estimate.
-- A bounded quantity field with quick picks, and channel and lot pickers by name.
+- Make direct channels feel personal: named customers, standing and a reliability premium.
+- Cap daily sales honestly and show what capacity is left.
+- Charge packing and delivery labour out of the premium, visibly.
+- Gate channels behind certification with a clear reason and an unlock path.
+- Show standing rise and fall from real fulfilment and feed it into tomorrow's premium.
+- Provide a channel board, order list, packing panel, receipt, standing drawer and empty state.
+- Preview premium at current standing, capacity, labour estimate and net.
+- Give AI mode channel choice, capacity checks, standing changes and net per channel.
 
 ## Current UX support
 
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Channel board with premium, standing, capacity, gate | no | partial | no | `get_market_channels` returns `effectivePremiumPct`, `soldToday`, `remainingCapacity`, `gateSatisfied`, `enablingTool` (`quotes.ts:280-360`); no dashboard component renders them |
-| Capacity cap with the remaining shown | partial | partial | no | `CAPACITY_EXCEEDED` carries `remaining` (`market-channels.ts:947-956`); `remainingCapacity` is in the sale details but never in a ticket |
-| Packing labour booked and shown | partial | partial | no | `directLabourCostCents` (`direct-channels.ts:128-144`, charged at `market-channels.ts:1247`); no packing panel or pre-commit labour line |
-| Certification gate with a path | partial | partial | no | `CERTIFICATION_REQUIRED` (`market-channels.ts:565-580`); the certification desk lists programmes and premiums but not the channels they unlock (`certification-desk.tsx:305-355`) |
-| Standing rises/falls into tomorrow's premium | partial | partial | no | `directStandingDelta` (`direct-channels.ts:146-153`), applied at `market-channels.ts:1308`; buyer standing is shown per counterparty once a reputation record exists (`market-depth.tsx:255-330`, `buyer-standing.ts:104-149`) |
-| Named customers and orders with due times | no | no | no | Delivery bookings exist only as generic settlement rows (`settlement-desk.tsx:394-488`) |
-| In-dialog receipt with net and standing change | partial | partial | no | Generic receipt stage with up to four cents lines (`action-dialog.tsx:883-981`); `nextStanding` and `remainingCapacity` are not cents keys and never render |
-| Channel picker by name | no | no | no | The `channel` field is free text: options exist only for `channelId`/`channel_id` from records (`entity-options.ts:277-298`, `action-fields.ts:759-763`) |
-| Today's premium vs tomorrow's estimate | no | no | no | Premium is scaled by standing in `directPremiumPct` (`direct-channels.ts:90-98`) but the split is never labelled in the UI |
-| Channel comparison for the AI cockpit | no | no | no | No channel data in the cockpit; the AI screen shows the raw log and decision trace (`components/ai/log-panel.tsx`) |
-
-Legend: yes = the surface exists and is named; partial = the capability exists only through a generic tool form, a flat fact or inbox text; no = nothing in the dashboard.
+| Buyer standing with score, band, price and terms multipliers | partial | partial | no | `protocol.ts:1243-1259`; counterparty band vocabulary `counterparty-plan.ts:463-467` |
+| Named florist outlet with grade rules | partial | partial | no | `florist-bench.tsx:27-39`; grade ladder `processing-desk.tsx:685` |
+| Florist sale action exists | partial | partial | no | `action-catalog.ts:1326-1330`; `action-fields.ts:437`, `:943`; label `settlement-preview.ts:435` |
+| Cooler gate on a florist sale | partial | no | no | `florist-bench.tsx:70`, `:411` |
+| Direct-channel board with capacity meter | no | no | no | No channel board component; sales desk shows lots and contracts `market-desk.tsx:882`, `:959` |
+| Daily capacity remaining and clamp | no | no | no | No capacity field in the sale action |
+| Packing labour minutes and cost | no | no | no | No labour line in `action-dialog.tsx:753` deal block |
+| On-time/late/unfulfilled standing events | no | no | no | Standing rows exist but no delivery event feed `protocol.ts:1243-1259` |
+| Tomorrow's premium estimate from standing | no | no | no | Price multiplier published `protocol.ts:1247`; no projection |
+| Certification gate with requirements link | no | no | no | No channel requirement surface |
+| In-dialog sale receipt with gross/premium/labour/net | partial | partial | no | Generic receipt `action-dialog.tsx:969-1129` |
+| AI channel comparison and standing outcome | no | no | partial | Decision trace `decision-trace-panel.tsx:326-335`; raw tool `:332` |
 
 ## Gaps
 
-- The guided sale wizard's "Channel" step lists tool families, not channels: `Sell grain`, `Sell to a direct channel`, `Sell product` (`grain-sale-wizard.tsx:17`, `:63-66`), and the real channel is typed later as an id in a text input.
-- The nine catalog channels (six direct, including CSA at 22% premium and the food hub requiring `local_csa`) are never named in the UI.
-- Capacity is enforced but never displayed before the sale; the remaining figure arrives only after a refusal, and even then it is a bare number in the details.
-- Labour is charged in cash (`market-channels.ts:1247`) but the pre-sale estimate (`estimateSale`, `sale-estimate.ts:26-140`) shows only lot quality, not the channel premium or the labour deduction.
-- Standing changes on delivery (`directStandingDelta`) but the receipt shows only cents keys, so the +2/-8 is invisible at the moment it happens.
-- The buyer board compares buyers for a lot by standing multiplier (`market-depth.tsx:285-330`), which is the wrong model for a channel whose premium also depends on a headline percentage and remaining capacity.
-- The certification gate has no link from a refusal to the certification desk, and the certification desk does not say which channels a certification opens.
-- No order list, due times or miss markers reach the player, so "late deliveries lower your premium" cannot be learned from the interface.
-- The AI cockpit has no channel comparison; `sell_direct` appears only as a logged tool call.
+- There is no channel board. The florist bench is a grade-and-cooler view (`florist-bench.tsx:27-39`, `:70`, `:411`), not a CSA / farm stand / food hub board with premium, standing, capacity and gate state.
+- Capacity is not modelled in the UI. The sale action takes a lot and quantity (`action-fields.ts:437`) with no daily cap, so a player cannot be told "40 of 60 orders left today".
+- Packing labour is invisible. The shared deal block (`action-dialog.tsx:753`) has no labour minutes or cost, so a premium can look free.
+- Standing has no fulfilment loop. Buyer rows carry a score and multipliers (`protocol.ts:1243-1259`) but no on-time/late/unfulfilled event feed or next-premium estimate.
+- Certification gating is absent on channels; the generic language message about certification (`language.ts:774`) refers to programs, not direct channels.
+- The receipt is generic (`action-dialog.tsx:969-1129`) and cannot reconcile gross, premium, labour, fees and net, nor label the premium as today's.
+- The AI trace prints a humanized tool and the raw tool (`decision-trace-panel.tsx:149`, `:332`) with no channel capacity or standing payload.
 
 ## Proposed UX
 
-- **Direct channels board (Market desk, above the saleable lots).** One compact card per channel: icon, name, `+22% premium` (or `no premium`), standing badge (`standing 74 · steady`), a capacity meter with the number (`312 of 600 bu left today`), and an open/locked chip. The board is one row of cards, not a wall; each card expands in place.
-- **Expanded channel card.** `Today's premium +22% at standing 74 · tomorrow +22.4% if you deliver on time`, `Packing 1.5 min/bu · $0.45/bu labour`, `Orders: 3 due today`, and a single primary verb `Sell here`.
-- **Sale dialog.** Lot picker (name, grade, quantity, days to expiry), quantity field bounded by the lesser of the lot and remaining capacity with quick picks (`half`, `all remaining`), and a deal block before Confirm: `Unit price $5.12/bu (today's premium +22%)`, `Capacity 312/600 -> 600/600 after`, `Labour 480 bu x 1.5 min = 12 h = $216`, `Net $2,242` with `estimate` tags on anything not settled.
-- **Packing panel.** For orders with a due time: items, read-only labour minutes and cost, and `Pack` - the player never types a labour figure.
-- **Receipt.** Gross, premium, labour, fees, net, capacity used, and `Standing 74 -> 76 · tomorrow's premium +0.4%`, each line reconciled against the preview; `Sell another` / `Done`.
-- **Standing drawer.** Event history (`on-time +2`, `late -2`, `unfulfilled -8`) with the resulting score, from the delivery outcome the engine already derives (`direct-channels.ts:155-196`).
-- **Locked channel.** `Food hub needs Local CSA certification` with a `See certification` button that opens the certification desk filtered to it.
-- **Primary flow:** Market > Direct channels -> channel card -> Sell here -> lot and quantity -> deal block -> Confirm -> receipt -> standing drawer.
-- **Empty state:** `No direct channels open. Grow a crop and check the Market.`
+- **Channel board** in Market > Direct: one card per channel (farm stand, CSA, food hub) with illustration, premium range, standing badge, capacity meter (`40 of 60 orders left today`), and open/locked state with a requirements link.
+- **Order list**: today's orders with customer name, items, due time in words (`due in 2 h`) and status; the list is keyboard reachable and wraps at 360 px.
+- **Packing panel**: items, read-only labour minutes and cost beside the order, and a `Ready` button; the player never types a labour figure.
+- **Sale dialog** reusing the shared preview + receipt: quantity bounded by the lesser of lot quantity and today's remaining capacity, defaulted to the smaller, with a unit chip and `all remaining` quick pick; the deal block shows unit price at current standing, capacity remaining, labour estimate and net, labelled `today's premium - standing changes it tomorrow`.
+- **Receipt**: gross, premium, labour, fees, net, capacity used and standing change, with `Sell another` / `Done`; the capacity meter updates in place.
+- **Standing drawer**: history of on-time, late and unfulfilled events and the next premium estimate, with the sentence `On-time delivery: standing +2 -> tomorrow's premium +0.4%`.
+- **Locked channel**: lists the certification requirement and links to the certification flow; empty state `No direct channels open. Grow a crop and check the Market.`
+- **Manual**: keep the direct-sale and channel forms; render the same deal block and standing table from published data.
+- **AI cockpit**: channel choice, capacity checks, standing deltas and net per channel in a comparison strip.
 
 ## Data and server needs
 
-- A typed sales slice for channels: `id`, `name`, `channelType`, `premiumPct`, `standing`, `band`, `capacity`, `soldToday`, `remainingCapacity`, `saleUnit`, `labourMinutesPerUnit`, `requiresCertification`, `certified`, `enablingTool` - the same row `get_market_channels` already builds (`quotes.ts:280-360`).
-- Publish the sale's labour and standing delta on the dry-run details (they exist on commit, `market-channels.ts:1091-1145`), and add a net key (`netCents`) so `ticketCheck` can reconcile (`settlement-preview.ts:292-330`).
-- Expose per-channel delivery bookings with due day and miss markers from `state.scheduled` (`direct-channels.ts:155-196`).
-- Supply `channel` options to the dialog from the catalog rows, not only from records (`entity-options.ts:277-298`).
-- Redaction: publish the channel premium and capacity; keep no hidden pricing terms.
+- Publish a typed direct-channel view: id/name, premium band, standing score/band, daily capacity and remaining, gate requirement and unlock state, per channel.
+- Publish order rows with customer name, items, due day/time and status, and a read-only packing-labour quote (minutes and cost).
+- Publish the standing event feed and tomorrow's premium estimate; the current buyer-standing row (`protocol.ts:1243-1259`) has only the current multiplier.
+- Publish certification state as a gate the UI can explain; the UI only reads it.
+- Redaction: customer names and standing are farm-private; keep them out of shared leaderboards and compare views.
 
 ## Accessibility
 
-- Keyboard path: Market > Direct channels -> card -> Sell -> confirm; Escape closes the sale dialog with a discard guard and returns focus to the channel card.
-- Standing badges use text and icons; capacity meters always show the numbers.
-- Premiums show percentage and money with the base price.
-- Order times are shown in words (`due in 2 h`) as well as clock values.
-- Reduced motion disables any market-stall animation; the meter updates numerically.
-- At 360 px the board is one column, order rows wrap their due time under the customer name, and no region overflows horizontally.
-- Axe is clean with the sale dialog open; the capacity meter's accessible name includes the numbers (`312 of 600 bushels left today`), and each channel's button name matches its visible label (`Sell at farm stand`).
+- Keyboard path: Market > Direct > channel > Sell / Pack > confirm; Escape closes the dialog with a discard guard and returns focus to the channel card.
+- Standing badges use text and icons; capacity meters show numbers (`40 of 60 orders left today`).
+- Premiums show percentage and money with the base price; order times are in words as well as clock values.
+- Reduced motion disables the market-stall animation.
+- At 360 px the channel board is one column, order rows wrap due-time and status under the customer name, there is no horizontal overflow, and every action target is at least 44 px.
+- Axe is clean for serious/critical with the sale dialog open; each button name matches its visible label ("Sell at farm stand"), not a channel id.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has a saleable lot and knows the Market lists buyers.
-- **Likely misconception:** a direct channel is just a higher spot price. Capacity is limited, labour is charged, and standing decides tomorrow's premium.
+- **Likely misconception:** a direct channel is just a higher spot price. Capacity is limited, labour is charged and standing decides tomorrow's premium.
 - **First success:** sell one farm-stand order within capacity, pack it, deliver on time and see the standing bump on the receipt.
 - **Teaching order:** channel card, capacity, packing labour, on-time delivery, standing and tomorrow's premium, certification gates.
-- **Safe practice:** the farm stand (no premium, no cap) opens first with one simple order; an over-capacity sale is refused with the remaining amount shown.
+- **Safe practice:** the farm stand opens first with small capacity; an over-capacity sale is refused with the remaining amount shown.
 
 ## Usability risks
 
-- **Selling above the daily capacity** - prevention: the capacity meter shows remaining units; recovery: the refusal shows the remaining amount and suggests another channel or tomorrow.
-- **Ignoring packing labour in the premium** - prevention: the labour estimate is in the pre-commit block; recovery: the receipt itemizes premium minus labour.
-- **Missing an order and losing standing** - prevention: order due times in words; recovery: the order is marked unfulfilled with a recovery tip.
-- **Entering a channel without certification** - prevention: the locked card lists the requirement; recovery: a link to the certification desk.
-- **Trust risk: the premium read as guaranteed tomorrow** - prevention: `today's premium` on the card and receipt; recovery: the standing drawer shows the new estimate and the events behind it.
-- **A zero remaining capacity read as a broken channel** - prevention: `0 of 600 left today - resets tomorrow`; recovery: another channel or the next day is offered.
-- **A quantity clamped silently to capacity** - prevention: the field max is capacity and an over-entry names it; recovery: the `all remaining` quick pick fills the legal maximum.
+- **Selling above daily capacity** - prevention: capacity meter shows remaining; recovery: refusal shows the remaining amount and suggests another channel or tomorrow.
+- **Ignoring packing labour in the premium** - prevention: labour estimate is in the preview; recovery: receipt itemizes premium minus labour.
+- **Missing an order and losing standing** - prevention: due times are in words; recovery: order is marked unfulfilled with a recovery tip.
+- **Entering a locked channel** - prevention: locked card lists the requirement; recovery: link to certification.
+- **The premium read as guaranteed tomorrow** - prevention: receipt labels it `today's premium`; recovery: standing drawer shows the new estimate and events.
+- **A zero-capacity channel read as broken** - prevention: meter says `0 of 60 left today - resets tomorrow`, not an empty bar; recovery: another channel or the next day.
+- **A quantity clamped silently** - prevention: field maximum is capacity and over-entry names the remainder; recovery: `all remaining` quick pick fills the legal maximum.
 
 ## Emotional experience and pacing
 
-- **Before:** neighbourly pride - this is selling to people who know you.
+- **Before:** neighborly pride - selling to people who know you.
 - **During:** a busy packing rhythm with mild time pressure.
 - **After:** satisfaction when customers return and the premium rises; a fair sting after a missed order.
-- **Peak and ending:** delivering a big order on time is the peak; the standing drawer is the ending. Remove abstraction: customers have names.
+- **Peak and ending:** delivering a big order on time is the peak; the standing drawer is the ending. Remove abstraction - customers have names.
 
 ## Juice and feedback moments
 
-- **Order packed** (level 2): items check off and the box closes as labour minutes book; reduced motion: checklist only; sound: a box tap, opt-in.
-- **On-time delivery** (level 3, milestone): standing rises and tomorrow's premium ticks up on the receipt; reduced motion: number change; sound: none.
-- **Capacity meter** (level 1): the meter drains with each sale; reduced motion: numeric update; sound: none.
-- **Locked channel** (level 1): the card shows the gate with a requirements link; reduced motion: same; sound: none.
+- **Order packed** (level 2): items check off and the box closes as labour books; reduced motion: checklist only; sound: box tap, opt-in.
+- **On-time delivery** (level 3): standing rises and tomorrow's premium ticks up; reduced motion: number change; sound: none.
+- **Capacity meter** (level 1): meter drains with each sale; reduced motion: numeric update; sound: none.
+- **Locked channel** (level 1): card shows gate and requirements link; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Do named customers make standing feel personal enough to change behavior?
+- Do named customers make standing feel personal enough to change behaviour?
 - Is a missed order better taught by accident or by a scripted late delivery?
 - Does packing labour need to be felt as effort, or is the receipt line enough?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Each direct channel shows its premium, standing, remaining capacity and gate status.
-- [ ] A sale above the daily capacity is refused with the remaining amount shown.
+- [ ] Each direct channel shows premium, standing, remaining capacity and gate status.
+- [ ] A sale above daily capacity is refused with the remaining amount shown.
 - [ ] Packing labour is deducted from the receipt and visible before commitment.
 - [ ] Standing changes from on-time, late and unfulfilled deliveries and is visible.
 - [ ] Tomorrow's premium estimate reflects the standing change.
 - [ ] A certification-locked channel explains the requirement and links to the fix.
 - [ ] The player cannot enter a premium or price.
-- [ ] No raw tool name, JSON or channel id appears on the board, order list or receipt; channels are named and customers shown by name.
-- [ ] A test names the capacity clamp: a sale above remaining capacity is refused or clamped to it, never accepted.
+- [ ] The result appears in the journal and inbox and links to the order and receipt.
+- [ ] No raw tool name, JSON or channel id appears; channels and customers are named.
+- [ ] Quantity is bounded by lot and remaining capacity, unit-labelled, defaulted, and an over-entry names the remainder.
+- [ ] The sale review shows premium, capacity, labour and net before Confirm.
+- [ ] The sale ends in an in-dialog receipt that reconciles gross, premium, labour, fees and net, and the meter updates in place.
+- [ ] A test names the capacity clamp: a sale above remaining capacity is refused or clamped, never accepted.
 
 ## Core dependencies (out of scope)
 
-- Premium percentages, capacity limits, labour rates and standing deltas are engine and catalog calibration (`direct-channels.ts:11-153`, `markets.json` channels).
-- Which channels exist and their certification requirements are catalog truth (`food_hub` requires `local_csa`).
-- Certification state comes from the certification system; the UI only gates on it.
-- Customer identities and order generation would need a demand model that the engine does not yet have.
+- Premium percentages, capacity limits, labour rates and standing deltas are engine and catalog calibration.
+- Which channels exist and their certification requirements are catalog truth; the UI only gates on them.
+- Certification state comes from the certification system. A typed channel/capacity read model must exist before the board can show it; until then the UI says "not published" rather than inventing a limit.

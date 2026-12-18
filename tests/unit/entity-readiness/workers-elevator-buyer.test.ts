@@ -1,6 +1,7 @@
 /** Elevator-buyer entity-readiness regressions (EB-01..EB-12). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { getBuyerStanding } from '../../../src/farmbench/engine/buyer-standing.ts';
 import {
   advanceCompetitorArenaState,
@@ -250,7 +251,7 @@ describe('EB-04 catalog delivery slots gate bookings and settlement', () => {
     const state = withLot();
     const eveningState: FarmState = {
       ...state,
-      clock: { ...state.clock, phase: 'evening' },
+      clock: clockAtTick(state.clock.ticks - (state.clock.ticks % 4) + 2),
     };
     const evening = invoke('schedule_delivery', eveningState, {
       dest: 'elevator',
@@ -274,7 +275,7 @@ describe('EB-04 catalog delivery slots gate bookings and settlement', () => {
     const state = withLot();
     const evening: FarmState = {
       ...state,
-      clock: { ...state.clock, phase: 'evening' },
+      clock: clockAtTick(state.clock.ticks - (state.clock.ticks % 4) + 2),
     };
     const result = invoke('schedule_delivery', evening, {
       dest: 'elevator',
@@ -325,7 +326,10 @@ describe('EB-05 NPC and farm bookings share one visible slot', () => {
 
     const rolled: FarmState = {
       ...booked.state,
-      clock: { ...booked.state.clock, day: 2 },
+      clock: clockAtTick(
+        (booked.state.clock.yearIndex * 365 + 2 - 1) * 4 +
+          PHASES.indexOf(booked.state.clock.phase),
+      ),
     };
     const advanced = advanceCompetitorArenaState(rolled, competitors);
     const preserved = advanced.competitors?.elevatorSlots?.find(
@@ -547,7 +551,10 @@ describe('EB-12 the seven-day slot window wraps the crop-year boundary', () => {
   test('day 363 publishes next-year slots with unique ids', () => {
     const state = withCompetitors({
       ...buildStartingState(catalog),
-      clock: { ...buildStartingState(catalog).clock, day: 363 },
+      clock: clockAtTick(
+        (buildStartingState(catalog).clock.yearIndex * 365 + 363 - 1) * 4 +
+          PHASES.indexOf(buildStartingState(catalog).clock.phase),
+      ),
     });
     const advanced = advanceCompetitorArenaState(state, competitors);
     const slots = advanced.competitors?.elevatorSlots ?? [];

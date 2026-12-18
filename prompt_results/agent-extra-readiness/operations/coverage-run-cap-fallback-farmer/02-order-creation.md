@@ -1,24 +1,46 @@
 # Stage 2 — Order creation
 
-Question: does a coverage work order initialize a bounded cell grid?
+**Question:** does a coverage work order initialize a bounded cell grid?
 
-## What works
+**Verdict: yes for the grid state, but the bound is only checked at the first advance, not at
+creation.**
 
-- **source-verified** `createWorkOrder` validates acres > 0, created tick, due day, operation
-  membership and domain (`work-orders.ts:585-720`), and accepts `zones`, `zoneId`/`zoneAcres`
-  and `cellM`.
-- **source-verified** `coverageGridForOrder` (work-orders.ts:930-980) accepts only `cellM` 1, 5
-  or 10 and returns `null` when the synthesized grid exceeds `WORK_ORDER_MASK_CELL_CAP`, so the
-  mask allocation is bounded by construction.
-- **source-verified** zone acreage is validated elsewhere (`field-zones.ts#assertFieldZones`),
-  and the order's coverage is optional until the first advance.
+## What works (source-verified)
+
+- `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder` (:585–671) validates
+  `acres > 0`, created tick, due day, operation/domain membership, and initialises, **only when
+  zones are supplied**, `coverage: { cellM: input.cellM ?? 10, doneRuns: [], doneAcres: 0 }`
+  (:630–638) plus `zoneProgress` initialised to zeros (:609–612).
+- `src/farmbench/tools/registry-work-order-zones.ts#resolveZoneRequest` (:62–166) bounds total
+  zone acres to `field.acres` (`CAPACITY_EXCEEDED`, :148–157) and rejects unknown ids
+  (`UNKNOWN_ZONE`); `#planForZoneRequest` (:240–265) accepts `cellM` only as `1|5|10`, defaulting
+  to `10`.
+- `src/farmbench/tools/registry-work-orders.ts#planOperationCapacity` (:690–710) carries that
+  `cellM` into the create call, and the create site (:1210–1286) attaches it only for zoned
+  orders (`...(zoneRequest.zones === undefined ? {} : { cellM })`). Live caller chain:
+  field-work tool → `acresForZoneCreate` / `resolveZoneRequest` → `planOperationCapacity` →
+  `planForZoneRequest` → `createWorkOrder`.
+- `src/farmbench/engine/spatial/grid.ts#gridGeometryFor` (:43–76) is the single geometry
+  authority, with `cols = max(1, ceil(widthM/cellM))`, `rows = ceil(heightM/cellM)`, so the cell
+  count is deterministic from `(acres, cellM)` via the square synthesis.
+- The default opening field `F-001` is `acres: 40, widthM: 200, lengthM: 809`
+  (`src/farmbench/engine/scenario.ts:707–712`), so a zoned order at `cellM: 1` synthesises a
+  ~402×402 square ≈ 161,874 cells and one at `cellM: 10` ≈ 1,619 cells.
 
 ## Gaps
 
-- An order can be created with an arbitrary large `acres` and `cellM: 1`; the cap then silently
-  downgrades coverage at the first advance instead of being reported at creation. The agent only
-  learns after working.
+- The cap is not applied at creation: `createWorkOrder` never calls `coverageGridForOrder`. An
+  agent can create a large `cellM: 1` order and only discovers the degradation on the first
+  advance (Stage 5). No `COVERAGE_SIMPLIFIED` advisory is returned at creation/activation.
+- Because `cellM` is the *only* knob exposed, the agent's choice of raster resolution directly
+  decides whether the cell cap fires — see F2 in `findings-and-fixes.md`.
 
 ## Fix
 
-- At creation (or activation), call `coverageGridForOrder` and return a `COVERAGE_SIMPLIFIED` advisory with `reason: 'cell-cap'` so the degradation is known before hours are spent.
+- At creation/activation, call `coverageGridForOrder(order)` (or a new non-null
+  `coverageGridDecision` helper) and return a `COVERAGE_SIMPLIFIED` advisory with
+  `{reason:'cell-cap', derivedCells}` before any hours are charged. This also gives the agent
+  the resolution/cap relationship up front.
+
+**Evidence:** source-verified (`createWorkOrder`, `resolveZoneRequest`, `planForZoneRequest`,
+scenario opening field, `gridGeometryFor`).

@@ -176,9 +176,10 @@ describe('apiary quality and economics', () => {
         .advisoryOnly,
     ).toBe(true);
     expect((extraction.data as { quotedKg: number }).quotedKg).toBe(5);
-    expect((extraction.data as { ignoredArgs: string[] }).ignoredArgs).toEqual(
-      ['crewSize', 'hourlyWageCents'],
-    );
+    expect((extraction.data as { ignoredArgs: string[] }).ignoredArgs).toEqual([
+      'crewSize',
+      'hourlyWageCents',
+    ]);
     expect(
       (extraction.data as { workerHours: number }).workerHours,
     ).toBeGreaterThan(0);
@@ -195,7 +196,12 @@ describe('apiary quality and economics', () => {
       { catalog },
     );
     expect(storage.code).toBe('OK');
-    expect((storage.data as { keepable: boolean }).keepable).toBe(false);
+    expect(storage.data).toMatchObject({
+      keepable: true,
+      moisturePct: 17.5,
+      storedGrade: 'A',
+      ignoredArgs: ['moisturePct', 'tempC', 'humidityPct', 'days'],
+    });
 
     const forage = manageBees(state, { action: 'forage' }, { catalog });
     expect(forage.code).toBe('OK');

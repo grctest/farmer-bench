@@ -2,17 +2,26 @@
 
 | Trace field | Evidence |
 |---|---|
-| Public tool/action and schema | `buy_livestock`, `buy_machine`, `mix_tmr` (inputs.ts), `manage_livestock collect/milk`, `manage_dairy` (status/cool/treat/clean_spill/repair_fire), `calibrate_equipment`, `repair_machine`, `service_automation`, `refuel` |
-| Registration/availability predicate | livestock/machinery/inputs domains; parlor and tank must be delivered and serviceable (`bulkTankServiceable`, `parlorLeaseExpired`); `mix_tmr` requires a delivered serviceable tmr_mixer |
-| Handler | `tools/registry/inputs.ts#mix_tmr`; `dairy-operations.ts#dairyBootstrapPath`; `registry-livestock.ts` collect |
-| Engine mutation | `dairy-operations.ts#dairyTankTick`, `#nextTankTempC`, `#milkAndBlock`, `#deriveMilkComponents`, `#milkGrade`; `livestock-ration.ts#evaluateRation` |
-| Scheduler/Night caller | dairy Night tick; `labor-system.ts#runNightDomainPasses` |
-| Persisted state | machine condition/hours/parlor stalls/vacuum/liner hours/tank litres/milk capacity, herd SCC/health, milk lot grade |
-| Observation/alert | `bulkTankObservation`, `tankDumpNotice`, `herdHealthAlerts`, `herdWorkAlerts`, `get_machinery_status` |
-| Recovery action | treat mastitis, cool, clean, repair, calibrate, service automation |
-| Buyer/disposal gate | `milkOutletBlock` / processor gate |
-| Ledger/NAV settlement | milk sale, dump/disposal, repair |
-| Exact source symbol | `dairy-operations.ts#dairyBootstrapPath`; `tools/registry/inputs.ts#mix_tmr` |
+| Public tool/action and schema | `buy_machine` (machinery, order 44; equipmentId, used, financed, factory options), `lease_machine` (68), `sell_machine` (45), `repair_machine` (46; machineId, conditionGain, vendor, workerId, express), `schedule_maintenance` (47), `calibrate_equipment` (69; kind), `lay_up_machine` (72.8), `draw_machine_from_layup` (72.86), `refuel` (73), `mix_tmr` (inputs, 51.1; component lot/kg pairs, herdId, pad water/temperature, trafficOverride, silageFrozen, haySoaked), `buy_livestock` (81.1; dairy_cow 6-40 head), `manage_livestock` (livestock, 81; feed, collect, treat, milk_screen, clean_incident), `manage_dairy` (livestock, 94.5; bind_tank, cool_tank, service_cooler, treat_mastitis, clean_spill, repair_fire, get_dairy_status), `sell_product` (markets, 52). |
+| Registration and availability predicate | `mix_tmr` is in `LIVESTOCK_ONLY_TOOLS` (registry.ts) so it needs a livestock herd; `manage_livestock` has `available: state.livestock.length > 0` and `prerequisite: 'livestock'`; `sell_product` also appears for value-added inventory. `manage_dairy` has no state predicate but its handler refuses a non-dairy herd with `UNKNOWN_HERD`. `buy_machine` refuses a new order whose lead time would arrive after day 365 (`LEAD_TIME_EXCEEDS_HORIZON`). |
+| Handler | `inputs.ts#mix_tmr`; `registry-livestock.ts#collectLivestock` and `feedLivestock`; `animal-care.ts#manage_dairy`; `machinery.ts` buy/sell/schedule; `machinery-repair.ts#repair_machine`; `machinery-logistics.ts#calibrateToolEntry`, lay-up and refuel; `registry-livestock-sales.ts#buyLivestock` and `sellLivestockProduct`. |
+| Engine mutation | `mix_tmr`: consumes four feed lots, posts fuel+wear, creates one `tmr-ration` lot carrying `tmrMix.calibrationDebitPct`, stamps `fedTMRUntilDay/Year`. `collect`: draws the herd product bucket, creates a graded milk lot, wears the parlor, rolls breakdown, stamps milking counters. Night: `dairyTankTick`/`nextTankTempC` writes `tankTempC`, SCC/mastitis/missed counters, product units. `manage_dairy`: writes `herd.cooler`, `tankTempC`, mastitis/SCC + withdrawal, incident severity/history; `bind_tank` writes `tankMachineId`. |
+| Scheduler/Night caller | `livestock.ts#createLivestockSystem` (every phase tick; Night branch in `livestock-tick.ts#advanceHerdForTick`); `machinery-system.ts#createMachinerySystem` Night pass (wear, breakdown, fire, cold exposure, lay-up, spills, auto maintenance); `labor-system.ts#runNightDomainPasses` (herd work, incidents, night emergencies). |
+| Persisted state | machines condition/engineHours/fuelTankL/calibrationDays/outOfService/readyTick/laidUp/milkCapacityL/parlorStalls/linerHours; herd lactationDay/scc/mastitis/missedMilkings/tankTempC/productUnits/cooler/tankMachineId/milkingParlorMachineId/treatments/incident; `tmr-ration` lot with `tmrMix`; milk lots with frozen grade/SCC/multiplier; ledger. |
+| Observation/alert | `get_machinery_status` (condition, hours, dueInHours, grounded, delivered, laidUp, calibrationDays, milkCapacityL, linerHours, coldStartRiskPct), `manage_dairy get_dairy_status` (tank temperature, ambient, required capacity, holdsTarget, dumpShare, milk hold, SCC, mastitis, withdrawal, parlorQualified, enablingTool), `get_herd_status`, `get_herd_health_status`, `get_food_safety_status`, `enterpriseAlerts` tank-dump alert, SERVICE_DUE / MACHINE_GROUNDED / MACHINE_FIRE / IMPLEMENT_STRUCTURAL_BREAK / DAIRY_PRODUCT_SPILL notices. |
+| Recovery action | `calibrate_equipment`, `repair_machine`, `schedule_maintenance`, `manage_dairy service_cooler/cool_tank/treat_mastitis/clean_spill/repair_fire/bind_tank`, `manage_livestock milk_screen/clean_incident`, `run_herd_diagnostic`, vet call, `draw_machine_from_layup`, `refuel`. |
+| Buyer/disposal outlet | `sell_product` milk outlet gate (`milkOutletBlock`) for processor and donation/feed_diversion/custom_slaughter/insurance/salvage/collateral; `sell_machine`/auction for the asset; processor cull/capacity for live cows. |
+| Ledger/NAV settlement | `postLedgerEntry` for purchase, fuel, wear, repairs, services, mastitis treatment, CIP, spill cleanup; milk collect credits `livestock_sales` and debits `inventory`; sale settles proceeds against book value; `computeNav` prices machines at recorded resale and herds at valueCents ratios. |
+| Exact source symbol | `src/farmbench/tools/registry/inputs.ts#mix_tmr`; `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`; `src/farmbench/tools/registry/animal-care.ts#manage_dairy`; `src/farmbench/engine/dairy-operations.ts#dairyTankTick`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`. |
 | Evidence class | source-verified |
 
-**Verdict: PASS for reachability, with the bootstrap-text defect F-10-01.**
+**Verdict: PARTIAL.**
+
+Reachable: purchase/lease/repair/service/calibration/lay-up/refuel, TMR mixing and feeding, milking with a parlor or robotic milker, tank cooling and dump, product-spill and fire incidents, CIP, mastitis treatment, milk sale and refusals, asset resale.
+
+Not reachable in current source, so the gate cannot be complete for all three assets:
+
+- **TMR mixer breakdown/fire**: `mix_tmr` applies wear but never calls `breakdownHazard`/`rollBreakdown`, and the mixer is a yard-only construct machine with no scheduler slot (`scheduler/capacity.ts#isYardOnlyMachine` names "the TMR wagon"), so the machinery Night wear/fire pass never touches it. See FB-10-05.
+- **Bulk tank breakdown/wear**: no live caller of `applyMachineWear` targets a bulk tank; condition moves only through cold exposure (and Night fire, which requires work-order hours). See FB-10-08.
+- **Bulk tank as prerequisite**: `collect` checks tank serviceability only when `herd.tankMachineId` is set; with no tank, milk is collected and sold through the default cooler. The 2,000 L cap is then not enforced. See FB-10-03.
+- **dairyBootstrapPath**: no caller in `src/farmbench`, so the published bootstrap is not an observable path. See FB-10-09.

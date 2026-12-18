@@ -62,6 +62,7 @@ const SCORED_ATTEMPT_FIELDS = [
   'providerRetries',
   'preflight',
   'modelSettings',
+  'runConfigIdentity',
   'archivePath',
   'archiveDigest',
   'harnessError',

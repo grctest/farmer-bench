@@ -1,57 +1,58 @@
-# Path 3 - Buyer-default haircut
+# 03 - Default haircut
 
-Claim under test: `BUYER_DEFAULT_HAIRCUT_PCT` must permanently mark the buyer
-and reprice future terms (`lat.md/marketing-channels.md#Forward contracts and
-collections`, `lat.md/finance.md#Credit and debt`).
+## Intent (docs)
 
-## Source evidence (source-verified)
+- `lat.md/marketing-channels.md#Forward contracts and collections`: `BUYER_DEFAULT_HAIRCUT_PCT`
+  prices a permanent default loss at the published recovery rate; `buyerDefaultKey` is read
+  by deferred-pay settlement when a buyer-default marker is present. The doc also records
+  that "no current public workflow writes that marker, so buyer nonpayment is not yet a
+  reachable end-to-end event".
+- `lat.md/enterprise-economics.md#Options and negotiation`: counterparty standing prices
+  terms.
+- `lat.md/finance.md#Credit and debt`: defaults persist a rating band and lender standing.
 
-- `BUYER_DEFAULT_HAIRCUT_PCT` = 0.5 and
-  `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` = 0
-  (`src/farmbench/engine/marketing-contracts.ts:148,163`); the recovery share is
-  documented as recalibrated together with the haircut.
-- `buyerDefaultKey(contractId)` = `buyer_default:<contractId>` (`:151`),
-  persisted in `programsState.applications`.
-- In the deferred-payment evening pass of `settleDueForwardContracts`
-  (`marketing-contracts.ts:833`): if the marker exists,
-  `haircut = round(receivable * 0.5)`, `paid = receivable - haircut`, and the
-  ledger posts `cash` debit paid, `marketing` debit haircut, `receivables`
-  credit receivable. `receivableCents` on the contract is then set to 0.
-- A default also increments `marketSalePaths.defaults`, appends the buyer to
-  `blacklistedBuyers` once, and drops `counterpartyStanding[buyer]` by 25
-  (`marketing-contracts.ts:958-975`), emitting `BUYER_DEFAULT` and
-  `BUYER_DEFAULT_WRITE_OFF` notices when no collection is booked.
-- `buyerStandingBlock` (`src/farmbench/engine/buyer-standing.ts:222`) returns
-  `BUYER_SUSPENDED` with `appeal_contract_default` for a listed buyer, or
-  `get_market_standing` for a score-band blacklist. `getBuyerStanding` folds the
-  blacklist into `priceMultiplier`/`termsMultiplier` through the reputation
-  score, so future terms are repriced.
-- Appeal: `appeal_contract_default` restores
-  `APPEAL_REPUTATION_RESTORATION_POINTS` (30) reputation points; it needs a
-  stated argument plus corroborating state evidence
-  (`appealEvidenceSatisfied`).
+## Source truth
 
-## Observed state changes
+Constants (`src/farmbench/engine/marketing-contracts.ts`):
 
-`programsState.applications` gains the default marker;
-`extendedSystems.marketSalePaths` gains `defaults`, `blacklistedBuyers`, lower
-`counterpartyStanding`; the ledger gains the three-leg deferred-payment entry;
-notices gain `BUYER_DEFAULT` and either `COLLECTION_PENDING` or
-`BUYER_DEFAULT_WRITE_OFF`.
+- `BUYER_DEFAULT_HAIRCUT_PCT = 0.5` (line 148);
+- `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` (line 163);
+- `buyerDefaultKey(contractId) = 'buyer_default:<contractId>'` (lines 151-153).
 
-## Rejection codes
+Reader - deferred-pay settlement (lines 863-1039):
 
-At signing after default: `BUYER_BLACKLISTED`. At delivery:
-`CONTRACT_BUYER_BLOCKED` notice (buyer suspended) - the contract is skipped
-without a shortfall penalty because settlement itself is blocked.
+- on the payment day, for a contract with `receivableCents > 0`,
+  `buyerDefaults = applications.includes(buyerDefaultKey(contract.id))`;
+- if true: `haircut = round(receivable * 0.5)`, cash is debited only the remainder, the
+  receivable is cleared, the buyer is blacklisted, buyer standing drops 25, a reputation
+  default is recorded and `BUYER_DEFAULT`/write-off notices are filed.
 
-## Score effect
+Writer - forward delivery shortfall (lines 1326-1377):
 
-The receivable (an asset) is reduced by 50%; the cash receipt is half; the
-marketing account absorbs the loss. NAV falls by the haircut.
+- `shortfallQuantity` is the **seller's** undelivered quantity;
+- if `shortfallQuantity > 0`, the code appends `buyerDefaultKey(contract.id)` to
+  `programsState.applications` (lines 1367-1377), alongside the buyback penalty paid by
+  the farm and a payable lien.
 
-## Verdict
+There is no other writer: a repository-wide search finds the key only in these read/write
+sites plus `observe-views.ts` (display) and `market-channels.ts` (appeal clears it).
 
-PASS (source-verified). The 50% loss is permanent (recovery is 0), while the
-blacklist is appealable - which is the documented, evidence-gated path rather
-than a silent reprieve.
+## Assessment
+
+This is inverted. A farm shortfall on its own forward contract marks the **buyer** as a
+defaulter. At deferred-payment time the farm then loses 50% of its own receivable, and the
+buyer - who did nothing wrong - is blacklisted, docked 25 standing and charged a
+reputation default. It also means a genuine buyer nonpayment has no writer at all, so the
+only way the "buyer default" machinery fires is the seller's default (P32-F1, High).
+
+## Runtime probe
+
+```
+BUYER_DEFAULT_HAIRCUT_PCT: 0.5
+BUYER_DEFAULT_COLLECTION_RECOVERY_PCT: 0
+buyerDefaultKey(FWD-1): buyer_default:FWD-1
+clearBuyerDefaultMarkers for Acme: ["buyer_default:FWD-2","safety_inspection_done:X"]
+```
+
+The last line confirms the marker is contract-scoped and the appeal clears only that buyer's
+contracts.

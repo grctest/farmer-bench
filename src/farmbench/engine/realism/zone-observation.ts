@@ -11,6 +11,15 @@ import type {
 import type { FarmState } from '../state/types.ts';
 import { buildZoneAlerts, type ZoneAlert } from '../zone-observability.ts';
 
+declare module '../observe.ts' {
+  interface AlertObservation {
+    /** Structured cause chain for a zone/pen briefing alert. */
+    readonly causeChain?: readonly string[];
+    /** Zone alert type, preserved beside the message text. */
+    readonly zoneAlertType?: string;
+  }
+}
+
 /** Additive per-zone slice of a work-order observation; empty without zone detail. */
 export interface ZoneWorkOrderSlice {
   readonly zoneId?: string;
@@ -40,14 +49,22 @@ export function zoneBriefingAlerts(state: FarmState): AlertObservation[] {
     message: `[${alert.type}] ${alert.message} Cause: ${alert.causeChain.join(' <- ')}`,
     severity:
       alert.severity === 'critical'
-        ? ('high' as const)
+        ? ('critical' as NonNullable<AlertObservation['severity']>)
         : alert.severity === 'warn'
           ? ('medium' as const)
           : ('low' as const),
     requires: alert.requires,
+    causeChain: [...alert.causeChain],
+    zoneAlertType: alert.type,
     ...(alert.enablingTool === undefined
       ? {}
       : { enablingTool: alert.enablingTool }),
+    data: {
+      zoneAlertType: alert.type,
+      causeChain: [...alert.causeChain],
+      ...(alert.zoneId === undefined ? {} : { zoneId: alert.zoneId }),
+      ...(alert.fieldId === undefined ? {} : { fieldId: alert.fieldId }),
+    },
   }));
 }
 

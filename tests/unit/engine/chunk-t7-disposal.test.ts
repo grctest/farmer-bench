@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   rngPhaseCoordinate,
   uniform,
@@ -31,6 +32,15 @@ import { manageLivestockFollowups } from '../../../src/farmbench/tools/livestock
 import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
 const catalog = await loadCatalogBundle();
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 
 /** Opening farm (H-001 is a 60-head layer flock with no care ledger). */
 function baseState(): FarmState {
@@ -63,7 +73,7 @@ function herdIndex(state: FarmState, id: string): number {
 function tickLivestock(state: FarmState, seed: string): FarmState {
   const system = createLivestockSystem(catalog.animals);
   return system.run(state, {
-    completedClock: { ...state.clock, phase: 'night' as const },
+    completedClock: clockOn(state.clock.yearIndex, state.clock.day, 'night'),
     seed,
   }) as FarmState;
 }
@@ -71,7 +81,7 @@ function tickLivestock(state: FarmState, seed: string): FarmState {
 /** One finance Night close on the given day. */
 function financeNight(state: FarmState, seed: string, day: number): FarmState {
   return createFinanceSystem().run(state, {
-    completedClock: { ...state.clock, day, phase: 'night' as const },
+    completedClock: clockOn(state.clock.yearIndex, day, 'night'),
     seed,
   });
 }
@@ -110,7 +120,7 @@ function staleState(
           }
         : herd,
     ),
-    clock: { ...base.clock, day },
+    clock: clockOn(base.clock.yearIndex, day, base.clock.phase),
   };
   return ruleset === 'realism_v1' ? realism(withDeath) : withDeath;
 }
@@ -220,7 +230,11 @@ describe('T7 overdue compounding: fine scales, standing cut, disease seeding', (
 
   test('standard Night close is a no-op (flat-15k path byte-identical)', () => {
     const standard = staleState(8, 'standard');
-    const clock = { ...standard.clock, phase: 'night' as const };
+    const clock = clockOn(
+      standard.clock.yearIndex,
+      standard.clock.day,
+      'night',
+    );
     expect(advanceDisposalCompounding(standard, clock, 'chunk-t7-std')).toBe(
       standard,
     );
@@ -240,7 +254,7 @@ describe('T7 overdue compounding: fine scales, standing cut, disease seeding', (
     const standingBefore = (state.neighbours ?? []).map(
       (neighbour) => neighbour.standing,
     );
-    const clock = { ...state.clock, phase: 'night' as const };
+    const clock = clockOn(state.clock.yearIndex, state.clock.day, 'night');
     const seed = 'chunk-t7-compound';
     const next = advanceDisposalCompounding(state, clock, seed);
     // Cash: one Night charge of 11_391c through the fines/cash double-entry.

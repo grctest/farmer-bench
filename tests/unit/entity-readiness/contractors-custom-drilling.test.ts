@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { sharedAjv } from '../../../src/farmbench/catalog/validate.ts';
+import { clockAtTick, PHASES, type Phase } from '../../../src/farmbench/engine/clock.ts';
 import { contractorWeekQuote } from '../../../src/farmbench/engine/contractor-capacity.ts';
 import {
   CONTRACTOR_BOOKING_KIND,
@@ -27,6 +28,16 @@ const catalog = await loadCatalogBundle();
 const maybeField = base.fields[0];
 if (maybeField === undefined) throw new Error('run has no hireable field');
 const field: FarmState['fields'][number] = maybeField;
+
+function clockOn(
+  state: FarmState,
+  day: number,
+  phase: Phase = state.clock.phase,
+) {
+  return clockAtTick(
+    (state.clock.yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase),
+  );
+}
 
 function dataOf(result: { readonly data: unknown }): Record<string, unknown> {
   return typeof result.data === 'object' && result.data !== null
@@ -104,7 +115,7 @@ function withSeedInventory(state: FarmState): FarmState {
 function plantWithBooking(booked: FarmState, bookingId: string, day = 45) {
   const state = {
     ...withSeedInventory(booked),
-    clock: { ...booked.clock, day },
+    clock: clockOn(booked, day),
   };
   const result = invoke(
     'plant_field',
@@ -124,7 +135,7 @@ function plantWithBooking(booked: FarmState, bookingId: string, day = 45) {
 function completedPlantState(planted: FarmState, day = 50): FarmState {
   return {
     ...planted,
-    clock: { ...planted.clock, day, phase: 'night' as const },
+    clock: clockOn(planted, day, 'night'),
     workOrders: planted.workOrders.map((order) =>
       order.effectData?.kind === 'plant_crop'
         ? { ...order, status: 'complete' as const }
@@ -203,7 +214,7 @@ describe('custom-drilling contractor readiness', () => {
     const bookingId = bookingIdOf(booked);
     const night: FarmState = {
       ...booked.state,
-      clock: { ...booked.state.clock, day: 50, phase: 'night' as const },
+      clock: clockOn(booked.state, 50, 'night'),
       workOrders: [...booked.state.workOrders, unrelatedPlantOrder('F-999')],
     };
     const settled = settleDueContractorBookings(night, night.clock, SEED);
@@ -229,7 +240,7 @@ describe('custom-drilling contractor readiness', () => {
     const booked = bookDrill();
     const night: FarmState = {
       ...booked.state,
-      clock: { ...booked.state.clock, day: 50, phase: 'night' as const },
+      clock: clockOn(booked.state, 50, 'night'),
       workOrders: [
         ...booked.state.workOrders,
         unrelatedPlantOrder(field.id, 0),
@@ -251,7 +262,7 @@ describe('custom-drilling contractor readiness', () => {
     const bookingId = bookingIdOf(booked);
     const atDay = (day: number): FarmState => ({
       ...withSeedInventory(booked.state),
-      clock: { ...booked.state.clock, day },
+      clock: clockOn(booked.state, day),
       fields: [...booked.state.fields, { ...field, id: 'F-002' }],
     });
     const crossed = invoke(
@@ -469,7 +480,7 @@ describe('custom-drilling contractor readiness', () => {
     expect(item?.contractorSpec?.ratePerAcreCents).toBe(item?.ratePerAcreCents);
     const bare: FarmState = {
       ...base,
-      clock: { ...base.clock, day: 50, phase: 'night' as const },
+      clock: clockOn(base, 50, 'night'),
       scheduled: [
         {
           id: 'CONTRACTOR-drill-legacy-1',

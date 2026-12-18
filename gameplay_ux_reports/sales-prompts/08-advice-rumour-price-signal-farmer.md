@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the pieces of the information fantasy already exist as separate, honest surfaces (a town board with rumour bands, a source catalog with accuracy and bias, an advice inbox with pending reads and an evidence drawer, and a marketing signal card), but they are scattered across two desks with no signal picker in the sale flow, no visible ±1% cap, and no preview of how a signal changes the net.
+**Partially supported** - the information fantasy is split across honest but disconnected surfaces: a town board with rumour bands and speaker track records (`info-desk.tsx:705-909`), a read-only source catalog with accuracy, bias, cost and lag (`:1690-1787`), an advice inbox with an evidence drawer (`:1821-1971`), and a marketing signal card (`market-depth.tsx:1027-1067`). The generic `sell_spot` form now has an optional Advice-signal field (`action-fields.ts:373-376`, `:707-712`) and the engine really applies a capped adjustment (`markets-tool-sell-spot.ts:698-719`), but there is no signal picker with dates or freshness, no side-by-side net with and without the signal, no ±1% cap on any surface, and no ignore/used state.
 
 ## What the prompt asks for
 
@@ -26,41 +26,42 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Rumour feed with reliability band and origin | yes | partial | no | `TownBoard` shows tag, speaker, band word plus dots, claim age, a stale badge and an inspect route (`info-desk.tsx:704-874`); bands are published per tag (`info-network.ts:162-186`). |
-| Source catalog with accuracy, bias, cost, lag | yes | partial | no | The source table lists all five columns, a "covered" badge and a "sells what it recommends" warning (`info-desk.tsx:1688-1786`); rows are read-only, with no Request button. |
-| Request advice with cost and wait | partial | partial | partial | `get_advice` is a generic action (`action-catalog.ts:845-850`, `info-advice.ts:238-300`); pending reads show due day and cost after the fact (`info-desk.tsx:1975-1999`). |
-| Provisional until delivered | partial | partial | no | Pending reads are listed under "Reads in flight" (`info-desk.tsx:1977-1999`), but no card says "provisional, do not act yet" and the immediate read is not separated from the delivered signal. |
-| Delivered signal card with dates and freshness | partial | partial | no | Advice rows show age, expiry, value and band (`info-desk.tsx:1827-1929`); observed/delivered dates live inside the evidence drawer, not the card. |
-| Signal picker in the sell dialog | no | no | no | `GrainSaleWizard` takes lots, actions, counterparties and moisture gates only (`grain-sale-wizard.tsx:38-57`); no signal prop exists (`market-desk.tsx:951-966`). |
-| Applied adjustment and both nets before sale | no | no | no | `estimateSale` builds the ladder from the lot quote alone (`sale-estimate.ts:28-35`); the cap is applied inside the engine at the sale gate (`market-advice.ts:534-556`). |
-| ±1% cap visible to the player | no | no | no | The engine publishes `capBps: 100` (`market-advice.ts:68`, `:412`), but `AdviceSignalView` has no cap field (`protocol.ts:1199-1211`) and the card shows none (`market-depth.tsx:719-761`). |
-| Stale signal plainly rejected | partial | partial | no | Staleness is a warning colour plus "stale by N days" (`market-depth.tsx:737-756`) and a destructive badge (`info-desk.tsx:1845-1858`); there is no request-fresh action beside it. |
-| Signal history: said vs did vs player did | partial | partial | no | Each advice row's drawer shows a settlement check with realized value, absolute error and band hit (`info-desk.tsx:1935-1969`); what the player did with it is not recorded. |
-| Ignore and keep in history | no | no | no | No ignore verb exists on an advice card; reads simply age out. |
-| Settlement ticket echoes the signal | no | no | no | The shared receipt prints money lines from result details (`action-dialog.tsx:907-930`); no signal memo is surfaced. |
-| Same seed, same signals and adjustments | yes | yes | yes | Advice and caps are engine-derived (`market-advice.ts:534-556`). |
+| Rumour feed with reliability band and origin | yes | partial | no | `TownBoard` shows tag, speaker, band word plus dots, claim age, a stale badge, a track-record line and an inspect route (`info-desk.tsx:705-909`); the band words are local thresholds (`:599-608`). |
+| Source catalog with accuracy, bias, cost, lag | yes | partial | no | The source table lists all five columns, a "covered" badge and a "sells what it recommends" warning (`info-desk.tsx:1690-1787`); rows are read-only with no Request button. |
+| Request advice with cost and wait | partial | partial | partial | `get_advice` is a generic action (`action-catalog.ts:848-854`, `info-advice.ts:235-273`); source is free text, topic is an unfiltered select (`action-fields.ts:776-783`), and cost appears only in the pending row after the fact (`info-desk.tsx:1989-1996`). |
+| Provisional until delivered | partial | partial | no | The engine marks the immediate observation `decisionUsable:false` and stages a later signal (`info-advice.ts:741-762`), but the inbox lists immediate and delivered reads together under "Advice reads" with no provisional label (`info-desk.tsx:1821-1974`). |
+| Delivered signal card with dates and freshness | partial | partial | no | Reads show age in days, expiry, value and band (`info-desk.tsx:1846-1883`); observed day, lag, price and accuracy live inside the evidence drawer (`:1889-1930`). |
+| Signal picker in the sell dialog | partial | partial | no | The `GrainSaleWizard` has no signal step (`grain-sale-wizard.tsx:42-102`); the generic `sell_spot` form has an optional Advice-signal field (`action-fields.ts:373-376`, `:707-712`) whose only option is the single `marketing.adviceSignal` (`entity-options.ts:212-220`). |
+| Applied adjustment and both nets before sale | partial | partial | no | The engine resolves a persisted signal and caps its price multiplier (`markets-tool-sell-spot.ts:154-201`, `:698-719`) and returns `effectivePriceCentsPerUnit`, `advicePriceMultiplier` and `capBps` (`:909-919`); the wizard estimate is unsignalled (`grain-sale-wizard.tsx:71`, `sale-estimate.ts:36-144`) and no surface shows both nets. |
+| ±1% cap visible to the player | no | no | no | The cap is engine-owned (`market-advice.ts:65`, `:515-555`) but `AdviceSignalView` drops `capBps` (`protocol.ts:1306-1318`, `observation.ts:468-480`) and the card shows no cap (`market-depth.tsx:1027-1067`). |
+| Stale signal plainly rejected | partial | partial | no | The market card turns the expiry line warning-coloured and says "stale by N days" (`market-depth.tsx:1045-1064`); the advice read gets a destructive age badge (`info-desk.tsx:1846-1858`); there is no request-fresh action beside either. |
+| Signal history: said vs did vs player did | partial | partial | no | The evidence drawer shows a settlement check with realized value, absolute error, band hit and resolved day (`info-desk.tsx:1936-1969`); what the player did with the signal is not recorded. |
+| Ignore and keep in history | no | no | no | No ignore verb or ignored/used state exists on a read; reads simply age out (`info-desk.tsx:1821-1974`). |
+| Settlement ticket echoes the signal | partial | partial | no | The sale writes a ledger memo with the signal reference (`markets-tool-sell-spot.ts:194-201`), but the shared receipt renders only settlement-shaped detail keys (`settlement-preview.ts:37-50`), so no memo line appears. |
+| Same seed, same signals and adjustments | yes | yes | yes | Signals resolve from persisted state and the bounded multiplier is engine-owned (`market-advice.ts:484-555`). |
 
 ## Gaps
 
-- The source catalog is a dead table: no request button, no topic or crop scoping, no expected wait, and no way to ask a source from its row (`info-desk.tsx:1688-1786`).
-- The advice request form is generic: source and topic are free-form schema fields, not pickers limited to what the source covers (`info-advice.ts:246-270`).
-- Pending reads have no "provisional" language and no countdown; the delivered card is the only place a player learns the read matured (`info-desk.tsx:1975-1999`).
-- The immediate read and the delivered signal are both rendered as "advice reads", so the same-day provisional observation can be mistaken for usable advice (`info-desk.tsx:1819-1929`).
-- The ±1% cap, the expected effect range and the applied adjustment are absent from every player surface; only accuracy, bias and expiry are shown (`market-depth.tsx:745-747`).
-- The sale flow never consumes a signal: the wizard has no picker, the estimate has no adjustment line, and the ticket has no memo (`grain-sale-wizard.tsx:119-166`, `sale-estimate.ts:28-35`).
-- No detach/attach state exists because nothing is ever attached; the prompt's "preview returns to the unsignalled net" has no counterpart.
-- A stale signal is only recoloured; there is no "request fresh advice" action and no blocked-attach reason (`market-depth.tsx:737-756`).
-- The rumour card shows a claim and an inspect route but no "verify" path to a more reliable source and no spread/origin chain (`info-desk.tsx:827-874`).
-- The evidence drawer prints the outcome's raw forecast id and subject id (`info-desk.tsx:1963-1965`), violating the plain-name rule.
+- The source catalog is a dead table: no Request button, no topic or crop scoping, no expected wait, and no way to ask a source from its row (`info-desk.tsx:1690-1787`); it also has no display name - each row title-cases the raw source id (`:1738`, `sensor-plan.ts:244-285`).
+- The advice request form is generic: `source` is a free-text id with no options (`action-fields.ts:776-783`), the topic select offers every topic regardless of what the source covers (`:277-291`), and there is no cost, cash check or expected wait before submitting. The engine checks cash only on submit and returns `INSUFFICIENT_FUNDS` (`info-advice.ts:488-498`).
+- A duplicate source/topic read on the same day is rejected as `DUPLICATE_ADVICE_REQUEST` (`info-advice.ts:473-487`) with no hint that the first read already exists.
+- Pending reads have no "provisional - do not act yet" language and no countdown; the immediate read and the delivered signal share one list (`info-desk.tsx:1821-2001`).
+- No delivered-signal list is projected: `MarketingView` carries one `adviceSignal` (`protocol.ts:1333-1338`), and the form's signal options come from that one signal (`entity-options.ts:212-220`). The engine's `deliveredSignals` store is not exposed.
+- The ±1% cap, the expected effect range and the applied adjustment are absent from every player surface; `AdviceSignalView` also has no unit, and the projection drops `capBps`, `truthObservedAt`, `expiresAt` and `signalExpiry` (`protocol.ts:1306-1318`, `observation.ts:468-480`).
+- The market card compares `currentDay > expiresDay` using day-of-year only (`market-depth.tsx:1045-1064`) and the view has no year index, so a signal from a previous crop year can look fresh; the engine checks absolute dates (`market-advice.ts:484-508`).
+- The sale wizard never consumes a signal, and the estimate ladder is built from the lot quote alone (`grain-sale-wizard.tsx:71`, `sale-estimate.ts:36-144`); the generic form's signal field gives no dates, freshness, cap or detach, and the preview cannot show the net without the signal.
+- A stale signal is only recoloured; there is no "request fresh advice" action and no blocked-attach reason (`market-depth.tsx:1045-1064`).
+- The town board shows a claim and an inspect route to a general tool, not a "verify with a more reliable source" path, and there is no spread/origin chain (`info-desk.tsx:610-627`, `:834-849`).
+- The evidence drawer prints the outcome's raw forecast id and subject id (`info-desk.tsx:1964-1967`), violating the plain-name rule.
 - No ignore verb and no used/ignored state means the history cannot answer "what did I do with it".
-- No cash-based disable reason on a request: the button state comes from the generic action availability, not from the source's price (`action-inputs.tsx:23-60`).
+- No cash-based disable reason on a request: the dialog's ready state does not know the source's price, and the source cost is not in the action inputs (`action-dialog.tsx:215-219`).
 
 ## Proposed UX
 
 - **Information desk header:** three cards in order - `Today's word` (rumours), `Who knows what` (sources), `What you asked` (reads). One layer down for detail; never all three expanded.
 - **Source card:** name and icon, topics as chips, `Usually right about 6 in 10` with a small bar, `Tends to be 10% optimistic`, `Arrives 1 day late`, `Free` or a price, and one primary `Ask about...` button that opens a topic picker limited to covered topics.
 - **Request sheet:** topic and subject pickers, the cost line, `Usually arrives in N days`, and a disabled state with the reason (`Not enough cash - this source costs $500`). Confirm ends in a receipt naming the pending read and its due day.
-- **Pending card:** dashed border, `Provisional - do not act yet`, due day countdown and a cancel action; it never appears in the sell picker.
+- **Pending card:** dashed border, `Provisional - do not act yet`, due-day countdown and a cancel action; it never appears in the sell picker.
 - **Delivered card:** topic, subject, value with unit and error band, observed day and delivered day, `Fresh for N more days` as a word plus days, `Use in a sale` and `Ignore`.
 - **Sell dialog signal picker:** a collapsed row above the quantity field - `Advice attached: none` - opening a list of fresh, crop-matching signals with `Estimate ±0.4% (capped at ±1%)` per row; attaching updates the estimate ladder with an `Advice` line and shows `Net with: $X / without: $Y` side by side.
 - **Detach:** the attached chip has a clear `Remove` button that restores the unsignalled net before confirmation.
@@ -71,21 +72,22 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Data and server needs
 
-- `capBps`, delivered date and observed date on `AdviceSignalView` (`protocol.ts:1199-1211`); the engine already publishes the cap (`market-advice.ts:412`).
-- A signal resolution at the sale gate exposed to the client (the engine has `AdviceSignalResolution`, `market-advice.ts:141-155`) so the preview can show the bounded adjustment before confirmation.
-- A typed delivered-signal list for the sell dialog rather than only the one `adviceSignal` in `MarketingView` (`protocol.ts:1226-1232`).
+- `capBps`, unit, `truthObservedAt`, `expiresAt`, `signalExpiry` and a year index on `AdviceSignalView` (`protocol.ts:1306-1318`); the engine already publishes most of them (`market-advice.ts:692-740`).
+- A signal resolution at the sale gate exposed to the client (`AdviceSignalResolution`, `market-advice.ts:484-508`) so the preview can show the bounded adjustment before confirmation.
+- A typed delivered-signal list for the sell dialog rather than only the one `adviceSignal` in `MarketingView` (`protocol.ts:1333-1338`).
 - A used/ignored state per signal, persisted with the read, for the history table.
-- Per-source topic coverage and request cost in the information projection so the picker can limit and price options (`observe.ts:2938-3005`).
+- Per-source topic coverage and request cost in the information projection so the picker can limit and price options (`info-desk.tsx:1690-1787`).
 - A "request fresh advice" link from a stale card to the `get_advice` action, prefilled with source and topic.
+- A receipt line for the advice memo, either as a named settlement row or as a first-class memo field (`settlement-preview.ts:37-50`).
 
 ## Accessibility
 
-- Accuracy, bias and lag are a sentence plus a bar, never a bare meter; the source row's accessible name carries the sentence.
-- Freshness is a word plus days (`fresh`, `aging, 2 days left`, `expired`), never colour alone.
-- The town board is a readable list, not a carousel; the reliability dots are `aria-hidden` beside the word.
-- Signal values always show the unit and the observed date.
-- The sell-dialog picker is keyboard operable, Escape closes it and returns focus to the quantity field, and the attached chip is announced politely.
-- At 360 px the source table, town board and picker stack with no horizontal overflow; request buttons keep 44 px targets; axe must be clean for serious/critical.
+- Accuracy, bias and lag are a sentence plus a bar, never a bare meter; the source row's accessible name should carry the sentence, not only the table headers.
+- Freshness is a word plus days (`fresh`, `aging, 2 days left`, `expired`), never colour alone; today it is only `Nd old` plus a destructive badge.
+- The town board is a readable list, not a carousel; the reliability dots are `aria-hidden` beside the word (`info-desk.tsx:804-815`).
+- Signal values always show the unit and the observed date; the current view has no unit (`protocol.ts:1306-1318`).
+- The sell-dialog picker is keyboard operable, Escape closes it and focus returns to the quantity field through the focus trap (`use-focus-trap.ts:53-57`), and the attached chip is announced politely.
+- At 360 px the source table, town board and picker must stack with no horizontal overflow; shared controls are 40 px (`min-h-10` inputs, `size-10` steppers, `action-inputs.tsx:395-400`, `:733-780`), below the 44 px target; axe has not been run and cannot be claimed clean.
 
 ## Player mental model and learnability
 
@@ -97,10 +99,11 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Usability risks
 
-- **Acting on a stale signal** - prevention: countdown, plain "expired" state and the picker excluding stale rows; recovery: request fresh advice or fall back to the sale without it.
-- **Attaching a wrong-crop signal** - prevention: the picker filters to fresh, matching signals; recovery: the mismatch message lists the matching ones.
+- **Acting on a stale signal** - prevention: countdown, plain "expired" state, year-aware expiry and a picker that excludes stale rows; recovery: request fresh advice or fall back to the sale without it.
+- **Attaching a wrong-crop signal** - prevention: the picker filters to fresh, matching signals; recovery: the mismatch message lists the matching ones (`markets-tool-sell-spot.ts:173-192`).
 - **Over-trusting an accuracy meter** - prevention: accuracy, bias and lag shown together, with the band as a sentence; recovery: the history compares what the signal said with what the market did.
 - **Trust risk - a pending request read as usable advice** - prevention: the pending card says "provisional, do not act yet" and the picker only lists delivered signals; recovery: the delivered card appears with its freshness countdown.
+- **Trust risk - a prior-year signal looking fresh** - prevention: expiry carries a year index and the card says "expired" from the engine's absolute date; recovery: request a fresh read.
 
 ## Emotional experience and pacing
 
@@ -140,7 +143,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Core dependencies (out of scope)
 
-- The advice generation model with its seeded noise, bias and lag, and the rumour reliability bands (`info-network.ts:149-186`, `market-advice.ts:360-460`).
-- The freshness window and the bounded sale-price multiplier that apply a signal (`market-advice.ts:534-556`, `:711-740`).
+- The advice generation model with its seeded noise, bias and lag, and the rumour reliability bands (`market-advice.ts:480-555`, `info-advice.ts:460-538`).
+- The freshness window and the bounded sale-price multiplier that apply a signal (`market-advice.ts:484-555`).
 - Whether the information-value tool has any sale effect; if it is advisory-only, the UI must present it as reading material.
 - Source availability and relationship state.

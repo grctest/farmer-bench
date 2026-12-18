@@ -1,4 +1,4 @@
-/** Snapshot delta + compression for grids: stores only dirty chunks per tick; clean/fallow chunks are skipped by reference. Encoding is deterministic (chunks sorted ascending, raw little-endian Float32 bytes, base64 payload, FNV-1a checksum), with no timestamps or wall-clock. */
+/** Snapshot delta + compression for grids: stores only dirty chunks per tick; clean/fallow chunks are skipped by reference. Encoding is deterministic (chunks sorted ascending, raw little-endian Float32 bytes, base64 payload, FNV-1a checksum over payload plus a checksumV2 over chunk ids/geometry), with no timestamps or wall-clock. */
 
 export interface GridDelta {
   readonly kind: 'grid-delta-v1';
@@ -7,6 +7,8 @@ export interface GridDelta {
   readonly dirtyChunks: readonly number[];
   readonly payloadB64: string;
   readonly checksum: string;
+  /** Checksum over `cells`, `chunkCells`, `dirtyChunks` and the payload. */
+  readonly checksumV2?: string;
 }
 
 // @lat: [[spatial-internals#Spatial internals#Delta encoding]]
@@ -37,20 +39,51 @@ export function computeDirtyChunks(
   return dirty;
 }
 
+/** Validates and sorts chunk ids for encoding (strictly ascending). */
+function sortedChunkIds(
+  dirtyChunks: readonly number[],
+  totalCells: number,
+  chunkCells: number,
+): number[] {
+  const sorted = [...dirtyChunks].sort(
+    (lowerChunk, higherChunk) => lowerChunk - higherChunk,
+  );
+  const maxChunk = Math.ceil(totalCells / chunkCells);
+  for (let index = 0; index < sorted.length; index += 1) {
+    const chunkId = sorted[index] as number;
+    if (!Number.isSafeInteger(chunkId) || chunkId < 0 || chunkId >= maxChunk) {
+      throw new RangeError('delta chunk id is outside the raster');
+    }
+    if (index > 0 && chunkId === sorted[index - 1]) {
+      throw new RangeError('delta chunk ids must be unique');
+    }
+  }
+  return sorted;
+}
+
+/** Cells the dirty chunks pack into (edge chunk short at the raster tail). */
+function packedCells(
+  totalCells: number,
+  chunkCells: number,
+  dirtyChunks: readonly number[],
+): number {
+  let total = 0;
+  for (const chunkId of dirtyChunks) {
+    total += Math.min(chunkCells, totalCells - chunkId * chunkCells);
+  }
+  return total;
+}
+
 /** Encodes dirty-chunk slices (sorted) to a deterministic delta record. */
 export function encodeDelta(
   curr: Float32Array,
   dirtyChunks: readonly number[],
   chunkCells: number,
 ): GridDelta {
-  const sorted = [...dirtyChunks].sort(
-    (lowerChunk, higherChunk) => lowerChunk - higherChunk,
-  );
-  const total = sorted.reduce(
-    (runningTotal, chunkId) =>
-      runningTotal + Math.min(chunkCells, curr.length - chunkId * chunkCells),
-    0,
-  );
+  if (!Number.isSafeInteger(chunkCells) || chunkCells < 1)
+    throw new RangeError('chunkCells must be positive');
+  const sorted = sortedChunkIds(dirtyChunks, curr.length, chunkCells);
+  const total = packedCells(curr.length, chunkCells, sorted);
   const packed = new Float32Array(total);
   let writeOffset = 0;
   for (const chunkId of sorted) {
@@ -80,6 +113,7 @@ export function encodeDelta(
     dirtyChunks: sorted,
     payloadB64: b64,
     checksum: hashBytes(bytes),
+    checksumV2: hashDeltaV2(curr.length, chunkCells, sorted, bytes),
   };
 }
 
@@ -88,7 +122,23 @@ export function decodeDelta(
   base: Float32Array,
   delta: GridDelta,
 ): Float32Array {
+  if (!Number.isSafeInteger(delta.chunkCells) || delta.chunkCells < 1) {
+    throw new RangeError('delta chunkCells must be a positive safe integer');
+  }
+  if (!Number.isSafeInteger(delta.cells) || delta.cells < 0) {
+    throw new RangeError('delta cells must be a non-negative safe integer');
+  }
   if (delta.cells !== base.length) throw new RangeError('delta cells mismatch');
+  const dirtyChunks = sortedChunkIds(
+    delta.dirtyChunks,
+    delta.cells,
+    delta.chunkCells,
+  );
+  for (let index = 0; index < dirtyChunks.length; index += 1) {
+    if (dirtyChunks[index] !== delta.dirtyChunks[index]) {
+      throw new RangeError('delta chunk ids must be sorted ascending');
+    }
+  }
   const out = new Float32Array(base);
   let bytes: Uint8Array;
   if (typeof Buffer !== 'undefined') {
@@ -99,15 +149,30 @@ export function decodeDelta(
     for (let byteIndex = 0; byteIndex < decodedBinary.length; byteIndex += 1)
       bytes[byteIndex] = decodedBinary.charCodeAt(byteIndex);
   }
+  if (
+    bytes.byteLength !==
+    packedCells(delta.cells, delta.chunkCells, dirtyChunks) * 4
+  ) {
+    throw new RangeError('delta payload length does not match its chunks');
+  }
   if (hashBytes(bytes) !== delta.checksum)
     throw new RangeError('delta checksum mismatch');
+  if (delta.checksumV2 === undefined) {
+    throw new RangeError('delta checksumV2 is required');
+  }
+  if (
+    hashDeltaV2(delta.cells, delta.chunkCells, dirtyChunks, bytes) !==
+    delta.checksumV2
+  ) {
+    throw new RangeError('delta checksumV2 mismatch');
+  }
   const floats = new Float32Array(
     bytes.buffer,
     bytes.byteOffset,
     Math.floor(bytes.byteLength / 4),
   );
   let writeOffset = 0;
-  for (const chunkId of delta.dirtyChunks) {
+  for (const chunkId of dirtyChunks) {
     const start = chunkId * delta.chunkCells;
     const end = Math.min(start + delta.chunkCells, out.length);
     for (let cellIndex = start; cellIndex < end; cellIndex += 1)
@@ -119,6 +184,26 @@ export function decodeDelta(
 /** Hash bytes. */
 function hashBytes(bytes: Uint8Array): string {
   let fnvHash = 0x811c9dc5;
+  for (let byteIndex = 0; byteIndex < bytes.length; byteIndex += 1) {
+    fnvHash ^= bytes[byteIndex] ?? 0;
+    fnvHash = Math.imul(fnvHash, 0x01000193) >>> 0;
+  }
+  return fnvHash.toString(16).padStart(8, '0');
+}
+
+/** Checksum covering the delta geometry (cells, chunk size, chunk ids) + payload. */
+function hashDeltaV2(
+  cells: number,
+  chunkCells: number,
+  dirtyChunks: readonly number[],
+  bytes: Uint8Array,
+): string {
+  const metadata = `${cells}|${chunkCells}|${dirtyChunks.join(',')}|`;
+  let fnvHash = 0x811c9dc5;
+  for (let index = 0; index < metadata.length; index += 1) {
+    fnvHash ^= metadata.charCodeAt(index);
+    fnvHash = Math.imul(fnvHash, 0x01000193) >>> 0;
+  }
   for (let byteIndex = 0; byteIndex < bytes.length; byteIndex += 1) {
     fnvHash ^= bytes[byteIndex] ?? 0;
     fnvHash = Math.imul(fnvHash, 0x01000193) >>> 0;

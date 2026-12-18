@@ -15,12 +15,7 @@ import {
 } from '../../engine/certifications.ts';
 import { findNeighbour } from '../../engine/community.ts';
 import { recordViolation } from '../../engine/compliance.ts';
-import {
-  COVENANT_COLLATERAL_SALE_MARKER,
-  withCovenantMarker,
-} from '../../engine/credit.ts';
 import { haulLoadGate } from '../../engine/crop-haul.ts';
-import { MALTING_DON_REJECT_RISK_PCT } from '../../engine/crop-quality.ts';
 import { directCapacityRemaining } from '../../engine/direct-channels.ts';
 import {
   DISASTER_AID_DOCUMENT_IDS,
@@ -92,7 +87,10 @@ import {
   marketPrice,
   sellSpotLot,
 } from '../../engine/markets.ts';
-import { maltingBarleySettlementCents } from '../../engine/specialty-contracts.ts';
+import {
+  maltingBarleySettlementCents,
+  maltingContractClaimStatus,
+} from '../../engine/specialty-contracts.ts';
 import type { MachineState } from '../../engine/state/land-state.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -755,6 +753,7 @@ export function scheduleHaulBooking(
       context?.catalog?.equipment
         ? { equipment: context.catalog.equipment }
         : undefined,
+      context?.seed,
     );
     if (activation.code !== 'OK' && activation.code !== 'QUEUED') {
       return activation;
@@ -1191,6 +1190,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             context?.catalog?.equipment
               ? { equipment: context.catalog.equipment }
               : undefined,
+            context?.seed,
           );
           if (activation.code === 'OK' || activation.code === 'QUEUED') {
             activatedState = activation.state;
@@ -1484,7 +1484,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
         const lien = lienSaleStatusForLot(state, lotId);
         if (lien.saleBlocked) {
           return {
-            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            state,
             code: lien.code,
             data: {
               lotId,
@@ -1827,10 +1827,26 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           cropId === 'barley' &&
           (lot.grade === 'malting' || lot.grade === 'feed')
         ) {
+          const report = lot.harvestReport;
           const specsMet =
-            lot.grade === 'malting' &&
-            lot.fusariumRejected !== true &&
-            (lot.donRiskPct ?? 0) < MALTING_DON_REJECT_RISK_PCT;
+            report !== undefined &&
+            maltingContractClaimStatus({
+              ...(report.proteinPct === undefined
+                ? {}
+                : { proteinPct: report.proteinPct }),
+              ...(typeof lot.moisturePct === 'number'
+                ? { moisturePct: lot.moisturePct }
+                : {}),
+              ...(report.germinationPct === undefined
+                ? {}
+                : { germinationPct: report.germinationPct }),
+              ...(lot.donRiskPct === undefined
+                ? {}
+                : { donRiskPct: lot.donRiskPct }),
+              ...(lot.fusariumRejected === undefined
+                ? {}
+                : { fusariumRejected: lot.fusariumRejected }),
+            }).specsMet === true;
           maltingRevenue = maltingBarleySettlementCents({
             quantity: settlement.paidQuantityBu,
             contractPriceCents: price + MALTING_PREMIUM_CENTS_PER_BU,

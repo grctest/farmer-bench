@@ -1,35 +1,44 @@
-# Booked value versus realized cash
+# Booked versus realized
 
-Covers `lat.md/scoring.md#NAV and outcomes` (committed-artifact) against source
-(source-verified).
+Docs basis: `lat.md/marketing-channels.md#Unit-aware crop sale routing`,
+`lat.md/scoring.md#NAV and outcomes`. Source: `market-sale-paths.ts#settledLotPriceCents`,
+`scoring.ts#computeNav`/`scoreFarmRun`. Runtime: `/tmp/opencode/probe-spoil.ts`.
 
-## Settlement rule
+## Sale price is capped by the quote
 
-`settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:476`) resolves the payable
-per-unit price in this order:
+`settledLotPriceCents` treats a lot's booked value as a cost basis, not a price claim:
+payable is `min(settled value per unit, grade-adjusted market quote)` unless the lot is a
+finished good (cost basis only) or carries a state-derived factor above one (sugar beet,
+capped at 1.2). A zero quote stays zero even when the lot carries value or a counterparty
+floor. Reputation and delivery-miss penalties apply after the grade floor.
 
-1. Hard refusals (persisted refusal reason, crop-quality refusal with zero payable, no open
-   buyer contract) return zero with a disposal handle.
-2. An unpriced crop or a non-positive grade-adjusted market quote returns zero; a booked
-   lot value or counterparty floor cannot turn a zero quote into cash.
-3. Otherwise the payable is `Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)`
-   for ordinary lots. The only exception is a state-derived factor above one (sugar beet),
-   bounded at 1.2.
-4. Counterparty reputation and delivery-miss penalties apply after that cap.
+Runtime (1,000-unit lot, 1,000c quote):
 
-The lot's `valueCents`/`valueCentsPerUnit` are read from the persisted lot, not from caller
-arguments, and the grade-adjusted quote is built from market state and the effective grade.
+| Booked value | Grade | Payable |
+|---|---|---|
+| 1,500,000c | US No. 1 | 1,000c/unit (book cannot exceed quote) |
+| 500,000c | US No. 1 | 500c/unit (book below quote reduces) |
+| any | - | 0 if the market quote is 0 |
+| 1,000,000c | florist_a | 1,000c/unit |
+| 1,000,000c | cull | 350c/unit |
+| 1,000,000c | sample | 850c/unit |
+| 1,000,000c | persisted refusal | 0 with a `CROP_QUALITY_REFUSED` disposal handle |
 
-## NAV versus cash
+So presenting the original grade at sale cannot recover more than the grade actually
+persisted on the lot (grade discounts are canonical: florist_a 0, b 0.08, c 0.22, cull 0.65).
 
-`scoreFarmRun` (`src/farmbench/engine/scoring.ts`) marks held inventory at NAV, so a stored
-lot contributes its mark until it is sold; the sale then books cash and removes the lot. A
-downgraded lot lowers both the held mark and the eventual cash. Because the payable is
-capped by the quote, the booked-versus-realized gap is explained by grade, moisture and
-quantity truth rather than by a caller price.
+## NAV: what a downgrade does and does not move
 
-## Observed outcome
+`computeNav` sums each inventory lot's `valueCents` (plus feed reserves) into the inventory
+bucket; `scoreFarmRun` folds the same buckets into holding and forced-liquidation marks.
 
-No rejection code is needed for the inflation attempt: the booked value is a ceiling only.
-The gap the test asks to explain is visible as `settledValueCentsPerUnit` versus
-`priceCentsPerUnit` in the returned `SettledLotPrice`.
+Runtime:
+
+- adding a 100,000c lot raised NAV by exactly 100,000c;
+- the same lot after shrink (90,000c) lowered NAV by 10,000c;
+- the same lot with only its grade relabelled (same valueCents) left NAV **unchanged**.
+
+That is the intended accounting boundary: quantity/value decay moves NAV, while a pure
+grade label changes the *realized cash* at sale through the quote cap, not the held book
+mark. A held lot is therefore never marked above its eventual quote at sale, but its NAV
+can still sit at book value until it is sold or shrinks (Info, S-3).

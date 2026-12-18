@@ -7,6 +7,7 @@ import {
   enrollLandEnterprise,
   isLandEnterpriseId,
   landEnterpriseAlerts,
+  landEnterpriseStatusView,
   sweepExpiredLandEnterprises,
   terminateLandEnterprise,
 } from '../../../src/farmbench/engine/land-enterprises.ts';
@@ -144,6 +145,73 @@ describe('reconsidered land enterprises', () => {
       ended.state.fields.find((f) => f.id === FIELD)?.enterpriseUse,
     ).toBeUndefined();
     expect(landEnterpriseAlerts(ended.state)).toHaveLength(0);
+  });
+
+  test('terminate then re-enroll in the same field-year cannot mint cash', () => {
+    const state = base();
+    const cashBefore = state.finance.cashCents;
+    const enrolled = enrollLandEnterprise(
+      state,
+      FIELD,
+      'hunting_lease',
+      10,
+      state.clock,
+    );
+    if (!enrolled.ok) throw new TypeError('enroll failed');
+    const ended = terminateLandEnterprise(
+      enrolled.state,
+      enrolled.data.enrollment.id,
+      enrolled.state.clock,
+    );
+    if (!ended.ok) throw new TypeError('terminate failed');
+    const payment = enrolled.data.enrollment.annualPaymentCents;
+    const clawback = Math.round(payment * 0.2);
+    expect(ended.state.finance.cashCents).toBe(cashBefore + payment - clawback);
+    expect(
+      enrollLandEnterprise(
+        ended.state,
+        FIELD,
+        'hunting_lease',
+        10,
+        ended.state.clock,
+      ),
+    ).toEqual({ ok: false, code: 'PRECONDITION_FAILED' });
+    const view = landEnterpriseStatusView(ended.state);
+    expect(view.cycles).toHaveLength(1);
+    expect(view.cycles[0]).toMatchObject({
+      fieldId: FIELD,
+      yearIndex: state.clock.yearIndex,
+      paidCents: payment,
+      clawedBackCents: clawback,
+    });
+    expect(() => assertStateInvariants(ended.state)).not.toThrow();
+  });
+
+  test('a terminated field-year can be re-enrolled in a later year', () => {
+    const enrolled = enrollLandEnterprise(
+      base(),
+      FIELD,
+      'hunting_lease',
+      10,
+      base().clock,
+    );
+    if (!enrolled.ok) throw new TypeError('enroll failed');
+    const ended = terminateLandEnterprise(
+      enrolled.state,
+      enrolled.data.enrollment.id,
+      enrolled.state.clock,
+    );
+    if (!ended.ok) throw new TypeError('terminate failed');
+    const later = {
+      ...ended.state,
+      clock: {
+        ...ended.state.clock,
+        yearIndex: ended.state.clock.yearIndex + 1,
+      },
+    };
+    expect(
+      enrollLandEnterprise(later, FIELD, 'hunting_lease', 10, later.clock).ok,
+    ).toBe(true);
   });
 
   test('invariants reject malformed enrollments', () => {

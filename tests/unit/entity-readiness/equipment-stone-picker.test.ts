@@ -2,6 +2,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   accumulateMachineOdometerKm,
   coldStartFailureRisk,
@@ -245,12 +246,7 @@ describe('SP-03 leased capacity is temporary and cannot be auctioned', () => {
     expect(leased?.leaseExpiryDay).toBeTypeOf('number');
     const night = {
       ...result.state,
-      clock: {
-        ...result.state.clock,
-        phase: 'night' as const,
-        yearIndex: 2,
-        day: 1,
-      },
+      clock: clockAtTick((2 * 365 + 1 - 1) * 4 + 3),
     };
     const next = createMachinerySystem().run(night, {
       completedClock: { ...night.clock },
@@ -345,7 +341,7 @@ describe('SP-05 scheduled service charges the published 2% + 12,000c', () => {
     };
     state = {
       ...state,
-      clock: { ...state.clock, phase: 'night' as const },
+      clock: clockAtTick(state.clock.ticks - (state.clock.ticks % 4) + 3),
       machinery: {
         machines: state.machinery.machines.map((m) =>
           m.machineId === PICKER_ID ? worn : m,
@@ -370,7 +366,7 @@ describe('SP-05 scheduled service charges the published 2% + 12,000c', () => {
     const before = state.finance.cashCents;
     const night = {
       ...state,
-      clock: { ...state.clock, phase: 'night' as const },
+      clock: clockAtTick(state.clock.ticks - (state.clock.ticks % 4) + 3),
     };
     const next = createMachinerySystem().run(night, {
       completedClock: { ...night.clock },
@@ -464,7 +460,9 @@ describe('SP-08 cold-start risk is stored and alerted in percent', () => {
     expect(coldStartFailureRisk(false, true)).toBe(0.25);
     const state = freezingState(false);
     const next = createMachinerySystem().run(state, {
-      completedClock: { ...state.clock, day: 340, phase: 'night' },
+      completedClock: clockAtTick(
+        (state.clock.yearIndex * 365 + 340 - 1) * 4 + 3,
+      ),
       seed: 'sp08-summer',
     });
     expect(next.machinery.machines[0]?.coldStartRiskPct).toBe(25);
@@ -478,7 +476,9 @@ describe('SP-08 cold-start risk is stored and alerted in percent', () => {
   test('negative: winter diesel raises no cold-start alert', () => {
     const state = freezingState(true);
     const next = createMachinerySystem().run(state, {
-      completedClock: { ...state.clock, day: 340, phase: 'night' },
+      completedClock: clockAtTick(
+        (state.clock.yearIndex * 365 + 340 - 1) * 4 + 3,
+      ),
       seed: 'sp08-winter',
     });
     expect(next.machinery.machines[0]?.coldStartRiskPct ?? 0).toBe(0);
@@ -514,7 +514,9 @@ describe('SP-09 a grounded machine stops accruing wear and fuel', () => {
   test('positive: condition 39 draws no wear or fuel', () => {
     const state = workingState(39);
     const next = createMachinerySystem().run(state, {
-      completedClock: { ...state.clock, day: 100, phase: 'morning' },
+      completedClock: clockAtTick(
+        (state.clock.yearIndex * 365 + 100 - 1) * 4,
+      ),
       seed: 'sp09-grounded',
     });
     expect(next.machinery.machines[0]?.condition).toBe(39);
@@ -524,7 +526,9 @@ describe('SP-09 a grounded machine stops accruing wear and fuel', () => {
   test('negative: condition 40 keeps working', () => {
     const state = workingState(40);
     const next = createMachinerySystem().run(state, {
-      completedClock: { ...state.clock, day: 100, phase: 'morning' },
+      completedClock: clockAtTick(
+        (state.clock.yearIndex * 365 + 100 - 1) * 4,
+      ),
       seed: 'sp09-healthy',
     });
     expect(next.machinery.machines[0]!.condition).toBeLessThan(40);

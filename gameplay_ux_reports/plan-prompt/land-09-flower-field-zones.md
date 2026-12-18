@@ -1,10 +1,10 @@
 # Flower field zones - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/land-09-flower-field-zones.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/land-09-flower-field-zones.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the engine runs repeat-cut flowers per zone (a cut-indexed lot id, a per-zone cut counter, a final-cut rule) and the dashboard shows whole-field cut progress plus a capable florist bench with grades, vase life, cooler facts and a sale gate; but there is no cut board, no per-zone pips or parity rule, no bloom chips, no bunch-lot card after a cut, and the flower cut status alert is not even listed in its own tool description.
+**Partially supported** - the engine runs repeat-cut flowers per zone (a cut-indexed lot id, a per-zone cut counter, a final-cut rule) and the dashboard shows whole-field cut progress plus a capable florist bench with grades, vase life, cooler facts, a sale gate, a cull tray and the flower enterprise budget; but there is no cut board, no per-zone pips or parity rule, no bloom chips, no bunch-lot card after a cut, and the flower cut status alert is still not listed in its own tool description. Since the previous report the lot identity `L-{field}-{zone}-{crop}-Y{year}-cutN` is documented and the storage lot passport can print `Zone` and `cut N`, but the florist bench's own lot row never does, so the flower surface still drops the zone-and-cut identity the data carries.
 
 ## What the prompt asks for
 
@@ -23,31 +23,32 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Per-zone cut counter with pips | no | no | no | The engine tracks the zone flower cycle and increments `cutsThisYear` (`crop-zones.ts:1285-1310, 1445-1490`); the zone board shows stage and GDD only (`field-desk.tsx:826-833`) |
-| Whole-field cut progress | partial | partial | no | Field stand card: `Flower cuts 2 of 4 this year · next cut after 260 GDD · cut with <tool>` (`field-stand-card.tsx:575-590`), with `Bloom stage: Not published` (`field-stand-card.tsx:589-592`) |
-| Parity rule and explicit skip | no | no | no | No parity state is modelled or displayed; the cut counter is per zone in the engine (`crop-zones.ts:1445-1490`) but no UI reads it |
-| Bunch/stem units, never bushels | partial | partial | no | Lots show `quantity` + `unit` (`florist-bench.tsx:244-246`), storage maps flower to `cut flowers` (`storage-desk.tsx:233`), and `FLOWER_BUNCH_ONLY` explains the rule (`language.ts:79`); the cut form itself still comes from the generic harvest inputs (`action-catalog.ts:260-266`) |
-| Unique lot per zone and cut | partial | partial | no | The engine mints `L-{field}-{zone}-{crop}-Y{year}-cutN` (`crop-zones.ts:1406-1410`); the florist bench lists lot ids (`florist-bench.tsx:240-278`), but nothing ties a lot card to the cut that made it in the inbox |
-| Grade shown, derived from the zone's stems | partial | partial | no | Grade comes from the persisted flower-quality snapshot (`storage.ts:1854`) and renders as a letter word (`florist-bench.tsx:27-44, 243`), with the grade ladder (`florist-bench.tsx:287-303`); there is no per-zone grade form and no `cull` relabel guard in the UI |
-| Cooler and grader card | partial | partial | no | Florist bench: cooler temperature and RH, wilting warning, no-cooler path and decay not published (`florist-bench.tsx:381-446`); no capacity in bunches, days held or degradation table |
-| Heterogeneity strip keeps a lagging zone visible | no | no | no | All flower rows are enterprises and lots (`florist-bench.tsx:53-72`); no per-zone mini-cards exist |
-| Zone flower history carried next season | no | no | no | History is per field and rotation-only (`crop-plan.ts:1018-1087`); no flower cut history exists |
-| Zone cut status alert | no | no | partial | The engine raises `FLOWER_CUT_STATUS` with cut count, grade and vase life (`zone-observability.ts:483-500, 613-660`); `get_zone_alerts` exists but its description lists only four alert types (`observability.ts:1536`) |
-| AI per-zone cut trace | no | no | partial | Round trace groups calls by domain (`decision-trace-panel.tsx:107-160`); no per-zone GDD, cut or grade trace |
+| Per-zone cut counter with pips | no | no | no | The engine tracks the zone flower cycle and increments `cutsThisYear` (`crop-zones.ts:1284-1294, 1432-1474`); the zone board shows stage and GDD only (`field-desk.tsx:824-834`) |
+| Whole-field cut progress | partial | partial | no | Field stand card: `Flower cuts 2 of 4 this year · next cut after 260 GDD · cut with <tool>` (`field-stand-card.tsx:575-590`), with `Bloom stage: Not published` (`field-stand-card.tsx:591-594`) |
+| Parity rule and explicit skip | no | no | no | No parity state is modelled or displayed; the cut counter is per zone in the engine (`crop-zones.ts:1432-1474`) but no UI reads it |
+| Bunch/stem units, never bushels | partial | partial | no | Lots show `quantity` + `unit` (`florist-bench.tsx:240-242`), storage maps flower to `cut flowers` (`storage-desk.tsx:232`), and `FLOWER_BUNCH_ONLY` explains the rule (`language.ts:84`); the cut form itself is the generic harvest action (`action-catalog.ts:263-272`) |
+| Unique lot per zone and cut | partial | partial | no | The engine mints `L-{field}-{zone}-{crop}-Y{year}-cutN` (`crop-zones.ts:4, 1391-1392, 1430`); the florist bench lists lot ids (`florist-bench.tsx:236-311`), but no inbox card ties a lot to the cut that made it |
+| Grade shown, derived from the zone's stems | partial | partial | no | Grade comes from the persisted flower-quality snapshot (`registry/storage.ts:1861`) and renders as a letter plus word (`florist-bench.tsx:43-46, 239, 283-299`); there is no per-zone grade form and no cull relabel guard beyond the engine never minting one |
+| Cooler and grader card | partial | partial | no | Florist bench: holding temperature/RH, wilting warning, no-cooler path (`florist-bench.tsx:378-446`); no capacity in bunches, days held or degradation table, and the decay rate is explicitly not published (`florist-bench.tsx:438-445`) |
+| Heterogeneity strip keeps a lagging zone visible | no | no | no | The bench lists lots and grade mix (`florist-bench.tsx:64-176`); no per-zone mini-cards exist |
+| Zone flower history carried next season | no | no | no | Zone histories are persisted four seasons deep (`field-history.ts:249-316`) but never projected; no flower cut history exists on the dashboard |
+| Zone cut status alert | no | no | partial | The engine raises `FLOWER_CUT_STATUS` with cut count, grade and vase life (`zone-observability.ts:531-535, 631-651`); `get_zone_alerts` still omits it from its description (`observability.ts:1530-1531`) |
+| AI per-zone cut trace | no | no | partial | Round trace groups calls by domain (`decision-trace-panel.tsx:195-270, 348-400`); no per-zone GDD, cut or grade trace |
 
 Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **The cut is a generic harvest.** `harvest_field` carries the whole-field cut (`crop-completion.ts:1413-1630`), and zone cuts go through `zones[]` text args (`field-work.ts:215-282`); no flower-specific form shows the zone, the cut number, the stems, or the parity state.
-- **The bloom gate is not on screen.** `Bloom stage: Not published` is honest, but the engine does publish GDD accrued and target, so a per-zone bloom chip could show progress without inventing a stage (`field-stand-card.tsx:589-592`).
-- **The cut counter is invisible.** The engine keeps it per zone (`crop-zones.ts:1445-1490`), while the UI shows one whole-field number (`field-stand-card.tsx:577-582`).
+- **The cut is a generic harvest.** `harvest_field` carries the whole-field cut (`action-catalog.ts:263-272`), and zone cuts go through `zones[]` text args (`field-work.ts:221-281`); no flower-specific form shows the zone, the cut number, the stems, or the parity state. (still open)
+- **The bloom gate is not on screen.** `Bloom stage: Not published` is honest (`field-stand-card.tsx:591-594`), but the engine publishes GDD accrued and target (`crop-zones.ts:1261-1265`), so a per-zone bloom chip could show progress without inventing a stage.
+- **The cut counter is invisible.** The engine keeps it per zone (`crop-zones.ts:1470-1472`), while the UI shows one whole-field number (`field-stand-card.tsx:575-590`).
 - **Parity is absent.** Nothing models "Zone 4 has not made cut 2, cuts 3-4 are paused", so a zone can silently fall behind.
-- **The lot is a storage row.** Lot grade and vase life appear in the florist bench (`florist-bench.tsx:240-318`), but a cut produces no inbox card, no `FLW-Z3-C2` receipt and no `Sell now` / `Cut another zone` choice.
-- **Grade is engine-derived, so a grade picker would be a lie.** The prompt asks for a picker; the honest UI shows the derived grade with its basis and refuses to let a cull be relabelled (`storage.ts:1854`; `flower-plan.ts:76-95`).
-- **The cooler card is thin.** Temperature and RH appear per lot, but there is no capacity in bunches, days held or degradation forecast; the decay rate is explicitly not published (`florist-bench.tsx:442-445`).
-- **The zone alert is undiscoverable.** `FLOWER_CUT_STATUS` exists (`zone-observability.ts:613-660`) but the `get_zone_alerts` description omits it (`observability.ts:1536`), and the required `zoneId` is typed by hand.
-- **No season summary.** The enterprise budget shows cuts per crop (`florist-bench.tsx:199-213`) but there is no stems-by-zone-and-cut summary or next-year note.
+- **The lot is a storage row.** Lot grade and vase life appear in the florist bench (`florist-bench.tsx:236-311`), but a cut produces no inbox card, no `FLW-Z3-C2` receipt and no `Sell now` / `Cut another zone` choice.
+- **Grade is engine-derived, so a grade picker would be a lie.** The honest UI shows the derived grade with its basis and refuses to let a cull be relabelled; the bench does show the grade ladder (`florist-bench.tsx:283-299`) but the cull tray (`florist-bench.tsx:315-371`) does not tie a cull back to its zone and cut.
+- **The cooler card is thin.** Temperature and RH appear per lot, but there is no capacity in bunches, days held or degradation forecast; the decay rate is explicitly not published (`florist-bench.tsx:438-445`).
+- **The zone alert is still undiscoverable.** `FLOWER_CUT_STATUS` exists (`zone-observability.ts:631-651`) but the `get_zone_alerts` description omits it (`observability.ts:1530-1531`). (partly fixed: the tool no longer requires a typed zone id, `observability.ts:1532-1550`)
+- **No season summary.** The enterprise budget shows cuts per crop (`florist-bench.tsx:177-215`) but there is no stems-by-zone-and-cut summary or next-year note.
+- **The zone-and-cut identity is dropped on the flower surface.** (new) The lot view carries `zoneId` and `cutNumber` (`protocol.ts:1590-1591`) and the storage passport can print `Zone` and `cut N` (`lot-quality.ts:404-430`), but the florist bench renders neither, so a bunch's origin is only legible from the lot id string.
 
 ## Proposed UX
 
@@ -64,13 +65,13 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Data and server needs
 
-- Project the per-zone flower cycle (`cutsThisYear`, `expectedCutsPerYear`, `gddAccrued`, `gddTarget`, parity state) into `desks.crop` or the field observation instead of only whole-field `flowerCutting` (`observe-views.ts:3423`).
-- Publish the lot's zone and cut as typed fields on the flower lot, with the derived grade and its basis (`storage.ts:1854`; `crop-zones.ts:1406-1410`).
-- Add `FLOWER_CUT_STATUS` to the `get_zone_alerts` description and return it with the zone name (`observability.ts:1529-1570`; `zone-observability.ts:613-660`).
-- Expose a parity/skip record on the work order so a skip is documented rather than inferred (`crop-zones.ts:1445-1490`).
-- Project cooler capacity, held bunches and days held from the storage slice; the degradation rate stays `not published` until the engine publishes it (`florist-bench.tsx:442-445`).
-- Carry zone flower history across seasons (engine-owned persistence).
-- Add `FLOWER_ZONE_PARITY_PAUSED`, `FLOWER_CUT_LIMIT` and cooler codes to `language.ts` beside the existing flower entries (`language.ts:79-93`).
+- Project the per-zone flower cycle (`cutsThisYear`, `expectedCutsPerYear`, `gddAccrued`, `gddTarget`, parity state) into `desks.crop` or the field observation instead of only whole-field `flowerCutting` (`crop-zones.ts:1284-1294, 1432-1474`; `field-stand-card.tsx:575-590`).
+- Publish the lot's zone and cut as typed fields on the flower lot view and render them in the florist bench (`protocol.ts:1590-1591`; `lot-quality.ts:404-430`).
+- Add `FLOWER_CUT_STATUS` to the `get_zone_alerts` description and return it with the zone name (`observability.ts:1523-1562`; `zone-observability.ts:631-651`).
+- Expose a parity/skip record on the work order so a skip is documented rather than inferred (`crop-zones.ts:1432-1474`).
+- Project cooler capacity, held bunches and days held from the storage slice; the degradation rate stays `not published` until the engine publishes it (`florist-bench.tsx:438-445`).
+- Carry zone flower history across seasons (`field-history.ts:249-316`, engine-owned persistence).
+- Add `FLOWER_ZONE_PARITY_PAUSED`, `FLOWER_CUT_LIMIT` and cooler codes to `language.ts` beside the existing flower entries (`language.ts:84-101`).
 
 ## Accessibility
 
@@ -97,7 +98,7 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - **Forgetting parity** - prevention: the banner names the lagging zone; recovery: `Record a skip` asks for a reason and unblocks later cuts.
 - **Trusting a lot value before grading** - prevention: the cut result is labelled `estimate` until the lot is minted; recovery: the lot list shows the settled grade and value.
 - **A cut refused with no visible reason** - prevention: the disabled cut says `not at bloom`, `frozen` or `cooler full`; recovery: the row offers `View growth`, `Wait for the forecast`, `Sell now` or `Expand the cooler`.
-- **A duplicate lot id read as success** - prevention: minting is refused with `nothing was minted` and the list unchanged (`language.ts:82-83`); recovery: `View history` shows the existing lot.
+- **A duplicate lot id read as success** - prevention: minting is refused with `nothing was minted` and the list unchanged (`language.ts:87-88`); recovery: `View history` shows the existing lot.
 
 ## Emotional experience and pacing
 

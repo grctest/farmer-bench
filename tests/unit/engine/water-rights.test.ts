@@ -5,11 +5,14 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { apiarySaleBlocked } from '../../../src/farmbench/engine/food-safety.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
+  acquireWaterRight,
   applyBurstToField,
   applyIrrigateCompletion,
   burstActive,
   burstPipeOutcome,
+  checkIrrigationFeasibility,
   pipeBurstIrrigationGate,
 } from '../../../src/farmbench/engine/water-rights.ts';
 import { fieldWorkToolEntries } from '../../../src/farmbench/tools/registry/field-work.ts';
@@ -79,7 +82,7 @@ describe('burst pipe physical irrigation gate', () => {
 
     const clean = irrigateTool().invoke(
       run.state,
-      { field_id: field.id, mm: 10 },
+      { field_id: field.id, mm: 0.25 },
       { catalog },
     );
     expect(clean.code).toBe('OK');
@@ -141,10 +144,84 @@ describe('burst pipe physical irrigation gate', () => {
 
     const irrigated = irrigateTool().invoke(
       repaired.state,
-      { field_id: field.id, mm: 10 },
+      { field_id: field.id, mm: 0.25 },
       { catalog },
     );
     expect(irrigated.code).toBe('OK');
+  });
+});
+
+describe('water right terms', () => {
+  test('re-buying a right carries the year used volume', async () => {
+    const run = await createRun({ seed: 'water-repurchase-used' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const source = {
+      id: 'river_surface_right',
+      sourceType: 'surface' as const,
+      maxFlowLpm: 420,
+      annualLimitMl: 80,
+      energyKwhPerMl: 0.9,
+      energyCostCentsPerKwh: 11,
+    };
+    const first = acquireWaterRight(undefined, field, source, 0, 1, 1, 315);
+    const used = {
+      ...first.water,
+      rights: (first.water.rights ?? []).map((right) => ({
+        ...right,
+        usedMl: 4,
+      })),
+    };
+    const second = acquireWaterRight(used, field, source, 0, 1, 2, 315);
+    expect(second.right.usedMl).toBe(4);
+  });
+
+  test('a held surface right takes the surface drought cut; a well keeps its 25% cut', async () => {
+    const run = await createRun({ seed: 'water-surface-cut' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const right = {
+      id: `WR-${field.id}`,
+      sourceType: 'surface' as const,
+      acres: field.acres,
+      annualLimitMl: 80,
+      usedMl: 0,
+    };
+    const water: NonNullable<FarmState['water']> = {
+      rights: [right],
+      wells: [
+        {
+          id: `WELL-${field.id}`,
+          waterRightId: right.id,
+          capacityLpm: 420,
+          condition: 100,
+        },
+      ],
+      irrigationEvents: [],
+    };
+    const base = {
+      water,
+      field,
+      mm: 1,
+      acres: field.acres,
+      yearIndex: 0,
+      day: 1,
+    };
+    expect(checkIrrigationFeasibility(base).ok).toBe(true);
+    expect(
+      checkIrrigationFeasibility({ ...base, droughtSeverity: 0.7 }),
+    ).toMatchObject({ ok: false, code: 'WELL_CAPACITY_EXCEEDED' });
+    const wellWater = {
+      ...water,
+      rights: [{ ...right, sourceType: 'well' as const }],
+    };
+    expect(
+      checkIrrigationFeasibility({
+        ...base,
+        water: wellWater,
+        droughtSeverity: 1,
+      }).ok,
+    ).toBe(true);
   });
 });
 

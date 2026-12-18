@@ -2,7 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadJobHistory, saveJobHistory } from '../src/jobs/persistence.ts';
+import {
+  loadJobHistory,
+  MAX_PERSISTED_JOBS,
+  saveJobHistory,
+} from '../src/jobs/persistence.ts';
 import { JobRegistry } from '../src/jobs/registry.ts';
 
 // @lat: [[unit-dashboard-server#Server dashboard tests#job-persistence]]
@@ -52,5 +56,26 @@ describe('job history persistence', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('evicts the oldest terminal records beyond the retention cap', () => {
+    const registry = new JobRegistry({ maxConcurrent: 1, maxQueued: 1 });
+    const ids: string[] = [];
+    for (let index = 0; index < MAX_PERSISTED_JOBS + 5; index += 1) {
+      const record = registry.create({
+        kind: 'run',
+        argvSummary: `farmbench run ${index}`,
+      });
+      (record as { createdAt: string }).createdAt = new Date(
+        Date.UTC(2026, 0, 1, 0, 0, index),
+      ).toISOString();
+      registry.appendLog(record.jobId, 'stdout', 'line');
+      registry.finish(record.jobId, 'completed');
+      ids.push(record.jobId);
+    }
+    expect(registry.list()).toHaveLength(MAX_PERSISTED_JOBS);
+    expect(registry.history()).toHaveLength(MAX_PERSISTED_JOBS);
+    expect(registry.get(ids[0] ?? '')).toBeUndefined();
+    expect(registry.get(ids.at(-1) ?? '')).toBeDefined();
   });
 });

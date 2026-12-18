@@ -1,12 +1,51 @@
-# Findings and fixes - soybean_aphid
+# Findings and fixes — `soybean_aphid`
 
-| ID | Severity | Finding | Exact fix | Positive / negative regression |
+All findings are **source-verified** static findings. No runtime probe was run.
+Severity rubric: Critical (core-loop blocker / state corruption / money mint),
+High (advertised capability dead, materially misleading, economically
+exploitable or major compliance gap), Medium (partial mechanic, hidden state or
+material agent friction), Low (localized schema/document/helper drift).
+
+| ID | Severity | Finding (source evidence) | Exact source fix | Positive / negative regression |
 |---|---|---|---|---|
-| SA-01 | Low | Profile magnitudes are plan-derived estimates. | Tag provisional in the scouting readout. | Positive: label shown. Negative: treated as calibrated. |
-| SA-02 | Low | Degree-day band is advisory-only (V-03). | Consume it in settlement or keep it labelled advisory. | Positive: one label authority. Negative: mistaken for loss. |
-| SA-03 | Low | No fixed-seed aphid economics lane. | Add treated-vs-untreated and beneficials-vs-spray lenses. | Positive: beneficial release pays at high pressure. Negative: it does not at low pressure. |
+| SA-01 | **High** | The only production caller of `pests.ts#pestObservationAlerts` is `observe-views.ts:5077`, which calls `pestObservationAlerts(state)` with **no catalog**. `pests.ts#pestObservationAlerts` (780–789) therefore gets `crop === undefined` from `catalog?.crops.crops.find(...)` and prices the actionable threshold alert with the flat `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000` fallback (693). For soybean the catalog value is `70 bu/ac × 1150¢/bu = 80,500¢/ac` (`catalog/data/crops/soybean.json:59–67`), so the alert's `economicThreshold` is `2200/(100000×0.2×0.8)=0.1375` instead of `2200/(80500×0.2×0.8)=0.171`. The alert can tell the agent to spray below the true economic threshold; the scout-booking gate (`field-work-resistance.ts#sprayThresholdBlock` using `field-work-advisory.ts#pestEpidemiologyAdvice`, which *does* receive the catalog from `dispatcher.ts:1538`) can then refuse the same pass as `BELOW_ACTION_THRESHOLD`. The flat proxy is a live, agent-facing economic signal, not just documentation. | Thread the crops catalog into the observation slice: change `observe-views.ts#buildObservationSlices`/`buildObservation` options to carry `catalog`, pass it at `observe-views.ts:5077` as `pestObservationAlerts(state, catalog)`, and keep `pestCropValueCentsPerAcre` as the single value authority. Remove or clearly label the `100_000` fallback (e.g. emit `valueBasis: 'flat-proxy'` and suppress `treat` when the catalog value is unavailable). | **Positive:** with the soybean catalog row the aphid spray alert fires only at pressure ≥ `0.171`, matching `scout_field`'s treatment decision and the booking gate. **Negative:** with no catalog the alert either stays silent or carries `valueBasis:'flat-proxy'` and never claims an economic treat decision. |
+| SA-02 | **High** | At harvest, `crop-completion-harvest.ts` computes a single `diseasePressure` (1095, 1147–1150, 1197) from `stand.infectionPressure` (disease only). `settlementProfile` (1348–1357) is resolved from `{ weeds: 0, insects: 0, disease: diseasePressure }`; when the nightly stamp `field.cropQuality.settledPestProfileId` is `soybean_aphid` (stamped in `agronomy.ts:2078`) the aphid profile wins, but `pestSettledValueFactor` (1363–1366) and `pestSettlementEconomics` (1392–1398) are both passed `pressure: diseasePressure`. For a pure aphid outbreak `diseasePressure === 0`, so `pestValueFactor = 1` and the lot's `pestEconomics` (1580) reports zero aphid loss. The real aphid loss *does* reach the lot through daily `stand.cumulativeQuality` → `quality.valueFactor` and `harvestedYieldPerAcre` → `valueCentsPerUnit` (1465–1469), so this is not a total loss blocker; it is a misleading/inert "aphid settlement" block that can also double-count when disease and aphid pressures coexist. | Make the harvest settlement input guild-aware: compute `insectPressure`/`weedPressure` from the persisted field pressure components (or read a per-guild stamp), select the pressure matching `settlementProfile.kind`, and pass that to `pestSettledValueFactor`/`pestSettlementEconomics`. Keep `diseasePressure` only for disease profiles; do not apply an insect profile's loss to it. Persist `profileId`, `pressure` and `pressureGuild` in `lot.pestEconomics` so the published figure names its basis. | **Positive:** a severe aphid outbreak with no disease lowers `pestValueFactor` and stamps `pestEconomics.profileId='soybean_aphid'` with aphid-derived pressure; a simultaneous disease no longer double-counts. **Negative:** `diseasePressure` no longer changes an insect profile's value factor; a zero-pressure aphid field leaves `pestValueFactor = 1`. |
+| SA-03 | **Medium** | `agronomy.ts#fieldPestQuality` (1090–1107) passes the *single* `selectedProfile` from `profileForCropState` into `pestPressureComponents`. That helper zeroes every guild except the selected one (`agronomy.ts:991–996`), and `pests.ts#pestQuality` (278–285) takes the max of the returned channels. `profileForCropState` (`pests.ts:517–564`) chooses the eligible soybean profile with the highest pressure. Soybean has an insect (aphid / spider mite), a disease (white mould, `flowering`/`grain_fill`) and a weed (waterhemp) profile. If white mould or waterhemp pressure exceeds insect pressure in a susceptible stage, the aphid insect pressure contributes **zero** to that day's crop quality, so a severe aphid outbreak can be masked by a co-occurring guild. Beneficial suppression already uses the multi-guild `pestProfileIdsForPressure` (`agronomy.ts:1723–1740`), so the single-guild quality path is the inconsistency. | Either fold every pressured guild into quality (call `pestPressureComponents` without a profile and apply `pestQuality` over all channels, keeping `susceptibleStages` per profile), or persist a per-guild pressure map on the field and have `fieldPestQuality` consume all relevant guilds while retaining one `settledPestProfileId` for economics. Keep `pestProfileIdsForPressure` as the shared guild authority. | **Positive:** on a flowering soybean field with both aphid and white-mould pressure, both haircuts appear in `cropStand.cumulativeQuality` and the harvested lot. **Negative:** a field with only aphid pressure is bit-identical to current behavior; a field with only disease pressure is unchanged. |
+| SA-04 | **Low** | The published degree-day helpers remain advisory-only: `pests.ts#pestDegreeDayPressure` (1007–1025) is called only by `field-work-advisory.ts#pestEpidemiologyAdvice`, `observe-views.ts#observeExplain...` (3295) and `observe-alerts.ts#pestForecastAlerts` (2188); `pestDailyGrowth` (1164–1210) and `projectResistanceTrajectory` (1294–1329) have no `src/farmbench` caller outside their definitions (the latter only in `tests/unit/engine/pests.test.ts`). This is the documented V-03 scope gap, not a defect, but the advisory figure (`pestAdvisoryPressure`, `field-work-advisory.ts:165`) uses the degree-day share while live pressure (`agronomy.ts#pestPressureComponents`) uses seeded day/field growth, so the two numbers can disagree. | Keep the helpers, but label every published degree-day figure with `basis:'advisory-projection'`, `settlementInput:false` (already done on `observe-alerts.ts#fieldDecisionProjection` and the forecast band) and add a caller-census guard (as proposed in `core_plans/_work/digests/C09-pests-diseases-weeds.md`) so an unlabelled new caller fails review. Do not route these into settlement. | **Positive:** every degree-day readout carries `settlementInput:false` and names the live pressure source. **Negative:** no code path lets `pestDegreeDayPressure`, `pestDailyGrowth` or `projectResistanceTrajectory` change a lot value, cash posting or `settledPestProfileId`. |
+| SA-05 | **Low** | No fixed-seed 365-day aphid economics lane was executed (no dispatcher probe authorized), and no treated-vs-untreated or beneficial-vs-spray counterfactual exists for this entity. The 24 persona lenses in `scoring.md` are environmental/sales lenses, not aphid lenses. Source arithmetic can show the cost (`2,200¢/ac`) and the theoretical max preventable loss (`80,500¢/ac × 0.2 × 0.8 = 12,880¢/ac`), but cannot prove a season is profitable or that treatment pays on a given seed. | Add a fixed-seed aphid lens in `runner/lifecycle-drivers-environmental.ts` / `runner/scenario-library.ts` comparing careful scout→treat or beneficial release against control, with `metric:'nav'` or `'cash'` and a published careful-minus-control delta; label advisory-only mechanics as proxies. | **Positive:** on the chosen seed a treated or beneficial-released aphid arm has strictly higher NAV/cash than the untreated arm at high pressure. **Negative:** at low pressure the treated arm does not pay (treatment cost exceeds preventable loss), and the lens reports a non-positive delta. |
 
-## Not re-reported (resolved in current source)
-The 'advisory-only' premise is stale: `pestObservationAlerts` publishes an
-actionable spray alert, `pestSettlementEconomics` settles `pestLossBand` at
-harvest, and `fieldMoaResistance` is the live resistance path.
+## Resolved since prior audit (do not re-report as open)
+
+Verified current source; these are **not** open findings in this re-run:
+
+- **V-04 — crop value in the alert helper.** `pests.ts#pestCropValueCentsPerAcre`
+  (701–711) now exists and is consumed at harvest
+  (`crop-completion-harvest.ts:1396`) and in the advisory/alert helper
+  (`pests.ts:784`, `field-work-advisory.ts:144`, `info-economy.ts:743`). The helper
+  itself resolves the fixed alert value, so V-04 is resolved at the helper level.
+  SA-01 above is a *different, residual* issue: the live observation caller omits
+  the catalog, so the fallback is still reached in production.
+- **V-05 — aphid loss at settlement.** `pests.ts#pestSettledValueFactor` (713–726)
+  and `#pestSettlementEconomics` (820–847) are live at harvest
+  (`crop-completion-harvest.ts:1363,1392`), and the aphid profile's `0.2` max loss
+  is applied through `pestLossBand`. V-05 is resolved at the helper level. SA-02
+  above is a *different, residual* issue: the pressure argument fed to that helper
+  is the disease-pressure variable, not aphid insect pressure.
+- **Stale "all helpers advisory-only" premise.** `pestObservationAlerts`
+  (`pests.ts:735–800`) publishes an actionable `spray_field` alert through
+  `observe-views.ts:5077`; `pestLossBand` settles through `pestSettlementEconomics`;
+  `agronomy.ts#fieldMoaResistance` (623–732) is the live same-mode resistance path
+  (`projectResistanceTrajectory` itself stays advisory-only).
+- **Beneficial suppression seam.** `beneficialSuppression` /
+  `cropRelevantBeneficialSuppression` are live in `agronomy.ts#fieldPestSuppression`
+  (844–862) via `pestProfileIdsForPressure`; `beneficialFieldFactor` without a
+  pest id remains an advisory/strongest-release read.
+
+## Not classified as findings (documented gaps / out of scope)
+
+- Degree-day band and multi-season resistance projection are advisory-only by
+  design (SA-04 documents the disclosure requirement, not a defect).
+- `sclerotiniaDiseasePressure` and `diseaseInfectionPressure` are live only for
+  their disease hosts (dry bean/sunflower, corn/soybean white mould); they are not
+  aphid settlement paths.
+- Economic viability is unmeasured; no runtime success is claimed.

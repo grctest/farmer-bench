@@ -1,22 +1,55 @@
 # Gate 3 - Progressive and bounded
 
+Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`,
+`pragmatist`, 365 days. No probe authorized.
+
 | Trace field | Evidence |
 |---|---|
-| Public tool/action | repeated `start_work_order` till passes; Night ticks with no service; freezing-season exposure |
-| Handler/engine | `machinery-system.ts#createMachinerySystem`; `machinery.ts#breakdownHazard`, `#machineBreakdownProbability`, `#machineColdExposureLossPct`, `#machineryNeglectUpliftPct`; `machinery-system.ts#tillageImplementBreakageHazard`; `soil-grading.ts#compactionUplift`; `crop-operations.ts#compactionAfterPass`. |
-| Clamps | wear per pass capped at 5 points; standalone breakdown hazard capped 0.25 and uplifted total 0.6; structural break cap 0.12; cold exposure cap 8 pct/night with repeated-exposure decay `max(0.1, 1/(1+count*0.25))`; compaction uplift cap 0.25; `compactionYieldFactor` floor 0.75; deep compaction clamped 0..1; `machineWorkRateFactor` 0 below condition 40. |
-| Integer settlement | condition/percentages rounded to 2 dp; ledger cents are safe integers (`core/money.ts#assertSafeInteger`). |
-| Persistence | condition, hours, odometer, exposure counters, compaction, deep compaction, rooting depth, seedbed stamp, last tillage day. |
-| Observation | `SERVICE_DUE`, `MACHINE_COLD_EXPOSURE`, `IMPLEMENT_STRUCTURAL_BREAK` notices name the recovery tool. |
-| Recovery | `schedule_maintenance` restores condition and resets the hour/km clocks; `repair_machine`; `calibrate_equipment`. |
-| Buyer/disposal | sale quote follows the degraded condition. |
-| Ledger/NAV | each repair/fuel posts once. |
-| Exact source symbol | `machinery.ts#machineColdExposureLossPct`; `machinery-system.ts#tillageImplementBreakageHazard`; `soil-grading.ts#compactionYieldFactor`. |
+| Public tool/action and schema | Repeated `start_work_order`/`activate_work_order`, `trafficOverride`, `depthCm`/`passes`, `configure_machine`, omitted `calibrate_equipment`/`schedule_maintenance`, Night exposure. |
+| Registration/availability predicate | Same machinery/scheduler entries; the hazard functions are called by the Night pass or dispatch, not by the caller. |
+| Handler | `machinery-system.ts#createMachinerySystem`; `scheduler/index.ts#runScheduler`. |
+| Engine mutation | `machinery.ts#applyMachineWear`, `#breakdownHazard`, `#machineBreakdownProbability`, `#machineryNeglectUpliftPct`, `#machineryNeglectUpliftWithLedger`, `#machineColdExposureLossPct`, `#machineFireLossPct`; `machinery-system.ts#tillageImplementBreakageHazard`; `crop-operations.ts#applyFieldOperationCompletion`. |
+| Scheduler/Night caller | Night machinery pass and dispatch tick. |
+| Persisted state | condition, engineHours, mudWorkHours, weatherWearDeltaPct, coldExposureCount, compaction, deepCompaction, rootingDepthCm, residueKgHa, weedSeedbank. |
+| Observation/alert | `get_machinery_status`, `MACHINE_COLD_EXPOSURE`, `IMPLEMENT_STRUCTURAL_BREAK`, service notices. |
+| Recovery action | `repair_machine`, `schedule_maintenance`, `lay_up_machine`. |
+| Buyer/disposal gate | resale and auction read the accumulated condition/hours. |
+| Ledger/NAV settlement | resale in `computeNav`; repair/service postings. |
+| Exact source symbol | `machinery.ts#applyMachineWear`; `#breakdownHazard`; `machinery-system.ts#tillageImplementBreakageHazard`. |
 | Evidence class | source-verified |
 
-**Verdict: PASS.** Degradation grows with hours and exposure under explicit
-caps. One observation: a shallow till pass always rewrites `deepCompaction`
-(`crop-operations.ts` line ~2005) via `(field.deepCompaction ?? field.compaction ?? 0) + uplift*0.15`,
-so wet shallow tillage can *raise* deep compaction even though only deep-rip
-lowers it - bounded and intentional-looking, but the agent-facing `deepReach`
-relief is not the only writer.
+## Bounds read in source
+
+| Consequence | Bound |
+|---|---|
+| Wear per pass | `Math.min(5, hours * wearFactor * 0.1 * weather * (1 + overload))` - at most 5 condition points per tick |
+| Weather wear | mud x2.5, frozen x1.6, forced traffic x1.5, cold-season `COLD_WEAR_MULTIPLIER` x4 |
+| Breakdown | `breakdownHazard` caps at 0.25; `machineBreakdownProbability` caps the uplifted total at 0.6 |
+| Neglect | ledger debt points capped at 40 in the proxy; uplift from `neglectUpliftPct` |
+| Cold exposure | annual night cap `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`; loss capped at 8 points; each night scales by `1/(1 + 0.25 * count)` |
+| Fire | 0.02 per machine-year converted over 365 nights; severity loss 15/25/35; downtime 5 days |
+| Structural implement break | cap `TILLAGE_IMPLEMENT_BREAKAGE_MAX_PROBABILITY = 0.12` |
+| Tank draw | never below `FUEL_TANK_RESERVE_L = 5`; a dry draw consumes usable litres and stalls |
+| Soil | compaction/deepCompaction clamped 0..1; rooting depth 60..200 cm |
+| Repair | gain bounded by condition 100; cost from the current resale basis |
+
+## Required proof
+
+Repeated wet tillage: `applyFieldOperationCompletion` computes
+`compactionAfterPass` from water-filled pore space; above 0.85 it adds a 0.15
+wet base and `compactionUplift`, and `compactionRetention` is floored only by
+the 0.7/0.15 formulas. Progress is therefore monotone under repeated wet passes
+but clamped at 1 - no unbounded integer. `machinePhysicsForOrder` reads the
+implement's configured weight/pressure, so a heavier configured outfit adds a
+bounded uplift.
+
+Deliberate `trafficOverride` on untrafficable ground is priced through
+`weatherWearMultiplier` (x1.5) and `terrainFuelUplift` (+10%) instead of being
+free.
+
+## Verdict: PASS (source-verified)
+
+Every accumulating consequence has an explicit clamp; no path resets condition
+arbitrarily. The one open bound issue is the lay-up protection window
+spanning two years (F-01-01), which is a scoping bug rather than an unbounded
+accrual.

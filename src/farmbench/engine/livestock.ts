@@ -15,6 +15,7 @@ import {
   winterRationForHousing,
 } from './grazing.ts';
 import { pastureGrowthKgHa } from './housing-grazing.ts';
+import { postLedgerEntry } from './ledger.ts';
 import {
   type LivestockDetail,
   rollupCohortHungerThirst,
@@ -28,12 +29,11 @@ import {
   processorPickupOutcome,
 } from './livestock-health.ts';
 import { postBedding } from './livestock-nutrition.ts';
-import { conditionDrift, dailyMortality } from './livestock-reserves.ts';
+import { conditionDrift } from './livestock-reserves.ts';
 import {
   advanceHerdForTick,
   type LivestockHerdTickContext,
 } from './livestock-tick.ts';
-import { postLedgerEntry } from './ledger.ts';
 import {
   livestockWriteOffEntries,
   removeHeadAndValue,
@@ -175,18 +175,6 @@ export function updateLivestockExtended(
     productUnits,
     head,
   };
-}
-
-/** Compatibility shim: the live tick settles mortality via dailyMortality(headLost). */
-export function mortalityCheck(group: LivestockGroupExtended): number {
-  const result = dailyMortality({
-    head: group.head,
-    conditionScore: group.conditionScore,
-    healthPct: group.healthPct,
-    feedSufficiency: group.feedReserveKg > 0 ? 1 : 0,
-    waterSufficiency: group.waterReserveL > 0 ? 1 : 0,
-  });
-  return result.headLost;
 }
 
 /** Potential product units given current group state. */
@@ -362,6 +350,44 @@ export function productionEstimate(group: LivestockGroup): number {
     return Math.round(group.head * 25);
   }
   return 0;
+}
+
+/** Birth head appended during one tick, read from the new movement rows. */
+function birthsAddedThisTick(before: HerdState, after: HerdState): number {
+  const prior = new Set(
+    (before.movements ?? []).map((movement) => movement.id),
+  );
+  return (after.movements ?? []).reduce(
+    (total, movement) =>
+      !prior.has(movement.id) && movement.kind === 'birth'
+        ? total + movement.head
+        : total,
+    0,
+  );
+}
+
+/**
+ * Settles post-tick herd value from gross losses. Births raise head without
+ * raising book value, so they are added back before the write-down is priced;
+ * the tick's own value reduction is never overwritten upward.
+ */
+export function settleHerdBookValue(
+  herd: HerdState,
+  advanced: HerdState,
+  births: number,
+): HerdState {
+  const grossLost = Math.max(
+    0,
+    herd.head + Math.max(0, births) - advanced.head,
+  );
+  if (grossLost === 0 || advanced.valueCents === undefined) return advanced;
+  return {
+    ...advanced,
+    valueCents: Math.min(
+      advanced.valueCents,
+      herdValueAfterMortality(herd, grossLost).valueCents,
+    ),
+  };
 }
 
 /** Creates the daily system that updates herds, feed reserves, and livestock finances. */
@@ -551,14 +577,11 @@ export function createLivestockSystem(
       let livestockBookValueWrittenDownCents = 0;
       const livestock = state.livestock.map((herd) => {
         const advanced = advanceHerdForTick(herd, tickContext);
-        const headLost = Math.max(0, herd.head - advanced.head);
-        const settled =
-          headLost === 0
-            ? advanced
-            : {
-                ...advanced,
-                valueCents: herdValueAfterMortality(herd, headLost).valueCents,
-              };
+        const settled = settleHerdBookValue(
+          herd,
+          advanced,
+          birthsAddedThisTick(herd, advanced),
+        );
         livestockBookValueWrittenDownCents += Math.max(
           0,
           (herd.valueCents ?? 0) - (settled.valueCents ?? 0),

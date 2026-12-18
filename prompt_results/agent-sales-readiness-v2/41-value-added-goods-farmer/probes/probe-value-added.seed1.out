@@ -1,0 +1,239 @@
+PROBE line-economics [
+  {
+    "kind": "cheese",
+    "inputProductId": "milk",
+    "yieldRatio": 0.11,
+    "salePriceCentsPerKg": 8500,
+    "shelfLifeDays": 60,
+    "capacityKgPerDay": 120,
+    "capitalCents": 9000000,
+    "revenuePerInputKg": 935,
+    "variableCostPerInputKg": 870,
+    "marginBeforeRawInput": 65,
+    "registerProductId": "processed_cheese",
+    "registerPrice": 8500
+  },
+  {
+    "kind": "butter",
+    "inputProductId": "milk",
+    "yieldRatio": 0.045,
+    "salePriceCentsPerKg": 9500,
+    "shelfLifeDays": 45,
+    "capacityKgPerDay": 180,
+    "capitalCents": 4500000,
+    "revenuePerInputKg": 427.5,
+    "variableCostPerInputKg": 485,
+    "marginBeforeRawInput": -57.5,
+    "registerProductId": "processed_butter",
+    "registerPrice": 9500
+  },
+  {
+    "kind": "canning",
+    "inputProductId": "produce",
+    "yieldRatio": 0.9,
+    "salePriceCentsPerKg": 1200,
+    "shelfLifeDays": 365,
+    "capacityKgPerDay": 240,
+    "capitalCents": 3200000,
+    "revenuePerInputKg": 1080,
+    "variableCostPerInputKg": 660,
+    "marginBeforeRawInput": 420,
+    "registerProductId": "processed_canning",
+    "registerPrice": 1200
+  },
+  {
+    "kind": "freezing",
+    "inputProductId": "produce",
+    "yieldRatio": 0.97,
+    "salePriceCentsPerKg": 1500,
+    "shelfLifeDays": 180,
+    "capacityKgPerDay": 300,
+    "capitalCents": 5600000,
+    "revenuePerInputKg": 1455,
+    "variableCostPerInputKg": 630,
+    "marginBeforeRawInput": 825,
+    "registerProductId": "processed_freezing",
+    "registerPrice": 1500
+  },
+  {
+    "kind": "curing",
+    "inputProductId": "meat",
+    "yieldRatio": 0.72,
+    "salePriceCentsPerKg": 3000,
+    "shelfLifeDays": 90,
+    "capacityKgPerDay": 90,
+    "capitalCents": 6800000,
+    "revenuePerInputKg": 2160,
+    "variableCostPerInputKg": 1090,
+    "marginBeforeRawInput": 1070,
+    "registerProductId": "processed_curing",
+    "registerPrice": 3000
+  },
+  {
+    "kind": "bouquet",
+    "inputProductId": "flower",
+    "yieldRatio": 0.92,
+    "salePriceCentsPerKg": 4200,
+    "shelfLifeDays": 10,
+    "capacityKgPerDay": 160,
+    "capitalCents": 1800000,
+    "revenuePerInputKg": 3864,
+    "variableCostPerInputKg": 1060,
+    "marginBeforeRawInput": 2804,
+    "registerProductId": "processed_bouquet",
+    "registerPrice": 4200
+  },
+  {
+    "kind": "wreath",
+    "inputProductId": "flower",
+    "yieldRatio": 0.85,
+    "salePriceCentsPerKg": 3600,
+    "shelfLifeDays": 14,
+    "capacityKgPerDay": 120,
+    "capitalCents": 1500000,
+    "revenuePerInputKg": 3060,
+    "variableCostPerInputKg": 1415,
+    "marginBeforeRawInput": 1645,
+    "registerProductId": "processed_wreath",
+    "registerPrice": 3600
+  },
+  {
+    "kind": "dried_flowers",
+    "inputProductId": "flower",
+    "yieldRatio": 0.35,
+    "salePriceCentsPerKg": 5800,
+    "shelfLifeDays": 365,
+    "capacityKgPerDay": 200,
+    "capitalCents": 1200000,
+    "revenuePerInputKg": 2029.9999999999998,
+    "variableCostPerInputKg": 770,
+    "marginBeforeRawInput": 1259.9999999999998,
+    "registerProductId": "processed_dried_flowers",
+    "registerPrice": 5800
+  }
+]
+PROBE availability {
+  "sellProduct_noHerdsWithLine": true,
+  "sellProduct_openingWithHerds": true,
+  "sellDirect": true,
+  "buildProcessingLine": true,
+  "processBatch": true,
+  "disposeExpired": true,
+  "getValueAddedStatus": true,
+  "decommissionProcessingLine": false,
+  "sellSpot": false
+}
+PROBE build-line {
+  "code": "OK",
+  "status": "ok",
+  "lineId": "VAL-cheese-0-1-1",
+  "cashDelta": -9000000,
+  "structures": 7,
+  "navLines": 1
+}
+PROBE line-exit {
+  "sellStructureCode": "PRECONDITION_FAILED",
+  "sellStructureEnablingTool": "decommission_processing_line",
+  "decommissionToolCode": "NOT_FOUND",
+  "decommissionToolStatus": "rejected"
+}
+PROBE process-batch {
+  "code": "OK",
+  "status": "ok",
+  "batchId": "VAL-BATCH-1",
+  "processedKg": 120,
+  "outputKg": 13.2,
+  "costCents": 104400,
+  "sourceValueCents": 6000,
+  "outputValueCents": 110400,
+  "remainingSourceKg": 120,
+  "remainingCapacityKg": 0,
+  "outputLotId": "VAL-LOT-VAL-cheese-0-1-1-0-1-1"
+}
+PROBE status-readout {
+  "code": "OK",
+  "lineCount": 1,
+  "profileCount": 8,
+  "finishedLot": {
+    "salePriceCentsPerKg": 8500,
+    "expectedRevenueCents": 112200,
+    "shelfLifeRemainingDays": 60,
+    "spoilageSharePct": 0
+  }
+}
+PROBE sale-opportunity {
+  "salesKeys": [
+    "credentials"
+  ],
+  "saleableLotFound": false,
+  "unboundedSaleableLotIds": [
+    "L-001",
+    "L-002",
+    "L-003",
+    "L-004"
+  ],
+  "finishedOnlyRow": {
+    "enablingTool": "sell_spot",
+    "basePriceCentsPerUnit": 8500,
+    "netQuoteCentsPerUnit": 8500,
+    "spotQuoteCentsPerUnit": 0,
+    "spotQuoteSource": "market-grade"
+  }
+}
+PROBE sell-finished-in-date {
+  "code": "OK",
+  "status": "ok",
+  "priceCentsPerKg": 8500,
+  "revenueCents": 112200,
+  "ignoredArgs": [
+    "priceCentsPerKg",
+    "grade"
+  ],
+  "cashDelta": 112200,
+  "expectedAtRegister": 112200,
+  "buyerStandingBefore": 50,
+  "buyerStandingAfter": 52,
+  "remainingFinishedLots": 0
+}
+PROBE process-batch-2 {
+  "code": "OK",
+  "outputLotId": "VAL-LOT-VAL-cheese-0-1-1-0-2-2",
+  "outputKg": 13.2
+}
+PROBE sell-spot-finished-good {
+  "clockPhase": "evening",
+  "code": "INVALID_SALE",
+  "reason": "no current spot quote is available",
+  "cashDelta": 0,
+  "inventoryDelta": 0
+}
+PROBE expired-and-dispose {
+  "clock": {
+    "yearIndex": 0,
+    "day": 63,
+    "phase": "morning"
+  },
+  "expiredSaleCode": "EXPIRED_PRODUCT",
+  "expiredSaleStatus": "rejected",
+  "expiredSaleCashDelta": 0,
+  "disposeBeforeNightCode": "PRECONDITION_FAILED",
+  "batchSpoiledBeforeNight": false,
+  "nightWriteDown": {
+    "batchSpoiled": true,
+    "lotValueBefore": 110400,
+    "lotValueAfter": 44160
+  },
+  "disposeAfterNightCode": "OK",
+  "disposeCashDelta": -2500,
+  "disposeWrittenOffCents": 44160,
+  "disposeCostCents": 2500,
+  "finishedLotRemaining": false,
+  "batchRemaining": false
+}
+PROBE quarantine-laundering {
+  "quarantinedProcessCode": "OK",
+  "quarantinedOutputLotId": "VAL-LOT-VAL-cheese-0-1-1-0-63-3",
+  "quarantinedOutputStillQuarantined": false,
+  "quarantinedSaleCode": "OK",
+  "quarantinedSaleCashDelta": 112200
+}

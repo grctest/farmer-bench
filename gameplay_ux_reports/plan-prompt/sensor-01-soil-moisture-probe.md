@@ -1,10 +1,10 @@
 # Soil-moisture probe - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/sensor-01-soil-moisture-probe.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/sensor-01-soil-moisture-probe.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the probe is a real catalog device that can be bought from a field and it does narrow moisture noise, and the Water desk publishes per-field soil water, a confidence gauge and the engine's gate code, but the Shop cannot sell it, no surface reads moisture as a number ± band ± word, and the engine's probe-derived millimetre advice is unreachable from the dashboard.
+**Partially supported** - the probe is still a real catalog device that can be bought from a field card, and the engine still narrows moisture noise with it, publishes per-field soil water, a confidence gauge and an engine gate code; but the Shop cannot sell it, no moisture surface pairs a reading with both a band and a confidence word, and the engine's probe-derived millimetre advice (`sensor-irrigation.ts:239-268`) is consumed only by the `schedule_irrigation` tool (`crop-animal-expansion.ts:294-344`), which no dashboard card reads. The client seam is partly ready: `sensorRows` reads a `value`/`unit` pair when a record publishes one (`sensor-plan.ts:134-135`, `:158-159`), yet the field Sensors strip still renders only the last-read day (`field-desk.tsx:1607-1616`) and the installed record carries no reading at all (`info-state.ts:24-38`). The visible moisture surfaces are unbanded gauges: a Soil water gauge on the Field environment board (`field-desk.tsx:1233-1250`), soil-water columns in the Water planner (`water-desk.tsx:1498`, `:1696`), and a confidence gauge in the Water desk (`water-desk.tsx:1712-1769`). Nothing tracks whether a probe ever changed a decision.
 
 ## What the prompt asks for
 
@@ -22,34 +22,35 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Shop sensor catalog with price, accuracy, install, lifetime | no | no | no | Shop tabs are seeds, inputs, animals, equipment, processing and people (`shop-dialog.tsx:8-23`); the catalog (`info-sensors.ts:34-91`) reaches the client only through the raw `get_sensors` tool form (`info-economy.ts:429-465`; `action-catalog.ts:2683-2715`) |
-| Buy probe, cash and owner hours posted once | partial | partial | no | Buy is offered only from a field or the selected-entity card (`field-desk.tsx:1383-1391`, `:1652-1669`; `selected-entity.tsx:87-92`, `:172-181`); the engine charges cash and hours once (`info-economy.ts:366-399`) |
-| Install bound to one field with a unique id | partial | partial | no | The engine requires a field for a field device and assigns `SEN-...` (`info-economy.ts:305-319`, `:386`), but the UI has no install step or install receipt; the chip shows the raw record id (`field-desk.tsx:1596-1614`) |
-| Duplicate refused without taking cash | partial | partial | no | Engine guard runs before `payCash` (`info-sensors.ts:189-199`; `info-economy.ts:335-358`, `:392`); copy says "One probe per field" for every device (`language.ts:195-196`); the field choice does not list an existing probe first |
-| Moisture reading with band and confidence word | partial | partial | no | Raw `value` + unit + "noise ×0.62" (`selected-entity.tsx:137-159`); confidence gauge only (`water-desk.tsx:1710-1767`); `readBands` exists (`sensor-plan.ts:344-492`) but is used only on selected Info records (`info-desk.tsx:1195-1199`); the field strip renders no value (`field-desk.tsx:1595-1638`) |
-| Feasibility gates named (right, pipe, saturated) | partial | partial | no | Gate lines and engine refusal (`irrigation-pass-wizard.tsx:369-380`, `:479-511`); service readout (`water-plan.ts:954-1030`); burst-pipe alert (`water-desk.tsx:606-618`); `SOIL_SATURATED` is a real gate (`water-rights.ts:689-700`) shown only as a code |
-| Suggested mm target from the probe | no | no | no | The depth starts at 12 mm and is player-set (`irrigation-pass-wizard.tsx:121`, `:600-627`); the planner says the suggested depth is not published (`water-desk.tsx:1431-1435`); the engine's `schedule_irrigation` returns `advisedMm`, `observedMoistureMm` and `confidencePct` (`sensor-irrigation.ts:241-269`; `crop-animal-expansion.ts:298-348`) but no dashboard surface references it |
-| Irrigation estimate and settled receipt | partial | partial | no | Litres, kWh and cost estimate (`irrigation-pass-wizard.tsx:395-415`); settled ML, kWh, cost and passes (`water-plan.ts:250-278`) |
-| Probe persists and ages across the year | partial | partial | no | `sensorRows` reads lifetime and expiry and computes days left against the clock (`sensor-plan.ts:82-160`); the strip says "expired - replace it" or days left (`field-desk.tsx:1621-1635`) |
-| Residual value in NAV once | no | partial | no | The Info desk sums `residualCents` record fields (`info-desk.tsx:1176-1194`, `:1499-1504`); the engine already values sensors in the NAV bucket (`scoring.ts:384-403`, basis at `:157`); `get_sensors` publishes `residualBySensorId` (`info-economy.ts:450-461`) that the desk ignores |
-| "The probe changed no decision" honesty | no | no | no | No counter, note or telemetry anywhere in `sensor-plan.ts`, the Water desk or the probe surfaces |
-| Guided buy-probe suggestion when moisture is unknown | no | no | no | Suggestions cover harvest, planting, herds, pests, weather, storage and hives (`suggestions.ts:100-269`); no sensor, weather or advice suggestion exists |
-| AI trace of read -> mm -> gate -> settle | no | no | partial | Rounds group tool names and error codes with explanations (`decision-trace.ts:76-160`; `decision-trace-panel.tsx:165-247`); no probe reading, mm choice or gate context is carried |
+| Shop sensor catalog with price, accuracy, install, lifetime | no | no | no | The Shop tabs are seeds, inputs, animals, equipment, processing and people (`shop-dialog.tsx:17-32`); the catalog (`info-sensors.ts:34-95`) reaches the client only through the generic `get_sensors` tool form (`info-economy.ts:430-464`) |
+| Buy probe, cash and owner hours posted once | partial | partial | no | Buy is offered only from a field or the selected-entity card (`field-desk.tsx:1653-1670`; `selected-entity.tsx:96-101`, `:181-190`); the engine checks cash and hours then charges once (`info-economy.ts:367-399`) |
+| Install bound to one field with a unique id | partial | partial | no | The engine requires a field for a field device (`info-economy.ts:305-315`) and derives `SEN-...` (`:385-391`), but the purchase form is the install: there is no picker showing existing devices and no install receipt; the chip shows kind plus raw id (`field-desk.tsx:1597-1638`) |
+| Duplicate refused without taking cash | partial | partial | no | The guard runs before `payCash` (`info-economy.ts:336-358`, `:393-398`); the copy is generic "One probe per field" (`language.ts:202`); the field choice does not list an existing probe first |
+| Moisture reading with band and confidence word | partial | partial | no | Raw `value` + unit + "noise ×0.62" (`selected-entity.tsx:146-167`); confidence gauge only (`water-desk.tsx:1712-1769`); `readBands` (`sensor-plan.ts:444-492`) is applied only to a selected Info record (`info-desk.tsx:1196-1200`); the field strip renders no value (`field-desk.tsx:1607-1616`) |
+| Feasibility gates named (right, pipe, saturated) | partial | partial | no | Gate line and engine refusal (`irrigation-pass-wizard.tsx:375-383`, `:485-517`); service readout (`water-plan.ts:956-1021`); burst-pipe alert (`water-desk.tsx:608-620`); `SOIL_SATURATED` (`water-rights.ts:771`) and `BELOW_WILTING_POINT` (`:788`) reach the wizard only as the engine's code plus reason, without their enabling action |
+| Suggested mm target from the probe | no | no | no | Depth starts at 12 mm and is player-set (`irrigation-pass-wizard.tsx:123`, `:607-634`); the planner says the suggested depth is not published (`water-desk.tsx:1433-1437`); the engine computes `advisedMm`, `observedMoistureMm` and `confidencePct` (`sensor-irrigation.ts:239-268`) and `schedule_irrigation` consumes them (`crop-animal-expansion.ts:294-344`) but no dashboard surface references it |
+| Irrigation estimate and settled receipt | partial | partial | no | Litres, kWh and cost estimate (`irrigation-pass-wizard.tsx:394-419`); settled ML, kWh, cost and passes (`water-plan.ts:252-280`) |
+| Probe persists and ages across the year | partial | partial | no | `sensorRows` reads lifetime and expiry and computes days left against the clock (`sensor-plan.ts:84-161`); the strip says "expired - replace it" or days left (`field-desk.tsx:1622-1636`) |
+| Residual value in NAV once | no | partial | no | The Info desk sums `residualCents` record fields (`info-desk.tsx:1177-1195`, `:1500-1505`); the engine values sensors in NAV (`scoring.ts:362-381`, bucket at `:78-79`); `get_sensors` publishes `residualBySensorId` (`info-economy.ts:449-460`) that the desk ignores |
+| "The probe changed no decision" honesty | no | no | no | No counter, note or telemetry in `sensor-plan.ts`, the Water desk or the probe surfaces |
+| Guided buy-probe suggestion when moisture is unknown | no | no | no | Suggestions cover harvest, planting, feed, pests, bins, herds, wildlife, apiary, ponds, sprayer, seed, market, crew and deadlines (`suggestions.ts:126-448`); weather entries are frost/heat only (`:183-197`) |
+| AI trace of read -> mm -> gate -> settle | no | no | partial | Rounds group tool names and error codes (`decision-trace.ts:94-149`); the panel renders a per-domain tool/call/error table (`decision-trace-panel.tsx:348-409`); no probe reading, mm choice or gate context is carried |
 
 Legend: **yes** = the flow exists and is legible end to end; **partial** = a generic or incomplete affordance exists; **no** = nothing in the dashboard.
 
 ## Gaps
 
-- The Shop cannot sell a probe. There is no Sensors & Information tab (`shop-dialog.tsx:8-23`), so the catalog's price, accuracy, install hours and lifetime (`info-sensors.ts:34-91`) are invisible; the only entry points are a field button and the raw tool form.
-- The buy form is generic. It shows no "reduces moisture-read error to 62% of default", no lifetime and no NAV note, even though the engine returns `noiseMultiplier`, the installed rows and `catalogAuthority` (`info-economy.ts:401-421`).
-- Moisture is a bare number or a bare gauge. The prompt's central honesty rule - number + band + confidence word - is absent; the noise multiplier is shown as "noise ×0.62" (`selected-entity.tsx:155-159`) rather than as an effect on the band.
-- `readBands` can read low/high siblings from a record (`sensor-plan.ts:444-492`) but is never applied to the field moisture strip, and the installed record carries no reading at all (`info-state.ts:23-38`).
-- There is no suggested millimetre target even though the engine already computes one from the probe (`sensor-irrigation.ts:241-269`); the wizard asks the player to type a depth and the planner explicitly declines to guess (`water-desk.tsx:1431-1435`).
-- Feasibility is a list of lines, not chips with enabling actions: `enablingTool` is printed as a raw tool name when the action is not in the phase (`irrigation-pass-wizard.tsx:502-510`), and the saturation refusal is not singled out from any other code.
-- The duplicate message is written for a probe and applied to every device (`language.ts:195-196`); the field choice shows no existing sensor, so the player learns by failing.
-- An expired probe's fallback to the default band is not stated on the advice card; the strip says "expired" but the wizard's numbers keep their labels (`field-desk.tsx:1628-1634`; `irrigation-pass-wizard.tsx:369-415`).
+- The Shop cannot sell a probe. There is no Sensors & Information tab (`shop-dialog.tsx:17-32`), so the catalog's price, accuracy, install hours and lifetime (`info-sensors.ts:34-95`) are invisible; the only entry points are a field button and the generic tool form.
+- The buy form is generic. It shows no "reduces moisture-read error to 62% of default", no lifetime and no NAV note, even though the engine returns `noiseMultiplier`, the installed rows and `catalogAuthority` (`info-economy.ts:403-423`).
+- Moisture is a bare number or an unbanded gauge. The Field environment board now draws a Soil water gauge with a mm value, a field-capacity target and a wilting-point minimum (`field-desk.tsx:1233-1250`), and the Water desk draws a confidence gauge (`water-desk.tsx:1712-1769`); neither pairs a number with ± band and a confidence word, and neither attributes the value to a probe.
+- `readBands` can read low/high siblings from a record (`sensor-plan.ts:444-492`) but is never applied to the field moisture strip, and the installed record carries no reading (`info-state.ts:24-38`).
+- There is no suggested millimetre target even though the engine computes one (`sensor-irrigation.ts:239-268`); the wizard asks the player to type a depth (`irrigation-pass-wizard.tsx:607-634`) and the planner explicitly declines to guess (`water-desk.tsx:1433-1437`).
+- Feasibility is a list of lines, not chips with enabling actions: `enablingTool` is printed as a raw tool name when the action is not in the phase (`irrigation-pass-wizard.tsx:497-503`), and the saturation refusal is not singled out from any other code (`:871-875`).
+- The duplicate message is written for a probe and applied to every device (`language.ts:202`); the field choice shows no existing sensor, so the player learns by failing.
+- An expired probe's fallback to the default band is not stated on the advice card; the strip says "expired" but the wizard's numbers keep their labels (`field-desk.tsx:1629-1635`; `irrigation-pass-wizard.tsx:375-419`).
 - Sensor detail is spread across the field strip, My sensors and the confidence card; there is no one place with install day, age, status, accuracy and a replace action.
 - Nothing tracks whether a probe ever changed a depth or a gate outcome, so the "decision tool, not decoration" promise cannot be evaluated.
+- (new) The Water desk confidence list names each device by raw record id and shows only a confidence gauge (`water-desk.tsx:1722-1759`); it does not say which field the probe serves or which advice it tightened, so the player cannot connect a reading to a decision.
 
 ## Proposed UX
 
@@ -65,13 +66,13 @@ Legend: **yes** = the flow exists and is legible end to end; **partial** = a gen
 
 ## Data and server needs
 
-- Expose `SENSOR_CATALOG` (`info-sensors.ts:34-91`) to the Shop through a catalog route or the information desk projection; today only the raw tool payload carries it.
-- Publish a field-level sensor read (value, unit, band, confidence word) onto `FieldSensorTile` (`view-model.ts:44-57`); the installed record has no reading (`info-state.ts:23-38`) and the field strip drops `value` even though the tile type allows it (`view-model.ts:192-207`).
-- Publish the probe-derived advice (`advisedMm`, `uncappedDeficitMm`, `observedMoistureMm`, `noiseMultiplier`, `confidencePct`) from `sensorIrrigationAdvice` (`sensor-irrigation.ts:241-269`) to the irrigation card, or wire the existing `schedule_irrigation` tool into the wizard.
-- Surface `nextRejectionCode`, `nextRejectionReason` and `enablingTool` as chips, including `SOIL_SATURATED` and `BELOW_WILTING_POINT` (`water-rights.ts:689-720`), rather than one code line (`water-plan.ts:954-1030`).
-- Join the sensor residual to the finance NAV bucket (`scoring.ts:384-403`) instead of summing record fields in the Info desk (`info-desk.tsx:1176-1194`), or read the published `residualBySensorId` (`info-economy.ts:450-461`).
+- Expose `SENSOR_CATALOG` (`info-sensors.ts:34-95`) to the Shop through a catalog route or the information desk projection; today only the raw tool payload carries it (`info-economy.ts:430-464`).
+- Publish a field-level sensor read (value, unit, band, confidence word) onto `FieldSensorTile` (`view-model.ts:46-59`); the installed record has no reading (`info-state.ts:24-38`) and the field strip drops `value` even though the tile type and `sensorRows` now allow it (`view-model.ts:52-53`; `sensor-plan.ts:134-135`, `:158-159`; `field-desk.tsx:1607-1616`).
+- Publish the probe-derived advice (`advisedMm`, `uncappedDeficitMm`, `observedMoistureMm`, `noiseMultiplier`, `confidencePct`) from `sensorIrrigationAdvice` (`sensor-irrigation.ts:239-268`) to the irrigation card, or wire the existing `schedule_irrigation` tool (`crop-animal-expansion.ts:294-344`) into the wizard.
+- Surface `nextRejectionCode`, `nextRejectionReason` and `enablingTool` as chips, including `SOIL_SATURATED` and `BELOW_WILTING_POINT` (`water-rights.ts:711-712`, `:771`, `:788`), rather than one code line (`water-plan.ts:956-1021`).
+- Join the sensor residual to the finance NAV bucket (`scoring.ts:362-381`) instead of summing record fields in the Info desk (`info-desk.tsx:1177-1195`), or read the published `residualBySensorId` (`info-economy.ts:449-460`).
 - A decision-impact counter (probe reading -> chosen mm) is in no projection and needs engine or telemetry fields.
-- Type `DeskViews.information` (`protocol.ts:2438` is `unknown`) so the probe card can be built without re-sniffing raw records.
+- Type `DeskViews.information` (`protocol.ts:2788` is `unknown`) so the probe card can be built without re-sniffing raw records.
 
 ## Accessibility
 

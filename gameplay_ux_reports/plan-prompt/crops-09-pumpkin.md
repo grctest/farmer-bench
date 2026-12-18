@@ -1,138 +1,132 @@
 # Pumpkins - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/crops-09-pumpkin.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/crops-09-pumpkin.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - pumpkins carry a real produce profile, the strongest pollination response in the game, a modelled hand-harvest crew and a fresh-market cool-holding programme, and the produce guide card shows the 10-13 °C holding band with outlets, but there is no crew picker on the harvest, no dedicated holding panel with a shelf-life clock, and the contract that gates the crop is never explained before planting.
+Partially supported. Pumpkins are a first-class produce crop on the current dashboard: the crop guide renders a "Produce holding" card with the 10-13 °C / 70-75% RH / 7-14 day band, an explicit "below 10 °C chills the fruit · no grain drying" line, marketing outlets and a per-lot held-days/temperature list (`src/_astro/src/components/game/crop-desk.tsx:281-385`), backed by a chilling flag in the lot passport (`src/_astro/src/game/lot-quality.ts:461-482`) and class-specific produce guidance (`:990-1029`). Pollination is a published field chip with set percentage, shortfall and bee hazard (`src/_astro/src/game/crop-plan.ts:286-313`). What is missing is the labour and contract fantasy: the harvest action exposes only a machine and an operator (`src/_astro/src/game/action-catalog.ts:264-272`), there is no crew-size/hours/cost picker, and the contract gate is never explained before planting or harvest.
 
 ## What the prompt asks for
 
-- Teach that pumpkins are a contract-gated, hand-harvested, pollination-critical specialty crop, not a grain.
-- Make the strongest pollination effect in the game legible: bloom, pollinators, fruit set.
+- Teach that pumpkins are contract-gated, hand-harvested and pollination-critical, not a grain.
+- Make bloom → pollinators → fruit set the strongest visible effect in the game.
 - Show hand harvest as real labour: crew size, hours, cost.
-- Make the holding window urgent: 7-14 days at 10-13 °C, chilling injury below 10 °C, no grain-bin logic.
+- Make the holding window urgent: 7-14 days at 10-13 °C, chilling below 10 °C, no grain-bin logic.
 - Cover the contract gate and the direct-market fallback.
-- Guided Farm: a late-spring plan entry, a flowering pollination card, a hand-harvest banner, a cool-holding card and a contract delivery screen.
-- Manual: the guide, crew picker, holding-space panel, Field drawer and plant/pollination/scout/hand-harvest/hold/sell actions.
-- AI cockpit: a Pumpkin job card with pollination status, labour demand, holding life and contract decisions.
-- A buyer picker with volume, price and delivery window, and a crew picker grouped by availability with hours bounded to the work day.
+- Guided Farm: plan board, flowering pollination card, hand-harvest banner, cool-holding card, contract delivery screen.
+- Manual: crop guide, crew picker, holding-space panel, field drawer and plant/pollinate/scout/harvest/hold/sell actions.
+- AI cockpit: job card with pollination status, labour demand, holding life and contract decisions.
+- A buyer picker with volume, price and delivery window; a crew picker grouped by availability with hours bounded to the work day.
 - A holding temperature dial bounded to the produce band with a chilling line and a days stepper, updating shelf life before saving.
-- Accessibility: text-plus-bar countdowns, units on the crew form, the player's temperature unit, reduced motion, and 360 px stacking with 44 px targets.
+- Accessibility: text-plus-bar countdown, units on the crew form, player temperature unit, reduced motion, 360 px stacking, 44 px targets, axe-clean.
 
 ## Current UX support
 
+Legend: yes = surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Pumpkin guide with specialty, hand-harvest and pollination badges | partial | partial | no | The guide card lists name, category, maturity, seed rate and stand life (`crop-desk.tsx:1686-1740`); the produce card adds a "Produce holding" badge and a pollination badge (`:324-330`); no hand-harvest or contract badge exists |
-| Cool-holding profile 10-13 °C, 70-75% RH, 7-14 days, chilling below 10 °C | partial | partial | no | The produce card prints the band and "below 10 °C chills the fruit · no grain drying" (`crop-desk.tsx:331-341`); constants live in `lot-quality.ts:582-591`; the lot passport flags a chilled holding temperature (`lot-quality.ts:458-480`) |
-| Pollination status and fruit-set boost | partial | partial | no | The strong effect is shown as a badge (`crop-desk.tsx:317-322`), and the field risk chip shows set % and shortfall at flowering (`crop-plan.ts:266-287`); hive density is 1/ac with sensitivity 1 (`bees.ts:638`); no cost or expected pounds |
-| Contract gate before planting | no | no | no | Pumpkin is a contract-discounted crop and a strict sale crop (`timing-curves.ts:1066-1111`), and a sale without a signed buyer is refused (`market-sale-paths.ts:125-129`); the guide and plan never mention it; harvest still settles at the 0.8x fallback (`crop-completion-harvest.ts:958-970`) |
-| Hand-harvest crew, hours and cost | partial | partial | no | The engine requires crew 3, 8 h/ac, $120/ac (`capacity.ts:174-183`) and returns `QUEUED` with `HAND_HARVEST_CREW_REQUIRED` plus the labour row (`registry-work-order-harvest.ts:579-604`); the harvest action exposes only machine and operator (`action-catalog.ts:260-268`) and no crew input exists (`action-fields.ts` harvest) |
-| Holding panel with shelf-life bar, days held and "deliver now" | partial | partial | no | The produce card lists stored lots with days held / window, temperature and "past the holding window" (`crop-desk.tsx:355-380`); the lot passport shows held days, temp and RH (`lot-quality.ts:375-541`); `hold_produce` is only a generic Manual tool |
-| Frost and bruise consequences | partial | partial | no | Frost injury and bruise grade ceilings are modelled (`crop-quality.ts:1100-1140`); the harvest preview surfaces frost risk only through a generic outcome line (`registry-work-order-harvest.ts:508-565`) |
-| Fresh-market programme with holding log and hand-harvest record | partial | partial | no | `fresh_pumpkin` terms exist at 1 ¢/lb over a 4 ¢/lb lot with three documents (`specialty-contracts.ts:890-915`); the Contract book shows signed contracts and max moisture only (`contract-book.tsx:113-251`) |
-| Market outlets and direct fallback | partial | partial | no | Outlets (direct local, CSA, food hub) are projected (`observation.ts:4832-4893`) and printed on the produce card (`crop-desk.tsx:348-354`); the contract-or-direct story is not explained anywhere |
-| Sale estimate in pounds with grade, bruising and holding age | partial | partial | no | The sale wizard shows a pounds-based estimate and gate (`grain-sale-wizard.tsx:99-166`, `sale-estimate.ts:35-143`); the moisture gate correctly says it applies to bushel lots only (`sale-estimate.ts:235-241`); holding age is not on the ticket |
-| AI job card with pollination, labour and holding decisions | no | no | partial | The cockpit is a generic job launcher with a strategy brief and log/timeline (`AIScreen.tsx:455-500`, `:812-860`) |
-
-Legend: yes = the surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists; every evidence cell names the component, module or tool.
+| Pumpkin guide with produce / pollination badges | partial | partial | no | Crop guide lists name/category/maturity/seed rate/stand life (`crop-desk.tsx:1690-1744`); produce card adds "Produce holding" and a pollination badge (`:319-331`); no hand-harvest or contract badge |
+| Cool-holding band 10-13 °C, 70-75% RH, 7-14 days, chill below 10 °C | yes | yes | no | Produce card prints the full band and "no grain drying" (`crop-desk.tsx:333-343`); constants in `lot-quality.ts:597-602` |
+| Chilling injury shown as a warning, not preservation | yes | yes | no | Lot passport adds a danger line below 10 °C (`lot-quality.ts:461-482`); produce guidance repeats the chilling risk (`:994-997`) |
+| Pollination status / fruit set | partial | partial | no | Field chip shows `factor` as "% set", shortfall and bee hazard (`crop-plan.ts:286-313`); produce card shows the pollination effect as a badge (`crop-desk.tsx:319-324`) |
+| Hive cost and expected pounds | no | no | no | Pollination chip carries factor/shortfall/hive risk only (`crop-plan.ts:286-313`); no cost or yield range |
+| Contract gate before planting | no | no | no | Contract book lists signed contracts with delivery, price, moisture and shortfall (`contract-book.tsx:131-229`); no link from the crop guide or planting action |
+| Crew size, hours and labour-cost picker | no | no | no | Harvest action exposes only `machine_id` and `operator` (`action-catalog.ts:264-272`); worker readiness picker exists but is unused here (`entity-options.ts:50-138`) |
+| Holding panel with shelf-life bar and "deliver now" | partial | partial | no | Produce card lists held days, window and temperature, and flags "past the holding window" (`crop-desk.tsx:357-382`); storage risk table shows window exceeded (`storage-desk.tsx:811-881`) |
+| Holding temperature / days controls with projected grade | no | no | no | Storage desk is read-only guidance and flags (`storage-desk.tsx:240-361`); no dial, stepper or dollar projection |
+| Bruise / grade reason on the lot | partial | partial | no | Lot quality shows grade discount, dockage, wet holding and sample-grade reasons (`lot-quality.ts:39-218`); no pumpkin-specific bruise line |
+| Contract delivery and direct-market fallback | partial | partial | no | Outlets are printed on the produce card, including "sell direct or on contract" (`crop-desk.tsx:350-355`); contract-or-direct trade-off is not explained |
+| Sale estimate in pounds with unit | partial | partial | no | Sale estimate is quantity/price/grade/moisture based and labelled an estimate (`sale-estimate.ts:28-44`); holding age is not on the ticket |
+| Empty state / lesson | no | no | no | Crop guide shows "No crops in the catalog" only (`crop-desk.tsx:1698-1702`) |
 
 ## Gaps
 
-- The harvest form has no crew: the work order tells the player a hand crew is required only after they submit (`registry-work-order-harvest.ts:579-604`), and `HAND_HARVEST_CREW_REQUIRED` has no dedicated language entry, so it falls back to a humanised code (`language.ts:377-391`).
-- The contract gate is invisible until it bites: the guide says nothing, and the strict refusal arrives at sale (`market-sale-paths.ts:125-129`) after a whole season of work.
-- Holding is a passive list, not a clock: the produce card shows days held but no remaining shelf-life bar, no projected grade loss, and no "deliver now" recommendation (`crop-desk.tsx:355-380`).
-- Pollination is a settled-looking percentage with no hive cost and no expected pounds (`crop-plan.ts:266-287`), even though the engine publishes hive need and shortfall (`observability.ts:790-827`).
-- Bruise and frost reasons are buried in a generic outcome line; the lot card shows grade but not why (`lot-quality.ts:441-447`).
-- The fresh-market programme's cool-holding log, hand-harvest record and grade certificate are never listed as gates (`specialty-contracts.ts:890-915`).
-- No crew picker groups workers by availability with reasons, even though the workforce projection exists (`entity-options.ts:32-140`).
-- No pumpkin-specific empty state or lesson exists.
+- **Harvest has no crew.** `harvest_field` exposes only machine and operator (`action-catalog.ts:264-272`), so the hallmark hand-harvest labour is never staged or costed. The ready-made worker picker with reasons (`entity-options.ts:50-138`) is not wired to it.
+- **The contract gate is invisible.** The contract book (`contract-book.tsx:131-229`) never appears on the crop guide (`crop-desk.tsx:1690-1744`) or the planting action, so a player learns the gate only at settlement.
+- **Holding is a list, not a clock.** Held days and temperature are printed (`crop-desk.tsx:357-382`) with no remaining shelf-life bar, projected grade or "deliver now" recommendation.
+- **No holding controls.** The storage desk repeats guidance and flags but explicitly says "threshold unavailable (not published)" where a gate is missing (`storage-desk.tsx:293-321`); there is no dial or stepper.
+- **Pollination has no economics.** The chip gives a settled-looking set percentage (`crop-plan.ts:286-313`) with no hive cost or expected pounds.
+- **No pumpkin-specific empty state or lesson.**
 
 ## Proposed UX
 
-- **Guide card.** Header with "Specialty · hand-harvested · pollination-critical" badges, the May 10-Jun 10 window, the Oct 1-20 harvest window, and a holding-profile strip: `10-13 °C · 70-75% RH · 7-14 days · below 10 °C is chilling, not preservation`. Outlets with their channel type follow.
-- **Contract gate card.** On the plan board, before planting: "Pumpkins need a signed buyer or a direct outlet. Without one the lot sells at the 0.8x fallback, and the strict sale path can refuse it." A button opens the Market desk with the crop preselected.
-- **Pollination card at flowering.** Hives needed (`1/ac`), provider picker, hive stepper, cost, expected extra pounds as a range, and the range valued at the current ¢/lb on one line, marked "estimate until harvest".
-- **Hand-harvest dialog.** Crew picker grouped by availability with disabled workers keeping their reason, hours bounded to the work day, cost per acre, expected pounds and the weather window; confirm shows the actual hours and a receipt with "Pick another field" and "Done".
-- **Cool-holding panel.** Temperature dial bounded to the produce band with a labelled 10 °C chilling line, days stepper, and a shelf-life bar showing days held, days left and a projected grade at delivery. Changing the setting previews the new shelf life without resetting the clock.
-- **Lot card.** Pounds, grade, bruising, holding age, contract or spot channel, and a one-line reason for each deduction.
-- **Market desk.** The fresh-market programme card with its three gates and the direct channels beside the contract channel.
-- **Empty state.** "No pumpkins yet" with a "specialty crop, real contract" lesson and one action.
+- **Guide card.** "Specialty · hand-harvested · pollination-critical" badges plus the produce-holding strip already present (`crop-desk.tsx:281-385`); add a one-line contract note: "Pumpkins need a signed buyer or a direct outlet before planting."
+- **Contract gate card.** On the plan board, before planting: "No buyer signed — the lot would sell at the fallback. Find a buyer at the Market desk." Button opens the **contract book** with the crop preselected; a buyer picker shows volume left, price and delivery window per option.
+- **Pollination card at flowering.** Hives needed, provider picker, hive stepper, cost and expected extra pounds as a labelled range valued at the current ¢/lb, marked "estimate until harvest". Reuse the field chip as the status line.
+- **Hand-harvest dialog.** Crew picker grouped by availability with disabled workers keeping their reason (`entity-options.ts:123-138`), hours bounded to the work day, cost per acre, expected pounds and the weather window. Confirm shows actual hours and a receipt: crew, hours, labour cost, pounds picked, round spent, with "Pick another field" beside "Done".
+- **Cool-holding panel.** Temperature dial bounded to 10-13 °C with a named 10 °C chilling line, days stepper, and a text-plus-bar shelf-life bar showing days held, days left and projected grade. Changing the setting previews the new shelf life without resetting the clock; a missing reading reads "not published" (`storage-desk.tsx:305-306` supplies the precedent).
+- **Lot card and Market desk.** Pounds, grade, bruising, holding age, channel and one-line reasons for each deduction (`lot-quality.ts:39-218`); contract delivery beside the direct/CSA/food-hub fallback.
+- **Empty state.** "No pumpkins yet" with a "specialty crop, real contract" lesson and one action. Reuse **Records/Crop guide**, **field card**, **action dialog**, **holdings**, **contract book**, **market desk**, **suggestions** and the **AI cockpit**; add no new desk.
 
 ## Data and server needs
 
-- Publish the hand-harvest requirement (crew, hours, cost) on the harvest action input so the dialog can preview it; it is already returned in the work-order result (`registry-work-order-harvest.ts:579-604`).
-- Add hive cost and expected pounds to the pollination projection, which currently carries factor, shortfall, hivesRequired and hivesEffective only (`observability.ts:808-827`).
-- Project the signed-contract state per crop to the plan board so the gate can be explained before planting (`timing-curves.ts:1066-1111`).
-- Surface the fresh-market programme terms and gate states (`specialty-contracts.ts:890-915`) in the crop guide or market desk.
-- Carry holding age, grade trend and shelf life remaining into the saleable-lot view; the lot already has holding fields (`protocol.ts:1470-1512`) but not a projected grade.
-- The field array is `readonly unknown[]` (`protocol.ts:4214`), so a pumpkin fruit-set readout has no typed contract.
+- Publish the hand-harvest requirement (crew, hours, cost) on the harvest action input so the dialog can preview it; today only machine and operator are exposed (`action-catalog.ts:264-272`).
+- Add hive cost and expected pounds to the pollination projection that currently carries factor/shortfall/hive risk (`crop-plan.ts:286-313`).
+- Project signed-contract state per crop to the plan board so the gate can be explained before planting (`contract-book.tsx:131-229`).
+- Carry holding age, shelf life remaining and projected grade into the storage lot view; the passport already has `elapsedHoldingDays`, `holdingWindowDays` and `holdingTempC` (`lot-quality.ts:378-405`).
+- Redaction: unpublished temperature/humidity must read "not published", never a comfortable default.
 
 ## Accessibility
 
-- The holding countdown is text plus a bar, never colour alone, and the chilling threshold is named in text.
-- The crew picker is keyboard operable, disabled workers keep a text reason, and the hours field validates inline with `role="alert"`.
-- Temperature uses the player's chosen unit with the safety threshold named.
-- At 360 px the hand-harvest dialog and holding panel stack to one column with no horizontal overflow, and every stepper is 44 px.
-- Hand-harvest animation respects reduced motion, and the receipt remains fully readable with motion off.
+- The holding countdown is text plus a bar, never colour alone; the chilling threshold is named in text (`lot-quality.ts:478-481`).
+- The crew picker is keyboard operable; disabled workers keep a text reason (`entity-options.ts:76-115`); hours validate inline with `role="alert"` (`action-dialog.tsx:448,1184`).
+- Temperature uses the player's chosen unit with the threshold named; tabular figures for all counts.
+- At 360 px the hand-harvest dialog and holding panel stack to one column with no horizontal overflow, steppers 44 px, reduced motion honoured (`juice.ts:4-34`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has managed a pollination-dependent crop and a contract, and knows a crew costs hours.
-- **Likely misconception:** pumpkins store like grain. The holding panel must show 7-14 days at 10-13 °C and chilling below 10 °C, with no bin or drying logic.
-- **First success:** sign one buyer, plant, get fruit set with hives, hand-pick with a small crew and deliver inside the holding window.
-- **Teaching order:** the contract gate, warm ground and planting, pollination, hand-harvest labour, cool holding and chilling injury, delivery or direct market.
-- **Safe practice:** contract and labour previews show costs before commitment, and holding versus immediate delivery can be compared without a penalty.
+- **Prerequisites:** managed a pollination-dependent crop and a contract; knows a crew costs hours.
+- **Likely misconception:** pumpkins store like grain. The holding panel shows the produce band, chilling below 10 °C and no bin/drying logic (`crop-desk.tsx:333-343`).
+- **First success:** sign one buyer, plant, get fruit set with hives, hand-pick with a small crew, deliver inside the window.
+- **Teaching order:** contract gate, warm ground and planting, pollination, hand-harvest labour, cool holding and chilling, delivery or direct market.
+- **Safe practice:** contract and labour previews show costs before commitment; holding versus immediate delivery compares without penalty.
 
 ## Usability risks
 
-- **Planting with no buyer** - prevention: the plan board blocks or warns with a route to the market desk; recovery: the guide offers the direct outlet path.
-- **Holding too long or too cold** - prevention: the shelf-life bar and a chilling warning below 10 °C; recovery: the panel recommends delivery and shows the grade loss.
-- **Underestimating hand harvest** - prevention: the dialog previews crew, hours and cost; recovery: actual hours appear after, with a queued-start option.
-- **Trusting a contract delivery** - prevention: grade, bruising and holding age are shown before the truck leaves; recovery: a rejection shows the reason and the direct-market fallback.
-- **A worker who looks available but is disabled at the crew step** - prevention: unavailable workers stay listed with their reason and the default skips them; recovery: the dialog offers the next worker or a queued start.
-- **Holding days read as reset when the temperature changes** - prevention: days already held and shelf life left sit beside any new setting; recovery: an already-lost window is stated plainly with a delivery recommendation.
-- **A missing temperature reading treated as safe** - prevention: an unpublished sensor value reads "not published" with a warning; recovery: the panel offers a manual reading.
+- **Planting with no buyer** - prevention: plan board warns with a route to the contract book; recovery: guide offers the direct outlet.
+- **Holding too long or too cold** - prevention: shelf-life bar and named chilling warning; recovery: panel recommends delivery and shows grade loss.
+- **Underestimating hand harvest** - prevention: dialog previews crew, hours and cost; recovery: actual hours on the receipt with a queued start.
+- **Trusting a contract delivery** - prevention: grade, bruising and holding age shown before dispatch; recovery: rejection reason plus direct fallback.
+- **Worker looks available but is disabled** - prevention: stay listed with reason and skip by default (`entity-options.ts:123-138`); recovery: next available worker or queued start.
+- **A missing temperature reading treated as safe** - prevention: "not published" warning; recovery: manual reading or check.
 
 ## Emotional experience and pacing
 
-- **Before:** the special-occasion energy of a late-spring specialty crop.
-- **During:** a busy flowering-and-harvest stretch with frost and shelf-life clocks running.
-- **After:** either a delivered contract or the scramble of a direct-market sale, both legible.
-- **Peak and ending:** the first loaded hand-harvest is the peak; the contract delivery screen is the ending. Remove the feeling that holding is free.
+- **Before:** special-occasion energy of a late-spring crop.
+- **During:** busy flowering and harvest with frost and shelf-life clocks running.
+- **After:** a delivered contract or a legible direct-market scramble.
+- **Peak and ending:** first loaded hand-harvest (juice 2) is the peak; contract delivery screen is the ending. Remove the feeling that holding is free.
 
 ## Juice and feedback moments
 
-- **Fruit set** (level 3): small pumpkins appear under the bloom and the estimate ticks up; reduced motion: a fruit icon and the number; sound: none.
-- **Hand harvest** (level 2): the crew moves down the row and the pound total counts; reduced motion: the total with a row highlight; sound: opt-in soft thump.
-- **Holding clock** (level 1): the days-remaining bar shrinks and turns amber; reduced motion: a static text countdown; sound: none.
+- **Fruit set** (level 3): small pumpkins appear and the set estimate ticks; reduced motion: fruit glyph and number; sound: none.
+- **Hand harvest** (level 2): crew moves down the row and pounds count; reduced motion: total with row highlight; sound: opt-in thump.
+- **Holding clock** (level 1): days bar shrinks and turns amber; reduced motion: static text countdown; sound: none.
 
 ## Open questions
 
-- How much holding time should a student get to feel the window without being trapped by it?
-- Is a contract required for too long, or should a direct outlet be available from the first pumpkin?
+- How much holding time teaches the window without trapping the player?
+- Is a contract required too long, or should a direct outlet be available from the first pumpkin?
 - Do players read the bruising grade, or only the final price?
 
 ## Acceptance criteria
 
-- [ ] A student understands before planting that pumpkins need a buyer and hand labour.
+- [ ] Before planting, the player understands pumpkins need a buyer and hand labour.
 - [ ] Pollination status and fruit set are visible through flowering.
 - [ ] The hand-harvest dialog previews crew cost and expected pounds.
-- [ ] Holding past the window or below 10 °C produces a clear, explained loss.
+- [ ] Holding past the window or below 10 °C produces an explained loss.
 - [ ] A bruised or immature lot earns less with the reason shown.
 - [ ] A contract rejection offers a direct-market fallback.
-- [ ] Every irreversible action has a preview and a confirmation.
-- [ ] No raw tool name, JSON or worker/buyer id appears on a player surface; crews and buyers are chosen by name.
-- [ ] Crew hours and hive counts are bounded, unit-labelled and defaulted, and unavailable workers carry a visible reason.
-- [ ] The holding panel shows the player's temperature unit, the chilling threshold by name, and days held beside shelf life left; a missing reading reads "not published".
-- [ ] Hand harvest shows cost and expected pounds before commitment and ends in a receipt.
-- [ ] The holding countdown is text plus bar (never colour alone), is axe-clean, and the dialogs fit 360 px with 44 px targets.
-- [ ] A test names the behaviour: a holding temperature below 10 °C renders a chilling-injury warning, not a longer shelf life.
+- [ ] Every irreversible action has a preview and confirmation.
+- [ ] No raw tool name, JSON or worker/buyer id appears on a player surface.
+- [ ] Crew hours and hive counts are bounded, unit-labelled and defaulted; unavailable workers carry a visible reason.
+- [ ] The holding panel names the chilling threshold and shows days held beside shelf life left; missing reads "not published".
+- [ ] Hand harvest ends in a receipt; countdown is text plus bar, axe-clean, fits 360 px with 44 px targets.
 
 ## Core dependencies (out of scope)
 
-- The strongest-pollination yield model.
-- The produce holding and chilling-injury model.
+- The strongest-pollination yield model and publishing hive cost/expected pounds.
+- Produce holding and chilling-injury model and shelf-life projection.
 - Contract-gated settlement and direct-market pricing.
-- Hand-labour capacity and crew costing in the scheduler.
+- Hand-labour capacity and crew costing in the scheduler/work orders.

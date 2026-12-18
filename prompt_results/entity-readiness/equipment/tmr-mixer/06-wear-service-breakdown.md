@@ -1,31 +1,32 @@
-# Stage 6: Wear, service and breakdown
+# Stage 6 — Wear, service and breakdown
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Stage verdict: Fully functional**
+
+Wear, cold-season multiplier, work-rate grounding, service intervals and breakdown hazard are all live engine authorities consumed by real work and by `mix_tmr`.
+
+## Complete trace
+
+| Element | Current reality | Evidence class / source symbol |
+|---|---|---|
+| Wear formula | `applyMachineWear` adds `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier × (1+overloadUplift))` and recomputes resale via `withRecomputedResale`. | source-verified — `engine/machinery.ts#applyMachineWear` lines 265–295. |
+| Cold vs mild | `COLD_WEAR_MULTIPLIER = 4`, mild `wearFactor = 0.5` in `mix_tmr`. | source-verified — `machinery.ts#COLD_WEAR_MULTIPLIER`; `tools/registry/inputs.ts` line 997. |
+| Work rate / grounding | `machineWorkRateFactor` = 1 at ≥70, 0.8–0.9 at 40–69, 0 below `GROUNDED_CONDITION = 40`; `machineGrounded` gates binding and `mix_tmr`. | source-verified — `machinery.ts#machineWorkRateFactor`, `#machineGrounded`, `#GROUNDED_CONDITION`; `engine/scheduler/machine-capability.ts`; `inputs.ts` lines 841–855. |
+| Service due | `machineHoursUntilService` uses `MACHINE_SERVICE_INTERVAL_HOURS = 100`; `machineServiceOverdue` also checks `MACHINE_SERVICE_DISTANCE_KM = 500` odometer. `mix_tmr` refuses an overdue wagon naming `schedule_maintenance`. | source-verified — `machinery.ts#machineHoursUntilService`, `#machineServiceOverdue`; `inputs.ts` lines 867–877. |
+| Service execution | Night `runScheduledMaintenance` charges `machineMaintenanceCostCents` (condition-gain quote floored at NAV uplift), posts one balanced entry, restores condition via `repairMachine`, resets hour/odometer clocks; insufficient cash defers with a notice and no partial posting. `SERVICE_DUE` notice names `schedule_maintenance`. | source-verified — `engine/machinery-system.ts#runScheduledMaintenance` lines 2680–2779; `machinery.ts#machineMaintenanceCostCents`. |
+| Breakdown hazard | `breakdownHazard = min(0.25, 0.01 + 0.15 × ((100-condition)/100) × min(1,hours/10))`; `machineBreakdownProbability` caps uplifted total at 0.6. | source-verified — `machinery.ts#breakdownHazard`, `#machineBreakdownProbability`. |
+| Wear value conservation | Every condition write goes through `withRecomputedResale` from the stable `fullConditionValueCents` basis. | source-verified — `machinery.ts#withRecomputedResale`. |
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Class | Result |
 |---|---|---|
-| Exposed | PASS | registered once, provider-visible |
-| Reachable | PASS | availability predicate admits the action |
-| Executed | PASS | handler routes to the engine writer |
-| Effective | PARTIAL | engine variable changes but a dependent read is incomplete |
-| Observable and recoverable | PARTIAL | status and codes exist; some next-step hint missing |
-| Settled and durable | PASS | posting/invariant path present |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed in this audit |
+| Wear adds min(5, hours×wearFactor×0.1×weather) with cold 4 vs 0.5 | source-verified | Pass |
+| Service due at 100 h / 500 km and charged at condition-gain quote floored at NAV | source-verified | Pass |
+| Breakdown hazard formula and 0.6 cap | source-verified | Pass |
+| Grounding stops real mixing/binding rather than only status | source-verified | Pass |
 
-## Trace
+## Stage findings
 
-`machineHoursUntilService` triggers at `MACHINE_SERVICE_INTERVAL_HOURS` 100 or `MACHINE_SERVICE_DISTANCE_KM` 500; `machineMaintenanceCostCents` takes the condition-gain repair quote floored at the NAV restored; `breakdownHazard = min(0.25, 0.01 + 0.15 x ((100-condition)/100) x min(1, hours/10))` with `machineBreakdownProbability` capped at 0.6 under neglect/cold (`src/farmbench/engine/machinery.ts#breakdownHazard`).
+- None.
 
-## Entity-specific checks
-
-- A breakdown sets `outOfService` with a readiness tick and pauses bound orders.
-- `schedule_maintenance` is the actionable recovery path.
-- Odometer advances in the unconditional Night pass in every ruleset (`applyMachineOdometer`).
-
-## Findings
-
-- No stage-specific finding beyond the pack-wide items in findings-and-fixes.md.
-
-Back to the [pack index](../README.md).
+Back to [README index](README.md).

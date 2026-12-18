@@ -1,6 +1,9 @@
 import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
 import type { EntityRecordView } from '@/api/types.ts';
-import { Receipt, type ReceiptRow } from '@/components/common/game-ui';
+import {
+  ToolReceipt,
+  type ToolReceiptLine,
+} from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -15,6 +18,7 @@ import {
   settlementRecap,
 } from '@/game/settlement-plan.ts';
 import { reconcileTicket } from '@/game/ticket-reconcile.ts';
+import { humanDomain } from '@/game/tool-labels';
 import type { GameActionView } from '@/game/types';
 import { money, titleCase } from '@/lib/format';
 import type { DeskProps } from './desk-types';
@@ -111,27 +115,32 @@ function delivered(record: EntityRecordView): string {
 function settlement(record: EntityRecordView) {
   const state = status(record);
   const entries = Object.entries(record.fields ?? {});
-  const rows: ReceiptRow[] = [];
+  const rawUnit = entries.find(([key]) => /^unit$/i.test(key))?.[1];
+  const unit = typeof rawUnit === 'string' ? rawUnit : undefined;
+  const lines: ToolReceiptLine[] = [];
   for (const [label, re, not] of LINES) {
     const hit = entries.find(
       ([name]) => re.test(name) && !(not?.test(name) ?? false),
     );
     if (hit === undefined) continue;
     const [key, value] = hit;
-    const mark =
+    const basis =
       /settle|actual|final|realized/i.test(key) ||
       (!/est|project|indicat/i.test(key) &&
         /settled|paid|closed|final/i.test(state))
         ? 'settled'
-        : 'est.';
-    const kind = /discount/i.test(label)
-      ? 'debit'
-      : /net/i.test(label)
-        ? 'total'
-        : 'info';
-    rows.push({ label: `${label} (${mark})`, value: show(key, value), kind });
+        : 'estimate';
+    const kind =
+      /discount/i.test(label) ? 'adjustment' : /net/i.test(label) ? 'net' : 'base';
+    lines.push({
+      label,
+      value: show(key, value),
+      kind,
+      basis,
+      ...(label === 'Quantity' && unit !== undefined ? { unit } : {}),
+    });
   }
-  return { rows, missing: LINES.length - rows.length };
+  return { lines, missing: LINES.length - lines.length };
 }
 
 function prefill(
@@ -277,6 +286,19 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
   const receipt = active === undefined ? undefined : settlement(active);
   const reconciliation =
     active === undefined ? undefined : reconcileTicket(active);
+  const verdict =
+    reconciliation === undefined ||
+    reconciliation.matches === undefined ||
+    reconciliation.netCents === undefined ||
+    reconciliation.postedCents === undefined ||
+    reconciliation.differenceCents === undefined
+      ? undefined
+      : {
+          matches: reconciliation.matches,
+          netCents: reconciliation.netCents,
+          postedCents: reconciliation.postedCents,
+          differenceCents: reconciliation.differenceCents,
+        };
   const missing = receipt?.missing ?? 0;
   const note =
     missing > 0 ? 'Engine settles the rest.' : 'All known lines itemized.';
@@ -541,10 +563,15 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
                       <Facts title="Fields" rows={factsOf(active)} />
                       <Facts title="Live status" rows={live} />
                       {receipt === undefined ? null : (
-                        <Receipt
+                        <ToolReceipt
                           title="Settlement"
                           subtitle={active.id}
-                          rows={receipt.rows}
+                          calls={[
+                            {
+                              name: active.label ?? humanDomain(active.kind),
+                              lines: receipt.lines,
+                            },
+                          ]}
                           footer={<span className={tone}>{note}</span>}
                         />
                       )}
@@ -554,36 +581,33 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
                             <span className="font-medium">
                               Ticket vs posted
                             </span>
-                            <Badge
-                              variant={
-                                reconciliation.matches
-                                  ? 'secondary'
-                                  : 'destructive'
-                              }
-                            >
-                              {reconciliation.matches ? 'matches' : 'mismatch'}
-                            </Badge>
+                            {verdict === undefined ? null : (
+                              <Badge
+                                variant={
+                                  verdict.matches ? 'secondary' : 'destructive'
+                                }
+                              >
+                                {verdict.matches ? 'matches' : 'mismatch'}
+                              </Badge>
+                            )}
                           </div>
-                          {reconciliation.netCents === 0 &&
-                          reconciliation.postedCents === 0 ? null : (
+                          {verdict === undefined ? null : (
                             <dl className="mt-1 grid grid-cols-2 gap-x-3">
                               <dt className={MUTED}>Ticket net</dt>
                               <dd className="text-right tabular-nums">
-                                {money(reconciliation.netCents)}
+                                {money(verdict.netCents)}
                               </dd>
                               <dt className={MUTED}>Posted</dt>
                               <dd className="text-right tabular-nums">
-                                {money(reconciliation.postedCents)}
+                                {money(verdict.postedCents)}
                               </dd>
                               <dt className={MUTED}>Difference</dt>
                               <dd
                                 className={`text-right tabular-nums ${
-                                  reconciliation.matches
-                                    ? ''
-                                    : 'text-destructive'
+                                  verdict.matches ? '' : 'text-destructive'
                                 }`}
                               >
-                                {money(reconciliation.differenceCents)}
+                                {money(verdict.differenceCents)}
                               </dd>
                             </dl>
                           )}
@@ -592,12 +616,12 @@ export function SettlementDesk({ context, actions, onOpenAction }: DeskProps) {
                               Posted to: {reconciliation.postedTo}
                             </p>
                           )}
-                          {reconciliation.matches ? null : (
+                          {verdict?.matches === false ? (
                             <p className="mt-1 text-destructive">
                               Request a review with the elevator before
                               accepting.
                             </p>
-                          )}
+                          ) : null}
                         </div>
                       )}
                     </>

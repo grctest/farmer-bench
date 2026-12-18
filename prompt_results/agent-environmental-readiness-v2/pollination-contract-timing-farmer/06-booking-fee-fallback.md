@@ -1,16 +1,33 @@
 # Stage 6 - Booking-fee fallback
 
-## What works (source-verified)
+Re-audit, source-verified; no runtime probe was run.
 
-- `POLLINATION_BOOKING_FEE_SHARE = 0.25` in `src/farmbench/engine/apiary-booking-fee.ts`, re-exported through `bees.ts`, is applied when no colony is fulfilled: `round(feePerHive * colonyIds.length * 0.25)` with kind `booking`.
-- The invariant recomputes a settled contract's cents from its persisted kind and fee factor, so the fallback cannot drift between settlement and validation.
-- Deposit, refund and settlement each use separate once-keys on the offer identity, and `pollinationDepositPostedCents` reads the posted advance back from the journal.
+## What works
+
+- `POLLINATION_BOOKING_FEE_SHARE = 0.25` (`apiary-booking-fee.ts` line 4,
+  re-exported from `bees.ts` line 455) is applied when `fulfilledColonies` is
+  zero: `round(feePerHive * colonyIds.length * 0.25)` with kind `booking`
+  (`bees.ts` lines 1800-1809).
+- The same 25% is posted as a booking deposit at acceptance and **received as
+  cash** (cash is an asset; a cash debit increases it - `ledger.ts` line 21,
+  acceptance lines 520-540). So a booking settlement keeps the 25% that was
+  advanced; the docs' "a booking that fulfils nothing still earns a quarter of
+  its value" (`lat.md/livestock.md` line 83) matches the ledger.
+- The invariant re-derives the booking amount from kind and share
+  (`invariants-livestock.ts` lines 823-829), so the share cannot drift between
+  settlement and validation.
 
 ## Gaps for an agent
 
-- The fallback is a quarter of the fee for zero delivered service - a windfall when the agent intentionally books and does nothing. That is the documented design ("the contract was signed and the beekeeper held the slots"), but it creates an incentive to book speculative offers (and with the no-stand fallback in stage 2, a guaranteed 25% for no work) (Medium).
-- No consequence (standing, buyer reputation) attaches to a booking-only settlement (Low).
+- **The fallback pays for nothing.** 25% is kept for signing and holding slots;
+  with the no-stand fallback offer it is available without any crop, and a
+  next-year contract keeps it without a settlement in a one-year run (H3).
+- **No standing consequence** for a booking-only settlement (L6).
+- The deposit/booking equivalence is not documented, so the agent cannot tell
+  that a delivered contract below its deposit still pays the deposit (M12).
 
 ## Fix
 
-Pay the booking share only when the beekeeper held colonies through the window (delivered attempts or a reserved slot), not when none were ever assigned/at the field; add a standing hit for no-delivery settlements.
+Keep the booking share as the documented floor, but add a standing hit for a
+no-delivery contract that held slots, mark fallback offers speculative, and
+refuse future-year acceptance inside the run horizon.

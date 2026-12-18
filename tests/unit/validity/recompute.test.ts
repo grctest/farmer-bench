@@ -226,7 +226,11 @@ describe('V9 measures the tool boundary and real secrets', () => {
       secrets: ['sk-canary-123'],
     });
     expect(report.declaredToolsOnly).toBe(false);
-    expect(report.exposedSecrets).toEqual(['sk-canary-123']);
+    expect(report.exposedSecrets).toHaveLength(1);
+    expect(report.exposedSecrets[0]).toMatch(
+      /^secret\[0\]:sha256:[0-9a-f]{12}$/,
+    );
+    expect(report.exposedSecrets[0]).not.toContain('sk-canary-123');
     expect(report.pass).toBe(false);
     // A variable NAME is not a secret value.
     expect(

@@ -1,29 +1,52 @@
 # Argument / schema fuzz farmer - testing-readiness record
 
-Prompt: `prompts/testing_prompts/15-argument-schema-fuzz-farmer.md` (file 15 of 15).
+Prompt: `prompts/testing_prompts/15-argument-schema-fuzz-farmer.md` (file 15 of the batch).
+Project: `/workspace/farmer-bench`. Fixed seed `1`; no live model provider.
 
-## Scenario
+## Verdict
 
-- Fixed seed: `1`; enumerate the tool registry and fuzz each tool with missing/extra/aliased/mistyped/oversized arguments.
-- Evidence labels: **source-verified** (read this session), **runtime-probed** (pure core/tool modules executed through Node 26 type stripping; the Bun engine itself was not run), **historical** (`CHANGELOG.md`).
+**Technical: PASS with low-severity gaps.** The tool boundary is predictable: malformed
+arguments become structured `VALIDATION_ERROR`s, aliases normalize without deleting the
+original, required alternatives name their paths, unknown enums and wrong types are rejected,
+oversized payloads hit `PAYLOAD_TOO_LARGE`, and no handler crashed the session in the fuzz
+sweep. Registry census: 517 tools in `TOOL_REGISTRY`, 524 provider-visible names (7 provider
+aliases), **0** tools reduced to `['action']` in the provider schema, and **0** permissive
+schemas in the rollout report.
 
-## Runtime probe (Node 26, pure modules)
+Open gaps (all low): four hand-written schemas are not closed; 34 engine `*_CODE`
+constants sit outside the registered tool result-code union; the three-strike lock does not
+count schema-validation failures; id strings have no per-argument length bound (the 64 KiB
+payload cap is the only one).
 
-Executed `tools/registry-types.ts`, `tools/tool-codes.ts`, `tools/input-schema-fallbacks.ts`:
-
-- `normalizeToolArgKeys({field_id:'F-001', herdId:'H-1', lot_id:'L-9', quantity:5, noise_multiplier:0.4})` returned the originals **plus** `fieldId:'F-001'`, `lotId:'L-9'`, `inventoryLotId:'L-9'`, `noiseMultiplier:0.4`, `quantityKg:5`. Nothing was deleted.
-- `toolStatusForCode` / `canonicalToolCode`: `OK`->ok/OK, `QUEUED`->queued, `PARTIAL_FILL`->partial, `UNKNOWN_ID`->rejected/NOT_FOUND, `HARNESS_ERROR`->error, `VALIDATION_ERROR`->rejected, `BANKRUPT`->rejected, `NOT_FOUND`->rejected.
-- `isKnownToolCode`: `OK` and the legacy `UNKNOWN_ID` are known; `FLOWER_BUNCH_ONLY`, `BUNCH_ONLY`, `NON_BUSHEL_LOT`, `COOLER_FULL`, `COOLING_REQUIRED` and a nonsense code are **not**.
-- `DRY_RUN_DOMAINS` = machinery, labor, markets, finance, leases, field_work, livestock, apiary, storage, operations, scheduler (11).
+**Economic result: not applicable.** This is a tool-surface test; expected rejections are
+successful outcomes.
 
 ## Documents
 
 | Document | Covers |
 |---|---|
-| [alias-and-schema-probe.md](alias-and-schema-probe.md) | alias normalization, fallback schemas, unknown/oversized/mistyped args |
-| [codes-and-boundaries.md](codes-and-boundaries.md) | result-code stability, envelopes, phase/availability, enabling tools |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
+| [alias-and-schema-probe.md](alias-and-schema-probe.md) | registry census, alias normalization, schema fallbacks, per-tool fuzz sweep |
+| [codes-and-boundaries.md](codes-and-boundaries.md) | result codes, classification, envelopes, dispatcher boundaries, phase/availability |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact file/symbol fixes |
+| [verification.md](verification.md) | probe commands and results |
 
-## Headline
+## Evidence labels
 
-The boundary is predictable: malformed arguments become structured `VALIDATION_ERROR`s, aliases are mirrored without deleting originals, oversized payloads return `PAYLOAD_TOO_LARGE`, and unknown or unregistered codes are converted to typed failures rather than crashes. The strongest fuzz finding is that several engine-published refusal-code constants are not members of the registered tool result-code union, so returning one as a top-level code would be reclassified as `HARNESS_ERROR`.
+- **source-verified** - read in this checkout (`file:symbol`).
+- **runtime-probed** - `/tmp/opencode/probe-fuzz.ts`, `probe-fuzz2.ts`, `probe-fuzz3.ts`,
+  executed with Bun 1.4.5, seed 1, in-memory sessions.
+- **committed-artifact** - `src/farmbench/api-manifest.json`,
+  `src/farmbench/tools/input-schema-fallbacks.json`.
+
+## Prior report leads (replaced, not trusted)
+
+- "Several engine refusal-code constants are not members of the registered union" -
+  **still true**, refined to 34 constants (F-2).
+- "Alias mirroring leaves the original snake key, which a closed schema may reject" -
+  **not reproduced**: with correctly typed values, 0 of 390 alias/tool pairs are rejected
+  (the earlier rejection was a wrong-typed probe value).
+- "Duplicate JSON keys are resolved before the dispatcher" - **still true** by
+  `JSON.parse` semantics (Info).
+- "`FARMBENCH_STRICT_SCHEMAS` changes the accepted surface" - **now moot for schema
+  presence**: the rollout report has 0 permissive tools; the flag still narrows the handler
+  key surface for generated tools.

@@ -165,6 +165,7 @@ export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
       'publish',
       '--evidence',
       VALIDITY_EVIDENCE_ARTIFACT,
+      '--collect-harness',
     ],
   },
   {

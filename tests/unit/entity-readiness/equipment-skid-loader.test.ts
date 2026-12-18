@@ -84,6 +84,27 @@ function withLoader(
   };
 }
 
+function withOwnedAttachment(state: FarmState, equipmentId: string): FarmState {
+  return {
+    ...state,
+    machinery: {
+      ...state.machinery,
+      machines: [
+        ...state.machinery.machines,
+        {
+          machineId: `M-${equipmentId}`,
+          equipmentId,
+          condition: 100,
+          engineHours: 0,
+          lastServiceEngineHours: 0,
+          resaleValueCents: 100_000,
+          fullConditionValueCents: 100_000,
+        } as never,
+      ],
+    },
+  };
+}
+
 function withFailedBin(state: FarmState): FarmState {
   return {
     ...state,
@@ -348,7 +369,8 @@ describe('SL-004 loader attachments exist and charge switch time', () => {
   }
 
   test('positive: a bucket to blade switch deducts 0.5 h and 4 km', () => {
-    const staged = boundState();
+    const boundBase = boundState();
+    const staged = withOwnedAttachment(boundBase, 'skid_loader_blade');
     const switched = invoke(
       'configure_machine',
       staged,
@@ -364,11 +386,11 @@ describe('SL-004 loader attachments exist and charge switch time', () => {
     expect(dataOf(switched)['switchKm']).toBe(4);
     expect(dataOf(switched)['attachmentId']).toBe('skid_loader_blade');
     const bound = switched.state.workOrders.find(
-      (order) => order.id === staged.orderId,
+      (order) => order.id === boundBase.orderId,
     );
     expect(bound?.switchHoursPending).toBe(0.5);
     expect(bound?.totalDistanceKm).toBe(
-      (staged.workOrders.find((order) => order.id === staged.orderId)
+      (staged.workOrders.find((order) => order.id === boundBase.orderId)
         ?.totalDistanceKm ?? 0) + 4,
     );
     expect(
@@ -386,7 +408,7 @@ describe('SL-004 loader attachments exist and charge switch time', () => {
       { machineId: LOADER_ID, attachmentId: 'not-an-attachment' },
       { catalog },
     );
-    expect(unknown.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    expect(unknown.code).toBe('UNKNOWN_MACHINE');
     expect(unknown.state).toBe(staged);
 
     const wrong = invoke(
@@ -404,7 +426,10 @@ describe('SL-004 loader attachments exist and charge switch time', () => {
   });
 
   test('negative: a yard-only switch posts no hours', () => {
-    const state = withLoader(baseState());
+    const state = withOwnedAttachment(
+      withLoader(baseState()),
+      'skid_loader_forks',
+    );
     const preview = invoke(
       'configure_machine',
       state,
@@ -427,7 +452,10 @@ describe('SL-004 loader attachments exist and charge switch time', () => {
 
 describe('SL-008 operation compatibility is derived from the live order', () => {
   test('positive: a construct-capable bucket binds to a live construct order', () => {
-    const state = withLoader(baseState());
+    const state = withOwnedAttachment(
+      withLoader(baseState()),
+      'skid_loader_bucket',
+    );
     const live = {
       ...orderFor(state, 'construct', constructEffect()),
       status: 'active' as const,
@@ -607,7 +635,7 @@ describe('SL-006 yard repair cannot skip crew accounting', () => {
 
 describe('already-applied guards stay live', () => {
   test('SL-005 leased kit is stamped and cannot be sold or auctioned', () => {
-    const state = withLoader(baseState());
+    const state = baseState();
     const leased = invoke(
       'lease_machine',
       state,

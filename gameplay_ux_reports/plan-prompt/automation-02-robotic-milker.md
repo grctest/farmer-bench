@@ -1,10 +1,10 @@
 # Robotic milker - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/automation-02-robotic-milker.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/automation-02-robotic-milker.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the milker exists as an engine automation asset with the exact 18,000,000¢ capital, 900,000¢ service, 6 kW load, 4 h saved and 1.5 h residual labour, and the Equipment desk renders its condition, rule state, service and resale beside a nightly log and power panel; but the herd has no robot/manual/milked chip, there is no payback panel, no "it stamps the day, it does not create milk" statement on screen, and the manual milking fallback is not next to the robot card.
+Partially supported - the milker is a real engine asset with the exact 18,000,000¢ capital, 900,000¢ annual maintenance, 6 kW, 4 h saved and 1.5 h residual labour, and its 40-head gate now counts dairy cows only (`automation-profiles.ts:72-83`, `automation-assets.ts:116-138`); the Equipment desk renders its condition gauge with the 10% marker, kW badge, rule state, labour split, Service/Sell verbs, the rule summary "The milker stamps the day; it creates no milk by itself" (`equipment-desk.tsx:2365-2369`; `automation-plan.ts:719-721`), a nightly log, and a power seam panel, and the engine's delivered notice now says it creates no milk lot (`automation-effects.ts:400-405`). What is still missing is the herd side: there is no "milked by robot / milked manually / not milked" chip (the Milk room shows only done/due/missed, `animals-desk.tsx:1202-1208`), no `lastMilkDay`/`missedMilkings` projection, no payback panel, no what-it-does/does-not-do list in the purchase flow, no manual-milking fallback beside the robot card, no tank cross-link, and no barn machine slot. The last-run join also still misses rule-bound nights (`observe-views.ts:2731-2734` vs `automation.ts:797-802`), and the rule target never scopes the effect - the effect reads only the asset's `linkedId` (`automation-effects.ts:1002-1021`).
 
 ## What the prompt asks for
 
@@ -36,37 +36,43 @@ Partially supported - the milker exists as an engine automation asset with the e
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Milker asset card with condition, 10% marker, 6 kW, rule, herd, labour | partial | partial | no | `automationStatusSlice` (`automation-plan.ts:505-667`) at `equipment-desk.tsx:2134-2277`; profile (`automation-profiles.ts:79-90`) |
-| Rule binding for `set_milking` | partial | partial | no | rule catalogue (`equipment-desk.tsx:2279-2411`); plain summary (`automation-plan.ts:720-722`); generic `set_automation` (`operations.ts:388-460`) |
-| "It stamps the day, it does not create milk" on screen | no | no | no | the engine says it (`automation-effects.ts:304-350`; `operations.ts:846-897`), but the UI slice has no `milkingEffect` (`protocol.ts:1967-1990`) |
-| Herd milking chip (robot / manual / not milked) | no | no | no | `MilkingPanel` shows done/due/missed (`animals-desk.tsx:1101-1125`); no source chip; `lastMilkDay`/`missedMilkings` are not projected (`observe-views.ts:5370-5385`) |
-| Manual milking fallback beside the robot | partial | partial | no | dairy actions live on the Dairy desk (`dairy-desk.tsx:277-299,386-414`); the Equipment desk has no link |
-| Payback / investment panel | no | no | no | no payback computation anywhere; the labour split is printed at `equipment-desk.tsx:2149-2159` |
-| Purchase with full price, 6 kW and 40-head gate | partial | partial | no | `buy_automation` (`operations.ts:674-735`); gate only on refusal (`operations.ts:700-717`); no catalog chore (`action-catalog.ts`) |
-| Service with 900,000¢ fee | partial | partial | no | Service button with fee (`equipment-desk.tsx:2241-2255`); `service_automation` (`operations.ts:788-842`) |
-| Nightly milked / not milked log | partial | partial | no | `automationLogEntries` (`automation-plan.ts:320-418`) at `equipment-desk.tsx:2413-2478`; `AUTOMATION_MILKING_DONE` (`automation-plan.ts:352-362`) |
-| Power 6 kW against reserve | partial | partial | no | `PowerPanel` (`equipment-desk.tsx:2480-2486`; `power-panel.tsx:124-266`); HUD grid line (`farm-summary.tsx:344-362`) |
-| Tank and milk check verification | partial | partial | no | Dairy desk tank (`dairy-desk.tsx:154-176`); no cross-link from the milker card |
-| Empty state with cost and labour | no | no | no | generic "No automation, controller or transfer records reported." (`equipment-desk.tsx:2009-2012`) |
-| Warnings (no power, worn, unbound, no herd, not milked) | partial | partial | no | badges (`equipment-desk.tsx:2183-2202`); power alerts (`power-panel.tsx:435-457`); no herd-not-milked chip |
-| AI purchase/bind/service/outage outcome | no | no | partial | decision trace names tools only (`decision-trace-panel.tsx:70-90,135`) |
+| Milker asset card with condition, 10% marker, 6 kW, rule, herd, labour | partial | partial | no | installed card `equipment-desk.tsx:2310-2452`; gauge `:2379-2390`; kW `:2370-2372`; labour `:2396-2403`; profile `automation-profiles.ts:72-83` |
+| Rule binding for `set_milking` | partial | partial | no | drawer bind `equipment-desk.tsx:2243-2307`; catalogue `:2454-2583`; plain summary `automation-plan.ts:719-721`; generic `set_automation` `operations.ts:417-556` |
+| "It stamps the day, it does not create milk" on screen | partial | partial | no | card rule summary `equipment-desk.tsx:2365-2369`; engine notice `automation-effects.ts:400-405`; `milkingEffect` returned by the status tool `operations.ts:905-910` but absent from `AutomationAssetDeskView` `protocol.ts:2136-2157` |
+| Herd milking chip (robot / manual / not milked) | no | no | no | Milk room shows done/due/missed `animals-desk.tsx:1202-1208`; no source chip; `lastMilkDay`/`missedMilkings` are not projected in `protocol.ts` or `observe-views.ts` |
+| Manual milking fallback beside the robot | partial | partial | no | dairy actions `dairy-desk.tsx:280-304`, `:390-415`; no link from the Equipment card |
+| Payback / investment panel | no | no | no | no payback computation; the labour split is printed at `equipment-desk.tsx:2318-2337` |
+| Purchase with full price, 6 kW and 40-head gate | partial | partial | no | `buy_automation` `operations.ts:703-765`; gate only on refusal `:741-762`; no automation entry in `action-catalog.ts` |
+| Service with 900,000¢ fee | partial | partial | no | Service button `equipment-desk.tsx:2416-2430`; `service_automation` `operations.ts:817-874`; prorated repair `automation-assets.ts:499-549`; annual fee separate `:435-493` |
+| Nightly milked / not milked log | partial | partial | partial | `automationLogEntries` `automation-plan.ts:381-421` at `equipment-desk.tsx:2585-2647`; `AUTOMATION_MILKING_DONE` `automation-effects.ts:400-405` |
+| Power 6 kW against reserve | partial | partial | no | power seam block `power-panel.tsx:162-285`; paused assets `:242-261`; HUD line `farm-summary.tsx:342-362` |
+| Tank and milk check verification | partial | partial | no | tank gauge `dairy-desk.tsx:149-170`; no cross-link from the milker card |
+| Empty state with cost and labour | no | no | no | generic "No automation, controller or transfer records reported." `equipment-desk.tsx:2184-2187` |
+| Warnings (no power, worn, unbound, no herd, not milked) | partial | partial | no | badges `equipment-desk.tsx:2358-2377`; condition alerts `observe-views.ts:5080-5083`; no herd-not-milked chip |
+| AI purchase/bind/service/outage outcome | no | no | partial | trace parses tool names only `decision-trace-panel.tsx:86-103`, `:142-160` |
 
 Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The honesty line is absent: the engine states the milker is stamp-only (`automation-effects.ts:304-350`; `get_automation_status` returns `milkingEffect`, `operations.ts:846-897`), but `AutomationAssetDeskView` (`protocol.ts:1967-1990`) drops it and no screen says "it does not create milk".
-- No herd milking chip: `MilkingPanel` reports milkings done/due/missed (`animals-desk.tsx:1101-1125`) but never "milked by robot" versus "milked manually" versus "not milked", and the robot's `lastMilkDay`/`missedMilkings` are not in the observation (`observe-views.ts:5370-5385`).
-- No payback panel: capital, annual upkeep, labour saved and residual labour exist in the profile (`automation-profiles.ts:79-90`) and the automation header (`equipment-desk.tsx:2149-2159`), but no payback estimate, assumptions or manual-milking comparison is computed or labelled.
-- The purchase entry is the generic tool index: `buy_automation` has no catalog chore (`action-catalog.ts`), the 40-head gate appears only on refusal (`operations.ts:700-717`), and the price is not shown until the form is open.
-- No "what it does / does not do" list in the purchase flow; the rule summary (`automation-plan.ts:720-722`) is the only honest sentence and it lives in the rule catalogue, not the buy dialog.
-- The manual fallback is not beside the robot: the milking verbs are on the Dairy desk (`dairy-desk.tsx:277-299,386-414`) and the Equipment desk never links to them, so a power cut on the milker card offers no "Milk manually" button.
-- No herd-not-milked warning on the Guided Farm HUD or the herd card; the only signal is the power count inside Run details (`farm-summary.tsx:344-362`) and the nightly log.
-- The last-run join misses rule-bound nights (`observe-views.ts:2748-2755` looks for `asset:<id>`; `automation.ts:743` records the rule id), so the milker card can read "Last run: Not published" after a successful night.
-- The nightly log prints the engine message (`equipment-desk.tsx:2466`) but does not say "missed milkings 0" as a structured line, and the herd is not linked from it.
+- The honesty line is only half landed: the card's rule summary now says the milker stamps the day and creates no milk (`automation-plan.ts:719-721` rendered at `equipment-desk.tsx:2365-2369`) and the engine notice repeats it (`automation-effects.ts:400-405`) - partially fixed - but `milkingEffect` is still dropped from `AutomationAssetDeskView` (`protocol.ts:2136-2157`; the tool returns it at `operations.ts:905-910`), and no purchase dialog carries a "what it does / does not do" list.
+- No herd milking chip: the Milk room reports milkings done/due/missed (`animals-desk.tsx:1202-1208`) but never "milked by robot" versus "milked manually" versus "not milked", and `lastMilkDay`/`missedMilkings` are not in the observation.
+- No payback panel: capital, annual upkeep, labour saved and residual labour exist in the profile (`automation-profiles.ts:72-83`) and the automation header (`equipment-desk.tsx:2318-2337`), but no payback estimate, assumptions or manual-milking comparison is computed or labelled.
+- The purchase entry is the generic tool index: `buy_automation` has no catalog chore (`action-catalog.ts` has no automation verb), the 40-head gate appears only on refusal (`operations.ts:741-762`), and the price is not shown until the form is open. The provider schema also narrows away `linkedId` (`registry.ts:435-465`), so the dairy herd cannot be chosen at purchase even though the engine accepts it.
+- No "what it does / does not do" list in the purchase flow; the rule summary is the only honest sentence and it lives in the card/catalogue, not the buy dialog.
+- The manual fallback is not beside the robot: the milking verbs are on the Dairy desk (`dairy-desk.tsx:280-304`, `:390-415`) and the Equipment desk never links to them, so a power cut on the milker card offers no "Milk manually" button.
+- No herd-not-milked warning on the Guided Farm HUD or the herd card; the only signal is the power count inside Run details (`farm-summary.tsx:342-362`) and the nightly log.
+- The last-run join misses rule-bound nights (`observe-views.ts:2731-2734` looks for `asset:<id>`; `automation.ts:797-802` records the rule id), so the milker card can read "Last run: Not published" after a successful night.
+- The nightly log prints the engine message (`equipment-desk.tsx:2635`) but does not say "missed milkings 0" as a structured line, and the herd is not linked from it.
 - No tank or milk-check cross-link from the milker card, so the player cannot verify the "milk still comes from the milking path" claim in one click.
-- No milker machine slot in the barn map; the Dairy herd card is generic (`farm-board.tsx:205-260`).
-- No service/power alert on the HUD beyond the power detail line; the 10% marker is only visible inside the Equipment desk (`equipment-desk.tsx:2204-2215`).
+- No milker machine slot in the barn map; the Dairy herd card is generic (`farm-board.tsx:240-266`).
+- Service-due alerts now reach the observation alert feed (`observe-views.ts:5080-5083`; `automation-assets.ts:766-792`) - partially fixed - but the 10% marker and the service count are still only inside the Equipment desk (`equipment-desk.tsx:2379-2390`).
+- (new) A night where the herd is already milked is silent: `autoMilking` returns no notes when nothing changed (`automation-effects.ts:376-384`), while the execution row still records `asset_executed:robotic_milker:...` (`automation.ts:797-802`) and the day recap prints it (`day-recap-dialog.tsx:92-140`).
+- (new) The rule's herd target does not scope the effect: `applyAutomationEffect` passes only `asset.linkedId` (`automation-effects.ts:1002-1021`), and `autoMilking` filters on it (`:369-407`). An unlinked milker bound to one herd stamps every milkable dairy herd; the rule's `herdId` is used only to pick the asset (`automation-assets.ts:345-369`).
+- (new) `set_milking` can be bound with no herd at all: `set_automation` validates the herd only when supplied, and only `auto_feeder` is refused without one (`operations.ts:477-494`).
+- (new) The rule row never shows the asset it drives even when `rule.assetId` is set (`equipment-desk.tsx:2509-2576`), and the drawer for the installed asset falsely warns "No rule bound" because the generic record has no rule field (`equipment-desk.tsx:2243-2307`; `automation-plan.ts:195-239`; `records.ts:245-306`).
+- (new) Labour saved is credited for worn or unbound milkers (`automation-assets.ts:401-429`), while the residual 1.5 h is charged every night (`automation.ts:271-314`).
+- (new) The Milk room prints the raw enabling tool as "Next step" (`animals-desk.tsx:1223`), a tool name on a player surface.
 
 ## Proposed UX
 
@@ -76,27 +82,28 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - **Honesty block** in the buy dialog and the card: "What it does: stamps the milking day for the bound dairy herd. What it does not do: create milk. Milk still comes from the milking path - collect with the parlor or robot, then the tank, withdrawal and SCC gates apply."
 - **Nightly log line**: "Day 12 · Robotic milker stamped 2 milkings for Dairy herd · 0 missed · 1.5 h hands" or "did not run: no power -> Check power / Milk manually".
 - **Buy dialog**: herd picker of lactating dairy herds with days in milk and head, full price, upkeep, 6 kW, labour trade, 40-head check, cash before -> after, and a receipt with the rule, herd and next night's expected stamp.
-- **Power card link**: the 6 kW draw appears against generator reserve, with a "Report outage" and "Refuel" verb (already `power-panel.tsx:250-263`).
+- **Power card link**: the 6 kW draw appears against generator reserve, with "Report outage" and "Refuel" verbs (`power-panel.tsx:262-283`).
 - **Empty state**: "No milker yet. Manual milking takes X h/day; a robot costs 18,000,000¢ (180,000.00) and saves 4 h/day, with 1.5 h still needed."
 
 ## Data and server needs
 
-- Publish the milker's `milkingEffect` honesty string and the herd's `lastMilkDay` / `missedMilkings` / `milkedBy` in the herd view, so the chip is engine truth.
-- Fix the last-run join (`observe-views.ts:2748-2755`) or publish a per-asset last run.
+- Publish the milker's `milkingEffect` honesty string and the herd's `lastMilkDay` / `missedMilkings` / `milkedBy` in the herd view, so the chip is engine truth (`protocol.ts:2136-2157` drops `milkingEffect` today).
+- Fix the last-run join (`observe-views.ts:2731-2734`) or publish a per-asset last run.
 - Publish the payback inputs: the labour-hour valuation, current milking hours and herd size, so the payback can be computed and labelled an estimate.
-- Publish the 40-head gate, asset cap and 6 kW profile to the purchase form as current state, not only on refusal (`operations.ts:700-717`).
-- Publish the bound herd's display name, days in milk and head on the automation asset row (`AutomationAssetDeskView`, `protocol.ts:1967-1990`).
-- Expose `buy_automation`, `set_automation`, `service_automation` and `sell_automation` as catalog actions with `assetKind`, `herdId` and `assetId` pickers.
+- Publish the 40-head gate, asset cap and 6 kW profile to the purchase form as current state, not only on refusal (`operations.ts:741-762`).
+- Publish the bound herd's display name, days in milk and head on the automation asset row (`AutomationAssetDeskView`, `protocol.ts:2136-2157`).
+- Include `assetId` on the `set_automation` provider surface (`registry.ts:435-465`), or stop prefilling it invisibly.
 - Link the milker card to the Dairy desk tank and the milking verbs, or embed the manual milking action in the card.
+- Make the rule's herd target the effect scope, or state that the asset's `linkedId` is the only scope (`automation-effects.ts:1002-1021`).
 
 ## Accessibility
 
-- Keyboard path: barn -> milker card -> actions; the purchase dialog must trap focus and return it to the card (`action-dialog.tsx:137`).
+- Keyboard path: barn -> milker card -> actions; the purchase dialog must trap focus (`action-dialog.tsx:166`) and return it to the card.
 - Status must be text plus icon; the power chip's name must include the kW and the source ("6 kW - grid"), as the prompt asks.
-- Money must use tabular figures and one currency format; the card mixes `money()` on the service fee (`equipment-desk.tsx:2252-2254`) with raw `kW` and `h/day`.
+- Money must use tabular figures and one currency format; the card mixes `money()` on the service fee (`equipment-desk.tsx:2426-2429`) with bare `kW` and `h/day`.
 - The payback chart needs a text summary and a table; there is no chart today.
 - Reduced motion: no robot animation; the stamp chip flips instantly.
-- At 360 px the investment panel and nightly log must stack without horizontal overflow; the action rows use `flex-wrap` (`equipment-desk.tsx:2240`), but the rule rows put Edit/Cancel on the same line (`equipment-desk.tsx:2373-2400`).
+- At 360 px the investment panel and nightly log must stack without horizontal overflow; the action row wraps (`equipment-desk.tsx:2415`), but the rule Edit/Cancel pair shares one line (`:2546-2571`).
 - Axe: the "not milked" chip must be in the herd's accessible name, and the disabled milk action must carry its reason.
 
 ## Player mental model and learnability
@@ -111,7 +118,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 - **Expecting the robot to mint milk** - prevention: the honesty line says the milk comes from the milking path; recovery: the nightly log and milk check are shown together.
 - **Being stranded by an unbound rule or outage** - prevention: the herd chip reads "Not milked - action needed" and the error names the fix; recovery: "Milk manually" always works.
-- **Skipping service on an 18,000,000¢ asset** - prevention: the 10% marker with a service alert; recovery: one-click service.
+- **Skipping service on an 18,000,000¢ asset** - prevention: the 10% marker with a service alert; recovery: one-click service for the prorated fee, with the annual fee stated separately.
 - **Trusting the payback estimate as certain** - prevention: "about N days at today's labour cost" with assumptions visible; recovery: the panel shows the estimate at a different labour cost.
 - **A "milked" stamp while the tank is empty** - prevention: the herd chip and tank widget are shown together, and the honesty line repeats the source; recovery: the milk check shows the actual litres.
 - **A worn robot that still looks running** - prevention: the status chip derives from condition + rule + power; recovery: Service is the primary action at 10%.

@@ -1,33 +1,69 @@
-# Findings and fixes: curing processing line
+# Findings and fixes — curing processing line
 
-Evidence: source-verified. No runtime probe. Shared line defects confirmed for the curing profile.
+Evidence: **source-verified** unless labelled otherwise. No dispatcher probe or tests were run. Finding IDs are fresh for this re-audit; the mapping from the prior audit's IDs is given in "Resolved since prior audit".
 
-## F-01 (High) Finished lot grade is the line's static grade
-- Where: `src/farmbench/engine/value-added-processing.ts:1120-1125`.
-- Fix: derive the finished grade from the source lot's persisted grade/quality, capped by the profile.
-- Positive regression: a premium carcass lot yields a premium cured grade.
-- Negative regression: a degraded source cannot yield a better grade.
+## F-01 (High) — Finished cured lot takes the line's static grade, not the consumed lot's persisted quality
 
-## F-02 (Medium) No idempotency key on batch processing
-- Where: `value-added-processing.ts:887-1190`.
-- Fix: accept a batch key and refuse repeats.
-- Positive regression: a new key processes once.
-- Negative regression: a repeated key consumes nothing.
+- **Where:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` output lot construction, `:1120-1128`. For any non-flower source (which includes every meat input accepted by `curing`), `grade` is `profile.grade` = `'cured'`; only `flowerSource` copies `source.grade` and `source.storageQuality`. The handler description at `src/farmbench/tools/registry/value-added-processing.ts:116` instead advertises "lot grade and value come from persisted state and the engine register" (the **committed-artifact** intent is `lat.md/crop-operations.md#Value-added processing`, which calls these "graded finished goods").
+- **Why High:** the advertised grade authority is dead for this line. A degraded, bruised or low-quality raw meat/lot still mints a `grade: 'cured'` finished good, so downstream grade reads (`get_value_added_status`, `valueAddedObservation.outputGrade`, `gradedLotSaleGate`-adjacent readers) report provenance the engine never derived. Price is *not* affected today (non-flower finished goods are grade-blind in `settledLotPriceCents`, `market-sale-paths.ts:1209-1211`), so this is a materially misleading quality/compliance signal rather than a mint — but it is the last open half of the prior F-01/F-04 pair.
+- **Exact fix:** in `processValueAddedBatch`, compute the output grade from the persisted source lot, capped by the profile. Concretely: derive a `sourceQualityGrade` from `source.grade`, `source.storageQuality`, `source.bruisePct` and `source.valueCents / source.quantity` (the same state-only pattern as `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`, `:107-126`, and `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `:2738-2752`); set `grade: sourceQualityGrade ?? profile.grade` for non-flower sources too, and carry `storageQuality`/quality stamps onto the finished lot. Do not read any caller `grade` key (those keys are already echoed in `ignoredArgs` at registry `:159-164`).
+- **Positive regression:** a high-quality raw meat lot (persisted premium grade / low loss) processed on `curing` yields a finished lot whose `grade` equals the state-derived ceiling and whose badges agree in `get_value_added_status` and `valueAddedObservation`.
+- **Negative regression:** a degraded/bruised or quality-refused source cannot produce a better finished grade than its persisted ceiling; a caller-supplied `grade: 'artisan'` is echoed in `ignoredArgs` and never appears in the saved lot.
 
-## F-03 (Medium) `sell_product` has no lot selector
-- Where: `src/farmbench/tools/registry/markets.ts#sell_product`.
-- Fix: optional `lotId` with a disclosed default.
-- Positive regression: the named lot sells.
-- Negative regression: an unknown lot is refused.
+## F-02 (High) — Curing-line capital exit advertises an unregistered recovery tool
 
-## F-04 (Medium) Postharvest quality does not reach the batch
-- Where: `value-added-processing.ts:1120-1128`; `postharvest.ts:500`.
-- Fix: carry the graded lot's grade and storage quality into the batch.
-- Positive regression: a graded lot yields a matching finished grade.
-- Negative regression: an expired graded lot stays refused.
+- **Where:** `src/farmbench/tools/registry/structures.ts#structureInUse`, `:73-83`, returns `enablingTool: 'decommission_processing_line'` when `valueAddedLineForStructure` finds the line; `sell_structure` (`:187-228`, order 46.6, domain `machinery`, phase `M/A/E`) converts that into `PRECONDITION_FAILED`. `src/farmbench/engine/value-added-processing.ts#decommissionProcessingLine` exists at `:836-883` but a whole-source search finds **no caller**: the only two occurrences of the string `decommission_processing_line` in `src/` are this hint (`:82`) and the parallel post-harvest hint (`:90`). No tool entry, alias, or dispatcher name defines it.
+- **Why High:** an agent that builds a 6,800,000¢ curing line can never resell its NAV-bearing structure through the public tool surface: `sell_structure` is refused and the advertised recovery tool is dead. The line's capital is locked for the run. This is an advertised-capability-dead / major-agent-friction defect and violates the prompt's "next enabling tool" gate for the capital stage. (The same shape applies to `decommission_postharvest_line`; only the curing case is in scope here.)
+- **Exact fix:** register `decommission_processing_line` as an agent-admitted tool in `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries` (phase `M/A/E`, domain `field_work`) whose invoke reads `lineId`/`line_id` and calls `decommissionProcessingLine(state, lineId, state.clock)`, returning `result.code` on failure. Fail closed on a live batch exactly as the engine already does (`PRECONDITION_FAILED` with `activeBatchIds` and `enablingTool: 'sell_direct'`). While wiring it, change `buildProcessingLine`'s id from ``VAL-${kind}-${clock.yearIndex}-${clock.day}-${lines.length + 1}`` (`:758`) to a monotonic `lineSequence` high-water mark on `ValueAddedState` (mirroring `batchSequence`/`nextSequenceAfter`), so a decommission→rebuild cannot mint a duplicate NAV structure id. Add the new name to `ENABLING_TOOL_NAME_ALIASES` only if a historical spelling must be honoured.
+- **Positive regression:** build a curing line, process and sell its batch, call `decommission_processing_line`, then `sell_structure`: the line is released, the structure sells at its auction basis, cash/structures/other_income post once, and no live line remains.
+- **Negative regression:** `decommission_processing_line` with a live batch or unknown line id returns `PRECONDITION_FAILED` / `UNKNOWN_ID` with unchanged state; `sell_structure` on a live line still refuses and its `enablingTool` now resolves via `findTool`/`enablingToolCoverageReport`.
 
-## F-05 (Low) Ambiguous `UNKNOWN_ID`
-- Where: `value-added-processing.ts:896-899`.
-- Fix: split into `UNKNOWN_LINE`/`UNKNOWN_LOT`.
-- Positive regression: a bad lot id names the lot.
-- Negative regression: a bad line id names the line.
+## F-03 (Medium) — No domain idempotency on `process_value_added_batch`
+
+- **Where:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` (`:887-1190`) and its tool entry (`src/farmbench/tools/registry/value-added-processing.ts:117-174`) accept only `lineId`, `lotId` and `packaged`; there is no batch key, and no `processedFromLotId`-plus-day once-check. The dispatcher's `idempotencyKey` (`src/farmbench/runner/dispatcher.ts:922-940`) dedupes only identical `(name, args, phase, day, year)` for the same `callId` (or the same round when no `callId`); a later round or a new `callId` executes again.
+- **Why Medium:** a retried or duplicated agent call after a dropped result consumes more of the raw lot, posts labour/energy again and mints a second `VAL-LOT-…`/`VAL-BATCH-…` — a partial mechanic / hidden state with real cash consequences. It is not a mint (both costs are posted and both lots are backed), and a second pass on the *remainder* is an intended feature (`lat.md/crop-operations.md#Value-added processing`), so the fix must not forbid all repeat calls.
+- **Exact fix:** add an optional `batchKey`/`batch_key` argument to the handler and to the recorded fallback keys (`src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, alongside `process_value_added_batch: ['packaged']` at `:240`). In `processValueAddedBatch`, before any mutation, refuse `DUPLICATE_BATCH` when the same `batchKey` (or the same `(lineId, sourceLotId, dayKey)` when no key is supplied **and** the source lot has already produced a batch that day) is present in `valueAdded.batches`; keep permitting a new key on the remaining quantity. Return the key in `result.data` and echo it in the tool response.
+- **Positive regression:** a fresh key processes the first 90 kg of a raw lot; a second fresh key processes a genuine remainder on the same day and mints a distinct batch id.
+- **Negative regression:** repeating the same key (or the same line/lot/day without a key) returns `DUPLICATE_BATCH` with `state` unchanged — source quantity, cash, ledger and lot count all byte-identical.
+
+## F-04 (Medium) — `sell_product` has no lot selector for finished goods
+
+- **Where:** `src/farmbench/tools/registry/markets.ts#sell_product` (`:912-961`) reads `product` + `quantity` and calls `sellFinishedGoodLot` (`:154-267`), which picks `saleableLots.find(q >= quantity) ?? saleableLots[0] ?? lots[0]` (`:188-191`). The `lotId`/`lot_id` keys it reads at `:979` are used only by the crop redirect branch. In contrast `sell_direct` resolves `lotId`/`lot_id` explicitly (`market-channels.ts:592-627`).
+- **Why Medium:** with two or more `processed_curing` lots of different age/value, the agent cannot direct a sale to a specific lot; it may sell the freshest lot when it intended the stale one (or vice versa), and cannot express "sell this exact lot". Workaround exists (`sell_direct` accepts `lotId`, and the pending-expiry alert names `sell_direct`), so this is material friction, not a core-loop blocker.
+- **Exact fix:** in the finished-good branch of `sell_product.invoke`, read `stringArgAny(input, 'lotId', 'lot_id', 'inventoryLotId')`, pass it into `sellFinishedGoodLot`, and there resolve the lot among `saleableLots` by id: unknown id or id whose `productId !== product` → `NO_SUCH_LOT` / `VALIDATION_ERROR` with zero state change; valid id → sell that lot; absent id → preserve current first-saleable default. Echo the chosen `lotId` in `data` (already present at `:953`) and add the key to `TOOL_ARG_KEYS_BY_NAME.sell_product` if not covered by `COMMON_TOOL_ARG_KEYS`.
+- **Positive regression:** two `processed_curing` lots exist; `sell_product` with the older lot's `lotId` sells exactly that lot and reports its id and engine price.
+- **Negative regression:** an unknown or wrong-product `lotId` returns `NO_SUCH_LOT`/`VALIDATION_ERROR`, state hash unchanged, no cash or ledger movement.
+
+## F-05 (Low) — Ambiguous `UNKNOWN_ID` across line, lot and batch
+
+- **Where:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` returns bare `'UNKNOWN_ID'` for a missing line (`:896`) and a missing source lot (`:899`); `#disposeExpiredFinishedGood` uses the same code for a missing lot (`:1314`), a missing `valueAdded` seam (`:1319`) and a missing batch (`:1323`).
+- **Why Low:** rejection is non-destructive and recoverable, but the agent is told only "unknown id" and cannot tell which object to fix or which enabling tool to call — localized specificity drift against the "specific, non-destructive rejection" gate.
+- **Exact fix:** split into `UNKNOWN_LINE`, `UNKNOWN_LOT` and `UNKNOWN_BATCH` (keep `UNKNOWN_ID` only as a deprecated alias if callers depend on it), and attach `data: { lineId }` / `{ lotId }` / `{ batchId }`. For `processValueAddedBatch` also name `build_processing_line` for an unknown line and `get_value_added_status`/`manage_livestock collect` for an unknown lot; for `disposeExpiredFinishedGood` name `get_value_added_status` for an unknown batch. Mirror codes in `lat.md` only as a follow-up doc change (not during this audit).
+- **Positive regression:** a bad lot id returns `UNKNOWN_LOT` with the lot id and a tool hint; the agent supplies a real id and the batch processes.
+- **Negative regression:** a bad line id returns `UNKNOWN_LINE` (never `UNKNOWN_LOT`) and state is unchanged; a repeat disposal still returns `PRECONDITION_FAILED` rather than minting a second write-off.
+
+## Resolved since prior audit
+
+All items below were checked against **current source** and are **not re-reported as open**. Labels: prior text **historical**, current source **source-verified**.
+
+| Prior item | Current resolution and source evidence |
+|---|---|
+| CF1 — repeat build posts twice | `buildProcessingLine` returns `ALREADY_INSTALLED` **before** `postLedgerEntry` (`value-added-processing.ts:749-751`); six-line cap at `:752-754`. Verified source-verified. |
+| CF2 — lien gate keyed by product instead of lot | `sell_direct` uses `lienSaleStatusForLot(state, lot.id)` on the resolved lot (`market-channels.ts:815-824`); `sell_product` finished-good path uses `lienSaleGuard(..., lot.id)` (`markets.ts:208-211`). Verified. |
+| CF3 — repeat source lineage accepted | `sellFinishedGoodLot` refuses a mismatch between `processedFromLotId` and `originBatch.sourceLotId` (`markets.ts:222-238`), and requires an origin batch (`:216-221`). Verified. |
+| CF4 — status did not publish profiles | `get_value_added_status` returns `profiles: PROCESSING_LINES` (`tools/registry/value-added-processing.ts:241`); `valueAddedObservation.lineCatalog` also publishes the table (`observe-alerts.ts:2435`). Verified. |
+| CF5 — spoilage double-charged | `advanceProcessingNight` filters `!batch.spoiled`, applies one 0.6 haircut and posts one balanced `losses`/`inventory` write-down (`:1206-1208`, `:1221-1252`); disposal is once-keyed by `lotId` (`:1348-1355`). Verified. |
+| PH-02 / PH-04 grade drift | `postharvest.ts#postharvestProduceGrade` (`:107-126`) and `crop-quality.ts#harvestGradeForCrop` (`:2738-2752`) derive grade from persisted lot/crop state, not a caller price argument. Verified. |
+| Pending-spoilage alert constant drift | `observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS = 7` (`:2226`) drives `valueAddedAlerts` (`:2241-2249`); Night's own warning constant is `PROCESSING_EXPIRY_WARNING_DAYS = 7` (`value-added-processing.ts:299`). Verified. |
+| CL-01 labour `/60` error | `processValueAddedBatch` charges `consumedKg × labourMinutesPerKg × VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` with no `/60` (`:1019-1023`). Verified. |
+| CL-02 finished goods capped at book value | `settledLotPriceCents` sets `bookValueIsCostBasisOnly` for `cropId.startsWith('processed_')` and pays the engine quote (`market-sale-paths.ts:556-559`, `:694-698`); `lotQualityPricingInputs` supplies `cropId = lot.productId` (`:205`). Verified. |
+| Prior F-01 (static grade) | **Still open** for non-flower inputs — carried forward as F-01 above. The PH/produce half is resolved; the meat/curing half is not. |
+| Prior F-02 (no idempotency) | **Still open** — carried forward as F-03 (transport-level dedupe exists but no domain key). |
+| Prior F-03 (`sell_product` lot selector) | **Still open** — carried forward as F-04. |
+| Prior F-04 (postharvest quality to batch) | Partially resolved: graded-crop lot intake is gated (`:903-908`) and produce grade derivation is state-based; raw quality still does not reach the finished *grade* — folded into F-01. |
+| Prior F-05 (`UNKNOWN_ID`) | **Still open** — carried forward as F-05. |
+| New since prior audit | F-02: dead `decommission_processing_line` recovery hint blocks curing-line capital exit. |
+
+## Scoring note
+
+No Critical finding: no money-minting path, state-corruption path or harness crash was found in current source. Both High findings are dead advertised capabilities (grade authority and capital release); neither corrupts the ledger.

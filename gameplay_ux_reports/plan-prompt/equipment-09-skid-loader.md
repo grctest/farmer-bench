@@ -1,10 +1,10 @@
 # Skid loader - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-09-skid-loader.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/equipment-09-skid-loader.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the loader bay makes attachments a real mounted state and the Storage desk surfaces structure condition with a repair action, but there is no construct job in Guided Farm, no job preview naming the required attachment, and no structure resale or spoilage multiplier, so the "repair the bin before the grain spoils" loop is only half visible.
+**Partially supported** - the loader bay makes attachments a real mounted state and the Storage desk surfaces structure condition, storm damage, flood protection and risk flags with a repair action, while `configure_machine` genuinely validates capability and charges switch hours and travel. Since the previous report the dealer row now prints the loader's `construct` capability ("Works: construct"), and the structure detail states "Not published" instead of drawing absent storm, flood and prep values as zero; but there is still no construct job in Guided Farm, no job preview naming the required attachment, no structure resale or spoilage multiplier, raw enabling-tool and attachment ids still leak onto player surfaces, and the repair receipt is still generic.
 
 ## What the prompt asks for
 
@@ -25,31 +25,33 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buy/lease the loader (0-day lead) | partial | partial | no | Dealer row with tier, price, used, lease and "available now" (`shop-dialog.tsx:246-311`); no construct capability or attachment bundle on the card |
-| Attachment configuration as state | partial | yes | no | Loader bay with Bucket/Blade/Forks slots, Mounted badge, per-attachment condition and a Mount action (`equipment-desk.tsx:2051-2195`); `configure_machine` binds the attachment and charges switch time (`machinery-configure.ts:37-42,595-640`) |
-| Switch cost quoted before confirming | partial | partial | no | The bay says the configure action quotes switch hours and travel (`equipment-desk.tsx:2106-2111`); the 0.5 h figure is not on the card |
-| Structures card with condition bars and Repair suggestion | partial | partial | no | Storage desk structure list with capacity gauge, condition %, prep freshness, storm damage and risk flags (`storage-desk.tsx:653-737`); repair action only when a tool is available (`:623-625,447-451`) |
-| Structure resale and spoilage multiplier shown | no | no | no | `StorageStructureView` publishes condition, capacity, storm damage, flood protection, prep freshness and enabling tool - no resale or spoilage multiplier (`protocol.ts:1455-1472`) |
-| Construct job preview: attachment, hours, fuel, wear, materials, condition gain | no | partial | no | No construct entry in the guided catalog; `construct` is a work-order operation (`registry-work-orders.ts:404-461`) reachable only through the Manual `start_work_order` specialist form; the action dialog previews generically (`action-dialog.tsx:457-511`) |
-| Repair loader vs repair structure are clearly different | partial | partial | no | Loader repair lives in Equipment (`equipment-desk.tsx:1758-1791`), structure repair in Storage (`storage-desk.tsx:447-451`); no cross-link and both read as "Repair" |
-| Blocked job explains why and offers a next step | partial | partial | no | Engine blocks wrong attachment, materials and site conditions; the generic error path shows server field errors (`action-dialog.tsx:520-537`) but no "Switch to forks" or purchase link in context |
-| Auction preview with net cash and NAV | partial | partial | no | Resale/book value in the loader dossier (`equipment-desk.tsx:1428-1490`); auction check lists dependants only (`:1998-2039`) |
-| State persists across save and year boundary | yes | yes | yes | Machines and structures are persisted session state (`observation.ts:3639-3786`) |
+| Buy/lease the loader (0-day lead) | partial | partial | no | Dealer row with tier, new/used/lease, lead and capabilities (`shop-dialog.tsx:121-188`); the loader's `construct` capability now reads "Works: construct", but no attachment bundle is offered |
+| Attachment configuration as state | partial | yes | no | Loader bay with Bucket/Blade/Forks slots, Mounted badge, per-attachment condition and a Mount action (`equipment-desk.tsx:2043-2177`); `configure_machine` validates capability and charges switch hours/travel (`machinery-configure.ts:153,719-766,830-850`) |
+| Switch cost quoted before confirming | partial | partial | no | The bay says the configure action quotes switch hours and travel (`equipment-desk.tsx:2098-2103`); the 0.5 h figure is not on the card |
+| Structures card with condition bars and Repair suggestion | partial | partial | no | Structure list with capacity gauge, condition %, prep freshness, storm damage, flood protection and risk flags (`storage-desk.tsx:655-735`); repair action only when the tool is available (`:611-625,445-449`) |
+| Structure resale and spoilage multiplier shown | no | no | no | `StorageStructureView` publishes condition, capacity, storm damage, flood protection, prep freshness and enabling tool - no resale or spoilage multiplier (`protocol.ts:1531-1548`) |
+| Construct job preview: attachment, hours, fuel, wear, materials, condition gain | no | partial | no | No construct entry in the guided catalog; `construct` is a work-order operation (`registry-work-orders.ts:840-906`) reachable only through the Manual `start_work_order` specialist form; the action dialog previews generically (`action-dialog.tsx:483-560`) |
+| Repair loader vs repair structure are clearly different | partial | partial | no | Loader repair lives in Equipment (`equipment-desk.tsx:1750-1783`), structure repair in Storage (`storage-desk.tsx:445-449`); no cross-link and both read as "Repair" |
+| Blocked job explains why and offers a next step | partial | partial | no | Engine blocks wrong attachment, materials and site conditions (`machine-capability.ts:382-510`); the generic error path shows server field errors (`action-dialog.tsx:200-214`) but no "Switch to forks" or purchase link in context |
+| Auction preview with net cash and NAV | partial | partial | no | Resale/book value in the loader dossier (`equipment-desk.tsx:1426-1484`); auction check lists dependants only (`:1990-2031`) |
+| State persists across save and year boundary | yes | yes | yes | Machines and structures are persisted session state (`observation.ts:5501-5503`) |
 
 Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- No construct job in Guided Farm: `action-catalog.ts` has no construct entry, so `start_work_order operation=construct` is a Manual-only specialist form (`registry-work-orders.ts:404-461`).
-- No job preview naming the required attachment; the loader bay's slots are the hardcoded words Bucket/Blade/Forks (`equipment-desk.tsx:2071-2075`), not job-fit names like "Forks - for structure repair".
-- Attachment identity leaks as raw ids: the mounted id (`equipment-desk.tsx:2103`) and the attachment id in mono (`:2147`) are shown instead of a friendly name.
-- Structure resale is not published (`protocol.ts:1455-1472`), so "resale restored" cannot be shown before or after.
-- No spoilage multiplier: the structure only carries boolean risk flags (`protocol.ts:1463-1467`), while the lot carries `storageLossPct`, wet hours and mycotoxin risk (`:1474-1513`); the "each failed structure adds 0.25 spoilage" claim has no surface.
-- A raw enabling tool name is printed on the structure detail (`storage-desk.tsx:445`) - a direct violation of the no-raw-tool-name rule.
-- The repair receipt is generic (`action-dialog.tsx:883-982`); it never pairs condition gained with spoilage change and loader hours.
-- No cross-link between the two repair dialogs, so the loader/structure confusion is only prevented by desk location.
-- The loader's rated load and suitable construct tasks (`ratedLoadT`, `suitableConstructTasks` in `equipment.json`; engine use in `machine-capability.ts:443-474`) are never shown.
-- Auction remains blind to hammer, commission, transport and net (`equipment-desk.tsx:1998-2039`).
+- No construct job in Guided Farm: `action-catalog.ts` has no construct entry (`:157-223`), so `start_work_order operation=construct` is a Manual-only specialist form (`registry-work-orders.ts:840-906`).
+- No job preview naming the required attachment; the loader bay's slots are the hardcoded words Bucket/Blade/Forks (`equipment-desk.tsx:2063-2067`), not job-fit names like "Forks - for structure repair".
+- Attachment identity leaks as raw ids: the loader id (`equipment-desk.tsx:2078`), the mounted id (`:2093-2096`) and the attachment id in mono (`:2133`) are shown instead of friendly names.
+- Structure resale is not published (`protocol.ts:1531-1548`), so "resale restored" cannot be shown before or after.
+- No spoilage multiplier: the structure carries only boolean risk flags (`protocol.ts:1539-1543`), while the lot carries `storageLossPct`, wet hours and mycotoxin risk (`:1550-1592`); the "each failed structure adds 0.25 spoilage" claim has no surface.
+- Raw enabling-tool names are printed on the structure detail and in alerts (`storage-desk.tsx:443,793`) - a direct violation of the no-raw-tool-name rule.
+- The repair receipt is generic (`action-dialog.tsx:1043-1131`); it never pairs condition gained with spoilage change and loader hours.
+- No cross-link between the two repair dialogs, so the loader/structure confusion is only prevented by desk location (`equipment-desk.tsx:1750-1783`; `storage-desk.tsx:374-547`).
+- The loader's rated load and suitable construct tasks (`equipment.json:431-432`; engine use in `machine-capability.ts:441-510`) are never shown.
+- Auction remains blind to hammer, commission, transport and net (`equipment-desk.tsx:1990-2031`).
+- (fixed in part) The shop card now names the loader's `construct` capability (`shop-dialog.tsx:175-179`).
+- (new) A blocked Repair explains itself only through a `title` tooltip (`storage-desk.tsx:508-509`), not as visible row text, so touch and keyboard players get no reason.
 
 ## Proposed UX
 
@@ -65,21 +67,21 @@ Legend: yes = the mode exposes the task end to end; partial = an action or reado
 
 ## Data and server needs
 
-- Project structure resale value and spoilage multiplier into `StorageStructureView` (`protocol.ts:1455-1472`), so before/after numbers are engine values, not UI guesses.
+- Project structure resale value and spoilage multiplier into `StorageStructureView` (`protocol.ts:1531-1548`), so before/after numbers are engine values, not UI guesses.
 - Project a typed construct preview: required attachment, hours, fuel, wear, materials, expected condition gain, resale and spoilage before/after.
-- Publish attachment job-fit labels and switch hours/travel on the loader card, and require the attachment capability in the preview (`machinery-configure.ts:139-243`).
+- Publish attachment job-fit labels and switch hours/travel on the loader card, and require the attachment capability in the preview (`machinery-configure.ts:153,719-766`).
 - Return blocked reasons as structured data (wrong attachment with the suggested one, missing materials with quantity, grounded site with a wait forecast) so the dialog can offer the next step.
-- Replace the raw enabling tool on the structure detail with a player verb and a button (`storage-desk.tsx:445`).
+- Replace the raw enabling tool on the structure detail and alerts with a player verb and a button (`storage-desk.tsx:443,793`).
 - Project the loader's rated load and suitable construct tasks from the catalog.
 - Project the dealer auction quote (hammer, commission, transport, lien, net) into the listing preview.
 - No new route: structures, machines and infrastructure already flow through the session context; keep seed redaction in `observation.ts`.
 
 ## Accessibility
 
-- The structure list is a table with row actions; Enter opens the job preview, Tab reaches attachment, materials and Confirm, and Escape returns from either repair dialog to the structure list with focus on the row.
+- The structure list is a table of row buttons; Enter opens the detail, Tab reaches attachment, materials and Confirm, and Escape returns from either repair dialog to the structure list with focus on the row.
 - Condition bars expose their numeric percentage as text, and spoilage risk is text + icon, never colour alone.
 - At 360 px the structure cards stack with no horizontal overflow; 44 px targets on Repair and the attachment picker.
-- Attachment names are explicit words, not ids; reduced motion keeps bars static (`global.css:216`).
+- Attachment names are explicit words, not ids; reduced motion keeps bars static (`global.css:216-236`).
 - Axe-clean for serious/critical violations in both repair dialogs.
 - Keyboard users can switch attachments from inside a blocked preview without losing the staged job.
 
@@ -97,8 +99,8 @@ Legend: yes = the mode exposes the task end to end; partial = an action or reado
 - **Running a construct job with the wrong attachment** - prevention: the mismatch is blocked with "Switch to forks"; recovery: the one-click switch is inside the refusal.
 - **Ignoring the spoilage multiplier on a failing bin** - prevention: the structure card shows condition, resale and spoilage together in plain words; recovery: the bin card prioritises repair.
 - **Expecting storm-damage repair to restore everything** - prevention: the damage breakdown shows the storm cap; recovery: the dialog explains what can and cannot be restored.
-- **A missing condition or resale value reading as zero** - prevention: unpublished figures say "not published" and a bar with no data is hatched, not empty; recovery: the structure record says where the value comes from.
-- **A repair button greyed out with no visible cause** - prevention: a blocked Repair names the cause in the row ("missing 12 boards - buy materials", "site frozen"); recovery: the dialog links to the purchase or the wait forecast.
+- **A missing condition or resale value reading as zero** - prevention: unpublished figures say "not published" and a bar with no data is hatched, not empty; recovery: the structure record says where the value comes from. *(storm, flood and prep already do this; condition and resale do not.)*
+- **A repair button greyed out with no visible cause** - prevention: a blocked Repair names the cause in the row ("missing 12 boards - buy materials", "site frozen"); recovery: the dialog links to the purchase or the wait forecast. *(current code uses a title tooltip only.)*
 
 ## Emotional experience and pacing
 
@@ -139,6 +141,6 @@ Legend: yes = the mode exposes the task end to end; partial = an action or reado
 ## Core dependencies (out of scope)
 
 - Structure condition, storm-damage cap, spoilage contributions and resale are server-side.
-- Construct work-order binding and attachment effects are engine mechanics (`registry-work-orders.ts:404-461`; `machine-capability.ts:443-474`).
+- Construct work-order binding and attachment effects are engine mechanics (`registry-work-orders.ts:840-906`; `machine-capability.ts:382-510`).
 - Auction settlement and lien rules are core.
-- The loader's zero-day lead and used condition are catalog facts (`equipment.json`).
+- The loader's zero-day lead and used condition are catalog facts (`equipment.json:412-439`).

@@ -9,6 +9,7 @@ import {
   advanceHatcheryNight,
   advanceLayerProgramNight,
   layerLayMultiplier,
+  layerProductionFactor,
   placeChicks,
   poultryAlerts,
   registerPoultryCycle,
@@ -282,6 +283,36 @@ describe('poultry lifecycle and hatchery', () => {
     expect(afterDim.livestock[0]?.productUnits ?? 0).toBeLessThanOrEqual(
       state.livestock[0]?.productUnits ?? 0,
     );
+  });
+
+  test('layer production factor never exceeds one and peaks at one under optimum light', async () => {
+    const state = laying(await base());
+    const herd = state.livestock[0];
+    if (herd === undefined) throw new TypeError('no herd');
+    const batch: PoultryBatchState = {
+      id: 'B-LAY',
+      kind: 'layers',
+      phase: 'laying',
+      eggsSet: 0,
+      hatched: 100,
+      birdCount: 100,
+      photoperiodHours: 16,
+      shellQualityPct: 100,
+    };
+    const factorFor = (overrides: Partial<PoultryBatchState>) =>
+      layerProductionFactor({
+        ...herd,
+        head: 100,
+        poultryCycle: {
+          batches: [{ ...batch, ...overrides }],
+          incubatorCapacityEggs: 500,
+          moltCount: 0,
+        },
+      }).multiplier;
+    expect(factorFor({})).toBe(1);
+    expect(factorFor({ photoperiodHours: 10 })).toBe(0);
+    expect(factorFor({ shellQualityPct: 150 })).toBe(1);
+    expect(factorFor({ shellQualityPct: 60 })).toBeLessThan(1);
   });
 
   test('forced molt dips output and recovers after 45 days', async () => {

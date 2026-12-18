@@ -1,136 +1,133 @@
-# Combine settings - gameplay UX analysis
+# Combine-settings farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/32-combine-settings-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/32-combine-settings-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. The Equipment desk already reads condition, fuel, header/loss fields, power match, service, repair and calibration, and the crop desk reads harvest readiness and moisture bands, but no combine setting is adjustable anywhere in the player UI, no header can be chosen in the harvest order, and nothing previews a lever's effect on loss or cracked grain before booking.
+**Partially supported — readiness and read-out, not tuning.** The Equipment desk already publishes machine condition, a repair quote with parts/downtime (`src/_astro/src/components/game/equipment-desk.tsx:559-562`, `761-783`), refuel and calibrate verbs with disabled reasons (`src/_astro/src/components/game/equipment-desk.tsx:1025-1051`, `1707-1742`), and a header/settings read-out via `headerLoss` (`src/_astro/src/components/game/equipment-desk.tsx:625`, `1529-1535`; `src/_astro/src/game/machine-dossier.ts:1204-1236`). Post-harvest loss is attributable by cause (`src/_astro/src/game/harvest-attribution.ts:180-214`, `239-289`). What does not exist is the player-facing *tuning* loop: there is no interactive concave/fan/rotor/sieve/ground-speed panel with bounds and a loss preview, no header picker that states crop scope and refuses incompatible headers, and no in-pass loss meter. The settings are a dossier line, not a control.
 
 ## What the prompt asks for
 
-- **Know before you book:** maturity, trafficability, machine condition, fuel, settings, header state, operator qualification and work window in one readiness read.
-- **Keep the machine ready:** service, repair, parts, calibration and fuel, each with the downtime it costs.
-- **Tune for crop and condition:** concave, fan, rotor, sieve and ground speed inside engine bounds, with the loss trade-off visible.
-- **Match the header:** crop scope, power need, switch time and a rock trap that protects the rotor.
-- **Time the pass:** work window, moisture, shatter, frost and operator skill at completion.
-- **Settle honestly:** loss-adjusted yield, test weight and grade, cracked grain, lot value and the machine ledger.
-- **Judge the year:** settings used per crop against the losses they produced.
+- An Equipment desk with machine-care wizard, Power panel and a Combine settings panel inside the harvest order.
+- Readiness before booking: maturity, trafficability, condition, fuel, settings, header, operator qualification and work window.
+- Machine care: service, repair, parts delay, calibration and fuel with the downtime each costs.
+- Bounded settings levers (concave mm, fan rpm, rotor, sieve select, ground speed km/h) with reset-to-recommended and a loss/cracking preview.
+- A header card with crop scope, power, switch time and rock-trap state; incompatible headers grouped under "Not compatible" with the reason.
+- A loss meter separating header loss, rotor loss, cracked grain and dockage; a harvest report of loss-adjusted yield, grade and cracked grain.
+- Repair card with quote, parts delay and the orders it pauses; a season view of settings by crop against losses.
+- In-dialog harvest receipt with settings actually used and settled loss lines, plus "Harvest another field".
+- Warnings: rotor loss rising, cracked grain, rock risk, grounded machine, parts delay, closing window, forecast frost.
+- Pickers for machine, header and operator with context; disabled levers say why; estimates labelled, missing values "not measured".
+- Keyboard stepper/slider path, non-colour states, unit-labelled tabular figures, text loss summary, reduced motion, 360 px and axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = the surface exists and is named for this feature; **partial** = reachable only through a generic form, a flat fact or a raw dossier line; **no** = nothing in the dashboard; **n/a** = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Readiness before booking | partial | partial | no | `crop-desk.tsx:2054` harvest-readiness card; `machine-dossier.ts:1253` field conditions; `work-window.ts:57` window math |
-| Machine header (condition, fuel, header, operator, service, grounding) | partial | partial | no | `equipment-desk.tsx:1232` dossier; `:814` fuel card; `:1423` service; header only inside the dossier at `:1340` |
-| Settings levers with bounds | no | partial | no | Harvest form exposes only machine and operator (`action-catalog.ts:259`); no `concave/fan/rotor/sieve/groundSpeed` reference in `src/_astro/src` |
-| Loss meter by cause | partial | partial | partial | `machine-dossier.ts:1223` header loss rows; `crop-desk.tsx:2165` alert-text explanations |
-| Header card (crop scope, power, switch time, rock trap) | partial | partial | no | `equipment-desk.tsx:1299` power check; `:554` header id read off the machine record |
-| Timing card (window, moisture, shatter, frost, skill) | partial | partial | no | `crop-desk.tsx:2080` moisture gauge; `work-window-strip.tsx:14` exists but is used only at `perennial-desk.tsx:482` |
-| Repair card (quote, parts delay, downtime, paused orders) | partial | partial | no | `equipment-desk.tsx:721` quote entries; `:1565` repair & resume; `machine-dossier.ts:277` repairQuote |
-| Harvest report / receipt | partial | partial | partial | `action-dialog.tsx:883` receipt stage; `settlement-preview.ts:175` ticket |
-| Season view settings vs losses | no | no | no | No settings history anywhere; `season-recap.tsx` has no combine section |
-| Empty state | partial | no | no | Generic desk empties; no harvest-specific "check the machine and the field window first" state |
-
-Legend: **Guided Farm** = the `/game` Office desks and action dialogs; **Manual** = the `/play` tool browser; **AI cockpit** = the `/ai` run view and its linked transcripts. yes = present and specific; partial = a related surface exists but a prompt requirement is missing; no = absent in the current source.
+| Equipment desk / machine care | yes | yes | no | Equipment desk tabs and cards `src/_astro/src/components/game/equipment-desk.tsx:195-260`; two-step care wizard `src/_astro/src/components/game/machine-care-wizard.tsx:29-97`. |
+| Condition, fuel, header, operator readiness | partial | partial | no | Dossier facts and gauges `src/_astro/src/components/game/equipment-desk.tsx:559-640`; header rows `1529-1535`. |
+| Repair quote, parts delay, downtime | yes | yes | no | `repairQuote` `src/_astro/src/game/machine-dossier.ts:279-312`; rendered quote/downtime `src/_astro/src/components/game/equipment-desk.tsx:761-783`. |
+| Refuel with bounded litres and disabled reason | partial | partial | no | Refuel action and title/reason `src/_astro/src/components/game/equipment-desk.tsx:1025-1051`, `1197-1210`; `refuel` catalog entry `src/_astro/src/game/action-catalog.ts:1542`. |
+| Calibration state | partial | partial | no | `calibrationBoard` `src/_astro/src/game/machine-dossier.ts:783`; rows and unavailable-interval note `src/_astro/src/components/game/equipment-desk.tsx:1656-1742`. |
+| Interactive settings levers with bounds | no | no | no | No `configure_machine` action in `src/_astro/src/game/action-catalog.ts`; settings only read as rows via `SETTINGS_KEY` `src/_astro/src/game/machine-dossier.ts:1037`, `1204-1236`. |
+| Loss/cracking preview tied to a lever | no | no | no | Generic preview `src/_astro/src/components/game/action-dialog.tsx:753-784`; no lever-driven loss recompute. |
+| Header card: crop scope, power, switch time, rock trap | partial | partial | no | Header width/loss/settings rows `src/_astro/src/game/machine-dossier.ts:1204-1236`; no crop-scope picker or refusal copy. |
+| Work window / trafficability / frost | partial | partial | no | `fieldConditions` and `rollingWindow` `src/_astro/src/game/machine-dossier.ts:1238`, `1338`; field desk conditions `src/_astro/src/components/game/field-desk.tsx`. |
+| Harvest report with loss by cause | partial | partial | no | `attributeLosses` groups reported losses by field and cause `src/_astro/src/game/harvest-attribution.ts:239-289`; `harvestLots` `117`. |
+| Grounded machine pauses orders | partial | partial | no | Reserve pause note `src/_astro/src/components/game/equipment-desk.tsx:1069`; work-order paused/overdue badge `src/_astro/src/components/game/work-orders-desk.tsx:266-268`. |
+| In-dialog harvest receipt with repeat | partial | partial | no | Shared receipt and `Do another` `src/_astro/src/components/game/action-dialog.tsx:492-506`, `1129`; no harvest-specific settings block. |
+| Season view: settings by crop vs losses | no | no | no | Generic season recap `src/_astro/src/components/game/season-recap.tsx`; no settings dimension. |
+| AI harvest view (calls, settings, loss deltas, codes) | no | no | partial | Decision trace by domain `src/_astro/src/components/game/decision-trace-panel.tsx:122-160`. |
+| Keyboard / non-colour / units / 360 px / reduced motion | partial | partial | n/a | Native buttons with `title`/`disabled` reasons `src/_astro/src/components/game/equipment-desk.tsx:1045-1051`; `tabular-nums`; reduced motion `src/_astro/src/styles/global.css:216`. |
 
 ## Gaps
 
-- **No lever controls at all.** `action-catalog.ts:259` gives the harvest order only `machine_id` and `operator`; there is no concave, fan, rotor, sieve or speed input, and no reference to `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm` or `sieveOpeningMm` in `src/_astro/src`, although the engine accepts them (`registry-work-order-harvest.ts:58`).
-- **No header choice in the harvest order.** The header id is only read back from a machine record in the Equipment dossier (`equipment-desk.tsx:554`), so the player cannot pick a header, see its crop scope, or meet the "Not compatible" grouping the prompt asks for.
-- **"Header & loss" is a read-only label sweep.** `machine-dossier.ts:1223` maps whatever keys match `SETTINGS_KEY` (`:1055`) into label/value rows with suffix-guessed units (`:1132`); there are no bounds, no recommended default and no cause split between header, rotor, cracked grain and moisture.
-- **The Machine care wizard hides blocked work.** `machine-care-wizard.tsx:34` filters to `entry.available` actions only, so a repair the farm cannot do now simply vanishes instead of saying why.
-- **The machine header is not a header.** Condition and fuel sit in the dossier, the header sits in a separate section, and the operator is never shown with the machine (`equipment-desk.tsx:1232`-`:1598`).
-- **Loss explanations are alert scrapers.** `crop-plan.ts:928` collects alert messages that mention the field id; it cannot say which loss cause a setting produced.
-- **The harvest receipt does not repeat the settings.** `action-dialog.tsx:898` summarizes the chosen fields and `:905` shows at most four `*Cents` details, so the "settings actually used, loss lines settled" receipt is missing.
-- **The work-window strip is orphaned.** `work-window-strip.tsx:14` is rendered only by the perennial desk (`perennial-desk.tsx:482`), so annual harvest timing has no strip.
-- **No season comparison.** Nothing stores or displays settings per crop against resulting losses.
+- **No settings panel.** There is no interactive lever for concave, fan, rotor, sieve or ground speed anywhere in `src/_astro/src`; the only representation is a read-only `headerLoss` row (`src/_astro/src/game/machine-dossier.ts:1204-1236`) rendered when a dossier exists (`src/_astro/src/components/game/equipment-desk.tsx:1529-1535`). The prompt's "settings are the game" fantasy cannot be played.
+- **No loss preview on change.** The shared action dialog previews tool arguments and costs (`src/_astro/src/components/game/action-dialog.tsx:753-784`) but never recomputes expected loss or cracked grain as a setting changes, so "tune by meter" is impossible.
+- **No `configure_machine` action.** The catalog offers `harvest_field`, `repair_machine`, `refuel` and work-order verbs (`src/_astro/src/game/action-catalog.ts:268`, `769`, `1542`, `173-218`) but no configuration call; the lever the prompt wants would need engine support.
+- **Header compatibility is not represented.** `headerLoss` reports width/loss, not crop scope, power need, switch time or a rock-trap state; there is no "Not compatible" group with a written reason.
+- **Loss causes are recorded post hoc.** `attributeLosses` sums reported loss percentages on linked records (`src/_astro/src/game/harvest-attribution.ts:239-289`); it does not separate header vs rotor vs cracked grain at booking time.
+- **Machine ids on a player surface.** The care wizard renders machine ids in `font-mono` (`src/_astro/src/components/game/machine-care-wizard.tsx:116`).
+- **No season comparison and no harvest-specific receipt.**
 
 ## Proposed UX
 
-Primary flow, one dialog at a time and never more than one layer open:
+Reuse the Equipment desk and the existing care wizard; do not add a desk.
 
-1. **Field card** shows a readiness badge, a one-line window (`workWindowText`), trafficability and moisture band, with a single primary verb, `Harvest`.
-2. **Harvest order dialog** runs as stages: *Field → Machine & header → Settings → Timing → Review → Receipt.*
-   - *Machine & header:* a machine picker row with condition, fuel, operator and grounded state; a header picker grouped by crop scope with incompatible headers kept in the list under "Not compatible" and the reason written out; a header card with crop scope, power need, switch time and rock-trap state.
-   - *Settings:* five rows - concave (mm stepper), fan (rpm stepper), rotor (rpm stepper), sieve (select of accepted positions), ground speed (bounded slider with a km/h chip). Each row shows the engine min-max-step-default, a plain one-line explanation, a `Reset to recommended` action, and a small three-line loss preview (header, rotor, cracked grain) marked `(estimate)`.
-   - *Timing:* window days left, moisture against market and safe-storage bands, frost note, operator skill.
-   - *Review:* one compact ticket - header, settings, estimated loss, repair downtime if grounded, fuel at the current setting - before the confirm button.
-   - *Receipt:* settings used, loss lines by cause (settled), fuel and wear lines, lot quantity, and `Harvest another field`.
-3. **Equipment desk** gains a `Harvest tuning` section that appears only when a combine is selected, plus a persistent one-line machine header (condition, fuel, header, operator, next service, grounding) above it.
-4. **Season table** lives one layer down in the harvest report drawer: crop, settings, header, loss by cause, downtime and repair cost.
-
-Keep the loss meter to four rows with icon plus word plus value, a text summary by default and a table toggle.
+- **Machine header** keeps condition, fuel, header, operator, next service and any out-of-service note from the dossier (`equipment-desk.tsx:559-640`, `1468-1472`).
+- **Settings panel (new surface inside the harvest order):** one bounded control per *engine-accepted* lever only — concave stepper with mm unit chip, fan rpm stepper, rotor, sieve select, ground-speed slider with km/h chip — each with min/max/step/default written underneath and a "Reset to recommended" action. A lever the engine does not accept stays visible but disabled with "Not available on this machine" below it, never a dead slider. This panel reads the engine schema; it does not invent values.
+- **Header card** uses `fieldChoices`/machine pickers with crop scope, power need and switch time; an incompatible header is grouped under "Not compatible" with the reason written out, not silently removed.
+- **Loss meter** sits under the levers: header loss, rotor loss, cracked grain, dockage as separate named rows with a text summary and table toggle. Before booking, the preview marks each loss figure "(estimate)"; after the pass, the report repeats them as settled with `attributeLosses`.
+- **Care wizard** already sets machine and operation in two steps (`machine-care-wizard.tsx:29-97`); extend its preview with the repair quote, parts delay and the paused-order list, and replace font-mono ids with the machine's name.
+- **Harvest receipt** reuses the shared receipt stage (`action-dialog.tsx:492-506`, `1129`) with settings actually used, settled loss lines, fuel/wear and lot quantity, "Harvest another field".
+- **Season view** appends settings-by-crop against losses and downtime/repair cost to the existing recap.
+- **Mode fit:** Guided Farm gets the panel and meter at juice 2 (report at 3 for a clean sample); Manual uses the same controls at level 1; AI cockpit stays at 0 with a trace row of tool, settings used, loss delta and rejection code.
 
 ## Data and server needs
 
-- Expose the existing harvest inputs and header in `action-catalog.ts` extra inputs, with bounds, units and defaults through `fieldHintFor` (`action-fields.ts:1289`).
-- Publish recommended per-crop settings, rock-trap state and parts delay in the machine observation (the dossier already merges `context.machines` records at `equipment-desk.tsx:536`).
-- Operator qualification and skill on the worker/work-order projection, shown beside the operator picker.
-- A pre-harvest loss estimate per setting is an engine model; if it is not published, every preview line must read `not measured` rather than 0.0.
-- Post settings and loss-by-cause on the harvest receipt details so the in-dialog receipt can repeat them.
-- Season comparison needs a settings/loss history in the observation or records; otherwise it stays an honest unavailable row.
+- Publish the set of accepted settings per machine with bounds, step, default and unit; the UI must not render a lever the engine rejects.
+- Project expected loss by cause and cracked grain from the harvest preview, labelled estimate, so the meter can move with a lever.
+- Publish header crop scope, power need, switch time and rock-trap state, and the incompatible reason.
+- Publish operator qualification and work-window/frost revalidation on the order.
+- Carry settings actually used into the settled receipt and season recap. `redactSeeds` (`src/_elysia/app/src/sessions/observation.ts:269`) keeps seeds off the wire; condition, settings and loss survive redaction.
 
 ## Accessibility
 
-- Keyboard path: map → field card → Harvest → machine/header/settings/timing → Review → confirm, with Tab moving lever by lever in field order, arrow keys changing a bounded value, Enter booking and Escape returning focus to the field card.
-- Every lever has an accessible name matching its visible label and unit ("Concave, millimetres"); steppers are 44 px targets.
-- Loss rows and warning states carry an icon and a word, never colour alone; the moisture gauge is `(estimate)`-labelled as at `crop-desk.tsx:2083`.
-- At 360 px the levers and loss preview stack in one column with no horizontal overflow; axe-clean on the settings stage and the receipt.
-- Reduced motion removes the gauge and loss-bar animation while the final values remain; numbers use tabular figures and always show mm, rpm, km/h, %, bu/ac and $.
+Keyboard path: map → Equipment desk → machine → settings → confirm, focus trapped and restored (`src/_astro/src/components/game/action-dialog.tsx:166`). Tab moves lever by lever in field order, arrow keys change a bounded value, Enter books, Escape closes and returns focus to the field card. Every state (loss, cracked grain, grounded, paused) carries an icon and a word. Units mm, rpm, km/h, %, bu/ac, $ with tabular figures; the loss breakdown has a text summary and table toggle. Reduced motion removes gauge/bar animation; final values remain (`src/_astro/src/styles/global.css:216`; `src/_astro/src/game/juice.ts:11-34`). At 360 px levers and meter stack in one column with no overflow, every control is a 44 px target, and each lever's accessible name matches its label and unit ("Concave, millimetres"). Axe-clean on the panel and report.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a combine separates grain from straw; settings trade loss against damage; a header is crop-specific; machines wear and break.
-- **Likely misconception:** "more speed means more done." The speed row must show loss and cracked grain rising as speed rises, before the player books.
-- **First success:** harvesting one field and reading a report that names where the bushels went.
-- **Teaching order:** readiness, then one lever, then header, then timing, then repair and recovery.
-- **Safe practice:** the preview is a dry run and every lever has a recommended reset; practice mode has no settlement.
+- **Likely misconception:** "More speed means more done." The panel must show the trade-off in loss and cracked grain as speed rises.
+- **First success:** harvesting a field and reading a loss report that names where the bushels went.
+- **Teaching order:** readiness → settings → header → timing → repair and recovery.
+- **Safe practice:** practice mode; settings previewed before booking; repair quote shown before confirm.
 
 ## Usability risks
 
-- **A lever looks adjustable but changes nothing** - prevention: only engine-accepted levers are enabled, and an unavailable one says "not available on this machine" under the control; recovery: the receipt shows what actually changed.
-- **Loss is blamed on the wrong cause** - prevention: the report separates header, rotor, cracked grain and moisture loss; recovery: the loss breakdown and the settings used.
-- **The loss preview is read as settled** - prevention: preview numbers carry `(estimate)` and the settled report repeats them only after the pass; recovery: the report names each cause.
-- **A missing loss value reads as zero loss** - prevention: an unpublished cause shows `not measured`, and the total says what it excludes; recovery: the text summary lists measured causes.
-- **Downtime is a surprise** - prevention: the review shows the parts delay and downtime days; recovery: the paused-orders list resumes after repair.
+- **A setting looks adjustable but changes nothing** - prevention: only engine-accepted levers enabled, others say why; recovery: report shows what actually changed.
+- **Loss blamed on the wrong cause** - prevention: report separates header, rotor, cracked and moisture loss; recovery: breakdown and settings used.
+- **Header mismatch discovered at the field** - prevention: card states crop scope before booking; recovery: refusal names the right header.
+- **Trust risk: the loss preview read as the settled result** - prevention: "(estimate)" label on every preview number; recovery: report repeats settled causes.
+- **Missing loss value read as zero** - prevention: unpublished cause shows "not measured" and totals say what is excluded; recovery: text summary lists measured causes.
+- **Disabled lever with no visible reason** - prevention: "not available on this machine" written under it; recovery: link to the machine care action that would allow it.
 
 ## Emotional experience and pacing
 
-- **Before:** focused readiness - the machine and the window.
-- **During:** the concentration of tuning by feel and by meter, one lever at a time.
-- **After:** pride in a clean sample, or honest frustration when a rock wins.
+- **Before:** focused readiness — the machine and the window.
+- **During:** the concentration of tuning by feel and by meter.
+- **After:** pride in a clean sample; frustration when a rock wins — both honest.
 - **Peak and ending:** the first tuned harvest report is the peak; the season comparison is the ending. Remove the feeling that settings are decorative.
 
 ## Juice and feedback moments
 
-- **Settings applied** (level 1): the loss preview moves with each lever; reduced motion: static preview; sound: none.
-- **Harvest report** (level 2): the loss bars settle one by one and land on the settled numbers; reduced motion: final numbers; sound: a combine wind-down, opt-in.
-- **Breakdown** (level 2): the machine tile shows the down badge and the blocking order; reduced motion: static badge; sound: one low note, opt-in.
-- **Season comparison** (level 3): two cycles settle side by side; reduced motion: final table; sound: a warm chime, opt-in.
+- **Settings applied** (level 1): loss preview moves with each lever; reduced motion: static preview; sound: none.
+- **Harvest report** (level 2): loss bars settle one by one; reduced motion: final numbers; sound: combine wind-down, opt-in.
+- **Breakdown** (level 2): machine tile shows down badge and blocking order; reduced motion: static badge; sound: one low note, opt-in.
+- **Season comparison** (level 3): two cycles settle side by side; reduced motion: final table; sound: warm chime, opt-in.
 
 ## Open questions
 
-- How many settings can a student tune before it becomes a spreadsheet?
-- Should the loss meter be live during the pass or only in the report?
-- Is the header choice best taught as a refusal or as a priced mistake?
+- How many settings can a student tune before the panel becomes a spreadsheet, given there is currently no configuration action at all?
+- Should the loss meter be live during the pass or only in the report, when loss is currently attributed after the fact?
+- Is a header mismatch best taught as a refusal or as a priced, previewable mistake?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Every combine lever is either adjustable with a visible effect or explicitly unavailable.
-- [ ] The header card states crop scope, power and switch time before the harvest order.
-- [ ] The harvest report separates header, rotor, cracked-grain and moisture losses.
-- [ ] A rock strike costs repair time and money and appears in the ledger.
-- [ ] A grounded machine pauses its work orders and resumes them after repair.
-- [ ] The work window is revalidated when a queued order runs.
-- [ ] The operator's skill is shown on the order and reflected in completion.
-- [ ] Fuel, wear and repair post to the ledger.
-- [ ] The season view compares settings by crop with the resulting losses.
-- [ ] No raw tool name, engine id or JSON appears on the settings stage, header card or report; the machine and header are named as the player knows them.
-- [ ] Every lever is bounded, unit-labelled and defaulted to the recommended setting; an out-of-band entry shows its error at the lever and cannot reach Review.
-- [ ] A test names the receipt: changing ground speed changes the previewed rotor loss and cracked grain before booking.
+- [ ] A student completes the core task without JSON or a tool name.
+- [ ] Expensive actions have preview and confirmation; result in journal/inbox.
+- [ ] Every lever is adjustable with a visible effect or explicitly unavailable with a reason.
+- [ ] Header card states crop scope, power and switch time before booking.
+- [ ] Harvest report separates header, rotor, cracked-grain and moisture losses.
+- [ ] A rock strike costs repair time/money and appears in the ledger.
+- [ ] A grounded machine pauses and then resumes its work orders.
+- [ ] Work window is revalidated when a queued order runs; operator skill is shown.
+- [ ] No raw tool name, engine id or JSON on the panel, card or report; machines and headers are named.
+- [ ] Levers are bounded, unit-labelled, defaulted; out-of-band entry is explained at the lever.
+- [ ] Current machine state sits beside each choice; estimates are distinct from settled report.
+- [ ] Harvest ends in an in-dialog receipt; a test names it: changing ground speed changes previewed rotor loss and cracked grain before booking.
 
 ## Core dependencies (out of scope)
 

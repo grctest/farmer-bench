@@ -64,7 +64,6 @@ export function createOperatorSession(deps: OperatorSessionDependencies): {
   const exchange = async (): Promise<void> => {
     const token = fragmentToken(deps.location.hash);
     if (token === undefined) return;
-    deps.replaceUrl(deps.location.pathname + deps.location.search);
     const response = await deps.fetch('/api/auth/session', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
@@ -76,6 +75,7 @@ export function createOperatorSession(deps: OperatorSessionDependencies): {
         response.status,
       );
     }
+    deps.replaceUrl(deps.location.pathname + deps.location.search);
     const envelope = (await response.json()) as {
       data?: { idleTimeoutSeconds?: unknown };
     };

@@ -1,148 +1,143 @@
-# Regenerative no-till / cover-crop farmer - gameplay UX analysis
+# Regenerative no-till / cover-crop crop farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/22-regenerative-no-till-cover-crop-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/22-regenerative-no-till-cover-crop-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the field and crop desks publish tillage, residue, amendment and rotation state, the amendment drawer is a real capped-effect surface with duration, and the cover-mix row prints its termination window, but there is no Soil desk, no cover planting or termination action in the Guided catalog, no tillage policy explanation or refusal card, and no plan-versus-ledger variance.
+Partially supported - the soil story is unusually well represented for a scenario prompt. The Crop desk renders an amendment drawer with nitrogen credit and elapsed/duration days (`src/_astro/src/components/game/crop-desk.tsx:463-588`), a nitrogen planner with MRTN band, cover/residue/legume credits, nitrate/ammonium pools and mineralisation/denitrification/leaching flux (`:1252-1381`), a rotation timeline with verdict and penalty factor (`:1749-2023`), and the Field desk's companion ribbon says the nitrogen credit settles when the cover is terminated or grazed (`src/_astro/src/components/game/field-desk.tsx:461-499`). Tillage policy is a curated action (`action-catalog.ts:358-362`) and its chip is rendered (`crop-plan.ts:163-165`). What is absent is the *soil workspace*: there is no Soil desk with Field/Cover/Amendments/Plan/Season tabs, no cover age countdown to minimum termination age, no plan-versus-actual two-column variance with an honest "cannot attribute" state, and no harvest lot passport attributing effects to cover and amendment.
 
 ## What the prompt asks for
 
-- A field-first read: rotation, pH, nutrients, water, tillage policy and cover status before any seed goes in.
-- A tillage policy card that says what no-till or strip-till changes, and a useful refusal when a till pass violates it.
-- A crop plan recorded with assumptions kept separate from realized ledger costs.
-- Cover seed and amendments ordered and applied within caps, with the slow effect's arrival made visible.
-- Tending that respects cover competition for water and nitrogen, work windows and label gates.
-- Termination at the right age, with the nitrogen credit and residue returned or an honest refusal.
-- Harvest and sale showing what rotation, cover and amendment did to grade and value, then a second cycle compared.
-- Suggestions ("the cover is 3 days from its termination credit"), journal and inbox results.
-- Full keyboard, non-colour state, units, chart alternatives, reduced motion and explained jargon.
+- A Soil desk with Field, Cover, Amendments, Plan and Season tabs, plus field soil/rotation strips and suggestion cards.
+- Reading rotation, pH, nutrients, water, tillage policy and cover status before seed goes in.
+- Setting no-till/strip-till/conventional policy with visible effects and a useful refusal for a till work order.
+- Recording a crop plan whose assumptions are separate from realized ledger costs.
+- Ordering cover seed and amendments within caps, with "shows up in N days" timing visible.
+- Tending with cover competition for water/nitrogen, work windows and label gates.
+- Terminating at the right age for the nitrogen credit and residue.
+- Harvest and sale showing rotation/cover/amendment effects reaching grade and value, then a second-cycle comparison.
+- In-dialog receipt for termination/amendment with credit settled from its range, residue, cost, cap left and field soil line.
+- Accessibility: keyboard map→field→desk→tab→dialog, word-only states, kg/ha and bu/ac units, reduced motion, 8th-grade copy.
 
 ## Current UX support
 
+Legend: yes = complete; partial = reachable but missing the soil frame, preview or recovery; no = absent; n/a = no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field-first read (rotation, pH, N-P-K, water, tillage, cover) | partial | partial | no | Tillage chip `crop-plan.ts:161-165`; residue `crop-plan.ts:342-348`; soil credits `crop-desk.tsx:882-947`; water board `field-desk.tsx:1192-1260`; companion ribbon `field-desk.tsx:445-490` |
-| Set tillage policy and see what changes | partial | yes | no | `set_tillage_system` `action-catalog.ts:353-361`; chip `crop-plan.ts:161-165`; generic hint `hints.ts:6`; no policy card |
-| Till pass refused with two valid paths | partial | partial | no | Engine refusal `engine/tillage-policy.ts:86-106`; the UI only surfaces a rejected action, with no two-button explainer |
-| Record a crop plan separate from the ledger | partial | partial | no | Season plan exists `season-plan.ts`; no plan-versus-actual view anywhere in `components/game` |
-| Order cover seed and amendments | partial | yes | no | Amendment application `action-catalog.ts:343-352`; `plant_intercrop`, `graze_cover_crop` and `terminate_intercrop` exist server-side `tools/registry/intercropping.ts:26,49,89` but are absent from the frontend catalog; specialist fallback offers them generically `action-catalog.ts:2656-2691` |
-| Apply amendments within caps | yes | yes | partial | Drawer `crop-desk.tsx:477-625`; slot use `crop-desk.tsx:512-531`; caps `input-plan.ts:662-712`; profiles `input-plan.ts:796-870` |
-| Tend with cover in mind (competition, windows, labels) | partial | partial | no | Companion ribbon `field-desk.tsx:445-490`; label pre-flight `sprayer-hygiene-card.tsx:161-226`; no cover water/N competition readout |
-| Terminate at the right age for credit and residue | partial | partial | no | Cover-mix row shows stage, biomass, service credit and termination window `field-pass-planner.tsx:173-199`; minimum age is engine-only `engine/intercropping.ts:93`; no terminate action in the catalog |
-| Harvest and sale with effects attributed | partial | partial | no | Lot passport grade and storage lines `lot-quality.ts:425-460`; attribution covers pest/disease stress only `harvest-attribution.ts:5-9`; no cover or amendment attribution on the lot |
-| Second cycle and soil trend | no | no | no | The season recap has no soil trend; no two-cycle comparison surface exists |
-| Suggestions tied to the cover | no | n/a | n/a | `suggestions.ts:116-144` only offers generic harvest and plant; no cover, amendment or tillage entry |
-| AI soil view with calls and rejection codes | no | no | no | Raw log `AIScreen.tsx:790-806`; domain grouping only `decision-trace-panel.tsx:107-155` |
-| Tutorial for cover / tillage / amendment | no | n/a | n/a | Objectives are plant/tend/harvest/sell/chore/release/scout/bees/pond `tutorial.ts:97-173`; no soil objective |
-| Journal/inbox result | yes | partial | no | Inbox entity links `journal-panel.tsx:368-464`; soil rejection copy through `language.ts:395-405` |
-| Keyboard, units, non-colour, reduced motion | partial | partial | n/a | Native buttons and focus trap `action-dialog.tsx:137`; chips carry words; reduced motion `global.css:216`; soil trend does not exist to tabulate |
-
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+| Soil desk with five tabs and field strips | partial | n/a | partial | Crop desk has amendment/nitrogen/rotation sections rather than tabs (`crop-desk.tsx:463-588`, `:1252-1381`); no Soil tab exists in `office-dialog.tsx:76-242`. |
+| Read field first: rotation, pH, N-P-K, water, till, cover | yes | yes | partial | Field facts with N/P/K, pH, credits (`crop-desk.tsx:866-957`), soil temp/water (`season-plan.ts:84-99`), tillage chip (`crop-plan.ts:163-165`). |
+| Set tillage policy with visible effects | partial | yes | partial | `set_tillage_system` action (`action-catalog.ts:358-362`); policy printed in outcome banner (`outcome-banner.tsx:492-506`); no policy card comparing residue/fuel/wear. |
+| Till order refused while no-till set | partial | yes | partial | Plain-language refusal exists (`language.ts:960`) but no two-valid-path dialog. |
+| Plan assumptions vs ledger actual | no | partial | partial | No two-column plan-vs-actual surface; `season-plan.ts` prints planning lines only. |
+| Cover species, age, days to minimum, credit range | partial | yes | partial | Companion ribbon names companion and credit timing (`field-desk.tsx:483-491`); no age/minimum/range card. |
+| Amendments with cost, cap remaining, effect timing | partial | yes | partial | Amendment drawer shows kg/ha N credit and `elapsedDays`/`durationDays` (`crop-desk.tsx:529-560`), but no cap-remaining or "shows up in N days" on the row. |
+| Cover competition and work windows | partial | yes | partial | Field stress/window hints (`field-desk.tsx:102`, `season-plan.ts:196-223`); no cover-specific competition line. |
+| Terminate for credit and residue | partial | yes | partial | Credit settles at termination/grazing per the ribbon (`field-desk.tsx:490`); no termination receipt stage with settled credit range. |
+| Harvest/sale attributing cover + amendment effects | partial | yes | partial | Sale estimate shows grade/moisture/dockage factors (`sale-estimate.ts:44-140`); no cover/amendment attribution in the lot passport. |
+| Second-cycle comparison / soil trend | partial | partial | n/a | Rotation timeline and season recap exist (`crop-desk.tsx:1925-2023`, `season-recap.ts`), no two-cycle soil comparison. |
+| In-dialog receipt with repeat action | partial | yes | n/a | Shared receipt stage and "Do another" (`action-dialog.tsx:115`, `:1065-1137`) apply to amendment/tillage tools. |
+| Accessibility: units, word states, reduced motion | partial | partial | n/a | Units on planner lines (`crop-desk.tsx:1332-1367`); no countdown card to make word-only. |
 
 ## Gaps
 
-- There is no Soil desk. Soil work is scattered across the Field desk (companion ribbon, water), the Crop desk (amendments, rotation, nitrogen planner), the Equipment desk (tillage) and `FieldPassPlanner` (`crop-desk.tsx:968-1001`), so the "field first" loop has no home.
-- `plant_intercrop` and `terminate_intercrop` are engine tools (`tools/registry/intercropping.ts:26,89`) with no frontend action; the specialist fallback (`action-catalog.ts:2656-2691`) renders them as generic humanized forms. A player can meet a cover that already exists, but has no cover panel from which to plant or terminate it deliberately.
-- The tillage policy is a chip (`crop-plan.ts:161-165`) and a generic hint (`hints.ts:6`). Nothing explains residue, fuel, wear or compaction effects, and `tillageConflictReason` (`engine/tillage-policy.ts:86-106`) surfaces only as a form rejection.
-- No card explains what a no-till refusal means or which two paths exist; the prompt's "Change the tillage system, or terminate the cover instead" is absent.
-- Cover age and the minimum termination age are not shown; the engine constant is `INTERCROP_MIN_TERMINATION_AGE_DAYS = 30` (`engine/intercropping.ts:93`), while the UI shows only the window start and end (`field-pass-planner.tsx:190-195`).
-- The expected nitrogen credit is not shown as a range labelled estimate; the nutrient advisory shows a cover credit in pounds (`crop-desk.tsx:892-894`), but without its uncertainty.
-- There is no plan-versus-actual view at all: "your assumptions" and "ledger actual" with a variance line, or the honest "cannot attribute this variance" state, has no component.
-- The amendment drawer is strong (caps, duration progress, over-application penalty `crop-desk.tsx:550-568`), but "shows up in N days" is buried as "Day X of Y · N left" (`crop-desk.tsx:557-560`) and no link goes from an amendment to its visible effect.
-- Rotation is well served in the Crop desk (`crop-desk.tsx:1889-1925`, `crop-plan.ts:990-1083`), but the penalty is not repeated at the planting form where the decision is made.
-- No soil trend or second-cycle comparison exists; `season-recap.ts` has no soil row.
-- `glossary.ts:58-66` defines rotation and cover crop, but not termination, inoculant, biochar or no-till.
+- **No Soil desk or cover card.** The prompt's central object - a cover with age, minimum termination age and a credit range - has no home; the companion ribbon only names the companion (`field-desk.tsx:483-491`).
+- **No plan-versus-actual view.** `season-plan.ts` composes assumptions but there is no "your assumptions" vs "ledger actual" column pair, and no "cannot attribute this variance" state.
+- **Tillage policy card missing.** The setting is actionable and appears in the outcome banner (`outcome-banner.tsx:504-506`) but residue/fuel/wear effects and the refusal-with-two-paths are not pre-described.
+- **No amendment cap or effect-date line.** Drawer shows credit and duration (`crop-desk.tsx:529-560`) but not cap remaining or when the effect will appear.
+- **No harvest attribution.** The lot passport (`lot-quality.ts:369-508`) carries quality flags but not cover/amendment-attributed grade effects.
+- **Raw ids on cards.** Nitrogen planner rows print `row.id` in `font-mono` (`crop-desk.tsx:1297`) as the primary label.
+- **Disabled reason hidden in tooltip.** Amendment/tillage quick actions use `title={action.reason}` (`crop-desk.tsx:577-579`), invisible on touch.
+- **Handbook gap.** MRTN is defined (`glossary.ts:754-758`) but "nitrogen credit", "residue", "inoculant" and "termination" are not.
+- **AI cockpit generic.** No soil call/gate/rejection view (`AIScreen.tsx:633-645`).
 
 ## Proposed UX
 
-- **Soil desk with five tabs:** Field, Cover, Amendments, Plan, Season. The Field tab opens on the selected field's header - rotation strip, pH, N-P-K, water, tillage chip, cover chip, amendment chips - and one "next enabling action".
-- **Tillage policy card (Field or Plan):** three radio cards (No-till / Strip-till / Conventional) each with a short effect list - residue kept, fuel, wear, compaction, planting speed - and a footer: "A till work order will be refused while no-till is set." Confirm previews the change.
-- **Refusal card:** on a rejected till order, show "No-till is set on F-12" with two buttons, "Change tillage policy" and "Terminate the cover instead", each opening its preview. The refusal stays in the journal with the same two paths.
-- **Cover panel:** species, planting date, age, "minimum termination age 30 days - 12 to go", biomass, the nitrogen-credit range labelled estimate, residue estimate and the termination window from `coverMixCredit`. Plant cover and Terminate cover are the two verbs.
-- **Amendments tab:** keep the drawer's table; add a per-product line "effect appears in N days, visible in the nutrient advisory and field mean".
-- **Plan versus actual:** two columns with distinct styling - "Your assumptions" from the recorded plan and "Ledger actual" from the record - a variance line, and an explicit "Cannot attribute this variance to the field" when the engine cannot.
-- **Season tab:** cover seed, amendments, field work and storage against sale, plus the soil trend across the year with a text summary and table toggle.
-- **Primary flow:** map -> field -> Soil desk -> read the header -> set the policy -> plant cover -> terminate in the window -> apply amendment -> harvest -> compare the plan to the ledger.
+- **Soil workspace** as a tab group inside the existing Crop desk (no new desk): Field header always visible with rotation strip, N-P-K, pH, soil water, tillage chip, cover chip and active amendment chips; then Cover, Amendments, Plan and Season tabs reusing the existing drawers (`crop-desk.tsx:463-588`, `:1252-1381`).
+- **Tillage policy card:** three systems with the current one marked, each stating residue/fuel/compaction effects in words; a refused till order offers "Change the policy" and "Terminate the cover instead", both previewed.
+- **Cover card:** species, planting date, age, days to minimum termination age, and an expected nitrogen-credit range labelled `(estimate)` distinct from settled harvest numbers; Terminate disabled says "18 of 25 days" on its face.
+- **Amendments:** each product with cost, cap remaining, "shows up in N days", and the source of the credit, reusing the drawer's elapsed/duration model (`crop-desk.tsx:555-559`).
+- **Plan versus actual:** two columns - "your assumptions" and "ledger actual" - with a variance line; when the engine cannot attribute, print "cannot attribute this variance to the field", not a guessed number.
+- **Termination/amendment receipts:** reuse ActionDialog's receipt stage (`action-dialog.tsx:1065-1137`) with credit settled from its range, residue, cost, cap left and the field's soil line, plus "Do the next field".
+- **Harvest/sale:** add an "effects attributed to cover and amendment" block to the lot passport (`lot-quality.ts:369-508`) sourced from published fields only.
+- **Season view:** cover seed, amendments, field work and storage against sale plus the soil trend; second-cycle comparison side by side.
 - **Empty state:** "No cover or amendments yet. Start a cover on the field you just harvested."
+- Progressive disclosure: field header always; cover/amendment detail one layer; raw forms in More tools.
 
 ## Data and server needs
 
-- Frontend catalog entries for `plant_intercrop` and `terminate_intercrop` (`tools/registry/intercropping.ts:26,89`), with the cover species list from `INTERCROP_PROFILES` (`engine/intercropping.ts:42`).
-- Publish the minimum termination age and the nitrogen-credit range on the cover record so the UI is not re-deriving an engine constant (`engine/intercropping.ts:93`).
-- Expose the tillage policy's effect fields (residue, fuel, wear, compaction) from `TILLAGE_POLICIES` (`engine/tillage-policy.ts:23`) so the policy card can explain without inventing numbers.
-- Add a plan-versus-actual projection on the season/ledger slice, or explicitly return "not attributable" per field; `program-plan.ts:426-446` shows the honest unavailable pattern to copy.
-- Surface amendment `elapsedDays/durationDays/remainingDays` (already in the drawer) in the field header so the effect's arrival is visible outside the Crop desk.
-- Keep `redactSeeds`; pH, nutrient and credit values must survive redaction.
+- Publish a typed soil/cover slice: species, planting day, age, minimum termination age, nitrogen-credit range with estimate basis, residue estimate, and which credits are "reported" vs "subtracted".
+- Publish amendment cap used/remaining per field per year and an effect-appearance day derived from engine timing; do not reconstruct timing in the UI.
+- Publish tillage policy per field and the two valid recovery actions for a refused till order.
+- Publish plan assumptions and ledger actuals with an attribution flag; when attribution is unavailable, publish an explicit unavailable state.
+- Publish harvest effects attributed to cover and amendment on the lot record, for the sale ticket and lot passport.
+- Keep RNG-seed redaction (`observation.ts:255-268`); soil and credit values are player-facing.
+- Any value the engine does not publish keeps the existing "Not published" form (`seed-production-card.tsx:105-116`), never a guess.
 
 ## Accessibility
 
-- Keyboard path: map -> field -> Soil desk -> tablist (arrow keys as in `animals-desk.tsx:1853-1871`) -> dialog -> confirm; focus is trapped and restored (`action-dialog.tsx:137`, `hooks/use-focus-trap.ts:38-41`).
-- Cover, amendment, rotation and tillage each carry an icon and a word, never colour alone (`crop-plan.ts:161-165` is already a word chip).
-- Units always with tabular figures: kg/ha, pH, %, mm, $/ac, bu/ac.
-- The soil trend and rotation strip need text summaries and table toggles, like the treatment `LineTable` gives other records.
-- Reduced motion (`global.css:216`) removes the cover-spread and count-up effects; final numbers remain.
-- 8th-grade copy; add termination, inoculant, biochar and no-till to the glossary used at `glossary.ts:58-66`.
+- Full keyboard path map → field → Crop desk → tab → dialog → confirm, with focus trap and restore (`action-dialog.tsx:264-285`).
+- No colour-only state: cover, amendment, rotation and tillage carry icon and word.
+- Units always: kg/ha, pH, %, mm, $/ac, bu/ac; tabular figures for money.
+- Soil trend and rotation strip get text summaries and table toggles.
+- Reduced motion removes cover-spread and count-up animations; final numbers remain.
+- 8th-grade copy; add handbook entries for nitrogen credit, residue, inoculant and termination (`glossary.ts:754` has MRTN only).
+- 360 px: plan-vs-actual stacks assumption above actual with variance under both, amendment chips wrap, 44 px tabs/chips, axe-clean, Escape returns focus to the field card.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** cover crops feed nitrogen and hold soil; amendments act slowly; tillage changes residue and compaction; rotation affects crop quality.
-- **Likely misconception:** "A cover crop means free nitrogen right now." The credit comes at termination and depends on age and biomass; the cover card must show age, minimum and a range, never a promise.
-- **First success:** planting a cover and watching it appear on the field card with its window.
-- **Teaching order:** read the field, set the tillage policy, plant a cover, terminate for the credit, apply an amendment, then compare the harvest.
-- **Safe practice:** practice mode; termination previews the credit; a policy change previews its effects before confirm; a refused till can be reversed without losing the form.
+- **Prerequisites:** cover crops feed nitrogen and hold soil; amendments act slowly; tillage changes residue and compaction; rotation affects quality.
+- **Likely misconception:** "A cover crop means free nitrogen right now." The credit comes at termination and depends on age and biomass - the cover card must show age, minimum and a range, not a promise.
+- **First success:** planting a cover and watching it appear on the field card.
+- **Teaching order:** read field → set tillage policy → plant cover → terminate for credit → apply amendment → compare harvest.
+- **Safe practice:** practice mode; termination previews the credit; policy change previews effects before confirm.
 
 ## Usability risks
 
-- **The cover is terminated too early for the credit** - prevention: age, minimum and credit range on the card; recovery: the window stays open with a countdown and a "wait" path.
-- **The plan budget is read as actual money** - prevention: "your assumptions" and "ledger actual" are separate columns with different styling; recovery: the variance line or the honest unavailable state.
-- **A tillage refusal reads as a bug** - prevention: the refusal names the policy and offers two valid paths; recovery: change the policy with a preview, or terminate the cover.
-- **Trust risk: an amendment's effect is too vague to verify** - prevention: each amendment says when its effect appears and where to see it; recovery: the soil history table.
-- **The nitrogen-credit range is read as a promise** - prevention: the range is labelled "(estimate)" and styled apart from settled harvest numbers; recovery: the termination receipt shows the settled credit.
-- **The terminate action is disabled with no reason** - prevention: an under-age cover's Terminate button says "18 of 25 days" on its face; recovery: the countdown card waits and offers nothing else.
+- **Cover terminated too early** - prevention: age and minimum on card with the credit estimate; recovery: wait and terminate later.
+- **Plan budget read as actual money** - prevention: separate columns with different styling; recovery: variance line or honest unavailable state.
+- **Tillage refusal reads as a bug** - prevention: refusal names the policy and offers two valid paths; recovery: change policy with a preview or terminate cover.
+- **Trust risk - amendment effect too vague to verify** - prevention: each says when and where its effect appears; recovery: soil history table.
+- **Credit range read as a promise** - prevention: label `(estimate)` and style apart from settled numbers; recovery: termination receipt shows settled credit.
+- **Disabled terminate with no reason** - prevention: button says "18 of 25 days" on its face; recovery: countdown card waits.
 
 ## Emotional experience and pacing
 
-- **Before:** stewardship and curiosity - the field is something you build, not mine.
-- **During:** a patient, observant rhythm with small discoveries in the soil numbers.
-- **After:** quiet pride when the soil moves in the right direction; humility when the season does not cooperate.
-- **Peak and ending:** the termination credit is the peak; the two-cycle comparison is the ending. Remove the feeling that invisible effects are arbitrary.
+- **Before:** stewardship and curiosity - the field as something you build rather than mine.
+- **During:** patient, observant rhythm with small discoveries in the soil numbers.
+- **After:** quiet pride when soil moves in the right direction; humility when the season does not cooperate.
+- **Peak and ending:** termination credit is the peak; two-cycle comparison is the ending. Remove the feeling that invisible effects are arbitrary.
 
 ## Juice and feedback moments
 
-- **Cover established** (level 2): the cover layer spreads across the field tile; reduced motion: the final tile; sound: a soft rustle, opt-in.
-- **Termination credit** (level 2): the credit line settles from its range to a value; reduced motion: final value; sound: none.
-- **Amendment applied** (level 1): the chip appears with its "appears in N days" note; reduced motion: static chip; sound: none.
-- **Tillage policy change** (level 1): the three cards cross-fade and the chip on the field updates; reduced motion: instant swap; sound: none.
-- **Two-cycle comparison** (level 3): the two seasons settle side by side with the soil trend; reduced motion: final table; sound: a warm chime, opt-in.
+- **Cover established** (level 2): cover layer spreads across the field tile; reduced motion: final tile; sound: soft rustle, opt-in.
+- **Termination credit** (level 2): credit line settles from range to value; reduced motion: final value; sound: none.
+- **Amendment applied** (level 1): chip appears with "shows up in N days"; reduced motion: static; sound: none.
+- **Two-cycle comparison** (level 3): seasons settle side by side with soil trend; reduced motion: final table; sound: warm chime, opt-in.
 
 ## Open questions
 
-- How long should an amendment's effect take before a student can feel it in the numbers?
-- Should the plan-versus-actual view lead with variance dollars or with yield?
-- Is the cover age countdown enough teaching for the nitrogen credit, or does it need a worked example?
-- Should a tillage refusal ever be overridable, or always force one of the two named paths?
+- How long should an amendment's effect take before a student can feel it in the numbers? The drawer currently shows duration days but no effect date.
+- Should plan-versus-actual lead with variance dollars or with yield?
+- Is the cover-age countdown enough teaching for the nitrogen credit, or does it need a worked example?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The tillage policy is visible on the field and persists across operations.
+- [ ] No JSON/tool names or raw species/amendment ids on player surfaces.
+- [ ] Expensive/irreversible actions have preview and confirmation (`action-dialog.tsx:115`, `:476-506`).
+- [ ] Results visible in journal/inbox and inspectable via Records.
+- [ ] Tillage policy visible on the field and persists across operations.
 - [ ] A till order on a no-till field is refused with two valid alternatives.
-- [ ] A cover shows its age, minimum termination age and a nitrogen-credit range labelled as an estimate.
-- [ ] Amendments show cost, cap remaining and when the effect will appear.
-- [ ] The plan view separates assumptions from ledger actuals, and a variance that cannot be attributed says so.
-- [ ] Rotation history is visible and its quality effect is explained at planting.
-- [ ] Harvest effects from cover and amendments are attributed in the lot passport.
-- [ ] The season view reconciles cover seed, amendments, field work and sale.
-- [ ] No raw species, amendment or tool id is shown on the Soil desk; names are the catalog's player labels.
-- [ ] Every amendment rate is bounded by the cap remaining, unit-labelled and defaulted from the species or product.
+- [ ] Cover shows age, minimum termination age and a credit range labelled estimate.
+- [ ] Amendments show cost, cap remaining and when the effect appears.
+- [ ] Plan view separates assumptions from actuals; unattributable variance says so.
+- [ ] Rotation history visible with quality effect explained at planting (`crop-desk.tsx:1894-2023`).
+- [ ] Harvest effects attributed in the lot passport.
+- [ ] All rates bounded by cap, unit-labelled and defaulted from species/product.
+- [ ] Termination/amendment dialogs show cost, cap after and credit range estimate, ending in a receipt.
+- [ ] Soil workspace axe-clean, 360 px no overflow, Escape returns focus to field card.
+- [ ] A test names the behaviour: a nitrogen credit renders as a range labelled estimate until termination settles it.
 
 ## Core dependencies (out of scope)
 
-- Nitrogen credit, uptake and slow-release curves are engine models (`engine/intercropping.ts`, `engine/soil-amendments.ts`); the UI displays their results.
-- Tillage effects on residue, compaction, fuel and wear are engine rules (`engine/tillage-policy.ts:23-106`).
-- Intercrop profiles and amendment caps are catalog truth (`engine/intercropping.ts:42`, `engine/soil-amendments.ts:71`).
-- Rotation quality factors are engine authority (`engine/rotation` via the field observation).
-- Plan variance attribution may be unavailable; the UI must show an honest unavailable state rather than a wrong number.
+- Nitrogen credit/uptake/slow-release curves, tillage effects on residue/compaction/fuel/wear, intercrop profiles and amendment caps, rotation quality factors and plan-variance attribution are engine and catalog authority (`src/farmbench/...`). The UI displays published results and honest unavailable states; it never computes a credit or a variance itself.

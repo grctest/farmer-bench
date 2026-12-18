@@ -2567,11 +2567,15 @@ export function protectClampLot<
   if (quality === undefined || quality === null) return lot;
   const storability =
     typeof quality.storability === 'number' ? quality.storability : 0.7;
+  const protectedStorability =
+    storability >= 0.95
+      ? storability
+      : Math.round(Math.min(0.95, storability + 0.1) * 1000) / 1000;
   return {
     ...lot,
     storageQuality: {
       ...quality,
-      storability: Math.round(Math.min(0.95, storability + 0.1) * 1000) / 1000,
+      storability: protectedStorability,
       clampCondition: 'protected',
     },
   };

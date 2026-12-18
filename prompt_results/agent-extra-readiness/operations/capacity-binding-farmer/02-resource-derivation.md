@@ -1,28 +1,47 @@
-# Stage 2 — Resource derivation
+# Stage 2 — Resource derivation: does `capacityResourcesForState` reflect live real slots?
 
-Question: does `capacityResourcesForState` reflect the live state's real slots?
+**Verdict: PARTIAL.** It is live and mostly state-derived; it counts one class of unbindable
+machine as a slot.
 
-## What works
+## Works
 
-- **source-verified** `engine/scheduler/capacity.ts#capacityResourcesForState` derives crew,
-  machines and trucks from `FarmState` (machinery fleet, employed labour, automation hours,
-  onboarding factor, owner fatigue/sleep debt, overhead reserve), merging a caller-supplied
-  `CapacityResources` rather than trusting it wholesale.
-- **source-verified** live callers exist in production paths:
-  `engine/scheduler/index.ts:676,2296` (scheduler tick), `engine/herd-work.ts:212`,
-  `engine/observe-views.ts:2104,5304`, `runner/dispatcher.ts:429` and
-  `tools/registry-work-order-activation.ts:153`.
-- **source-verified** `phaseCapacity` validates the derived numbers (non-negative integers,
-  fatigue in [0.5, 1], crew factor in [0, 1]) and throws `RangeError` otherwise
-  (capacity.ts:457-482), so a bad derivation fails loudly.
+`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` (`:343-408`):
 
-## Gaps
+- crew = `1 + employed hands` (`:348-352`, `:389`); `base.crew` is never a phantom slot.
+- machines = serviceable delivered fleet minus grounded, excluding yard-only `construct`
+  implements when a catalog is supplied (`:372-394`).
+- trucks = serviceable units whose `equipmentId` starts with `grain_truck` (`:219-234`, `:381-383`, `:398`).
+- `nightLights`, fatigue-derived multiplier, slip risk and clamped `sleepDebt` are read from state
+  (`:400-406`; `fatigueCapacityMultiplier` `:106-122`, `capacitySlipRisk` `:128-139`,
+  `CAPACITY_SLEEP_DEBT_CAP` `:98`).
 
-- `DEFAULT_CAPACITY_RESOURCES` (`crew: 2, machines: 1, trucks: 1`, capacity.ts:62) is used as
-  the merge base when no context is supplied; on a farm with zero machines the default cannot
-  invent one because the state-derived machine count wins, but the crew floor
-  `Math.max(effectiveResources.crew, 1 + employedCount)` in activation always credits the owner.
+**Live callers (from grep, current source):** `scheduler/index.ts#runScheduler` `:676`,
+`scheduler/index.ts#createSchedulerSystem` `:2292`, `runner/dispatcher.ts` `:429` and `:1539`,
+`tools/registry-work-order-activation.ts` `:155`, `tools/registry-work-orders.ts` `:2721`,
+`tools/registry-work-order-zones.ts` `:279`, `tools/registry/scheduler.ts` `:201`,
+`tools/registry/animal-care.ts` `:171` and `:491`, `engine/herd-work.ts` `:212`,
+`engine/observe-views.ts` `:2115` and `:5325`, `capacity.ts#capacityTruthView` `:1044`.
+So the helper is **not** dead. This matches `lat.md/scheduler.md#Capacity` and
+`lat.md/scheduler.md#Economy, information and capacity`.
+
+## Broken / missing for an AI agent
+
+- **Service-overdue machines counted as slots.** The serviceable filter (`:372-379`) checks
+  `condition > 0`, `!outOfService`, `!laidUp`, `machineDelivered` — but **not**
+  `machineServiceOverdue`. Meanwhile
+  `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` refuses the same
+  machine with `DUE_SERVICE` (`machine-capability.ts:246-256`). The capacity tool therefore
+  advertises a machine slot that no activation/dispatch will bind. An agent that acts on
+  `get_action_capacity.machines` will see its order queued/refused with no matching slot freed.
+- `capacityResourcesForState` ignores a caller-supplied `base.trucks` entirely and returns
+  `base.machines` only when the fleet is empty; this is documented as a fallback/floor
+  (`lat.md/scheduler.md#Capacity`) but is not exposed as such in the tool data.
+- `capacityTruthView` (`:1039-1083`) is called only internally by
+  `capacityWithChoreReserve` (`:801`) to read `choreReserveHours`; no agent tool exposes its
+  `dispatchSlots` or `governingConstraint` (F3).
 
 ## Fix
 
-None required; keep the owner floor but publish it in the capacity view so it is not implicit.
+Add `!machineServiceOverdue(machine)` to the serviceable filter in `capacityResourcesForState`
+(`:372-379`), reusing the same predicate as `machineCapabilityVerdict`, so reporting and dispatch
+share one definition of "serviceable". Publish `governingConstraint` through `get_action_capacity`.

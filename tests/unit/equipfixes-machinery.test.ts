@@ -2,8 +2,11 @@
 
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../src/farmbench/engine/clock.ts';
 import {
+  MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP,
   MACHINE_SERVICE_INTERVAL_HOURS,
+  machineColdExposureLossPct,
   machineMaintenanceCostCents,
 } from '../../src/farmbench/engine/machinery.ts';
 import {
@@ -27,6 +30,15 @@ const providerSchemas = new Map(
 
 function baseState(): FarmState {
   return buildStartingState(catalog);
+}
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
 }
 
 function dataOf(result: ToolInvocationResult): Record<string, unknown> {
@@ -131,11 +143,105 @@ describe('equipfixes: implement wear follows the working machine', () => {
   });
 });
 
+// @lat: [[unit#Unit test suite#equipfixes-machinery]]
+describe('equipfixes: cold exposure is bounded and spares unavailable machines', () => {
+  const coldMachineId = 'utility_tractor_75';
+
+  function coldNight(patch: Record<string, unknown>): FarmState {
+    const state = baseState();
+    return {
+      ...state,
+      structures: state.structures.filter(
+        (structure) => structure.id !== 'machine_shed',
+      ),
+      clock: { ...state.clock, day: 300, phase: 'night' as const },
+      machinery: {
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === coldMachineId
+            ? {
+                ...machine,
+                condition: 90,
+                winterDiesel: true,
+                lastColdExposureYearIndex: state.clock.yearIndex,
+                lastColdExposureDay: 299,
+                ...patch,
+              }
+            : machine,
+        ),
+      },
+    };
+  }
+
+  function coldRun(state: FarmState): FarmState {
+    return createMachinerySystem().run(state, {
+      completedClock: state.clock,
+      seed: '7',
+    });
+  }
+
+  function lossFor(count: number): number {
+    const state = coldNight({ coldExposureCount: count });
+    const after = coldRun(state).machinery.machines.find(
+      (machine) => machine.machineId === coldMachineId,
+    );
+    return 90 - (after?.condition ?? 90);
+  }
+
+  test('charged nights stop at the published annual cap and decay monotonically', () => {
+    const losses = Array.from(
+      { length: MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP + 1 },
+      (_, count) => lossFor(count),
+    );
+    expect(losses[0]).toBeGreaterThan(0);
+    for (
+      let index = 1;
+      index < MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP;
+      index += 1
+    ) {
+      expect(losses[index]).toBeGreaterThan(0);
+      expect(losses[index]).toBeLessThanOrEqual(losses[index - 1] ?? 0);
+    }
+    expect(losses[MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP]).toBe(0);
+  });
+
+  test('per-night loss is monotone in temperature and start risk', () => {
+    const warm = machineColdExposureLossPct(1.5, 0.25);
+    const freezing = machineColdExposureLossPct(-5, 0.25);
+    const deep = machineColdExposureLossPct(-15, 0.25);
+    expect(freezing).toBeGreaterThanOrEqual(warm);
+    expect(deep).toBeGreaterThanOrEqual(freezing);
+    expect(machineColdExposureLossPct(-15, 0)).toBeLessThanOrEqual(deep);
+  });
+
+  test('out-of-service, dead and laid-up machines take no cold loss', () => {
+    for (const patch of [
+      { outOfService: true },
+      { condition: 0 },
+      { laidUp: true, layUpYearIndex: baseState().clock.yearIndex },
+    ]) {
+      const state = coldNight({ coldExposureCount: 0, ...patch });
+      const before = state.machinery.machines.find(
+        (machine) => machine.machineId === coldMachineId,
+      );
+      const after = coldRun(state).machinery.machines.find(
+        (machine) => machine.machineId === coldMachineId,
+      );
+      expect(after?.condition).toBe(before?.condition);
+      expect(after?.coldExposureCount ?? 0).toBe(0);
+      expect(after?.lastColdExposureDay).toBe(299);
+    }
+  });
+});
+
 describe('equipfixes: maintenance pricing is truthful', () => {
   test('the advertised preview equals the nightly repairs debit', () => {
     const state = {
       ...baseState(),
-      clock: { ...baseState().clock, phase: 'night' as const },
+      clock: clockOn(
+        baseState().clock.yearIndex,
+        baseState().clock.day,
+        'night',
+      ),
       machinery: {
         ...baseState().machinery,
         machines: baseState().machinery.machines.map((machine) =>

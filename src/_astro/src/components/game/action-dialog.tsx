@@ -29,21 +29,24 @@ import type {
   TurnResultView,
 } from '@/api/types.ts';
 import { ActionWizard, SettlementTicket } from '@/components/common/game-flows';
-import { LedgerTable, RiskBadge } from '@/components/common/game-ui';
+import {
+  type CallFate,
+  LedgerTable,
+  RiskBadge,
+  ToolReceipt,
+  type ToolReceiptCall,
+} from '@/components/common/game-ui';
 import { ErrorState } from '@/components/common/states';
 import {
   GameInputControl,
   inputHintText,
 } from '@/components/game/action-inputs';
 import {
+  classifyOutcome,
   OutcomeBanner,
   type TurnResultLike,
 } from '@/components/game/outcome-banner';
-import {
-  MoneyLine,
-  Monogram,
-  ReceiptSeal,
-} from '@/components/game/receipt-celebration';
+import { Monogram, ReceiptSeal } from '@/components/game/receipt-celebration';
 import { Button } from '@/components/ui/button';
 import {
   choiceIssues,
@@ -57,12 +60,13 @@ import { glossaryTermsIn } from '@/game/glossary';
 import { explainCode } from '@/game/language';
 import {
   explainTicketLine,
+  receiptLinesFromDetails,
   settlementPathLabel,
   settlementPreview,
   ticketCheck,
   ticketWaterfall,
 } from '@/game/settlement-preview';
-import { humanDomain } from '@/game/tool-labels';
+import { humanDomain, toolLabel } from '@/game/tool-labels';
 import type {
   ActionRisk,
   GameActionView,
@@ -265,6 +269,16 @@ export function ActionDialog({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [dirty, stage]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (!(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return;
+      if (stage !== 'preview' || !ready || busy) return;
+      event.preventDefault();
+      onConfirm();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stage, ready, busy, onConfirm]);
   useEffect(() => {
     if (stage !== 'step') return;
     dialogRef.current?.querySelector<HTMLElement>('[data-field]')?.focus();
@@ -965,12 +979,50 @@ function receiptParty(action: GameActionView, choice: GameChoice): string {
   return action.label;
 }
 
-function humanizeArg(key: string): string {
-  const text = key
-    .replace(/_/g, ' ')
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .toLowerCase();
-  return text.charAt(0).toUpperCase() + text.slice(1);
+type CallResult = TurnResultView['results'][number];
+
+/** One batch call as the shared receipt shows it: fate, evidence and lines. */
+function receiptCall(result: CallResult): ToolReceiptCall {
+  const outcome = classifyOutcome(result);
+  const fate: CallFate =
+    result.status === 'queued'
+      ? 'queued'
+      : result.status === 'partial'
+        ? 'partial'
+        : outcome === 'held'
+          ? 'held'
+          : outcome === 'ok'
+            ? 'ok'
+            : result.status === 'error'
+              ? 'error'
+              : 'rejected';
+  return {
+    name: result.name === undefined ? 'Call' : toolLabel(result.name),
+    fate,
+    ...(result.code === undefined ? {} : { code: result.code }),
+    ...(result.message === undefined ? {} : { message: result.message }),
+    ...(result.dedupeOutcome === 'cached' ? { replayed: true } : {}),
+    ...(result.rolledBack === true ? { rolledBack: true } : {}),
+    lines: receiptLinesFromDetails(result.details, 'settled'),
+  };
+}
+
+/**
+ * Before/after cash, only when a call publishes both under their exact keys.
+ * The receipt never reconstructs one side from a delta.
+ */
+function cashSpan(results: readonly CallResult[]): {
+  cashBeforeCents?: number;
+  cashAfterCents?: number;
+} {
+  for (const result of results) {
+    const before = result.details?.['cashBeforeCents'];
+    const after = result.details?.['cashAfterCents'];
+    if (typeof before === 'number' && typeof after === 'number') {
+      return { cashBeforeCents: before, cashAfterCents: after };
+    }
+  }
+  return {};
 }
 
 const RECEIPT_FLAVOR: Readonly<Record<string, string>> = {
@@ -1007,15 +1059,8 @@ function ReceiptStage({
   const flavor = RECEIPT_FLAVOR[action.id];
   const lesson = lessonFor(action.id);
   const party = receiptParty(action, choice);
-  const details =
-    lastResult?.results.find((result) => result.details !== undefined)
-      ?.details ?? {};
-  const moneyLines = Object.entries(details)
-    .filter(
-      (entry): entry is [string, number] =>
-        typeof entry[1] === 'number' && /cents$/i.test(entry[0]),
-    )
-    .slice(0, 4);
+  const calls = (lastResult?.results ?? []).map(receiptCall);
+  const cash = cashSpan(lastResult?.results ?? []);
   return (
     <div className="fb-rise space-y-2" aria-live="polite">
       <div className="rounded-lg border bg-muted/20 p-2 text-xs text-muted-foreground">
@@ -1027,17 +1072,6 @@ function ReceiptStage({
           </span>
           {lastResult === undefined ? null : <ReceiptSeal ok={lastResult.ok} />}
         </div>
-        {moneyLines.length === 0 ? null : (
-          <dl className="mt-2 space-y-0.5 border-t pt-1">
-            {moneyLines.map(([key, cents]) => (
-              <MoneyLine
-                key={key}
-                label={humanizeArg(key.replace(/Cents$/, ''))}
-                cents={cents}
-              />
-            ))}
-          </dl>
-        )}
       </div>
       {lastResult === undefined ? (
         <p className="text-sm text-muted-foreground">
@@ -1045,6 +1079,19 @@ function ReceiptStage({
         </p>
       ) : (
         <>
+          <ToolReceipt
+            title="Tool receipt"
+            subtitle={party}
+            calls={calls}
+            {...cash}
+            footer={
+              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                {lastResult.ok
+                  ? 'Engine-settled amounts'
+                  : 'Fates are the engine’s; each call reports its own outcome'}
+              </span>
+            }
+          />
           <OutcomeBanner result={lastResult} onOpenTool={onOpenTool} />
           {lastResult.results.map((result, index) => (
             <OutcomeBanner

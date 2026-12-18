@@ -24,9 +24,13 @@
         "action": {
           "type": "string"
         },
-        "adult": {},
-        "ageDays": {
-          "type": "number"
+        "adult": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "advisoryOnly": {
+          "type": "boolean"
         },
         "age_days": {
           "type": "number"
@@ -37,8 +41,16 @@
         "airflowHours": {
           "type": "number"
         },
-        "allowCapacityRegression": {},
-        "amend": {},
+        "allowCapacityRegression": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "amend": {
+          "not": {
+            "type": "null"
+          }
+        },
         "amountCents": {
           "type": "number"
         },
@@ -48,17 +60,11 @@
             "type": "string"
           }
         },
-        "animalId": {
-          "type": "string"
-        },
         "animalIds": {
           "type": "array",
           "items": {
             "type": "string"
           }
-        },
-        "animalUnitCapacity": {
-          "type": "number"
         },
         "animal_id": {
           "type": "string"
@@ -72,19 +78,17 @@
         "applicationDay": {
           "type": "number"
         },
-        "applicationId": {
-          "type": "string"
-        },
-        "applicationMethod": {
-          "type": "string"
-        },
         "application_id": {
           "type": "string"
         },
         "application_method": {
           "type": "string"
         },
-        "assetClass": {},
+        "assetClass": {
+          "not": {
+            "type": "null"
+          }
+        },
         "assetId": {
           "type": "string"
         },
@@ -94,19 +98,21 @@
         "batchId": {
           "type": "string"
         },
-        "benchmarkRevenueCentsPerAcre": {},
-        "beneficial": {
-          "type": "string"
+        "benchmarkRevenueCentsPerAcre": {
+          "not": {
+            "type": "null"
+          }
         },
-        "beneficialId": {
+        "beneficial": {
           "type": "string"
         },
         "beneficial_id": {
           "type": "string"
         },
-        "bidSpreadFraction": {},
-        "binId": {
-          "type": "string"
+        "bidSpreadFraction": {
+          "not": {
+            "type": "null"
+          }
         },
         "bin_id": {
           "type": "string"
@@ -120,23 +126,37 @@
         "bookCents": {
           "type": "number"
         },
-        "bred": {},
-        "brooderTempC": {
-          "type": "number"
+        "bred": {
+          "not": {
+            "type": "null"
+          }
         },
         "brooder_temp_c": {
           "type": "number"
         },
-        "buffer": {},
-        "bufferM": {
-          "type": "number"
+        "buffer": {
+          "not": {
+            "type": "null"
+          }
         },
-        "bufferPh": {},
+        "bufferPh": {
+          "not": {
+            "type": "null"
+          }
+        },
         "buffer_m": {
           "type": "number"
         },
-        "bunkCmPerHead": {},
-        "bunk_cm_per_head": {},
+        "bunkCmPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "bunk_cm_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
         "bushels": {
           "type": "number"
         },
@@ -158,13 +178,14 @@
         "capacityBuPerHour": {
           "type": "number"
         },
-        "certificateId": {
-          "type": "string"
-        },
         "certificate_id": {
           "type": "string"
         },
-        "channel": {},
+        "channel": {
+          "not": {
+            "type": "null"
+          }
+        },
         "channelCapLb": {
           "type": "number"
         },
@@ -174,9 +195,6 @@
         "claimId": {
           "type": "string"
         },
-        "clearDeficiencies": {
-          "type": "boolean"
-        },
         "clear_deficiencies": {
           "type": "boolean"
         },
@@ -184,9 +202,6 @@
           "type": "string"
         },
         "cohortId": {
-          "type": "string"
-        },
-        "collateralId": {
           "type": "string"
         },
         "collateralValueCents": {
@@ -198,28 +213,35 @@
         "collateral_value_cents": {
           "type": "number"
         },
-        "coloniesForaging": {
-          "type": "boolean"
-        },
         "colonies_foraging": {
           "type": "boolean"
-        },
-        "colonyId": {
-          "type": "string"
         },
         "colony_id": {
           "type": "string"
         },
-        "commissionBps": {},
-        "commodity": {},
-        "complaintId": {
-          "type": "string"
+        "commissionBps": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "commodity": {
+          "not": {
+            "type": "null"
+          }
         },
         "complaint_id": {
           "type": "string"
         },
-        "completed": {},
-        "components": {},
+        "completed": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "components": {
+          "not": {
+            "type": "null"
+          }
+        },
         "conditions": {
           "type": "object",
           "properties": {
@@ -250,33 +272,40 @@
           },
           "additionalProperties": true
         },
-        "conservationCompliant": {},
-        "contractId": {
-          "type": "string"
+        "conservationCompliant": {
+          "not": {
+            "type": "null"
+          }
         },
         "contract_id": {
           "type": "string"
         },
-        "correlationGroup": {},
-        "costCents": {
-          "type": "number"
+        "correlationGroup": {
+          "not": {
+            "type": "null"
+          }
         },
-        "counterpartyId": {
-          "type": "string"
+        "costCents": {
+          "type": "number",
+          "readOnly": true
         },
         "counterparty_id": {
           "type": "string"
         },
-        "coverageLevel": {},
-        "creepZoneWarmed": {
-          "type": "boolean"
+        "coverageLevel": {
+          "not": {
+            "type": "null"
+          }
         },
         "creep_zone_warmed": {
           "type": "boolean"
         },
-        "crewSize": {},
-        "crop": {},
-        "cropId": {
+        "crewSize": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "crop": {
           "type": "string"
         },
         "cropLoadPct": {
@@ -301,7 +330,11 @@
         "cullRate": {
           "type": "number"
         },
-        "cursor": {},
+        "cursor": {
+          "not": {
+            "type": "null"
+          }
+        },
         "dairyStatus": {
           "type": "string"
         },
@@ -321,11 +354,16 @@
         "days": {
           "type": "number"
         },
-        "daysBred": {
-          "type": "number"
+        "daysLate": {
+          "not": {
+            "type": "null"
+          }
         },
-        "daysLate": {},
-        "daysRemaining": {},
+        "daysRemaining": {
+          "not": {
+            "type": "null"
+          }
+        },
         "daysSinceFec": {
           "type": "number"
         },
@@ -335,11 +373,9 @@
         "debtCents": {
           "type": "number"
         },
-        "deductions": {},
-        "deficiencyFlags": {
-          "type": "array",
-          "items": {
-            "type": "string"
+        "deductions": {
+          "not": {
+            "type": "null"
           }
         },
         "deficiency_flags": {
@@ -359,29 +395,31 @@
             "maximum": 365
           }
         },
-        "deliverySlot": {
-          "type": "string"
-        },
         "delivery_slot": {
           "type": "string"
         },
         "deniedCents": {
           "type": "number"
         },
-        "depthMm": {
-          "type": "number"
-        },
         "depth_mm": {
           "type": "number"
         },
-        "description": {},
+        "description": {
+          "not": {
+            "type": "null"
+          }
+        },
         "dest": {
           "type": "string"
         },
         "destination": {
           "type": "string"
         },
-        "direction": {},
+        "direction": {
+          "not": {
+            "type": "null"
+          }
+        },
         "distance": {
           "type": "number"
         },
@@ -415,19 +453,16 @@
             "type": "string"
           }
         },
-        "donorId": {
-          "type": "string"
-        },
         "donor_id": {
           "type": "string"
         },
-        "doseMlPerHead": {},
-        "dose_ml_per_head": {},
+        "dose_ml_per_head": {
+          "not": {
+            "type": "null"
+          }
+        },
         "driftDepositionFactor": {
           "type": "number"
-        },
-        "driftOverride": {
-          "type": "boolean"
         },
         "driftSetbackM": {
           "type": "number"
@@ -444,17 +479,26 @@
         "dueDay": {
           "type": "number"
         },
-        "dueYearIndex": {},
+        "dueYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
         "durationDays": {
           "type": "number"
         },
         "ebitdaCents": {
           "type": "number"
         },
-        "eggs": {},
-        "election": {},
-        "emergencyDnrVariance": {
-          "type": "boolean"
+        "eggs": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "election": {
+          "not": {
+            "type": "null"
+          }
         },
         "emergency_dnr_variance": {
           "type": "boolean"
@@ -465,6 +509,9 @@
         "enforceDelivery": {
           "type": "boolean"
         },
+        "enforcePayback": {
+          "type": "boolean"
+        },
         "enterpriseId": {
           "type": "string"
         },
@@ -472,20 +519,25 @@
           "type": "object",
           "additionalProperties": true
         },
-        "equipmentId": {
-          "type": "string"
-        },
         "equipment_id": {
           "type": "string"
         },
-        "event": {},
+        "event": {
+          "not": {
+            "type": "null"
+          }
+        },
         "eventId": {
           "type": "string"
         },
         "evidence": {
           "type": "string"
         },
-        "evidenceComplete": {},
+        "evidenceComplete": {
+          "not": {
+            "type": "null"
+          }
+        },
         "evidenceType": {
           "type": "string"
         },
@@ -498,7 +550,11 @@
         "expiresDay": {
           "type": "number"
         },
-        "expiresYearIndex": {},
+        "expiresYearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
         "exposureHours": {
           "type": "number"
         },
@@ -510,30 +566,6 @@
         },
         "facilityId": {
           "type": "string"
-        },
-        "fallPlan": {
-          "type": "object",
-          "properties": {
-            "form": {
-              "type": "string"
-            },
-            "rateLbNPerAcre": {
-              "type": "number"
-            },
-            "applicationDay": {
-              "type": "number"
-            },
-            "soilTempC": {
-              "type": "number"
-            },
-            "inhibitorUsed": {
-              "type": "boolean"
-            },
-            "springPrecipMm": {
-              "type": "number"
-            }
-          },
-          "additionalProperties": true
         },
         "fall_plan": {
           "type": "object",
@@ -562,34 +594,49 @@
         "fecEpg": {
           "type": "number"
         },
-        "feeCentsPerUnit": {},
-        "fieldId": {
-          "type": "string"
+        "feeCentsPerUnit": {
+          "not": {
+            "type": "null"
+          }
         },
         "field_id": {
           "type": "string"
         },
-        "filed": {},
-        "filedAcres": {
-          "type": "number"
+        "filed": {
+          "not": {
+            "type": "null"
+          }
         },
-        "filedDocuments": {},
+        "filedDocuments": {
+          "not": {
+            "type": "null"
+          }
+        },
         "filed_acres": {
           "type": "number"
         },
         "floralPurityPct": {
           "type": "number"
         },
-        "flowLpm": {},
-        "focus": {},
+        "flowLpm": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "focus": {
+          "not": {
+            "type": "null"
+          }
+        },
         "forageTarget": {
           "type": "string"
         },
-        "force": {},
-        "forecastMaxTempCAtFlowering": {
-          "type": "number"
+        "force": {
+          "not": {
+            "type": "null"
+          }
         },
-        "fromDay": {
+        "forecastMaxTempCAtFlowering": {
           "type": "number"
         },
         "from_day": {
@@ -622,9 +669,6 @@
         "grainTemperatureC": {
           "type": "number"
         },
-        "groundFrozen": {
-          "type": "boolean"
-        },
         "ground_frozen": {
           "type": "boolean"
         },
@@ -643,9 +687,10 @@
         "haircutPct": {
           "type": "number"
         },
-        "head": {},
-        "headCount": {
-          "type": "number"
+        "head": {
+          "not": {
+            "type": "null"
+          }
         },
         "head_count": {
           "type": "number"
@@ -657,9 +702,10 @@
         "heated": {
           "type": "boolean"
         },
-        "heatedWater": {},
-        "herdId": {
-          "type": "string"
+        "heatedWater": {
+          "not": {
+            "type": "null"
+          }
         },
         "herd_id": {
           "type": "string"
@@ -671,9 +717,6 @@
           "type": "number"
         },
         "hours": {
-          "type": "number"
-        },
-        "hoursToIncorporation": {
           "type": "number"
         },
         "hours_to_incorporation": {
@@ -694,31 +737,23 @@
         "id": {
           "type": "string"
         },
-        "implementId": {
-          "type": "string"
-        },
         "implement_id": {
-          "type": "string"
-        },
-        "incidentId": {
           "type": "string"
         },
         "incident_id": {
           "type": "string"
         },
-        "incorporatedWithin24hSameDate": {
-          "type": "boolean"
-        },
         "incorporated_within_24h_same_date": {
           "type": "boolean"
-        },
-        "indemnityRate": {
-          "type": "number"
         },
         "indemnity_rate": {
           "type": "number"
         },
-        "index": {},
+        "index": {
+          "not": {
+            "type": "null"
+          }
+        },
         "inhibitorUsed": {
           "type": "boolean"
         },
@@ -728,7 +763,11 @@
         "inspect": {
           "type": "boolean"
         },
-        "inspectorSignoff": {},
+        "inspectorSignoff": {
+          "not": {
+            "type": "null"
+          }
+        },
         "insuredAcres": {
           "type": "number"
         },
@@ -738,21 +777,30 @@
         "inventoryLotId": {
           "type": "string"
         },
-        "item": {},
-        "itemId": {
-          "type": "string"
+        "item": {
+          "not": {
+            "type": "null"
+          }
         },
         "item_id": {
           "type": "string"
         },
-        "kind": {},
+        "kind": {
+          "not": {
+            "type": "null"
+          }
+        },
         "laborCents": {
           "type": "number"
         },
         "latitudeDeg": {
           "type": "number"
         },
-        "licenceGranted": {},
+        "licenceGranted": {
+          "not": {
+            "type": "null"
+          }
+        },
         "limit": {
           "type": "number"
         },
@@ -762,12 +810,17 @@
         "loan_id": {
           "type": "string"
         },
-        "locationM": {},
-        "loggedActions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "locationM": {
+          "type": "object",
+          "properties": {
+            "xM": {
+              "type": "number"
+            },
+            "yM": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
         },
         "logged_actions": {
           "type": "array",
@@ -775,19 +828,10 @@
             "type": "string"
           }
         },
-        "lossDay": {
-          "type": "number"
-        },
         "loss_day": {
           "type": "number"
         },
-        "lotId": {
-          "type": "string"
-        },
         "lot_id": {
-          "type": "string"
-        },
-        "machineId": {
           "type": "string"
         },
         "machine_id": {
@@ -799,47 +843,84 @@
         "manureKg": {
           "type": "number"
         },
-        "mapRef": {},
-        "map_ref": {},
+        "map_ref": {
+          "not": {
+            "type": "null"
+          }
+        },
         "maturityMoisturePct": {
           "type": "number"
         },
-        "maxPairs": {
-          "type": "number"
+        "maxRatio": {
+          "not": {
+            "type": "null"
+          }
         },
-        "maxRatio": {},
         "max_pairs": {
           "type": "number"
         },
         "mineralLotId": {
           "type": "string"
         },
-        "mismatchOverride": {},
-        "mismatch_override": {},
+        "mismatchOverride": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "mismatch_override": {
+          "not": {
+            "type": "null"
+          }
+        },
         "mm": {
           "type": "number"
         },
-        "mode": {},
+        "mode": {
+          "not": {
+            "type": "null"
+          }
+        },
         "moisturePct": {
           "type": "number"
         },
-        "moldRisk": {},
-        "monthsLate": {},
+        "moldRisk": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "monthsLate": {
+          "not": {
+            "type": "null"
+          }
+        },
         "mortalityRate": {
           "type": "number"
         },
         "neighbourDistanceKm": {
           "type": "number"
         },
-        "neighbouringCrop": {},
-        "nightMove": {},
+        "neighbouringCrop": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "nightMove": {
+          "not": {
+            "type": "null"
+          }
+        },
         "nitrogenForm": {
           "type": "string"
         },
-        "nitrogenTiming": {},
-        "notes": {},
-        "noticeId": {
-          "type": "string"
+        "nitrogenTiming": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "notes": {
+          "not": {
+            "type": "null"
+          }
         },
         "notice_id": {
           "type": "string"
@@ -850,11 +931,12 @@
         "offerId": {
           "type": "string"
         },
-        "openBreaches": {},
-        "operator": {
-          "type": "string"
+        "openBreaches": {
+          "not": {
+            "type": "null"
+          }
         },
-        "operatorId": {
+        "operator": {
           "type": "string"
         },
         "operatorSkill": {
@@ -863,17 +945,11 @@
         "operator_id": {
           "type": "string"
         },
-        "orderId": {
-          "type": "string"
-        },
         "order_id": {
           "type": "string"
         },
         "outputProductId": {
           "type": "string"
-        },
-        "ownerHours": {
-          "type": "number"
         },
         "owner_hours": {
           "type": "number"
@@ -884,44 +960,38 @@
         "p90": {
           "type": "number"
         },
-        "paddockId": {
-          "type": "string"
-        },
         "paddock_id": {
           "type": "string"
-        },
-        "pastureAcres": {
-          "type": "number"
         },
         "pasture_acres": {
           "type": "number"
         },
-        "pathogen": {},
-        "payForSandbags": {},
-        "permanentVegetatedBufferFt": {
-          "type": "number"
+        "pathogen": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "payForSandbags": {
+          "not": {
+            "type": "null"
+          }
         },
         "permanent_vegetated_buffer_ft": {
           "type": "number"
         },
-        "phase": {},
-        "photoperiodFactor": {
-          "type": "number"
+        "phase": {
+          "not": {
+            "type": "null"
+          }
         },
-        "pickupDay": {
+        "photoperiodFactor": {
           "type": "number"
         },
         "pickup_day": {
           "type": "number"
         },
-        "plantingDay": {
-          "type": "number"
-        },
         "planting_day": {
           "type": "number"
-        },
-        "policyId": {
-          "type": "string"
         },
         "policy_id": {
           "type": "string"
@@ -939,22 +1009,24 @@
         "practice": {
           "type": "string"
         },
-        "practiceStarted": {},
+        "practiceStarted": {
+          "not": {
+            "type": "null"
+          }
+        },
         "precipMm": {
           "type": "number"
         },
         "predictedFloweringDay": {
           "type": "number"
         },
-        "premisesId": {
-          "type": "string"
-        },
         "premises_id": {
           "type": "string"
         },
-        "premiumChannel": {},
-        "priceBasis": {
-          "type": "string"
+        "premiumChannel": {
+          "not": {
+            "type": "null"
+          }
         },
         "priceCentsPerBu": {
           "type": "number"
@@ -965,16 +1037,10 @@
         "product": {
           "type": "string"
         },
-        "productId": {
-          "type": "string"
-        },
         "product_id": {
           "type": "string"
         },
         "program": {
-          "type": "string"
-        },
-        "programId": {
           "type": "string"
         },
         "program_id": {
@@ -989,15 +1055,14 @@
         "proteinLotId": {
           "type": "string"
         },
-        "quantity": {},
-        "quantityBu": {
-          "type": "number",
-          "minimum": 0
-        },
-        "quantityKg": {
+        "quantity": {
           "type": "number"
         },
-        "quantityL": {},
+        "quantityL": {
+          "not": {
+            "type": "null"
+          }
+        },
         "quantity_bu": {
           "type": "number",
           "minimum": 0
@@ -1005,17 +1070,22 @@
         "quantity_kg": {
           "type": "number"
         },
-        "rainNextTicks": {},
+        "rainNextTicks": {
+          "not": {
+            "type": "null"
+          }
+        },
         "rate": {
           "type": "number"
-        },
-        "rateCardId": {
-          "type": "string"
         },
         "rateCents": {
           "type": "number"
         },
-        "rateLbPerAc": {},
+        "rateLbPerAc": {
+          "not": {
+            "type": "null"
+          }
+        },
         "rate_card_id": {
           "type": "string"
         },
@@ -1040,39 +1110,30 @@
             "additionalProperties": true
           }
         },
-        "rationId": {
-          "type": "string"
-        },
         "ration_id": {
           "type": "string"
         },
-        "readBack": {
-          "type": "object",
-          "properties": {
-            "confirmed": {
-              "type": "boolean"
-            },
-            "day": {
-              "type": "number"
-            },
-            "operatorId": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": true
+        "read_back": {
+          "not": {
+            "type": "null"
+          }
         },
-        "read_back": {},
-        "reason": {},
+        "reason": {
+          "not": {
+            "type": "null"
+          }
+        },
         "receivablesCents": {
           "type": "number"
-        },
-        "recipientId": {
-          "type": "string"
         },
         "recipient_id": {
           "type": "string"
         },
-        "references": {},
+        "references": {
+          "not": {
+            "type": "null"
+          }
+        },
         "relativeElevationM": {
           "type": "number"
         },
@@ -1082,18 +1143,27 @@
         "reportedDay": {
           "type": "number"
         },
-        "requiredDocuments": {},
-        "reserveCentsPerHead": {},
+        "requiredDocuments": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "reserveCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
         "residueViolation": {
           "type": "boolean"
-        },
-        "reversalPct": {
-          "type": "number"
         },
         "reversal_pct": {
           "type": "number"
         },
-        "route": {},
+        "route": {
+          "not": {
+            "type": "null"
+          }
+        },
         "schedulePickup": {
           "type": "boolean"
         },
@@ -1106,18 +1176,26 @@
         "seed_lot_id": {
           "type": "string"
         },
-        "semenSku": {},
-        "semen_sku": {},
+        "semen_sku": {
+          "not": {
+            "type": "null"
+          }
+        },
         "sessionId": {
           "type": "string"
         },
-        "severity": {},
+        "severity": {
+          "not": {
+            "type": "null"
+          }
+        },
         "shadePct": {
           "type": "number"
         },
-        "shares": {},
-        "shelterKind": {
-          "type": "string"
+        "shares": {
+          "not": {
+            "type": "null"
+          }
         },
         "shelter_kind": {
           "type": "string"
@@ -1125,9 +1203,10 @@
         "shrinkPct": {
           "type": "number"
         },
-        "side": {},
-        "sireId": {
-          "type": "string"
+        "side": {
+          "not": {
+            "type": "null"
+          }
         },
         "sire_id": {
           "type": "string"
@@ -1139,11 +1218,12 @@
             "additionalProperties": true
           }
         },
-        "site": {},
-        "siteId": {
-          "type": "string"
+        "site": {
+          "not": {
+            "type": "null"
+          }
         },
-        "siteKind": {
+        "siteId": {
           "type": "string"
         },
         "site_kind": {
@@ -1161,16 +1241,17 @@
         "smokeTaintPct": {
           "type": "number"
         },
-        "snowCoverCm": {
-          "type": "number"
-        },
         "snow_cover_cm": {
           "type": "number"
         },
         "soilMoistureMm": {
           "type": "number"
         },
-        "soilNSupplyLbAc": {},
+        "soilNSupplyLbAc": {
+          "not": {
+            "type": "null"
+          }
+        },
         "soilTempC": {
           "type": "number"
         },
@@ -1180,13 +1261,18 @@
         "sourceLotId": {
           "type": "string"
         },
-        "species": {},
+        "species": {
+          "not": {
+            "type": "null"
+          }
+        },
         "speciesId": {
           "type": "string"
         },
-        "spotCheck": {},
-        "sprayNowOverride": {
-          "type": "boolean"
+        "spotCheck": {
+          "not": {
+            "type": "null"
+          }
         },
         "spray_now_override": {
           "type": "boolean"
@@ -1194,60 +1280,17 @@
         "springPrecipMm": {
           "type": "number"
         },
-        "standId": {
-          "type": "string"
-        },
         "standPlanId": {
           "type": "string"
         },
         "stand_id": {
           "type": "string"
         },
-        "standstillDays": {
-          "type": "number"
-        },
         "standstill_days": {
           "type": "number"
         },
         "startDay": {
           "type": "number"
-        },
-        "stopRule": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "windKphMax": {
-                  "type": "number",
-                  "minimum": 0
-                },
-                "wind_kph_max": {
-                  "type": "number",
-                  "minimum": 0
-                },
-                "windMaxKph": {
-                  "type": "number",
-                  "minimum": 0
-                },
-                "rainRisk": {
-                  "type": "number",
-                  "minimum": 0
-                },
-                "rain_risk": {
-                  "type": "number",
-                  "minimum": 0
-                },
-                "rainMmMax": {
-                  "type": "number",
-                  "minimum": 0
-                }
-              },
-              "additionalProperties": true
-            }
-          ]
         },
         "stop_rule": {
           "anyOf": [
@@ -1280,20 +1323,11 @@
         "strikeCentsPerUnit": {
           "type": "number"
         },
-        "structureId": {
-          "type": "string"
-        },
         "structure_id": {
           "type": "string"
         },
-        "supersOn": {
-          "type": "boolean"
-        },
         "supers_on": {
           "type": "boolean"
-        },
-        "supplierId": {
-          "type": "string"
         },
         "supplier_id": {
           "type": "string"
@@ -1304,11 +1338,19 @@
         "tMinC": {
           "type": "number"
         },
-        "tankTempC": {},
+        "tankTempC": {
+          "not": {
+            "type": "null"
+          }
+        },
         "targetHumidityPct": {
           "type": "number"
         },
-        "targetPh": {},
+        "targetPh": {
+          "not": {
+            "type": "null"
+          }
+        },
         "targets": {
           "type": "array",
           "items": {
@@ -1319,15 +1361,10 @@
         "task": {
           "type": "string"
         },
-        "tempC": {},
-        "toDay": {
-          "type": "number"
-        },
-        "toPaddockId": {
-          "type": "string"
-        },
-        "toPremisesId": {
-          "type": "string"
+        "tempC": {
+          "not": {
+            "type": "null"
+          }
         },
         "to_day": {
           "type": "number"
@@ -1341,7 +1378,11 @@
         "trafficOverride": {
           "type": "boolean"
         },
-        "trainingSystem": {},
+        "trainingSystem": {
+          "not": {
+            "type": "null"
+          }
+        },
         "transitionDays": {
           "type": "number"
         },
@@ -1350,9 +1391,6 @@
         },
         "transport": {
           "type": "string"
-        },
-        "transportCents": {
-          "type": "number"
         },
         "transportCondition": {
           "type": "string"
@@ -1369,30 +1407,51 @@
         "triggerCents": {
           "type": "number"
         },
-        "troughSpaces": {},
+        "troughSpaces": {
+          "not": {
+            "type": "null"
+          }
+        },
         "underlyingPriceCents": {
           "type": "number"
         },
-        "unit": {},
-        "unitStructure": {},
+        "unit": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "unitStructure": {
+          "not": {
+            "type": "null"
+          }
+        },
         "units": {
           "type": "number"
         },
-        "unreported": {},
+        "unreported": {
+          "not": {
+            "type": "null"
+          }
+        },
         "unsoldLb": {
           "type": "number"
         },
         "upperTempC": {
           "type": "number"
         },
-        "varietyId": {
-          "type": "string"
-        },
         "variety_id": {
           "type": "string"
         },
-        "ventilationOn": {},
-        "ventilation_on": {},
+        "ventilationOn": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "ventilation_on": {
+          "not": {
+            "type": "null"
+          }
+        },
         "verb": {
           "type": "string"
         },
@@ -1408,20 +1467,19 @@
         "vri": {
           "type": "string"
         },
-        "wageCentsPerHour": {},
-        "wage_cents_per_hour": {},
+        "wage_cents_per_hour": {
+          "not": {
+            "type": "null"
+          }
+        },
         "waterCheckPassed": {
           "type": "boolean"
         },
-        "waterClass": {},
         "waterDistanceKm": {
           "type": "number"
         },
         "waterHeated": {
           "type": "boolean"
-        },
-        "waterRight": {
-          "type": "string"
         },
         "waterRights": {
           "type": "array",
@@ -1429,7 +1487,11 @@
             "type": "string"
           }
         },
-        "water_class": {},
+        "water_class": {
+          "not": {
+            "type": "null"
+          }
+        },
         "water_right": {
           "type": "string"
         },
@@ -1442,24 +1504,33 @@
         "wearCents": {
           "type": "number"
         },
-        "weatherRecord": {},
+        "weatherRecord": {
+          "not": {
+            "type": "null"
+          }
+        },
         "weeksCarried": {
           "type": "number"
         },
         "weight": {
           "type": "number"
         },
-        "weightKg": {
-          "type": "number"
-        },
         "weight_kg": {
           "type": "number"
         },
-        "whatIf": {},
+        "whatIf": {
+          "not": {
+            "type": "null"
+          }
+        },
         "windDirectionDeg": {
           "type": "number"
         },
-        "windMps": {},
+        "windMps": {
+          "not": {
+            "type": "null"
+          }
+        },
         "windMs": {
           "type": "number"
         },
@@ -1469,28 +1540,32 @@
         "windowDays": {
           "type": "number"
         },
-        "withdrawalTicks": {},
-        "withdrawal_ticks": {},
-        "work_order_id": {
-          "type": "string"
+        "withdrawal_ticks": {
+          "not": {
+            "type": "null"
+          }
         },
-        "workerId": {
+        "work_order_id": {
           "type": "string"
         },
         "worker_id": {
           "type": "string"
         },
-        "yardageCentsPerHead": {},
+        "yardageCentsPerHead": {
+          "not": {
+            "type": "null"
+          }
+        },
         "year": {
           "type": "number"
         },
-        "yearIndex": {},
         "year_index": {
           "type": "number"
         },
-        "yieldScore": {},
-        "zoneId": {
-          "type": "string"
+        "yieldScore": {
+          "not": {
+            "type": "null"
+          }
         },
         "zone_id": {
           "type": "string"
@@ -1531,7 +1606,9 @@
                 "quantity"
               ],
               "properties": {
-                "quantity": {}
+                "quantity": {
+                  "type": "number"
+                }
               }
             }
           ]

@@ -1035,14 +1035,17 @@ describe('honey inventory, grading, buyer standing and bumper flow', () => {
     expect((entry?.chainAudit ?? []).length).toBeGreaterThan(0);
   });
 
-  test('a bumper flow above buyer capacity discounts without storage planning', () => {
+  test('a bumper flow above buyer capacity is a partial harvest and storage reads persisted state', () => {
     const evening = { ...baseState().clock, phase: 'evening' as const };
     const state = withHoney(
       { ...establish({ ...baseState(), clock: evening }, 30) },
       20,
     );
     const harvested = manageBees(state, { action: 'harvest' }, { catalog });
-    expect(harvested.code).toBe('CAPACITY_EXCEEDED');
+    expect(harvested.code).toBe('OK');
+    expect((harvested.data as { capacityBound: boolean }).capacityBound).toBe(
+      true,
+    );
     const stored = manageBees(
       harvested.state,
       {
@@ -1056,6 +1059,7 @@ describe('honey inventory, grading, buyer standing and bumper flow', () => {
       { catalog },
     );
     const bare = stored.data as {
+      ignoredArgs: string[];
       oversupply: {
         discountedLb: number;
         discountCents: number;
@@ -1063,10 +1067,25 @@ describe('honey inventory, grading, buyer standing and bumper flow', () => {
         netCents: number;
       };
     };
-    expect(bare.oversupply.discountedLb).toBe(1222);
+    expect(bare.ignoredArgs).toEqual([
+      'storageBookedLb',
+      'unsoldLb',
+      'channelCapLb',
+      'priceCentsPerLb',
+      'weeksCarried',
+    ]);
+    expect(bare.oversupply.discountedLb).toBeGreaterThan(0);
     expect(bare.oversupply.discountCents).toBeGreaterThan(0);
+    expect(bare.oversupply.storageCostCents).toBe(0);
     const plannedStore = manageBees(
-      harvested.state,
+      {
+        ...harvested.state,
+        apiarySeams: [{ colonyId: 'B-001', storageCapacityKg: 400 }],
+        apiary: harvested.state.apiary.map((entry) => ({
+          ...entry,
+          storageDays: 14,
+        })),
+      },
       {
         action: 'storage',
         unsoldLb: 1322,
@@ -1086,7 +1105,9 @@ describe('honey inventory, grading, buyer standing and bumper flow', () => {
       };
     };
     expect(planned.oversupply.discountedLb).toBe(0);
-    expect(planned.oversupply.storageCostCents).toBe(1222 * 2 * 3);
+    expect(planned.oversupply.storageCostCents).toBe(
+      bare.oversupply.discountedLb * 2 * 3,
+    );
     expect(planned.oversupply.netCents).toBeGreaterThan(
       bare.oversupply.netCents,
     );

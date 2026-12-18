@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   postUpkeepTimeWeightedAccrual,
@@ -10,6 +11,15 @@ import {
 } from '../../../src/farmbench/engine/upkeep.ts';
 
 const catalog = await loadCatalogBundle();
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 
 // @lat: [[unit-engine#Engine unit tests#upkeep reserve]]
 describe('upkeep reserve', () => {
@@ -80,7 +90,7 @@ describe('upkeep reserve', () => {
     const fresh = {
       ...base,
       upkeep: { items: [{ ...item, deferredFromDay: 15 }] },
-      clock: { ...base.clock, day: 15 },
+      clock: clockOn(base.clock.yearIndex, 15, base.clock.phase),
     };
     expect(postUpkeepTimeWeightedAccrual(fresh, fresh.clock)).toBe(fresh);
     // Deferred two weeks back: 10 time-weighted points on a 5-point base,
@@ -88,7 +98,7 @@ describe('upkeep reserve', () => {
     const aged = {
       ...base,
       upkeep: { items: [item] },
-      clock: { ...base.clock, day: 15 },
+      clock: clockOn(base.clock.yearIndex, 15, base.clock.phase),
     };
     const cashBefore = aged.finance.cashCents;
     const posted = postUpkeepTimeWeightedAccrual(aged, aged.clock);

@@ -4,7 +4,7 @@
 export const DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU = htaRollFeeCentsPerBu();
 
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
-import { errorMessage } from '../core/errors.ts';
+import { errorMessage, ToolInputError } from '../core/errors.ts';
 import { toScaledInteger } from '../core/units.ts';
 import {
   buyerStandingBlock,
@@ -23,8 +23,8 @@ import {
 } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
+import { accountBalanceCents, payOrAccrue, postLedgerEntry } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { adviceHtaDecision } from './market-advice.ts';
 import {
   cropShareReservedQuantity,
@@ -838,6 +838,28 @@ export function settleDueForwardContracts(
     return state;
   }
   let next = state;
+  // A buyback lien exists only while its contract is unsettled; the penalty
+  // itself is already carried by the payable, so a settled contract releases it.
+  const settledContractIds = new Set(
+    (next.market?.contracts ?? [])
+      .filter((contract) => contract.status !== 'open')
+      .map((contract) => contract.id),
+  );
+  if (
+    settledContractIds.size > 0 &&
+    next.scheduled.some((item) => item.kind === 'contract_buyback_lien')
+  ) {
+    next = {
+      ...next,
+      scheduled: next.scheduled.filter(
+        (item) =>
+          item.kind !== 'contract_buyback_lien' ||
+          !settledContractIds.has(
+            item.id.startsWith('LIEN-') ? item.id.slice('LIEN-'.length) : '',
+          ),
+      ),
+    };
+  }
   const duePayments =
     postingClock.phase === 'evening'
       ? (next.market?.contracts ?? []).filter(
@@ -1273,11 +1295,11 @@ export function settleDueForwardContracts(
             // forward must not be truncated to 2x a collapsed spot quote.
             true,
           );
-        } catch {
-          // A lot the buyer cannot accept (ornamental unit, quality refusal,
-          // reservation) counts toward the contract shortfall instead of
-          // aborting the whole tick. The contract settlement below still runs.
-          return null;
+        } catch (error) {
+          // A documented refusal (quality hold, reservation, no quote) counts
+          // toward the contract shortfall; ledger or invariant faults rethrow.
+          if (error instanceof ToolInputError) return null;
+          throw error;
         }
       })();
       if (sale === null) continue;
@@ -1324,52 +1346,37 @@ export function settleDueForwardContracts(
     }
     const buybackPayableId = `BUYBACK-${contract.id}`;
     if (penaltyCents > 0) {
-      const accrued = postLedgerEntry(
+      // Cash covers what it can; the remainder is carried as a payable so a
+      // buyback cannot drive cash arbitrarily negative.
+      const settledLedger = payOrAccrue(
         next.ledger,
         postingClock,
-        `Forward shortfall buyback payable ${buybackPayableId}: ${contract.id}`,
-        [
-          {
-            accountId: 'marketing',
-            direction: 'debit',
-            amountCents: penaltyCents,
-          },
-          {
-            accountId: 'accounts_payable',
-            direction: 'credit',
-            amountCents: penaltyCents,
-          },
-        ],
-      );
-      const paid = postLedgerEntry(
-        accrued,
-        postingClock,
         `Forward shortfall buyback settled ${buybackPayableId}: ${contract.id}`,
-        [
-          {
-            accountId: 'accounts_payable',
-            direction: 'debit',
-            amountCents: penaltyCents,
-          },
-          {
-            accountId: 'cash',
-            direction: 'credit',
-            amountCents: penaltyCents,
-          },
-        ],
+        'marketing',
+        penaltyCents,
       );
       next = {
         ...next,
         finance: {
           ...next.finance,
-          cashCents: accountBalanceCents(paid, 'cash'),
+          cashCents: accountBalanceCents(settledLedger, 'cash'),
         },
-        ledger: paid,
+        ledger: settledLedger,
       };
     }
     if (shortfallQuantity > 0) {
-      // A seller shortfall worsens the farm's relationship with this buyer and
-      // creates a payable lien; it is not evidence that the buyer defaulted.
+      const applications = next.programsState?.applications ?? [];
+      if (!applications.includes(buyerDefaultKey(contract.id))) {
+        next = {
+          ...next,
+          programsState: {
+            applications: [...applications, buyerDefaultKey(contract.id)],
+            funds: next.programsState?.funds ?? {},
+          },
+        };
+      }
+      // A seller shortfall worsens the farm's relationship with this buyer,
+      // marks the contract defaulted, and creates a payable lien.
       const defaultOutcome = forwardDefaultOutcome({
         quantityBu: shortfallQuantity,
         contractedPriceCents: contract.priceCentsPerUnit,

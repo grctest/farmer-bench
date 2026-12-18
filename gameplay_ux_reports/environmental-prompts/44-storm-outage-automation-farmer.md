@@ -1,164 +1,144 @@
 # Storm outage and automation - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/44-storm-outage-automation-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/44-storm-outage-automation-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. The power seam already shows grid state, cause, remaining days, generator fuel and kW, reserve hours and paused automation assets, but the load list, the per-night ledger, the recovery receipt, the skip-reason cards and the refuel deal are missing or thin.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/44-storm-outage-automation-farmer.e2e.ts` · 10 expected · 3 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The power card shows grid state, generator kW, fuel in litres and reserve hours | gap holds | gap: the power seam is not published for this run, so no grid state is shown [assertion: Error: expect(locator).toBeVisible() failed] |
-| An outage is bounded, and reporting again during it does not extend it | gap holds | gap: the outage day count is a read-only "day(s) remaining" line; nothing states the maximum, and reporting again is not shown to leave it unchanged - results stage 2 confirms a repeat report is refused unless extend, and SOA-07 shows extend can keep the grid down all year [assertion: Error: expect(locator).toBeVisible() failed] |
-| A skipped automation names the outage as its reason | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Automation paused by power') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-55d7c-s-the-outage-as-its-reason-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-55d7c-s-the-outage-as-its-reason-/error-context.md) |
-| Recovery accounts for every litre and resumes the rules in order | gap holds | gap: there is no recovery receipt reconciling litres burned with reserve and listing rules resumed in order; results stage 6 finds no GRID_RESTORED notice, and SOA-02 prices power from a terminal snapshot rather than the season history [assertion: Error: expect(locator).toBeVisible() failed] |
-| A compound campaign outage step is visible in the queue | gap holds | gap: no campaign outage step is surfaced in the work queue with the storm step that triggered it - SOA-04 ignores the step declared duration (and collides with a same-day derecho as ALREADY_OUT), while SOA-05 has the power_outage playbook start_generator change no power state [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON or rule id appears on a player surface; refuel and outage… | gap holds | gap: automation and machine rows print raw record ids in monospace, and the refuel/outage forms show no cost or reserve-after preview with a receipt; SOA-03 also burns fuel regardless of the load carried [assertion: Error: expect(locator).toBeVisible() failed] |
-| Litres and hours are bounded, unit-labelled and defaulted (a safe refuel amount), and… | gap holds | gap: the power seam is not published for this run, so no fuel litres are shown at all [assertion: Error: expect(locator).toBeVisible() failed] |
-| Automation rows explain a skip in plain words, and resuming a rule is one… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Automation paused by power') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-55d7a-on-with-its-result-visible-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-55d7a-on-with-its-result-visible-/error-context.md) |
-| The power panel and refuel dialog have no horizontal overflow at 360 px and pass axe… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-d7a8d-erious-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-d7a8d-erious-critical-violations-/error-context.md) |
-| A test names the behaviour: a refuel raises reserve hours by the posted litres,… | gap holds | gap: refuel cannot be posted from the panel without a dialog, the outage day count is not re-readable after a second report, and no rule resume action exists; SOA-03 and SOA-07 mean the reserve and the extension are not what the panel implies, and SOA-01 shows no 365-day continuity comparison exists [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `A skipped automation names the outage as its reason` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Automation paused by power') · Expected: visible · Timeout: 20000ms.
-- **New truth** - `Automation rows explain a skip in plain words, and resuming a rule is one…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Automation paused by power') · Expected: visible · Timeout: 20000ms.
-- **New truth** - `The power panel and refuel dialog have no horizontal overflow at 360 px and pass axe…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
-
-<!-- test-run-evidence:end -->
+Partially supported. The current tree has a genuine Power panel: grid up/down with cause and outage days remaining, generator fuel in L and capacity in kW, automation load in kW, reserve hours, transfer-switch state, an estimated "nights of backup" gauge, a paused-automation list, and Refuel / Report outage buttons (`src/_astro/src/components/game/power-panel.tsx:130-285`). The server publishes all of it in `InfrastructurePowerView` (`src/_elysia/app/src/protocol.ts:2209-2228`), and a "Last night automation" recap shows whether each rule ran and the engine's reason (`src/_astro/src/components/game/day-recap-dialog.tsx:88-130`). Missing are the refuel deal (litres, price, total, reserve after), a bounded cause select for the outage report, a per-night fuel/loads ledger, a recovery receipt, compound-campaign steps, and plain-language skip chips on the automation rows themselves.
 
 ## What the prompt asks for
 
-- One power card: grid up or down, cause, outage day count against its maximum, generator kW against load, fuel in litres and reserve hours.
-- An honest outage report, bounded by the engine maximum, with no silent extension from reporting again.
-- Fuel that matters: the generator burns fuel each night and keeps the critical load on.
-- Automation that yields safely: rules skip when the grid is down and say why in plain words.
-- Compound storms that add real outage steps, not a notice.
-- A clean recovery: power returns, rules resume in order, every litre accounted.
-- A morning receipt per night - fuel burned, loads carried, rules skipped and completed.
-- Learn continuity: the season recap prices protected value against fuel and losses.
+- One power card: grid state, cause, outage day count against its maximum, generator kW vs load, fuel in litres and reserve hours.
+- An honest outage report bounded by the engine maximum; reporting again must not silently extend it.
+- Fuel that burns each night and visibly carries the critical loads.
+- Standing automation rules that skip with a plain reason and resume in order after recovery.
+- Compound storms that add real outage steps to the queue.
+- A morning receipt accounting for every litre and the rules that ran or skipped.
+- A night ledger table of fuel burned, completed tasks and skipped tasks with entity links.
+- Build-free controls: a bounded litres stepper with price, total and live reserve after; a cause select plus optional note for outage reports.
+- Pickers and chips: rule state as running / skipped / paused with a sentence, never a code or bare icon.
+- Accessibility: keyboard path banner → generator → automation → ledger, focus-trapped refuel dialog, Escape and focus return, 44 px chips, 360 px no overflow, axe-clean.
+- Empty state: grid up, all rules running, generator on standby.
 
 ## Current UX support
 
+Legend: yes = dedicated player-facing surface; partial = reachable through a generic card or form; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Grid state, cause and remaining days | yes | yes | partial | The power card prints `Grid up` / `Grid DOWN`, the cause badge and `N day(s) remaining` (`power-panel.tsx:159-172`); the seam is projected at `observe-views.ts:2916-2934` |
-| Generator kW against load | yes | yes | partial | Generator capacity, automation load and an over-load warning are in the card (`power-panel.tsx:173-202`); values come from `protocol.ts:2039-2065` |
-| Fuel in litres and reserve hours | yes | yes | partial | `Generator fuel (engine)` and `Reserve at this load` with the estimate-tagged gauge (`power-panel.tsx:173-229`; `power-plan.ts:130-152`) |
-| Outage bounded and not extendable by re-reporting | partial | yes | partial | The engine takes `min(MAX_OUTAGE_DAYS, max(priorRemaining, days))` (`power-system.ts:296-306`, max 30 at `:115`); the banner never states the bound, though `report_grid_outage` describes it (`operations.ts:901-965`) |
-| Load list with critical tags | no | no | no | Only automation assets appear (`power-panel.tsx:230-249`); pumps, ventilation, milking and cold store are not listed as loads |
-| Automation skip with a plain reason | partial | partial | partial | Skip reasons are written to notices as `power_unavailable` sentences (`automation.ts:586-607,713-724,767-778`); asset rows show `did not run · <reason>` (`equipment-desk.tsx:2231-2233`) |
-| Night ledger | partial | partial | partial | `lastNight` executions are projected (`observe-views.ts:2779-2791`) and notices listed (`equipment-desk.tsx:367`), with no per-night fuel table or entity links |
-| Recovery receipt | no | no | no | No surface reconciles litres burned, rules resumed and losses after grid return |
-| Compound campaign step in the queue | partial | partial | partial | Campaign events reach the Disaster desk (`disaster-desk.tsx:66-155`); the outage step does not reach the power card |
-| Season continuity summary | no | no | no | The recap weather block has rain, regime and heat dome only (`season-recap.ts:355-415`) |
-
-Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
+| Grid state + cause + days remaining | yes | partial | partial | `Grid up/DOWN`, cause badge and `${n} day(s) remaining` (`power-panel.tsx:162-177`) |
+| Generator kW vs automation load | yes | partial | partial | kW, load kW and an overload warning when load exceeds generator (`power-panel.tsx:179-210`) |
+| Fuel in litres + reserve hours | yes | partial | partial | Generator fuel L and `PublishedValue` reserve hours (`power-panel.tsx:180-193`) |
+| Estimated nights of backup | yes | no | no | `MetricGauge` labelled "Backup reserve" with `estimate` and a low-reserve target (`power-panel.tsx:216-241`) |
+| Paused automation with reason | partial | partial | partial | Badges list paused assets and kW; a sentence explains a skipped load, not a rule (`power-panel.tsx:242-261`) |
+| Last-night rule executions with reason | partial | no | partial | "Last night automation" shows ran / did not run plus reason (`day-recap-dialog.tsx:88-130`) |
+| Nightly farm log of notices | partial | no | partial | Equipment desk lists up to 12 automation/power/generator notices (`equipment-desk.tsx:2587-2643`) |
+| Refuel deal (litres, price, total, reserve after) | no | partial | no | Generic `refuel` form bounds litres with quick values; no price or reserve-after (`action-fields.ts:1069-1080`) |
+| Outage report cause select + bounded window | no | no | no | Button opens a generic form; no cause select or explicit max-day note (`power-panel.tsx:273-281`) |
+| Per-night fuel / loads ledger | no | no | no | No per-night table exists; notices are generic (`day-recap-dialog.tsx:54-69`) |
+| Recovery receipt | no | no | no | No grid-return receipt; generic receipt stage only (`action-dialog.tsx:1043-1082`) |
+| Compound campaign step in queue | no | no | no | Disaster desk shows campaign ids on events, not outage steps (`disaster-desk.tsx:67-86`) |
+| Critical load tags | partial | partial | partial | Installed power and automation load shown; no pump/ventilation/milking/cold-store list (`power-panel.tsx:351-368`) |
+| Empty state | yes | no | no | "No power, fuel, generator, backup or outage records reported." (`power-panel.tsx:339-342`) |
 
 ## Gaps
 
-- No load list. The seam publishes only `installedAutomationLoadKw` and paused automation assets (`observe-views.ts:2928-2933`); the cold store, pumps and milking have no critical tag or carried/not-carried state.
-- No bounded-window statement before reporting. The banner shows days remaining but never `maximum 30 days`; a player can think reporting again buys more time. The engine explicitly refuses to extend without `extend=true` (`power-system.ts:296-306`).
-- No refuel deal. `refuel_generator` opens the generic form; it has no dry run (`infrastructure.ts:759-846`), so `action-dialog.tsx:467-473` shows "no preview". Litres are not bounded by tank capacity in the schema (`infrastructure.ts:764-775`), there is no stepper default, and the reserve after is not shown beside the price.
-- No price line in the card: refuel cost is posted by `fuelDeliveryCostCents` (`infrastructure.ts:790`) but the card's Refuel button carries no amount (`power-panel.tsx:250-263`).
-- No morning receipt. `lastAutomationNight` carries executions (`observe-views.ts:2779-2791`) but no fuel burned per night, no carried-load summary and no per-entity links.
-- No recovery view. Rules are not disabled by a skip, so they simply run again when power returns (`automation.ts:713-724`); nothing tells the player that, or in what order they resume.
-- The skip reason is a notice sentence or a lowercase token (`equipment-desk.tsx:2233`), not a state chip that expands into plain words; `language.ts` has no code for the skip path.
-- Fuel reserve on the card is estimated from machine records (`power-panel.tsx:354-360`) while the authoritative generator figure is in the seam - two fuel numbers on one screen.
-- The empty state is `No power, fuel, generator, backup or outage records reported` (`power-panel.tsx:319-322`), not the prompt's standby sentence with reserve.
-- Outages from storms never appear in the Weather strip (`weather-strip.tsx:95-159`), so the cause is only visible inside the Equipment desk.
+- **No refuel deal.** The button opens a tool whose generic form bounds litres but shows no price, total cost or reserve-hours-after, and the form is configured as `refuel`, not the generator-specific verb the panel looks for (`power-panel.tsx:151-153`; `action-fields.ts:1069-1080`).
+- **No outage report bounds.** The panel offers "Report outage" but nothing states the engine maximum, shows remaining days, or explains that reporting again does not extend it (`power-panel.tsx:273-281`).
+- **No per-night ledger.** The day recap shows finance close only, and the equipment desk shows notices, not fuel burned, loads carried and tasks skipped per night (`day-recap-dialog.tsx:54-69`; `equipment-desk.tsx:2587-2643`).
+- **No recovery receipt.** There is no grid-return moment with fuel used, rules resumed and anything lost; the action dialog's generic receipt has no outage lines (`action-dialog.tsx:1043-1082`).
+- **Skip reasons live in a different view.** The power panel's paused list names assets and kW, while the plain "did not run - reason" line is in the day recap, not on the automation rows where the player decides (`power-panel.tsx:242-261`; `day-recap-dialog.tsx:110-130`).
+- **No critical-load list.** The four systems the prompt names (pumps, ventilation, milking, cold store) are not projected as a carried/not-carried list.
+- **No campaign steps.** Disaster events carry `campaignId`, but no outage step appears in the plan queue (`disaster-desk.tsx:86`; `work-orders-desk.tsx:23`).
+- **Raw ids leak.** Asset rows and paused badges print ids in monospace (`power-panel.tsx:100-101`, `:253`).
+- **Weekend-trap risk:** the refuel action is offered only when available, but no disabled reason is shown for an unavailable generator refuel (`power-panel.tsx:151-153`).
 
 ## Proposed UX
 
-- Promote the power card to the **top of the Equipment desk**, titled `Power`, with one status line and three blocks - `Grid`, `Generator`, `Tonight's loads` - and a single `Storm standby` chip when an outage is open.
-- **Grid block:** `Grid DOWN · caused by derecho · day 2 of 30` with a small progress meter, plus the sentence `Reporting again does not extend this outage` and a `Report outage` verb. When up: `Grid up · no outage`.
-- **Generator block:** a two-column readout `Generator 20 kW · Load 11 kW` (load bar with an over-capacity warning), `Fuel 74 L`, `Reserve 36 h (~1.5 nights)` tagged `estimate`, and `Refuel` with `~ $182` beside it. The refuel dialog shows a bounded stepper (tank capacity as max, default to a safe top-up), price per litre, total cost and `reserve after`, then a receipt `+40 L posted · reserve 36 h -> 72 h`.
-- **Tonight's loads:** one compact row per system - `Cold store · critical · carried`, `Milking · critical · carried`, `Irrigation pump · critical · NOT carried - 4 kW over generator`. Carried is a check, not-carried is a warning with the deficit; this is the list the prompt's fantasy hangs on.
-- **Automation rows:** each rule row gets a chip `running`, `skipped`, or `paused`; expanding a skipped chip prints `Skipped: no grid power. It will run again when power returns.` with a link to the power card - never a code.
-- **Night ledger** in the card, one line per night: `Night 42 · fuel 6.4 L · 4 rules ran · 2 skipped · 1 load shed`, expandable to the skipped rules and the affected orders.
-- **Recovery receipt** on grid return: `Power back day 44 · 19.2 L burned · 6 rules resumed · cold store kept · milking lost 1 night`, with losses attributed and every litre summed against the fuel gauge.
-- **Empty state:** `The grid is up and every rule is running. The generator waits on standby with its reserve shown.`
-- **Progressive disclosure:** grid and generator first; loads after the first outage; ledger and receipt after the first carried night; continuity in the recap later.
+- **Power panel as the single outage card.** Keep the grid banner, cause badge, days remaining, kW vs load, fuel, reserve-hours gauge and paused list exactly where they are (`power-panel.tsx:130-285`). Add a one-line "critical loads carried: N of M" using a new load list only if the engine publishes one; otherwise say it is not published.
+- **Automation list on the same panel.** Reuse the **automation status** rows so each rule shows a state chip - running / skipped / paused - that expands to a sentence ("skipped: no grid power, resumes when power returns"). The reason text already exists in `AutomationDeskView.lastNight.executions` and the day recap (`day-recap-dialog.tsx:110-130`); surface it here and link to the power card.
+- **Refuel flow through the action dialog.** Reuse the **action dialog** with a litres stepper (tank capacity as max, safe default, quick values), price per litre and total on one row, and reserve hours after shown live as an estimate. The receipt stage keeps litres posted, reserve recalculated and the cost line (`action-dialog.tsx:115`, `:1043-1082`).
+- **Outage report through the action dialog.** A short select of known causes plus an optional note; the Review block states the bounded window, remaining days, and that reporting again does not extend it. The receipt shows the day count unchanged with that reason.
+- **Night ledger as a table in the Power panel.** One row per night: fuel burned (L), loads carried, rules completed, rules skipped, with links to affected entities. Mark reserve hours as an estimate; an unpublished fuel reading is "Fuel unavailable", not zero (`game-ui.tsx:213`).
+- **Recovery receipt.** A stage on the Power panel: grid return time, fuel used, rules resumed in order and anything lost, with Done returning to the card.
+- **Campaign steps in the plan queue.** If a compound campaign publishes outage steps, show each as a queued step with the storm that triggered it; otherwise show "No campaign steps published."
+- **Empty state.** Existing copy is already correct; extend it to "every rule is running" when the automation slice supports it (`power-panel.tsx:339-342`).
 
 ## Data and server needs
 
-- Publish a load list with a critical tag and a carried flag per system, derived from the same power gate the automation uses (`automation.ts:713-724`); today the seam carries only automation kW (`protocol.ts:2043-2056`).
-- Publish `maxOutageDays` with `outageDaysRemaining` so `day N of 30` is server truth, not a client constant.
-- Publish per-night fuel burn, carried loads, skipped rules and shed loads - `lastAutomationNight` holds executions only (`observe-views.ts:2779-2791`).
-- Publish a recovery record: grid-return day, litres burned, rules resumed, losses by entity.
-- Give `refuel_generator` a dry-run branch returning cost, tank capacity and reserve after, or add structured fields to its result (`infrastructure.ts:759-846`); bound `litres` by tank capacity in the schema.
-- Expose the outage in the Weather strip's hazard chips so the cause is legible outside the desk.
+- A per-night ledger: fuel burned in L, loads carried with critical tags, rules completed and rules skipped with reasons; currently only generic notices and a last-night execution list are published (`day-recap-dialog.tsx:88-130`).
+- A bounded outage state with maximum length and a cause vocabulary; `outageDaysRemaining` is published but the maximum and cause options are not (`protocol.ts:2209-2228`).
+- Refuel quote: price per litre, total cost and reserve-hours-after as an estimate.
+- Grid-return receipt rows and rule-resume order.
+- Critical-load definitions and carried/not-carried state, if the engine models them.
+- Redaction/privacy: worker and asset identities stay behind the desk; show asset kind and load, not raw ids (`power-panel.tsx:100-101`).
 
 ## Accessibility
 
-- Keyboard path: outage banner -> generator block -> loads -> automation rows -> night ledger; the refuel dialog traps focus, stepper takes arrow keys, Enter does not submit, Escape returns focus to the generator block.
-- Outage state is icon, text and pattern (`Grid DOWN`), never a red banner alone; no flashing during a storm.
-- Litres and hours are always unit-labelled with tabular figures; reserve hours carry an `estimate` tag and are visually distinct from posted fuel.
-- Plain copy on first use: `grid`, `reserve`, `load`, `shed`, `skip`.
-- At 360 px load rows and automation chips stack with no horizontal overflow, and each chip is at least 44 px tall with an accessible name matching its words; axe serious/critical clean.
+- Keyboard path: Power panel → generator → automation rows → night ledger, with a focus-trapped refuel dialog; Escape closes before the cost posts and focus returns to the generator card (`action-dialog.tsx:264-285`).
+- Outage state is icon + text + pattern, never a red banner alone; no flashing during a storm.
+- Fuel in litres and reserve in hours, both labelled; estimates tagged and visually distinct from posted fuel (`game-ui.tsx:233`).
+- Reduced motion: the reserve gauge steps between values instead of animating a drain; rule chips update without motion.
+- Plain copy for grid, reserve, load and skip on first use; chip accessible names match visible words ("skipped: no grid power").
+- At 360 px the load list and automation rows stack with no horizontal overflow, each chip at least 44 px tall, axe serious/critical clean.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** some farm systems need electricity, and a generator burns fuel to make it.
-- **Likely misconception:** "An outage only means the lights." The load list exists to show that pumps, ventilation, milking and the cold store share one wire and one kW budget.
-- **First success:** surviving one night with the critical loads carried and the ledger explaining the fuel.
-- **Teaching order:** grid state -> loads -> generator -> fuel and reserve -> automation skip -> recovery.
-- **Safe practice:** a practice outage on a short night, with the reserve shown and rules resumable.
+- **Prerequisites:** some farm systems need electricity; a generator burns fuel to make it.
+- **Likely misconception:** "An outage only means the lights." The load list shows that pumps, ventilation, milking and the cold store share the wire.
+- **First success:** surviving one night with critical loads carried and a ledger explaining the fuel.
+- **Teaching order:** grid state → load list → generator → fuel/reserve → automation skip → recovery.
+- **Safe practice:** a short practice outage with the reserve shown and rules resumable.
 
 ## Usability risks
 
-- **The reserve is assumed infinite** - prevention: hours at the current load sit on the generator block; recovery: refuel is one action away with its price.
-- **Reporting again is thought to help** - prevention: `day N of 30` plus the no-extension sentence; recovery: the day count never moves backwards.
-- **A skipped rule is blamed on a bug** - prevention: the chip says `skipped: no grid power`; recovery: the chip links to the power card.
-- **Litres and hours are confused** - prevention: both are labelled with their units and their relationship; recovery: the night ledger shows litres burned against hours carried.
-- **A missing fuel reading reads as empty** - prevention: `Fuel unavailable` with a reason and an unknown reserve gauge rather than zero; recovery: the generator check fills the reading.
-- **The refuel dialog traps the player mid-storm** - prevention: Escape and Cancel close it before the cost posts, focus returns; recovery: the ledger records anything that did post.
+- **Reserve assumed infinite** - prevention: hours at current load always visible; recovery: refuel is one action away.
+- **Reporting again thought to help** - prevention: banner states the outage is bounded and shows remaining days; recovery: day count never moves backwards.
+- **Paused rule blamed on a bug** - prevention: chip says "skipped: no grid power"; recovery: card links to the power panel.
+- **Litres confused with hours** - prevention: both unit-labelled with their relationship; recovery: night ledger shows litres burned against hours carried.
+- **Missing fuel reading read as empty** - prevention: "Fuel unavailable" and an unknown reserve state; recovery: generator check order fills it.
+- **Trust risk: reserve hours read as exact** - prevention: tag it an estimate at the current load; recovery: morning ledger states the load actually used.
+- **Refuel dialog traps the player mid-storm** - prevention: Escape and Cancel close before cost posts with focus returned; recovery: ledger records anything that did post.
 
 ## Emotional experience and pacing
 
-- **Before:** quiet confidence in the system and the generator.
-- **During:** alertness as the reserve drains and rules drop away one by one.
-- **After:** relief when the grid returns with the critical loads intact, or urgency when something was lost.
-- **Peak and ending:** the peak is dawn with the cold store still running; the ending is the recovery receipt. Remove vague dread - every night has a ledger.
+- **Before:** quiet confidence in the system and generator.
+- **During:** alertness as reserve drains and rules drop away in order.
+- **After:** relief when the grid returns with critical loads intact, or urgency when something was lost.
+- **Peak and ending:** dawn with the cold store still running; the recovery receipt. Remove vague dread — every night has a ledger.
 
 ## Juice and feedback moments
 
-- **The grid drops** (level 2): the card turns to outage with cause and day count and the generator block wakes; reduced motion: static state change; sound: one low tone, opt-in.
-- **The generator carries the night** (level 2): the reserve gauge steps down calmly and each carried load keeps its check; reduced motion: static values; sound: a quiet hum, opt-in.
-- **Power returns** (level 3): the banner clears, rules resume in order and the reserve settles; reduced motion: final states; sound: one soft click, opt-in.
+- **The grid drops** (level 2): banner turns to outage with cause and day count, generator card wakes; reduced motion: static state change; sound: one low tone, opt-in.
+- **Generator carries the night** (level 2): reserve gauge steps down calmly and carried loads keep their check; reduced motion: static values; sound: quiet hum, opt-in.
+- **Power returns** (level 3): banner clears, rules resume in order, reserve settles; reduced motion: final states; sound: one soft click, opt-in.
 
 ## Open questions
 
-- Should outages be random, seasonal or story-driven, and how much warning should the player get?
+- Should outages be random, seasonal or story-driven, and how much warning is fair?
 - How much electrical detail is fun before the load list becomes a spreadsheet?
 - Can the player choose which loads are critical, or is that an engine policy?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] A student can complete the core task without JSON, raw ids or tool names.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The power card shows grid state, generator kW, fuel in litres and reserve hours.
-- [ ] An outage is bounded on screen, and reporting again during it does not extend it.
-- [ ] A skipped automation names the outage as its reason in plain words.
-- [ ] Recovery accounts for every litre and lists the rules that resumed.
-- [ ] A compound campaign outage step is visible on the power card.
-- [ ] No raw tool name, JSON or rule id appears on a player surface; refuel and outage reports show the deal - cost, reserve after, bounded window - before commitment and each ends in a receipt.
-- [ ] Litres and hours are bounded, unit-labelled and defaulted (a safe refuel amount), and an unpublished fuel reading is "unavailable", never zero.
-- [ ] Resuming or re-running a rule is one keyboard-reachable action whose result is visible.
-- [ ] The power card and refuel dialog have no horizontal overflow at 360 px and pass axe with no serious/critical violations.
-- [ ] A test names the behaviour: a refuel raises reserve hours by the posted litres, reporting again during an outage leaves the day count unchanged, and a skipped rule runs again after recovery.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] Power card shows grid state, generator kW, fuel in litres and reserve hours.
+- [ ] An outage is bounded and reporting again leaves the day count unchanged.
+- [ ] A skipped automation names the outage as its reason.
+- [ ] Recovery accounts for every litre and resumes rules in order.
+- [ ] A compound campaign outage step is visible in the queue.
+- [ ] Refuel and report show cost/reserve/bounded window before commitment and end in receipts.
+- [ ] Litres and hours are bounded, unit-labelled and defaulted; missing fuel is "unavailable", never zero.
+- [ ] Automation rows explain a skip in plain words; resuming is one keyboard-reachable action.
+- [ ] Power panel and refuel dialog have no horizontal overflow at 360 px and are axe serious/critical clean.
+- [ ] A test names the behaviour: refuel raises reserve by the posted litres, re-reporting leaves days unchanged, and a rule resumes after recovery.
 
 ## Core dependencies (out of scope)
 
-- The outage model, its maximum length, fuel burn, generator capacity and power availability are engine-owned; the UI displays them.
+- Outage model, maximum length, fuel burn, generator capacity and power availability are engine-owned; the UI displays them.
 - Automation execution and skip behaviour are engine rules; the UI explains them and never claims a rule ran when it did not.
-- Compound-disaster campaigns and incident playbooks are engine content; the UI shows the steps the campaign actually produces.
+- Compound-disaster campaigns and incident playbooks are engine content; the UI shows only the steps produced.
+- Publishing a night ledger, refuel quote, cause vocabulary and critical-load state is engine/observation work.
 - Any value the engine does not publish keeps an honest unavailable state with a reason.

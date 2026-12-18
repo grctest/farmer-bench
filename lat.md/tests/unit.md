@@ -22,7 +22,7 @@ Covers [[tests/unit/cli-season-models.test.ts]] with 6 tests.
 
 Verifies CLI: prints help and version; runs a deterministic one-day smoke test.
 
-Covers [[tests/unit/cli.test.ts]] with 9 tests.
+Covers [[tests/unit/cli.test.ts]] with 11 tests.
 
 ## structured logger
 
@@ -120,7 +120,7 @@ Covers [[tests/unit/engine/enh-energy-lifecycle.test.ts]] with 5 tests.
 
 Verifies reserve hours divide fuel by the engine load, an outage pauses exactly the power-gated automation, a metered export is zero without a site settlement, and settlement replay posts once per year and meter sequence.
 
-Covers [[tests/unit/engine/enh-power-continuity.test.ts]] with 4 tests.
+Covers [[tests/unit/engine/enh-power-continuity.test.ts]] with 5 tests.
 
 ## Final finance schema, aliases and deadlines
 
@@ -240,7 +240,7 @@ Covers [[tests/unit/asset-fixes-perennial.test.ts]] with 5 tests.
 
 Verifies biofixes: beneficial releases: retired releases stop consuming the six-release cap; six currently active releases still reject a seventh without charge; release ids are unique across fields on the same day.
 
-Covers [[tests/unit/biofixes-beneficials.test.ts]] with 13 tests.
+Covers [[tests/unit/biofixes-beneficials.test.ts]] with 14 tests.
 
 ## biofixes-weeds
 
@@ -378,7 +378,7 @@ Covers [[tests/unit/equipfixes-gates.test.ts]] with 9 tests.
 
 Verifies equipfixes: implement wear follows the working machine: a spray order wears the attached sprayer, not only the tractor; cold exposure stamps condition and resale through one canonical write; the advertised preview equals the...
 
-Covers [[tests/unit/equipfixes-machinery.test.ts]] with 7 tests.
+Covers [[tests/unit/equipfixes-machinery.test.ts]] with 10 tests.
 
 ## equipfixes-settlement
 
@@ -630,7 +630,7 @@ Covers [[tests/unit/sales-tails-contracts.test.ts]] with 3 tests.
 
 Verifies sales tails: co-op and direct standing: direct standing comes from real delivery outcomes; co-op delivery credits patronage and raises delivery standing; co-op delivery rejects oversized lots and missing membership.
 
-Covers [[tests/unit/sales-tails-coop.test.ts]] with 3 tests.
+Covers [[tests/unit/sales-tails-coop.test.ts]] with 4 tests.
 
 ## sales-tails-delivery
 
@@ -876,7 +876,7 @@ Covers [[tests/unit/w3-schema.test.ts]] with 5 tests.
 
 Verifies W4 herd-work completion gates: scheduled ordinal gates weigh, trim and drench completions; published hours are budgeted against phase capacity; a drench product is checked against species treatment rules.
 
-Covers [[tests/unit/w4-care.test.ts]] with 10 tests.
+Covers [[tests/unit/w4-care.test.ts]] with 11 tests.
 
 ## w4-genetics
 
@@ -973,3 +973,27 @@ Covers [[tests/unit/workerfixes-fatigue-specialty.test.ts]] with 10 tests.
 Verifies deduped role wage bands (FW-01 field, LW-01, LOG-003, EO-01): each role is bounded by its own catalog band; exam credentials cannot be declared at hire; a caller CDL radius is ignored rather than persisted.
 
 Covers [[tests/unit/workerfixes-hire-delegation.test.ts]] with 10 tests.
+
+## upkeep-accrual-cap
+
+Verifies deferred-upkeep accrual keeps its annual cap as a non-shrinking high-water mark: the stored cap keeps accruing after the debt load falls, while a constant debt load stops exactly at the cap.
+
+Covers [[tests/unit/upkeep-accrual-cap.test.ts]] with 2 tests.
+
+## waste-collection-year-aware
+
+Verifies waste collection due/missed reads stay year-aware across a rollover: comparisons use absolute run days, a pre-rollover miss raises one deduplicated notice, the due day is not a miss, and a fresh pickup clears the clock.
+
+Covers [[tests/unit/waste-collection-year-aware.test.ts]] with 5 tests.
+
+## waste-spill-liability-accrual
+
+Verifies spill liability accrues its capped remainder across Nights without re-charging past the liability, and that containment stops accrual while keeping prior postings.
+
+Covers [[tests/unit/waste-spill-liability-accrual.test.ts]] with 2 tests.
+
+## wave2-scheduler-rotation
+
+Verifies wave-2 scheduler and rotation regressions: parlor hours apportion to the phase window, a paused follower stays held by an open plow obligation, the sales preview shares one grain temperature, and rotation penalties reach stand quality once.
+
+Covers [[tests/unit/wave2-scheduler-rotation.test.ts]] with 5 tests.

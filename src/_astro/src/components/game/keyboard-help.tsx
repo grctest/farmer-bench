@@ -9,7 +9,7 @@ const FIXED_SHORTCUTS: readonly (readonly [string, string])[] = [
   ['n', 'Next phase'],
   ['r', 'Rest… (sleep dialog)'],
   ['Esc', 'Close the open dialog'],
-  ['⌘/Ctrl + Enter', 'Confirm the open action'],
+  ['⌘/Ctrl + Enter', 'Confirm the action at Review'],
 ];
 
 export function KeyboardHelp({

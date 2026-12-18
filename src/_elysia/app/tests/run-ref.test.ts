@@ -1,4 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { listRunIdentities } from '../src/paths.ts';
 import { assertContained, decodeRunRef, encodeRunRef } from '../src/run-ref.ts';
 
 // @lat: [[unit-dashboard-server#Server dashboard tests#run-ref]]
@@ -58,5 +62,47 @@ describe('containment', () => {
 
   test('rejects an absolute escape', () => {
     expect(() => assertContained('/data', '/etc/passwd')).toThrow();
+  });
+});
+
+describe('run listing', () => {
+  test('lists runs from the encoded on-disk layout', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-runs-'));
+    try {
+      const directory = join(dataDir, 'runs', '~human', '~alex', '~human-1');
+      mkdirSync(directory, { recursive: true });
+      expect(await listRunIdentities(dataDir)).toEqual([
+        {
+          identity: { provider: 'human', modelKey: 'alex', runId: 'human-1' },
+          directory,
+        },
+      ]);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test('decodes escaped segments and skips non-canonical entries', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-runs-'));
+    try {
+      const runsRoot = join(dataDir, 'runs');
+      const directory = join(runsRoot, '~human', '~open%20router', '~run%201');
+      mkdirSync(directory, { recursive: true });
+      mkdirSync(join(runsRoot, 'plain'), { recursive: true });
+      mkdirSync(join(runsRoot, '~human', '~broken%ZZ'), { recursive: true });
+      const listed = await listRunIdentities(dataDir);
+      expect(listed).toEqual([
+        {
+          identity: {
+            provider: 'human',
+            modelKey: 'open router',
+            runId: 'run 1',
+          },
+          directory,
+        },
+      ]);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 });

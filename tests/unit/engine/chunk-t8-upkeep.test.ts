@@ -11,6 +11,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
@@ -48,6 +49,15 @@ import {
 import { financeToolEntries } from '../../../src/farmbench/tools/registry/finance.ts';
 
 const catalog = await loadCatalogBundle();
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 
 function tool(name: string) {
   const entry = financeToolEntries.find(
@@ -219,7 +229,7 @@ describe('T8 read path: realism extends, standard never moves', () => {
 // @lat: [[unit-engine#Engine unit tests#T8 Night wiring: realism-only deferred accrual]]
 describe('T8 Night wiring: realism-only deferred accrual', () => {
   function nightClock(state: FarmState) {
-    return { ...state.clock, phase: 'night' as const };
+    return clockOn(state.clock.yearIndex, state.clock.day, 'night');
   }
 
   test('standard Night posts the reserve and no accrual notice', () => {
@@ -329,7 +339,7 @@ describe('T8 lay-up events: winter storage costs, Night, realism-only', () => {
     const base = realism(buildStartingState(catalog));
     const frozen = {
       ...base,
-      clock: { ...base.clock, day: 340, phase: 'night' as const },
+      clock: clockOn(base.clock.yearIndex, 340, 'night'),
     };
     const clock = { ...frozen.clock, ticks: frozen.clock.ticks };
     const first = createMachinerySystem().run(frozen, {
@@ -360,7 +370,7 @@ describe('T8 lay-up events: winter storage costs, Night, realism-only', () => {
     const base = buildStartingState(catalog);
     const frozen = {
       ...base,
-      clock: { ...base.clock, day: 340, phase: 'night' as const },
+      clock: clockOn(base.clock.yearIndex, 340, 'night'),
     };
     const clock = { ...frozen.clock, ticks: frozen.clock.ticks };
     const next = createMachinerySystem().run(frozen, {
@@ -424,7 +434,7 @@ describe('T8 non-goals stay put', () => {
             : candidate,
         ),
       },
-      clock: { ...base.clock, phase: 'night' as const },
+      clock: clockOn(base.clock.yearIndex, base.clock.day, 'night'),
     };
     const clock = { ...state.clock, ticks: state.clock.ticks };
     const next = createMachinerySystem().run(state, {

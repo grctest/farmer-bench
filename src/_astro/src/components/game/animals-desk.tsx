@@ -15,7 +15,7 @@ import {
 import { isDefined } from 'remeda';
 import { match } from 'ts-pattern';
 import type { EntityRecordView, PondView, TurnContext } from '@/api/types.ts';
-import { MetricGauge } from '@/components/common/game-ui';
+import { Clock, MetricGauge } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
@@ -911,13 +911,13 @@ function MineralsPanel({ herd }: { herd: HerdSnapshot }) {
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {withdrawal.active ? (
             <>
-              <Badge variant="destructive">Withdrawal</Badge>
-              <span className="tabular-nums">
-                {withdrawal.daysRemaining ?? 0} day(s) left
-                {withdrawal.untilDay === undefined
-                  ? ''
-                  : ` · until Day ${withdrawal.untilDay}`}
-              </span>
+              <Clock
+                kind="withdrawal"
+                remaining={withdrawal.daysRemaining}
+                {...(withdrawal.untilDay === undefined
+                  ? {}
+                  : { detail: `until Day ${withdrawal.untilDay}` })}
+              />
               {withdrawal.copperCause ? (
                 <Badge variant="outline">copper</Badge>
               ) : null}

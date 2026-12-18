@@ -165,6 +165,29 @@ describe('operator auth routes', () => {
     expect(response.status).toBe(200);
   });
 
+  test('consumes the exchange token on first use', async () => {
+    const { app } = buildApp();
+    const authorization = await bearer();
+    const first = await app.handle(
+      request('/api/auth/session', {
+        method: 'POST',
+        headers: { authorization },
+      }),
+    );
+    expect(first.status).toBe(200);
+    const second = await app.handle(
+      request('/api/auth/session', {
+        method: 'POST',
+        headers: { authorization },
+      }),
+    );
+    expect(second.status).toBe(401);
+    const privateResponse = await app.handle(
+      request('/api/private', { headers: { authorization } }),
+    );
+    expect(privateResponse.status).toBe(401);
+  });
+
   test('rejects and clears a tampered cookie', async () => {
     const { app } = buildApp();
     const response = await app.handle(

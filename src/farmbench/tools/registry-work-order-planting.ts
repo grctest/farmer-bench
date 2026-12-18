@@ -30,6 +30,7 @@ import {
 } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
 import {
+  plantingRotationQuality,
   rotationAcceptance,
   type StrictPolicy,
 } from '../engine/field-history.ts';
@@ -107,6 +108,60 @@ function isBoundWorkOrder(result: ToolInvocationResult): boolean {
   if (result.code !== 'OK') return false;
   const status = asRecord(result.data)['workOrderStatus'];
   return status === 'active' || status === 'reserved';
+}
+
+/**
+ * Shared population floor for the legacy and zoned planting paths: a booked
+ * seed rate below 20% of target is refused with the same code and reason.
+ */
+function seedPopulationOutcome(input: {
+  readonly transplantBatch: boolean;
+  readonly transplantCells?: number;
+  readonly targetPlantsPerAcre: number | null;
+  readonly bookedAcres: number;
+  readonly targetUnits: number;
+  readonly seedUnits: number;
+}): {
+  readonly popFactor: number;
+  readonly refusal?: {
+    readonly code: 'VALIDATION_ERROR';
+    readonly data: Record<string, unknown>;
+  };
+} {
+  const popFactor = input.transplantBatch
+    ? Math.min(
+        1,
+        (input.transplantCells ?? 0) /
+          ((input.targetPlantsPerAcre ?? 0) * input.bookedAcres),
+      )
+    : Math.min(1, input.seedUnits / input.targetUnits);
+  if (popFactor >= 0.2) return { popFactor };
+  const minimumUnits = Math.ceil(
+    input.transplantBatch
+      ? (input.targetPlantsPerAcre ?? 0) * input.bookedAcres * 0.2
+      : input.targetUnits * 0.2,
+  );
+  return {
+    popFactor,
+    refusal: {
+      code: 'VALIDATION_ERROR',
+      data: input.transplantBatch
+        ? {
+            field: 'transplantCells',
+            reason:
+              'transplantCells must provide at least 20% of target population',
+            transplantCells: input.transplantCells,
+            minimumTransplantCells: minimumUnits,
+          }
+        : {
+            field: 'seedUnits',
+            reason:
+              'seedUnits must provide at least 20% of the target seed rate',
+            seedUnits: input.seedUnits,
+            minimumSeedUnits: minimumUnits,
+          },
+    },
+  };
 }
 
 function plantingFrostAssessment(
@@ -1024,14 +1079,20 @@ export function createPlantingWorkOrder(
           ...seedRate,
           quantity: seedUnits / field.acres,
         });
-  const populationFactor =
-    options.transplantBatch === true
-      ? Math.min(
-          1,
-          (options.transplantCells ?? 0) /
-            ((targetSeedsPerAcre ?? 0) * field.acres),
-        )
-      : Math.min(1, seedUnits / targetUnits);
+  const populationFactorRaw = seedPopulationOutcome({
+    transplantBatch: options.transplantBatch === true,
+    ...(options.transplantCells === undefined
+      ? {}
+      : { transplantCells: options.transplantCells }),
+    targetPlantsPerAcre: targetSeedsPerAcre,
+    bookedAcres: field.acres,
+    targetUnits,
+    seedUnits,
+  });
+  if (populationFactorRaw.refusal !== undefined) {
+    return { state, ...populationFactorRaw.refusal };
+  }
+  const populationFactor = populationFactorRaw.popFactor;
   const populationBand = seedPopulationBandFor(
     crop.id as Parameters<typeof seedPopulationBandFor>[0],
   );
@@ -1473,6 +1534,11 @@ export function createPlantingWorkOrder(
       };
     }
   }
+  const rotationQuality = plantingRotationQuality(
+    field,
+    crop.id,
+    state.clock.yearIndex,
+  );
   const {
     gate: frostGate,
     forecastMinC,
@@ -1501,7 +1567,7 @@ export function createPlantingWorkOrder(
   warnings.push(...frostGate.warnings);
   const plantEffect: WorkOrderEffectData = {
     ...effectData,
-    seedQuality: predictedSeedQuality,
+    seedQuality: Math.min(1, predictedSeedQuality * rotationQuality),
     seedSettlementRequired: !options.transplantBatch,
     seedInventoryRequired:
       !options.transplantBatch &&
@@ -1985,40 +2051,20 @@ function createZonedPlantingWorkOrder(
       data: { fieldId, cropId, reason: 'transplant population is unavailable' },
     };
   }
-  const popFactor =
-    options.transplantBatch === true
-      ? Math.min(
-          1,
-          (options.transplantCells ?? 0) /
-            ((targetPlantsPerAcre ?? 0) * bookedAcres),
-        )
-      : Math.min(1, seedUnits / targetUnits);
-  if (popFactor < 0.2) {
-    const minPopulationUnits =
-      options.transplantBatch === true
-        ? Math.ceil((targetPlantsPerAcre ?? 0) * bookedAcres * 0.2)
-        : Math.ceil(targetUnits * 0.2);
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data:
-        options.transplantBatch === true
-          ? {
-              field: 'transplantCells',
-              reason:
-                'transplantCells must provide at least 20% of target population',
-              transplantCells: options.transplantCells,
-              minimumTransplantCells: minPopulationUnits,
-            }
-          : {
-              field: 'seedUnits',
-              reason:
-                'seedUnits must provide at least 20% of the target seed rate',
-              seedUnits,
-              minimumSeedUnits: minPopulationUnits,
-            },
-    };
+  const populationOutcome = seedPopulationOutcome({
+    transplantBatch: options.transplantBatch === true,
+    ...(options.transplantCells === undefined
+      ? {}
+      : { transplantCells: options.transplantCells }),
+    targetPlantsPerAcre,
+    bookedAcres,
+    targetUnits,
+    seedUnits,
+  });
+  if (populationOutcome.refusal !== undefined) {
+    return { state, ...populationOutcome.refusal };
   }
+  const popFactor = populationOutcome.popFactor;
   const seedCostCents =
     options.transplantBatch === true
       ? 0
@@ -2063,13 +2109,18 @@ function createZonedPlantingWorkOrder(
   const zoneBookingId =
     stringArgAny(input, 'contractorBookingId', 'contractor_booking_id') ||
     undefined;
+  const rotationQuality = plantingRotationQuality(
+    field,
+    cropId,
+    state.clock.yearIndex,
+  );
   const effectData: WorkOrderEffectData = {
     kind: 'plant_crop',
     cropId,
     seedUnits,
     seedUnit: seedRate.unit,
     populationFactor: popFactor,
-    seedQuality: seedbed.predictedSeedQuality,
+    seedQuality: Math.min(1, seedbed.predictedSeedQuality * rotationQuality),
     seedSettlementRequired: !options.transplantBatch,
     seedInventoryRequired:
       !options.transplantBatch && context?.catalog !== undefined,

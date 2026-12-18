@@ -6,6 +6,7 @@ export {
   surplusHoneyRevenueCentsPerHive,
 } from './calibrated-livestock.ts';
 
+import { PHASES_PER_DAY, runDayFromCalendarDate } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
@@ -25,11 +26,14 @@ import {
   assessHiveSiting,
   beekeeperFallout,
   bloomBonusForField,
+  buyerStandingPremiumPct,
+  buyerStandingPriceMultiplier,
   colonyDisposalGrade,
   FORAGE_DEARTH_FLOOR,
   forageIndex,
   MITE_GROWTH_HEALTH_FLOOR,
   SMOKE_TAINT_ONSET_INDEX,
+  varroaGrowthFactor,
   varroaSeasonFactor,
 } from './apiary-quality.ts';
 import { MITE_HEALTH_DEBIT_THRESHOLD } from './bees-mite-constants.ts';
@@ -39,6 +43,7 @@ import {
   apiaryWinterSurvivors,
   CALIBRATED_APIARY,
   calibratedPollinationFeeCentsPerHive,
+  calibratedWinterRationKg,
   winterLossFraction,
 } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
@@ -58,6 +63,7 @@ import { stageForGdd } from './phenology.ts';
 import { COUNTERPARTY } from './reputation.ts';
 import {
   type ApiaryBuyerStandingState,
+  derivedApiaryBuyerStanding,
   withDerivedApiaryStanding,
 } from './specialty-contracts.ts';
 import { pollinatorNoticeActive } from './sprayer-hygiene.ts';
@@ -89,20 +95,13 @@ export const COLONY_WATER_STRESS_HEALTH_PER_TICK = 0.5;
 export const COLONY_WATER_STRESS_NECTAR_FACTOR = 0.5;
 export const DROUGHT_DEARTH_SEVERITY = 0.6;
 export const WATER_HAUL_CENTS_PER_L = 2;
-/** Catalog winter feed target used when a catalog has no colony rules. */
-export const DEFAULT_WINTER_FEED_TARGET_KG = 15;
 /**
  * One winter-ration basis for the apiary tick, feed tool and feed ETA. The
- * catalog's `winter_feed_target_kg` is authoritative; a missing or invalid
- * value falls back to the published default rather than a second calibrated
- * basis.
+ * calibrated 60 lb/hive reserve is authoritative; the catalog's
+ * `winter_feed_target_kg` is advisory observation only and never overrides it.
  */
-export function winterFeedRationKg(targetKg: number | undefined): number {
-  return typeof targetKg === 'number' &&
-    Number.isFinite(targetKg) &&
-    targetKg > 0
-    ? targetKg
-    : DEFAULT_WINTER_FEED_TARGET_KG;
+export function winterFeedRationKg(_targetKg: number | undefined): number {
+  return calibratedWinterRationKg();
 }
 /** Share of accumulated smoke taint removed by one clean-store action. */
 export const SMOKE_TAINT_MITIGATION_PCT = 25;
@@ -324,34 +323,18 @@ export interface ApiaryState {
   readonly lastWaterDay?: number;
 }
 
+export {
+  SPLIT_MIN_POPULATION,
+  SPLIT_MIN_SYRUP_KG,
+} from './apiary-gates.ts';
 /** Landscape-derived geography shared with placement math. */
 export type { ApiaryGeographyBasis } from './apiary-quality.ts';
-
-/** Minimum colony population before a split leaves both halves viable. */
-export const SPLIT_MIN_POPULATION = 10_000;
-
-/** Minimum stored syrup (kg) before a split leaves both halves fed. */
-export const SPLIT_MIN_SYRUP_KG = 5;
 
 /** Mite load above which a colony carries material winter-loss risk. */
 export const WINTER_RISK_MITE_THRESHOLD = 0.25;
 
 /** Banded winter-loss risk derived from persisted colony and store seam state. */
 export type WinterRiskBand = 'low' | 'medium' | 'high';
-
-/**
- * Deterministic split readiness from existing ApiaryState only: a queenright,
- * populous colony outside a treatment withdrawal window with syrup to spare.
- */
-export function deriveSplitReady(entry: ApiaryState, ticks: number): boolean {
-  return (
-    entry.queenStatus === 'queenright' &&
-    entry.colony.population >= SPLIT_MIN_POPULATION &&
-    (entry.honeyWithdrawalUntilTick === undefined ||
-      entry.honeyWithdrawalUntilTick <= ticks) &&
-    (entry.syrupReserveKg ?? 0) >= SPLIT_MIN_SYRUP_KG
-  );
-}
 
 /** Bounded winter-loss risk from feed reserve, recorded deficit, mites and survivors. */
 export function deriveWinterRisk(entry: ApiaryState): WinterRiskBand {
@@ -683,12 +666,17 @@ export function bloomSprayHiveRisk(input: {
   );
 }
 
+/** Converts a calendar month/day to its one-based March-origin crop-year run day. */
+export function calendarMonthDayToRunDay(month: number, day: number): number {
+  return runDayFromCalendarDate(month, day);
+}
+
 /** True when a calendar day falls inside any calibrated bloom window. */
 export function apiaryBloomActive(day: number): boolean {
   if (!Number.isSafeInteger(day) || day < 1 || day > 365) return false;
   return APIARY_BLOOM_CALENDAR.some((window) => {
-    const start = (window.startMonth - 1) * 30 + window.startDay;
-    const end = (window.endMonth - 1) * 30 + window.endDay;
+    const start = calendarMonthDayToRunDay(window.startMonth, window.startDay);
+    const end = calendarMonthDayToRunDay(window.endMonth, window.endDay);
     return start <= end
       ? day >= start && day <= end
       : day >= start || day <= end;
@@ -1316,7 +1304,18 @@ export function createApiarySystem(
                 : 0,
             miteGrowth:
               (rules.daily_mite_growth *
-                varroaSeasonFactor(day, wx.tMaxC) *
+                varroaGrowthFactor({
+                  day,
+                  tMaxC: wx.tMaxC,
+                  ...(currentMiteTreatment === undefined
+                    ? {}
+                    : {
+                        treatmentElapsedDays:
+                          (completedClock.ticks -
+                            currentMiteTreatment.startedAtTick) /
+                          PHASES_PER_DAY,
+                      }),
+                }) *
                 MITE_SEASONAL_GAIN) /
               4,
             mortalityRate:
@@ -1366,20 +1365,30 @@ export function createApiarySystem(
           if (siting.herdHealthPerDay > 0) {
             herdHazardPerTick += siting.herdHealthPerDay / 4;
           }
-          hiveHazardNotices = [
-            ...hiveHazardNotices,
-            {
-              id: `NOTICE-HIVE-${entry.colony.id}-${completedClock.yearIndex}-${completedClock.day}`,
-              day: completedClock.day,
-              yearIndex: completedClock.yearIndex,
-              phase: completedClock.phase,
-              code:
-                siting.code === 'SITING_WATER_HAZARD'
-                  ? 'HIVE_WATER_HAZARD'
-                  : 'HIVE_STOCK_HAZARD',
-              message: `${entry.colony.id}: ${siting.note}`,
-            },
-          ];
+          const hiveHazardBaseId = `NOTICE-HIVE-${entry.colony.id}-${completedClock.yearIndex}-${completedClock.day}`;
+          const hiveHazardTaken = [...state.notices, ...hiveHazardNotices];
+          if (
+            !hiveHazardTaken.some(
+              (notice) =>
+                notice.id === hiveHazardBaseId ||
+                notice.id.startsWith(`${hiveHazardBaseId}-`),
+            )
+          ) {
+            hiveHazardNotices = [
+              ...hiveHazardNotices,
+              {
+                id: uniqueNoticeId(hiveHazardBaseId, hiveHazardTaken),
+                day: completedClock.day,
+                yearIndex: completedClock.yearIndex,
+                phase: completedClock.phase,
+                code:
+                  siting.code === 'SITING_WATER_HAZARD'
+                    ? 'HIVE_WATER_HAZARD'
+                    : 'HIVE_STOCK_HAZARD',
+                message: `${entry.colony.id}: ${siting.note}`,
+              },
+            ];
+          }
         }
         if (!inNectarSeason && seam?.standId !== undefined) {
           colony = {
@@ -1563,12 +1572,14 @@ export function createApiarySystem(
           return hasOverlap
             ? {
                 ...contract,
-                bloomOverlapDays: (contract.bloomOverlapDays ?? 0) + 1,
+                bloomOverlapDays:
+                  (contract.bloomOverlapDays ?? 0) + 1 / PHASES_PER_DAY,
               }
             : contract;
         },
       );
       let removedColonyIds: ReadonlySet<string> = new Set();
+      let winterLossWriteOffCents = 0;
       let winterLossNotices: typeof state.notices = [];
       if (
         completedClock.day === 365 &&
@@ -1608,10 +1619,20 @@ export function createApiarySystem(
             ) >= loss
           );
         });
+        const removedEntries = apiary.filter(
+          (entry) => !survivors.includes(entry),
+        );
         removedColonyIds = new Set(
-          apiary
-            .filter((entry) => !survivors.includes(entry))
-            .map((entry) => entry.colony.id),
+          removedEntries.map((entry) => entry.colony.id),
+        );
+        winterLossWriteOffCents = removedEntries.reduce(
+          (total, entry) =>
+            total +
+            Math.max(
+              0,
+              Math.min(Number.MAX_SAFE_INTEGER, Math.round(entry.valueCents)),
+            ),
+          0,
         );
         apiary = survivors.map((entry) => ({
           ...entry,
@@ -1652,6 +1673,25 @@ export function createApiarySystem(
               ],
             )
           : state.ledger;
+      if (winterLossWriteOffCents > 0) {
+        ledger = postLedgerEntry(
+          ledger,
+          context.completedClock,
+          `Apiary winter loss write-off ${completedClock.yearIndex}`,
+          [
+            {
+              accountId: 'losses',
+              direction: 'debit',
+              amountCents: winterLossWriteOffCents,
+            },
+            {
+              accountId: 'apiary',
+              direction: 'credit',
+              amountCents: winterLossWriteOffCents,
+            },
+          ],
+        );
+      }
       let pollinationCostCents = 0;
       let pollinationRevenueCents = 0;
       const pollinationSettlements: {
@@ -2023,6 +2063,7 @@ export type ColonyRemovalResult =
         | 'UNKNOWN_ID'
         | 'NO_LIVE_COLONY'
         | 'COLONY_DISTRESSED'
+        | 'HONEY_WITHDRAWAL_ACTIVE'
         | 'CONTRACT_REVIEW_REQUIRED';
       readonly enablingTool?: string;
     };
@@ -2119,6 +2160,16 @@ export function sellHiveColony(
       enablingTool: 'manage_bees',
     };
   }
+  if (
+    entry.honeyWithdrawalUntilTick !== undefined &&
+    entry.honeyWithdrawalUntilTick > clock.ticks
+  ) {
+    return {
+      ok: false,
+      code: 'HONEY_WITHDRAWAL_ACTIVE',
+      enablingTool: 'manage_bees action=inspect',
+    };
+  }
   const { grade, distressed } = colonyDisposalGrade(entry.colony);
   if (distressed) {
     return {
@@ -2127,9 +2178,28 @@ export function sellHiveColony(
       enablingTool: 'manage_bees',
     };
   }
+  const derivedStanding = derivedApiaryBuyerStanding(state);
+  const persistedBand = entry.buyerStanding?.band;
+  const bandRank: Readonly<Record<string, number>> = {
+    suspended: 0,
+    watch: 1,
+    reliable: 2,
+    preferred: 3,
+  };
+  const band =
+    persistedBand !== undefined &&
+    (bandRank[persistedBand] ?? 2) < (bandRank[derivedStanding.band] ?? 2)
+      ? persistedBand
+      : derivedStanding.band;
   const saleCents = Math.max(
     0,
-    Math.min(Number.MAX_SAFE_INTEGER, Math.round(entry.valueCents)),
+    Math.min(
+      Number.MAX_SAFE_INTEGER,
+      Math.round(
+        entry.valueCents *
+          buyerStandingPriceMultiplier(band, buyerStandingPremiumPct(band)),
+      ),
+    ),
   );
   const ledger = postLedgerEntry(state.ledger, clock, `Sell hive ${colonyId}`, [
     {

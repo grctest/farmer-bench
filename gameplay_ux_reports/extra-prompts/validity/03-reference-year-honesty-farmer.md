@@ -1,142 +1,137 @@
 # Reference-year honesty - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/validity/03-reference-year-honesty-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/validity/03-reference-year-honesty-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Needs core work - the engine now resolves a reference-year gate that compares finalHash, outcome, NAV, profit, harvested lots and the profitability boolean with no floor (`src/farmbench/validity/reference-sample.ts:112-180`), but no dashboard surface shows a reference year: the Integrity desk has no card for it, and the release panel's V5 row is `not-evaluated` with its reference-year evidence explicitly "not published" (`src/_astro/src/game/release-evidence.ts:42-47`).
+**Partially supported.** The engine can re-derive exactly the fields the prompt names: `ReferenceSeedSample` carries `outcome`, `profitable`, `profitCents`, `navCents`, `harvestedCropLots` and `finalHash` (`src/farmbench/validity/reference-sample.ts:13-45`), the drift check maps all five named fields (`:118-122`) and states that no profitability floor is applied (`:167-179`). The dashboard does not project that artifact: the release ladder lists "Reference-year field table ... boolean-only probe and no-floor evidence" as not published (`src/_astro/src/game/release-evidence.ts:43-48`), V5 is named "Farm feasibility" and is not-evaluated because no release report is attached (`src/_elysia/app/src/validity-summary.ts:77-91`, `:547-572`, `src/_elysia/app/src/routes/runs.ts:727`), and `EvidenceCard` has no reference-year section (`evidence-card.tsx:757-813`). The nearest reusable pattern is the Lens library, which already renders honest `match / mismatch / unsupported / not replayed` verdicts and copyable grouped hashes (`src/_astro/src/components/game/lens-library.tsx:16-35`, `:37-72`).
 
 ## What the prompt asks for
 
-- Name the artifact fields that must be recomputed: finalHash, outcome, NAV, profit and harvested-lot counts.
-- Re-derive the attempt numbers from the committed seed and artifact instead of trusting the recorded summary or an assertion.
-- Compare every field; a drift check that only compares the `profitable` boolean is not evidence.
-- Probe the boolean by perturbing NAV, profit and lots while `profitable` stays consistent - the check must fail.
-- Prove there is no profitability floor: an unprofitable reference year is valid evidence.
-- Show the drift result as a release-gating status, not console prose, and keep publication in the release workflow.
-- Guided Farm: a Reference year card on the Integrity desk, a Baselines section in the run report, a gate row on the release panel.
-- Manual: brief validity forms for reading the artifact and triggering a recompute.
-- AI cockpit: a job detail with the recompute inputs, the compared fields and where the verdict goes.
-- Honest states: "not recorded in artifact", neutral unprofitable evidence, no boolean-only pass, no console-only verdict.
+- **Name the fields:** finalHash, outcome, NAV, profit and harvested-lot counts are the artifact fields to recompute.
+- **Re-derive, don't trust:** parse and validate the committed artifact; attempt numbers come from seed and artifact, not an assertion.
+- **Compare every field:** a check that only compares `profitable` is not evidence.
+- **Probe the boolean:** hold `profitable` consistent while perturbing NAV, profit and lots; the check must fail.
+- **Prove no floor:** an unprofitable reference year is valid evidence.
+- **See the verdict gate:** drift result is a release-gating status, not console prose.
+- **Separate evidence path:** the check is evidence; publication runs through the release workflow.
+- **Surfaces:** Integrity desk Reference year card, run-report Baselines section, release-panel gate row; brief Manual forms and AI job detail.
+- **Controls:** field table keyed by field name with unit and state, artifact picker (not typed path), two labelled probes with expectations, copyable field diff.
+- **Feedback:** fail names the field and both values; absent field says "not recorded"; unprofitable shown neutrally; receipt keeps "5 of 5 recorded fields compared".
+- **Accessibility:** keyboard field table and probe dialogs with focus return, icon+text states, tabular figures, reduced motion, first-use explainers.
 
 ## Current UX support
 
+Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw field exists; **no** = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Reference year card (last check, artifact, gate destination) | no | no | no | The Integrity desk renders chain cards, NAV residual, collateral, insurance, futures and the lens library (`src/_astro/src/components/game/integrity-desk.tsx:1385-1396`, `:1399-1699`, `:1873-1875`); no reference-year card exists |
-| Recorded value per artifact field | no | no | no | `ReferenceSeedSample` carries outcome, profit, NAV, harvested lots and hash (`src/farmbench/validity/reference-sample.ts:19-27`) but no component reads it |
-| Recompute attempts from the committed seed | no | no | no | `collectPartialReferenceEvidence` (`reference-sample.ts:182-253`) is exported through the public barrel (`src/farmbench/public/ops-validity.ts:97-109`) but has no caller outside its test |
-| Drift compare including finalHash and lot counts | partial | no | no | `resolveReferenceSampleGate` compares five fields plus `profitable` (`reference-sample.ts:142-180`); the verdict never leaves the artifact |
-| Boolean-only probe | no | no | no | No probe state exists; integrity findings cover NAV, cash and duplicate ids only (`src/_astro/src/game/integrity-plan.ts:633-677`) |
-| No-floor evidence for an unprofitable year | partial | no | no | The pass reason states "no profitability floor is applied" (`reference-sample.ts:178`) and a test pins it (`tests/unit/validity/reference-attestation.test.ts:45-51`); the recap still says "Profit gate failed" (`src/_astro/src/game/season-recap.ts:280-283`) |
-| Gate status row (gating vs console-only) | no | no | partial | The release panel's V5 row shows `not-evaluated` and a "1 evidence item not published" note (`src/_elysia/app/src/validity-summary.ts:545-570`; `release-evidence.ts:42-47`; `src/_astro/src/components/play/release-panel.tsx:47-85`) |
-| Copy a field diff | no | no | no | Only "Copy id" exists on the selected record (`integrity-desk.tsx:1716-1726`) |
-| File a finding | partial | no | no | NAV, cash and duplicate findings can be acknowledged and reported (`integrity-desk.tsx:1278-1306`; `integrity-plan.ts:621-780`); there is no reference-field finding |
-| Empty state for the evidence | no | no | no | No reference component exists; the Baselines empty state is the nearest precedent (`src/_astro/src/components/play/evidence-card.tsx:494-498`) |
-
-Legend: yes = the surface supports it today; partial = an adjacent element exists but does not do the job; no = nothing in the dashboard does it. Guided Farm = the game screen and Farm Office desks; Manual = the action and wizard forms; AI cockpit = Runs, Run detail and Jobs.
+| Five-field artifact table | no | no | no | Engine has all five (`reference-sample.ts:20-27`) but no route renders them |
+| Reference-year evidence card | no | no | no | Listed as not published (`release-evidence.ts:43-48`) |
+| V5 release gate row | partial | partial | partial | V5 "Farm feasibility" with state/verifier (`validity-summary.ts:82`, `:97-111`, `:547-572`) |
+| V5 decidable in dashboard | no | no | no | No release report passed at `runs.ts:727`; gates become not-evaluated (`validity-summary.ts:579-613`) |
+| Recompute panel from committed seed | no | no | no | No recompute control; the engine check is CLI/script authority (`reference-sample.ts:...`) |
+| Per-field match / drift / not-recorded | no | no | no | No field rows; the closest honest states are Lens verdicts (`lens-library.tsx:16-24`) |
+| Boolean-only probe | no | no | no | No probe; probe families are gameplay actions (`integrity-plan.ts:334-376`) |
+| No-floor evidence | no | no | no | Engine states no floor (`reference-sample.ts:179`); UI never says it |
+| Gate status row (gating vs console-only) | partial | partial | no | Generic publishable/not-publishable badge and gate table (`release-panel.tsx:154-175`, `:177-211`) |
+| Copyable grouped hash | partial | partial | no | Lens library has `groupedHash` + Copy (`lens-library.tsx:32-35`, `:55-71`); no reference hash uses it |
+| Honest unavailable / not recorded | partial | partial | no | Pattern exists in release drawer and Lens verdicts (`release-panel.tsx:124-134`, `lens-library.tsx:20-24`) |
+| Finding attached to run | no | no | no | Findings cover NAV/cash/ids (`integrity-plan.ts:647-...`), not reference-year drift |
+| Expert two-artifact diff | no | no | no | Compare screen has no such view |
 
 ## Gaps
 
-- No reference-year data crosses the API: `DeskViews` (`src/_elysia/app/src/protocol.ts:2385-2481`) has no validity, reference or baseline slice, and `TurnContext.desks` (`protocol.ts:4231`) is the only Farm Office projection.
-- `ReferencePolicyEvidence` (`src/farmbench/validity/gates.ts:167-172`) carries only `ticks`, `navCents` and `viable`, and `evaluateReference` consumes exactly those (`gates.ts:904-918`); no finalHash, outcome, profit, harvested lots or probe state reaches V5.
-- The attestation never reaches V5: `resolveReferenceSampleGate` is called only inside `collectPartialReferenceEvidence` (`reference-sample.ts:241`), and the resolver itself is not exported from the public barrel (`ops-validity.ts:97-109`).
-- The only reference-named UI is `LensLibrary` (`integrity-desk.tsx:1873-1875`), which reads lens counterfactuals from `/api/reference/lenses`, not reference-year samples.
-- The release panel lists the V5 reference-year row as not published (`release-evidence.ts:42-47`; `release-panel.tsx:248-267`) and shows no per-field table, probe or gate destination.
-- The run report's validity rows are manifest, archive, ranking, outcome and provenance only (`validity-summary.ts:521-539`); the Baselines section beside them (`evidence-card.tsx:463-578`) compares operator-baseline claims, not a reference year.
-- The season recap frames profitability as a gate - "Profit gate passed/failed" (`season-recap.ts:280-283`) - teaching the opposite of the no-floor rule where a player sees a score.
-- `scripts/check-reference-year.ts:26` still defines `PUBLISHED_PROFITABILITY_FLOOR_CENTS = 1` and rejects a profitable attempt below it (`:161-170`), so one reference tool enforces a floor while the attestation gate deliberately does not.
-- The finding ledger is session-localStorage and derived from NAV residual, cash difference and duplicate ids (`integrity-plan.ts:686-780`); it has no reference field, probe or gate finding.
-- There is no job kind or job detail for a reference recompute; the only runner is the validity CLI (`src/farmbench/cli.ts:274-304`).
-- `generatedAtCallerSupplied` records that the artifact timestamp may be caller-supplied (`reference-sample.ts:53`, `:243`), so a "last checked" time cannot be trusted until the producer owns the clock.
-- The glossary has no entry for "reference year", "drift", "floor" or "boolean" (`src/_astro/src/game/glossary.ts`), so the card would introduce terms with no teaching surface.
+- **No reference-year surface.** The artifact is generated by release tooling and not stored with a run (`release-evidence.ts:43-48`); no route projects it, though the engine knows all five fields (`reference-sample.ts:20-27`, `:118-122`).
+- **V5 is misnamed and inert.** The gate label is "Farm feasibility" (`validity-summary.ts:82`), not "Reference year", and it is always not-evaluated (`runs.ts:727`, `validity-summary.ts:555-562`).
+- **No boolean-only or no-floor probe.** The dashboard's probe vocabulary is gameplay actions (`integrity-plan.ts:334-376`); neither the misleading-boolean trap nor the unprofitable-year honesty check can be experienced.
+- **No drift receipt.** A field mismatch cannot be shown with both values, because no field values are projected; the Lens library's `recorded → recomputed` row pattern (`lens-library.tsx:37-52`) is the obvious template and is unused here.
+- **No gate-status distinction.** The release panel has a generic `publishable` badge (`release-panel.tsx:154-159`) but nothing says "gating at release" versus "console output only" for this check.
+- **Verifier narrower than the prompt.** `ReferencePolicyEvidence` is only `ticks`, `navCents`, `viable` (`gates.ts:175-179`) — it cannot itself prove hash/outcome/profit/lots drift; the richer check lives in `reference-sample.ts`.
+- **No glossary terms.** Reference year, drift, floor and boolean are undefined; the glossary defines gameplay terms (`glossary.ts:979-1002`).
 
 ## Proposed UX
 
-- **Reference year card, top of the Integrity desk:** one compact card - "Reference year · seed 1" - with a state chip (checked, not checked, drift, unprofitable - valid), last-checked time, artifact id and a gate chip reading "Gating at release" or "Console output only - does not gate". Two buttons: "Open evidence" and "Recompute". It earns its place because it is the only place a player can see whether the year's summary was ever re-derived.
-- **Field table:** one row per field - finalHash, outcome, NAV, profit, harvested lots - with Recorded, Recomputed, Delta, Unit and State (match, drift, not recorded). Reuse the Baselines table pattern (`evidence-card.tsx:517-572`): the hash spans its row in monospace, wraps visually and copies whole; lots are integers with a "lots" unit; NAV and profit are currency.
-- **Boolean line:** the profitability boolean sits below the table as "profitable - shown, not compared", with the receipt "5 of 5 recorded fields compared".
-- **Recompute panel:** the committed seed as a commitment, the artifact picked from a list (never a typed path), the attempt count, and a provenance note per number: "derived by re-running the committed year", never "read from artifact".
-- **Two labelled probes, one card each:** the boolean-only probe states "NAV, profit and lots perturbed; `profitable` held; expect the check to FAIL"; the no-floor probe states "unprofitable reference year; expect NOT rejected". Each shows its expectation, its result and a "File finding" button when the result is wrong; a "Restore" banner returns the exact prior state.
-- **Gate row:** never a bare checkmark - "Reference-year verdict: gating at release" or "Reference-year verdict: console output only - does not gate", linking to the release panel (`release-panel.tsx:142`).
-- **Empty state:** "No reference-year artifact for this run. Generate one from the committed seed to begin."
-- Primary flow: (1) the card says "not checked"; (2) the player opens the field table and sees recorded values; (3) presses Recompute and watches the derived column fill; (4) compares field by field, hash and lots included; (5) runs the boolean-only probe and sees the check fail as expected; (6) runs the no-floor probe on an unprofitable year and sees it accepted; (7) reads the gate chip, then accepts the evidence or files a finding.
+- **Reuse the Lens library pattern, add no desk.** Put a **Reference year card** into the existing run report/Integrity area using the same verdict-row and `groupedHash` + Copy helpers (`lens-library.tsx:32-72`), and add a gate row to the release panel (`release-panel.tsx:177-211`).
+- **Artifact field table:** one row per field — `finalHash`, `outcome`, `NAV`, `profit`, `harvested lots` — with recorded value, recomputed value, delta, unit and state `match / drift / not recorded`. The `profitable` boolean sits in a separate, clearly labelled row: "not the comparison".
+- **Recompute panel:** name the committed seed (digest only) and artifact, state the attempt count, and mark every number "derived from seed + artifact, not copied". Recompute is a server action; the UI never computes it.
+- **Labelled probes:** "Test: hold profitable true, perturb the numerics — must fail" and "Test: unprofitable reference year — must not be rejected". Each shows its expectation beside the button and runs on a copy; a passing bad probe is itself a finding.
+- **Gate status row:** "gating at release" or "console output only — does not gate", written out beside the drift verdict, never an ambiguous checkmark.
+- **Receipt in place:** keep "5 of 5 recorded fields compared — finalHash, outcome, NAV, profit, harvested lots" with per-field states and the gate status in one card; a drift names the field and both values.
+- **Primary flow:** open Reference year → read fields → Recompute → compare field by field → run boolean probe → run no-floor probe → read gate status → accept evidence or file finding.
 
 ## Data and server needs
 
-- Extend `ReferencePolicyEvidence` (`gates.ts:167-172`) or add a sibling `ReferenceYearEvidence` carrying artifactId, seed commitment, attempts run, per-field `{ field, recorded, recomputed, delta, unit, state }`, harvestedLotCount, `booleanProbe: { ran, failedAsExpected }`, `noFloorProbe: { unprofitable, rejected }` and `gate: 'gating' | 'console-only'`.
-- Feed V5 from `resolveReferenceSampleGate` (`reference-sample.ts:142-180`) so the gate reason, not just a boolean, reaches `evaluateReference` (`gates.ts:904-918`).
-- Add `GET /api/runs/:runRef/reference-year` beside the report and release routes (`src/_elysia/app/src/routes/runs.ts:684-704`) and a probe endpoint that runs on a copy; never accept a client-supplied recorded or recomputed value.
-- Add protocol types `ReferenceYearView`, `ReferenceFieldView` and `ReferenceProbeView`, plus an optional `referenceYear?:` field on `RunReportView` (`protocol.ts:565-573`).
-- Keep seed material out of the response: show the commitment and hashes, and keep `generatedAt` server-owned so `generatedAtCallerSupplied` (`reference-sample.ts:53`) can be false.
-- Probe state is server-owned so a reload cannot leave a phantom probe; restore returns the exact prior state.
-- Carry a reference finding through the existing finding ledger (`integrity-plan.ts:743-775`) or as an `InboxEntryView` (`protocol.ts:3256`).
-- The gate chip must come from `PublicationGateResult` (`src/farmbench/validity/publish-gate.ts:28-47`), not be inferred in Astro; render `gate.reason` for `not-evaluated` (`reference-sample.ts:38-42`) instead of a blank row.
+- Project a `ReferenceYearView` from `ReferenceSeedSample` and its drift result (`reference-sample.ts:20-45`, `:118-122`, `:167-179`): field name, recorded, recomputed, delta, unit, state, seed digest, artifact reference and probe history.
+- Attach the release report to the run so V5 can be pass/fail (`runs.ts:727`, `validity-summary.ts:579-613`), and name the gate "Reference year — committed artifact drift" in `GATE_LABELS` (`validity-summary.ts:77-91`).
+- Expose the boolean-only and no-floor probes on practice copies only; return the expected-failure result and a finding id. The seed must never be echoed — the baseline projection already uses one-way digests (`baseline-evidence.ts:45-47`).
+- Publish the gate's destination (release gate vs console), since the UI cannot know it (`reference-sample.ts:...`, `gates.ts:175-179`).
+- Reuse `EvidenceSection`/`EvidenceDrawer` (`evidence-drawer.tsx:218`) and the Lens verdict vocabulary (`lens-library.tsx:16-24`) so states stay consistent with other evidence views.
 
 ## Accessibility
 
-- Keyboard path: Integrity tab (`src/_astro/src/components/game/office-dialog.tsx:193-196`) -> Reference year card -> field table (arrow keys, Home/End) -> probe dialog -> Escape returns focus to the originating field.
-- Match, drift and not-recorded states use icon plus text, never colour alone; a diff always shows both values, not an arrow.
-- Currency, lot counts and hashes use tabular figures with units, as the NAV residual card already does (`integrity-desk.tsx:1422-1443`); the hash row wraps but the copy button copies it whole.
-- The field table needs a caption and header scope like the Baselines table (`evidence-card.tsx:517-535`) and the release gate table (`release-panel.tsx:180-183`).
-- Reduced motion: no count-up on recomputed values - the settled numbers appear directly.
-- "Reference year", "drift", "floor" and "boolean" get a first-use tooltip in 8th-grade language.
-- 360 px: the field table becomes one card per field (recorded, recomputed, delta, state), with long hashes wrapping instead of scrolling sideways; match and drift are words in each row's accessible name.
+- Field table is keyboard-navigable; probe dialogs trap focus, close on Escape and return focus to the originating field row.
+- Match, drift and not-recorded states are words + icons; diffs show both values, not just an arrow; "not the comparison" is text.
+- Currency, counts and hashes use tabular figures; hashes use `groupedHash` and copy in full (`lens-library.tsx:32-35`, `:55-71`).
+- Reduced motion: no count-up on recomputed values; settled number appears directly.
+- First-use tooltips and glossary entries for reference year, drift, floor and boolean.
+- 360 px: one card per field with long hashes wrapping; axe clean with the boolean-probe card open; 44 px targets.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a reference year is a committed season; an artifact records its outcome; drift means the recorded and recomputed values disagree.
-- **Likely misconception:** "`profitable: true` means the reference year is valid." A boolean is not evidence, every numeric field must be compared, and a year can be valid without a profit.
-- **First success:** recompute one artifact and see NAV, profit and lot counts match field by field.
-- **Teaching order:** artifact -> fields -> recompute -> drift -> boolean-only probe -> no-floor probe.
-- **Safe practice:** both probes are labelled tests on a copy, and the committed artifact cannot be edited from this surface.
+- **Prerequisites:** a reference year is a committed season; an artifact records its outcome; drift means recorded and recomputed values disagree.
+- **Likely misconception:** "`profitable: true` means the year is valid." A boolean is not evidence; every numeric field must be compared, and a year can be valid without a profit.
+- **First success:** recompute one artifact and see NAV, profit and lots match field by field.
+- **Teaching order:** artifact → fields → recompute → drift → boolean probe → no-floor probe.
+- **Safe practice:** both probes run on labelled copies; the committed artifact cannot be edited from this surface.
 
 ## Usability risks
 
-- **A boolean-only check passes while the numbers drift** - prevention: the field table lists every comparison and "only boolean compared" is a visible failure state; recovery: file a finding.
-- **A console-only verdict is mistaken for a gate** - prevention: the gate chip says "gating" or "console output only"; recovery: open the release workflow and file the gap.
-- **A missing field is read as zero** - prevention: a distinct "not recorded in artifact" state with the reason; recovery: regenerate from the committed seed.
-- **An unprofitable year is treated as a failure** - prevention: the no-floor notice sits beside the result and reference evidence is neutral; recovery: continue - the evidence is valid.
-- **A stale "last checked" time is trusted** - prevention: mark a caller-supplied timestamp as such until the server owns it (`reference-sample.ts:53`); recovery: re-run the recompute.
-- **A disabled Recompute with no reason** - prevention: with no artifact the button says "no artifact - generate one" and links the step; recovery: the empty state's path.
+- **A boolean-only check passes while numbers drift** — prevention: field table and "not the comparison" label; recovery: file a finding.
+- **A console-only verdict is mistaken for a gate** — prevention: explicit gate-status row; recovery: open release workflow and file the gap.
+- **A missing field read as zero** — prevention: "not recorded in artifact" occupies the value cell; recovery: regenerate from the committed seed.
+- **An unprofitable year treated as failure** — prevention: no-floor notice beside the result; recovery: continue — the evidence is valid.
+- **Disabled Recompute with no reason** — prevention: "no artifact — generate one" with a link; recovery: the empty-state path.
+- **A grouped hash mistaken for a truncated one** — prevention: Copy exposes the full value and the label says "grouped for display".
 
 ## Emotional experience and pacing
 
-- **Before:** skepticism - the recorded summary is a claim until it is re-derived.
-- **During:** diligence with a puzzle-like pull as each field reconciles or diverges.
-- **After:** confidence when all fields match; sharp, specific concern when one drifts.
-- **Peak and ending:** the peak is catching a numeric drift the boolean hid; the ending is a settled gate status or a filed finding.
+- **Before:** skepticism — the recorded summary is a claim until re-derived.
+- **During:** puzzle-like reconciliation as each field matches or diverges.
+- **After:** confidence when all five match; sharp, specific concern when one drifts.
+- **Peak and ending:** catching a numeric drift the boolean hid; the ending is a settled gate status or a filed finding. Keep the surface quiet — evidence gets level 0–1.
 
 ## Juice and feedback moments
 
-- **A field matches** (level 1): the row settles with both values and a small tick; reduced motion: static tick; sound: none.
-- **Drift found** (level 2): a calm amber row with the delta and both values; reduced motion: static row; sound: one low note, opt-in.
-- **Reference year accepted at release** (level 1 on the release panel, level 3 only as a Guided Farm milestone): a static stamp beside the gate row - evidence surfaces stay at ledger level (`theories/juice-theory.md:284`); reduced motion: same; sound: quiet completion, opt-in.
+- **A field matches** (level 1): the row settles with both values and a small tick; reduced motion: static; sound: none.
+- **Drift found** (level 2): a calm amber row with delta and both values; reduced motion: static; sound: one low note, opt-in.
+- **Reference year accepted at release** (level 2, milestone stamp): a static stamp beside the gate row; reduced motion: same; sound: quiet completion, opt-in.
 
 ## Open questions
 
 - Should students see reference-year evidence, or only operators and researchers?
-- Which fields are sufficient for a human to trust a recompute - is finalHash meaningful without the full artifact?
-- Should a console-only verdict block release until it is wired into the gate, or is a visible warning enough?
-- How should "no profitability floor" be phrased so it reads as honesty rather than indifference?
+- Which fields are sufficient for a human to trust a recompute — is finalHash meaningful without the full artifact?
+- Should a console-only verdict block release until wired, or is a visible warning enough?
+- How should "no profitability floor" read as honesty rather than indifference?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The field table compares finalHash, outcome, NAV, profit and harvested lots with recorded and recomputed values and units.
-- [ ] The profitability boolean is shown separately and labelled "not the comparison".
-- [ ] A boolean-only mismatch probe fails the check, or its passing result is surfaced as a finding.
-- [ ] An unprofitable reference year is rendered as neutral valid evidence, with no warning styling.
-- [ ] The gate status row reads "gating at release" or "console output only", never an ambiguous check.
-- [ ] A missing artifact field shows "not recorded", never zero or an inferred value.
+- [ ] The field table compares finalHash, outcome, NAV, profit and harvested lots with recorded/recomputed values and units.
+- [ ] A boolean-only mismatch probe fails, or its passing result is surfaced as a finding.
+- [ ] An unprofitable reference year is shown as valid evidence with no warning styling.
 - [ ] The drift verdict's gate status is visible on the release panel.
-- [ ] A caller-supplied "last checked" time is labelled until the server owns the clock.
-- [ ] At 360 px no horizontal overflow, and axe is clean with the boolean-only probe card open.
+- [ ] A missing field shows "not recorded", never zero.
+- [ ] The profitability boolean is labelled "not the comparison".
+- [ ] Hashes are grouped for display and copy in full.
+- [ ] The unprofitable case is rendered neutrally.
+- [ ] At 360 px no horizontal overflow, and axe is clean with the boolean-probe card open.
 
 ## Core dependencies (out of scope)
 
-- Reference-year generation, artifact reading, attempt recomputation and drift checking are script and engine authority (`scripts/reference-year.ts`, `src/farmbench/validity/reference-sample.ts`).
-- `ReferencePolicyEvidence` gates release decisions in the validity gates; the UI displays the verdict rather than recomputing it.
+- Reference-year generation, artifact reading, attempt recomputation and drift checking are script/engine authority (`reference-sample.ts`).
+- `ReferencePolicyEvidence` gates release decisions in validity; the UI displays the verdict rather than recomputing it (`gates.ts:175-179`).
 - The release workflow owns publication; the reference-year check is an evidence path, not a publish tool.
+- Whether the verdict reaches the gate is server/CLI wiring; the UI can only display the status it is given.

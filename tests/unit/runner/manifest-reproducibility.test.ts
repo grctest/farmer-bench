@@ -1,11 +1,6 @@
 /** WP-Q16 - one canonical hash authority and byte-reproducible run manifests. */
 import { describe, expect, setSystemTime, test } from 'bun:test';
-import {
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
@@ -84,6 +79,24 @@ describe('manifest reproducibility', () => {
     expect(
       manifestTimestampFromClock({ ...state, clock: clockAtTick(1460) }),
     ).toBe('2027-03-01T06:00:00.000Z');
+    expect(
+      manifestTimestampFromClock({
+        ...state,
+        clock: { ...state.clock, yearIndex: 0, day: 306, phase: 'morning' },
+      }),
+    ).toBe('2026-12-31T06:00:00.000Z');
+    expect(
+      manifestTimestampFromClock({
+        ...state,
+        clock: { ...state.clock, yearIndex: 0, day: 307, phase: 'morning' },
+      }),
+    ).toBe('2027-01-01T06:00:00.000Z');
+    expect(
+      manifestTimestampFromClock({
+        ...state,
+        clock: { ...state.clock, yearIndex: 1, day: 365, phase: 'morning' },
+      }),
+    ).toBe('2028-02-28T06:00:00.000Z');
   });
 
   test('an invalid state is rejected for the invariant reason, not the hash', async () => {
@@ -99,7 +112,12 @@ describe('manifest reproducibility', () => {
       // runs first and rejects the state on its own.
       await writeRunManifest(directory, 'run-invalid', state, catalog.hash);
       expect(
-        await verifyRunManifest(directory, 'run-invalid', invalid, catalog.hash),
+        await verifyRunManifest(
+          directory,
+          'run-invalid',
+          invalid,
+          catalog.hash,
+        ),
       ).toBe(false);
       expect(() => assertStateInvariants(invalid)).toThrow(
         'state clock tick/day/phase dimensions disagree',

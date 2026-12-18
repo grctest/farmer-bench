@@ -1,115 +1,125 @@
 # Zone commit - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/operations/06-zone-commit-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/operations/06-zone-commit-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Zone board publishes zones, weight share, strip rows and a committed stamp, but there is no zone sheet, no field-grade card, no multiplier breakdown and no spatial-health strip, and the commit itself is an engine settlement with no player receipt.
+Partially supported. The Zone board is a real, current surface that reads committed bits, per-zone settled quality, nutrient quality and strip geometry from the observation, and it explains idempotency in plain words (`src/_astro/src/components/game/field-desk.tsx:835-841`, `:964-989`). What is missing is the entire commit interaction: there is no zone sheet, no coverage ring or completeness gate, no field grade card or multiplier breakdown, no commit verb or receipt, and no spatial-health before/after strip. The engine commits a zone when its pass settles and stamps `committedZones` idempotently (`src/farmbench/engine/scheduler/work-orders.ts:1380-1390`); the dashboard can only report that stamp.
 
 ## What the prompt asks for
 
-- See before committing: zone coverage and the current field multiplier are visible before a stamp.
-- One zone, one fold: a completion folds exactly one zone into the field result.
-- Idempotent stamps: repeating a completion is a no-op with a clear "already recorded" receipt.
-- Complete coverage only: a zone cannot be committed until its coverage is fully applied.
-- A composition the player can audit: the multiplier equals the documented composition of zone factors, openable row by row.
-- Stewardship: spatial health changes once per committed zone, with before and after.
-- A zone grid, a zone sheet with a coverage ring and commit verb, a grade card and a health strip.
+- See zone coverage and the current field multiplier before a stamp.
+- One completed zone folds exactly once into the field result.
+- Repeating a completion is a no-op with an "already recorded" receipt.
+- A zone cannot be committed until coverage is fully applied.
+- The field multiplier equals the documented composition of zone factors, openable row by row.
+- Spatial health changes once per committed zone, with before and after.
+- A zone grid, a zone sheet with a coverage ring and a commit verb, a field grade card and a health strip.
 - A commit preview, an in-sheet receipt, an already-recorded state and honest unavailable factors.
+- A refused or partial commit stays visible in the journal with state unchanged.
+- Crew and machine attribution on the stamp, including night-pass commits.
+- No raw zone id, tool name or JSON on the player surface; ids live only in a details disclosure.
+- Keyboard zone navigation, tabular figures and 44 px targets at 360 px.
 
 ## Current UX support
 
+Legend: yes = the surface exists and reads engine values; partial = the surface exists but omits a required fact or control; no = nothing player-facing exists.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Zone inventory with weight share | yes | yes | no | `field-desk.tsx:557-655`, table at `:799-855` |
-| Committed stamp | partial | partial | no | A "committed" badge only, `field-desk.tsx:836-840` |
-| Idempotency explained | partial | partial | no | One static note, `field-desk.tsx:966-970`; engine no-op at `scheduler/zone-commit.ts:75-77` |
-| Zone coverage / completeness | partial | partial | no | Strip rows and cells only, `field-desk.tsx:811-825`; no coverage ring or completeness state |
-| Field multiplier / grade card | no | no | no | No grade or multiplier surface in `field-desk.tsx` or `grid-telemetry.tsx` |
-| Multiplier breakdown by zone | no | no | no | Engine composes factors privately, `scheduler/zone-commit.ts:43-50` |
-| Spatial health before/after | no | no | no | No health strip; burn factors are engine-side, `spatial-nutrients-spray-health.ts:75-106` |
-| Zone sheet with commit verb | no | no | no | Zone tools are read-only, `field-desk.tsx:657-658` |
-| Commit preview and receipt | no | no | no | No zone-commit tool in `registry/scheduler.ts`; commit happens at `ZONE_COMPLETE`, `scheduler/zone-commit.ts:82-92` |
-| Already-recorded receipt | no | no | no | Badge only; engine returns `committed: false`, `scheduler/zone-commit.ts:75-77` |
-| Zone alerts with cause chain | partial | partial | no | `get_zone_alerts` button, `field-desk.tsx:1012-1027`; alert content built in `zone-observability.ts:473-568` |
-| Zone quality at night close | yes | yes | no | `qDayByZone` per zone, `field-desk.tsx:842-851` |
-
-Legend: yes = the surface exists and reads engine values; partial = the surface exists but omits a required fact or control; no = nothing player-facing exists.
+| Zone inventory with acres and weight share | yes | yes | no | `field-desk.tsx:511-558`, table `:753-856`; `water-plan.ts:767` |
+| Committed stamp on the zone row | partial | partial | no | "committed" badge only, `field-desk.tsx:835-841` |
+| Idempotency explained in plain words | partial | partial | no | Static footer, `field-desk.tsx:964-970`; engine no-op `scheduler/work-orders.ts:1387` |
+| Coverage / completeness ring | no | no | no | Strip rows and cells only (`field-desk.tsx:820-826`); no completeness value |
+| Zone sheet with commit verb | no | no | no | Zone tools are read-only, `field-desk.tsx:659-658`, `:1013-1027` |
+| Commit preview and receipt | no | no | no | No zone-commit tool; stamp arrives at settlement, `scheduler/zone-commit.ts:82-92` |
+| Already-recorded receipt | no | no | no | Badge only; no "nothing changed" state, `field-desk.tsx:837-841` |
+| Field grade card / composed multiplier | no | no | no | No multiplier projection in `protocol.ts:4120-4173` |
+| Multiplier breakdown by zone | no | no | no | Engine composes factors privately, `engine/crop-zones.ts:507-529` |
+| Spatial health strip with before/after | no | no | no | Nutrient quality is shown, but no health delta, `field-desk.tsx:848-851` |
+| Settled per-zone quality | yes | yes | no | `qDayByZone` join, `field-desk.tsx:558-627`; `protocol.ts:4136` |
+| Nutrient/burn quality caveat | yes | yes | no | Honest burn explanation, `field-desk.tsx:987-989` |
+| Strip rows, cells and headland reconciliation | yes | yes | no | `field-desk.tsx:685-720`, `:858-984` |
+| Zone alerts with a cause chain | partial | partial | no | `get_zone_alerts` button, `field-desk.tsx:1013-1027` |
+| Burn-threshold note for half-field passes | partial | partial | no | `field-desk.tsx:992-1012` |
 
 ## Gaps
 
-- **No zone sheet.** The Zone board is a wide table (`field-desk.tsx:753-856`); selecting a zone opens nothing, so coverage, contribution and the commit state have no home.
-- **No coverage ring or completeness gate.** The table shows strip rows and cells but not whether a zone is fully worked, and no rule states what "complete" means.
-- **The stamp has no story.** The badge does not name the day, the crew or the machine, and there is no "Nothing changed" state when a stamp is replayed.
-- **No field grade card and no breakdown.** The engine composes the proportional factor (`zoneFactor`, `scheduler/zone-commit.ts:43-50`) and applies D/E agronomy at commit (`crop-zone-commit.ts:768`), but no projection publishes the composed multiplier to the dashboard.
-- **No spatial health surface.** Burn and nutrient thresholds are applied per cell and rolled up at night (`spatial-nutrients-spray-health.ts:117-140`, `:1209-1238`); the player sees nutrient quality but not a health strip or a per-commit delta.
-- **No commit receipt.** `ZONE_COMPLETE` is emitted into the engine event stream (`scheduler/zone-commit.ts:82-92`) but the UI never renders it as a receipt with multiplier before and after.
-- **Zone alerts are a button, not a briefing.** The cause chain and next step exist in `zone-observability.ts:544-568` but only appear after opening the generic tool.
-- **Zero-row zones are explained, but only as a footer.** `field-desk.tsx:857-866` says a zero-row zone contributes nothing; it is not attached to the zone row it concerns.
+- **No zone sheet and no commit verb.** Selecting a zone row opens nothing (`field-desk.tsx:753-856`); the only zone actions are read tools (`field-desk.tsx:659`, `:1013-1027`). Coverage, contribution and the commit state have no home.
+- **No coverage ring or completeness gate.** The table publishes strip rows, strip cells and a range (`field-desk.tsx:820-826`), but never whether a zone is fully worked or what "complete" means, so a partial commit cannot be prevented or explained.
+- **The stamp has no story.** The badge says only "committed" (`field-desk.tsx:837-841`); it does not name the day, crew, machine or the "Nothing changed" replay state.
+- **No field grade card or breakdown.** The engine composes a zone factor (`engine/crop-zones.ts:507-529`) and applies it at commit (`scheduler/zone-commit.ts:34`, `:118-190`), but no composed multiplier is published in `SpatialFieldView` (`protocol.ts:4120-4173`). The UI cannot show what it does not receive.
+- **No spatial-health surface.** `nutrientQByZone` is shown with a burn caveat (`field-desk.tsx:848-851`, `:987-989`), but there is no condition value and no per-commit delta; the strip the prompt asks for has no data seam.
+- **No commit receipt.** `ZONE_COMPLETE` is emitted into the engine stream (`scheduler/zone-commit.ts:82-92`); nothing renders it as a receiving card with multiplier before/after and health delta.
+- **Ids are bare on the player surface.** Zone ids appear in monospace throughout the board and the zero-row footer (`field-desk.tsx:861-862`, `:905-920`), which conflicts with the "pick by name" criterion.
+- **Explanations are footers, not attached states.** Idempotency, zero-acre neutrality and quality timing are written under the table (`field-desk.tsx:958-989`) rather than on the zone row they qualify.
 
 ## Proposed UX
 
-- **Zone grid.** Keep the table but add a zone state cell: a small ring ("68% worked"), the words "in progress" / "complete" / "sealed", and the stamp day when sealed. Rows stay heaviest-weight first, as today.
-- **Zone sheet.** Selecting a row opens a right-hand sheet: zone name and acres, weight share, worked share with a ring, strip rows and cells, settled quality or "not settled", nutrient quality with its burn caveat, the committed stamp, and the available zone reads.
-- **Contribution block.** Only when the engine publishes it: "Field multiplier 1.20 -> 1.60 · health +2" with an "engine value" label and a source line. When unpublished: "This zone's multiplier contribution is not published. The commit will still be recorded." Never a made-up number.
-- **Commit readback.** Because the engine commits at zone completion, the sheet shows the recorded outcome rather than inventing a verb: "Zone B was committed on day 40 by crew 2 with combine 1. Multiplier 1.2 -> 1.6, health +2. This zone is sealed." A repeat opens the same receipt with "Nothing changed."
-- **Grade breakdown.** A disclosure on the field card: one row per zone with its factor or "not available", and a total row that must match the card; a mismatch reads "The total doesn't match the field grade - report this" with the zone ids.
-- **Spatial health strip.** One line per field: condition, last change, and the zone that caused it. Only if the engine publishes a health value; otherwise "Spatial health: not published".
-- **Empty and zero states.** "No zones worked yet. Finish a zone to see its contribution." and, for a neutral zone, an inline "too small for a cell - contributes nothing to the field mean".
+- **Zone grid, upgraded in place.** Keep the existing acre-weighted table (`field-desk.tsx:753-856`) but add a leading state cell: a small ring with the worked percentage, the words "in progress / complete / sealed", and the stamp day when sealed. Use the zone's label where the observation publishes one; keep the id only in a details disclosure.
+- **Zone sheet.** Clicking a row opens a right-hand sheet: zone name and acres, weight share, worked share with a ring, strip rows and cells, settled quality or "not settled", nutrient quality with its existing burn caveat, the stamp and the available read tools. It ends in a receipt stage, not a toast.
+- **Contribution block, only when published.** If a composed factor arrives on the field view: "Field multiplier x1.20 -> x1.60 · health +2", labelled "engine value" with its source line. If not: "This zone's multiplier contribution is not published. The commit will still be recorded." Never a client-side guess.
+- **Commit readback.** The engine commits at pass settlement, so the honest verb is a readback: "Zone B was committed on day 40 by crew 2 with combine 1. Multiplier x1.2 -> x1.6, health +2. This zone is sealed." A repeat opens the same card with "Nothing changed." A sealed zone's button reads "Sealed" with the day beside it, never a silent disable.
+- **Grade breakdown.** A disclosure on the field card: one row per zone with its factor or "not available" and a total row that must equal the card. A mismatch reads "The total doesn't match the field grade - report this" with the zone ids kept in the details disclosure.
+- **Health strip.** One line per field: condition, last change and the zone that caused it. Where the engine publishes no health value, say "Spatial health: not published" rather than drawing a value.
+- **Empty and partial states.** "No zones worked yet. Finish a zone to see its contribution." For a partial zone: "68% worked - 12 cells left; not sealed" with the remaining cells highlighted. For a neutral zone: the existing "too small for a cell - contributes nothing to the field mean" copy, attached to the row.
+- **Reuse existing blocks.** The Zone board, grid telemetry, journal, action dialog (receipt stage), farm map and the read tools already in `field-desk.tsx`; no new desk is required. A new commit verb would need an engine tool (see out of scope).
 
 ## Data and server needs
 
-- `committedZones` is already on `WorkOrderView` (`protocol.ts:4137`), and `qDayByZone`, `nutrientQByZone`, `strips`, `stripsReconcile` and `stripsUnavailable` are on the spatial field view (`protocol.ts:3660-3684`); the sheet can be built from these now.
-- Add a bounded zone projection per field: zone id, acres, worked share, completeness flag, committed day, crew id, machine id and the applied factor.
-- Add a composed field multiplier and its per-zone factors to the field observation, or state explicitly that it is not published; the UI must never recompute it (`scheduler/zone-commit.ts:43-50`).
-- Add a spatial-health value and a per-commit delta to the field view, sourced from the same night-close roll-up that produces `qDayByZone`.
-- Reuse the zone alert view (`zone-observability.ts:473-568`) so `ZONE_COMPLETE`, stress and health alerts appear in the sheet with their cause chain and enabling tool.
-- Redaction: keep raw cell kernels and zone factor internals out of the player wire; send the bounded shares, the stamp and the composed values only.
+- `committedZones` is already on `WorkOrderView` (`protocol.ts:4656`) and `qDayByZone`, `nutrientQByZone`, `strips`, `stripsReconcile`, `stripsUnavailable` and `burn` are on `SpatialFieldView` (`protocol.ts:4135-4166`); the sheet can be assembled from these today.
+- Add a bounded per-zone projection: zone label, acres, worked share, a completeness flag, commit day, crew id, machine id and the applied factor. The engine's `zoneFactor` (`scheduler/zone-commit.ts:34`) is the authority; the UI must not recompute it.
+- Add a composed field multiplier and its per-zone factor list to the field observation, or state explicitly in the protocol that it is not published. This is the seam the grade breakdown needs.
+- Add a spatial-health value and a per-commit delta from the same night-close roll-up that produces `qDayByZone` (`engine/spatial/grid-tick.ts:1507`).
+- Reuse `zone-observability` so `ZONE_COMPLETE`, stress and health alerts appear in the sheet with cause chain and enabling tool.
+- Redaction: keep raw cell kernels and factor internals off the player wire; publish bounded shares, the stamp and composed values only.
 
 ## Accessibility
 
 - Zone state is ring plus stamp plus text ("complete", "sealed"), never colour alone.
-- The multiplier is written with its scale ("field multiplier x1.6") and tabular figures; health carries a sign and unit ("+2").
-- The grid is keyboard-navigable by zone name, Enter opens the sheet, Escape closes it and returns focus to the same zone.
-- The sheet traps focus and announces its receipt with `aria-live`; a sealed zone's button reads "Sealed" rather than being silently disabled.
-- Reduced motion: the stamp appears without bouncing and the grade number settles instantly.
-- Sound is opt-in: a stamp thud and a soft grade chime.
-- At 360 px the sheet is full-width and its coverage, contribution and commit block stack with no horizontal overflow; each zone row is a 44 px target.
+- The multiplier carries its scale ("field multiplier x1.6") and tabular figures; health carries a sign and unit ("+2").
+- Arrows move between zone rows, Enter opens the sheet, Escape closes it and returns focus to the same row; the sheet traps focus and announces the receipt with `aria-live`.
+- A sealed zone's control reads "Sealed" with its day rather than being silently disabled; a partial zone's disabled state names the remaining cells.
+- Reduced motion: the stamp appears without bounce and the grade number settles instantly. Sound is opt-in: a stamp thud and a soft grade chime.
+- At 360 px the sheet is full-width, coverage/contribution/commit stack with no horizontal overflow, and each zone row is a 44 px target. Axe must report no serious/critical violations with the sheet open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a field can be divided into zones and that coverage means worked area.
-- **Likely misconception:** "Committing twice doubles the bonus." The sealed state and the "Nothing changed" receipt correct it.
-- **First success:** finishing one fully worked zone and seeing the stamp plus the field grade move by exactly the previewed amount.
-- **Teaching order:** zone ring -> coverage -> contribution -> commit receipt -> grade breakdown -> retry no-op.
-- **Safe practice:** Practice mode; a commit is sealed, but the field can be replanned and a retry is free and harmless.
+- **Likely misconception:** "Committing twice doubles the bonus." The sealed state and the "Nothing changed" receipt correct it; today only a static footer says this (`field-desk.tsx:969-970`).
+- **First success:** committing one fully worked zone and watching the grade move by exactly the previewed amount. Not currently reachable from the dashboard.
+- **Teaching order:** zone ring -> coverage -> contribution preview -> commit receipt -> grade breakdown -> retry no-op.
+- **Safe practice:** Practice mode; a sealed commit can be replanned and retries are free.
 
 ## Usability risks
 
 - **A zone is committed twice** - prevention: the stamp is set once and the row reads "Sealed"; recovery: the receipt says nothing changed and the grade stays put.
-- **A partial zone looks committable** - prevention: the completeness state is explicit with the remaining cells; recovery: finish the cells or cancel the zone.
+- **A partial zone looks committable** - prevention: an explicit completeness state with the remaining-cell count; recovery: finish the cells or cancel the zone.
 - **Trust risk - the contribution is a UI estimate** - prevention: the preview uses engine factors and says so; recovery: an unpublished factor shows "zone will be recorded" with no number.
 - **The field grade disagrees with its zones** - prevention: the breakdown total is compared with the card; recovery: a mismatch is reportable with the zone ids, never silently rounded.
-- **A missing multiplier reads as zero** - prevention: "not available", never x0 or a blank; recovery: the card keeps its last settled value.
+- **A missing multiplier reads as zero** - prevention: "not available", never x0 or a blank; the card keeps its last settled value; recovery: the breakdown names the zone without a factor.
+- **Sealed looks disabled for no reason** - prevention: the button reads "Sealed" with the stamp day; recovery: opening it still offers the already-recorded receipt.
 
 ## Emotional experience and pacing
 
-- **Before:** purposeful - the field is nearly done and the zones are nearly closed.
+- **Before:** purposeful - the field is nearly done and the rings are nearly closed.
 - **During:** satisfying completion as each ring closes and the stamp lands once.
-- **After:** confidence when the grade equals the sum of the stamps and every row can be explained.
+- **After:** confidence when the grade equals the sum of the stamps and each row can be explained.
 - **Peak and ending:** the peak is the final zone's stamp; the ending is the grade card fully explained. Remove the fear of "wasting" a commit.
+- The current board supports the *after* feeling only weakly: it shows a badge and a settled percentage, with no moment of completion.
 
 ## Juice and feedback moments
 
 - **Zone completes** (level 2): the ring closes and the stamp presses in; reduced motion: static ring and stamp; sound: a solid stamp, opt-in.
 - **Grade recomposes** (level 2): the multiplier ticks to its settled value and the matching breakdown row highlights; reduced motion: final value; sound: a short ascending chime, opt-in.
 - **All zones sealed** (level 3): the field card earns a finished ribbon and the breakdown folds into one summary; reduced motion: static ribbon; sound: a warm field-complete motif, opt-in.
+- Decision surfaces (the commit preview) stay at level 1; the "numbers are sacred" rule applies to the multiplier and health deltas.
 
 ## Open questions
 
-- Should the player see raw zone factors, or only the contribution and the composed total?
+- Should students see raw zone factors, or only the contribution preview and the composed total?
 - Does spatial health need its own history, or is the per-commit delta enough?
-- Should a committed zone ever be re-openable by a teacher, and if so with what audit trail?
+- Should a committed zone ever be re-opened by a teacher, and with what audit trail?
 
 ## Acceptance criteria
 
@@ -119,14 +129,16 @@ Legend: yes = the surface exists and reads engine values; partial = the surface 
 - [ ] A repeated commit of the same zone is a no-op with a clear receipt.
 - [ ] A zone cannot be committed until its coverage is complete, and the incomplete state shows the remaining cells.
 - [ ] The field multiplier, when published, equals the documented composition of zone factors and opens row by row.
-- [ ] Spatial health, when published, changes once per committed zone with a before/after; otherwise it says "not published".
+- [ ] Spatial health, when published, changes once per committed zone with before/after; otherwise it says "not published".
 - [ ] Unavailable factors show an honest unavailable state, never a UI estimate.
 - [ ] No raw zone id, tool name or JSON appears on a player surface; the zone is picked by name and its id lives in the details disclosure.
 - [ ] The zone sheet ends in a receipt stage (stamp, deltas, "sealed") with a next action, not a toast after the dialog closes.
 - [ ] A test names the idempotency behaviour: a second commit leaves the multiplier and health unchanged and shows "already recorded".
+- [ ] At 360 px the sheet has no horizontal overflow, targets are 44 px, and axe reports no serious/critical violations.
 
 ## Core dependencies (out of scope)
 
-- The engine owns zone factors, composition and the idempotency stamp; the UI displays and never recomputes the multiplier.
-- A player-facing commit verb needs an engine tool; today the commit is a settlement at `ZONE_COMPLETE`, so the UI can only report it.
-- Spatial health effects of a commit are engine authority, and no health projection exists yet for the strip to report.
+- Zone factors, their composition and the idempotency stamp are engine-owned (`scheduler/zone-commit.ts:34`, `scheduler/work-orders.ts:1387`); the UI displays and never recomputes them.
+- A player-facing commit verb does not exist today: committing is a settlement at `ZONE_COMPLETE`, so the UI can only report it. Adding a commit tool is an engine change.
+- Coverage completeness is determined by the scheduler's coverage encoding, not by the map drawing or the strip table.
+- Spatial-health effects of a commit are engine authority, and no health projection currently exists for a strip to report.

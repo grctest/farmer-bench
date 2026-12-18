@@ -1,23 +1,47 @@
 # Stage 3 - Forward contracts
 
-Verdict: **Fully functional**.
+Persona record: seed `1` (fixed; **no run executed**), ruleset `realism_v1`, `standard` opening, 365-day horizon.
+Verdict: **Partially functional** - signing, HTA pricing, roll, delivery settlement and shortfall penalties are live, but delivery with scale shrink or moisture exclusion writes an invariant-invalid contract (CH-01), cancel and force-majeure are rejected by the invariant hub (CH-02), and the cancel formula monetizes the forward premium (CH-03).
 
-Goal: engine-priced terms, delivery slots, inventory/unit requirements, fees, shortfall penalties, default haircuts, receivables and live Night collection.
+## Scope
 
-## Trace
+`sign_marketing_contract`, `price_hta`, `roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure`. Checks: engine-priced terms, delivery slots, inventory/unit requirements, fees, shortfall penalties, default haircuts, receivables and live `settleDueForwardContracts` callers.
 
-| Element | Evidence | Class |
-|---|---|---|
-| Tools | `sign_marketing_contract`, `price_hta`, `roll_forward_contract`, `cancel_forward_contract`, `claim_force_majeure` (`src/farmbench/tools/registry/markets.ts`) | source-verified |
-| Pricing | `FORWARD_PREMIUM_BPS`; `signForwardContract` (`src/farmbench/engine/marketing-contracts.ts`) clamps caller floors/basis to `FORWARD_TERM_BANDS` and echoes ignored args; HTA one-shot lock via `adviceHtaDecision` | source-verified |
-| Roll/cancel fees | catalog-derived; out-of-band overrides flagged `ignoredFeeOverride` (F21-01/F21-02 resolved) | source-verified |
-| Delivery | contract delivery checks each lot with `lienSaleGuard`; pledged lots stay unsold and count toward shortfall; unit matching enforced | source-verified |
-| Shortfall | buyback booked at `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT`; no buyer blacklist from a seller shortfall | source-verified |
-| Buyer default | `BUYER_DEFAULT_HAIRCUT_PCT` and `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT`; `buyerDefaultKey` read by deferred-pay settlement - no current public workflow writes that marker (so buyer nonpayment is not yet an end-to-end event) | source-verified |
-| Night caller | `settleDueForwardContracts`/`settleDueCollections` in the market Night pass | source-verified |
+## Evidence matrix
 
-## Gate Results
+| Gate | Public tool/action | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `sign_marketing_contract` | `markets.ts:437`, order 37, phase `M/A/E`; generated schema carries `type/deliveryDay/deliverySlot/paymentDay/capacityBu/maxMoisturePct/floor/basis/buyer/crop/qty/quantity/signalRef` | validates crop/channel/slot/type, resolves basis or HTA advice, calls `signForwardContract` | appends a contract to `market.contracts`; may charge the min-price fee | none | `ForwardMarketingContract`; `assertMarket` validates terms | `get_contract_terms`, deadlines | min-price fee posted; other fees not charged (CH-18) | `src/farmbench/engine/marketing-contracts.ts#signForwardContract` | source-verified |
+| Exposed | `price_hta` | `markets.ts:681`, order 38, phase `M/A/E`; provider schema has `contractId` but not `signalRef` (CH-08) | `priceHtaContract(state, id, signalRef)` | sets `priceCentsPerUnit` and `htaPriced: true` once | none | one-shot lock | returns priced contract | none | `src/farmbench/engine/marketing-contracts.ts#priceHtaContract` | source-verified |
+| Exposed | `roll_forward_contract` | `advanced-systems.ts:1431`, order 122.5, phase `*`; provider schema omits `deliveryDay` (CH-08) | re-prices to engine spot, charges the roll fee | updates price/delivery on the contract | none | contract stays open | returns spread as unrealized | fee posted to marketing/cash | `src/farmbench/engine/marketing-contracts.ts#contractRollOutcome` | source-verified |
+| Exposed | `cancel_forward_contract` | `advanced-systems.ts:1782`, order 122.6, phase `*` | `contractCancelOutcome` then posts spread and fee | rewrites the contract to `cancelled`, delivered/shortfall 0 | none | **`assertMarket` rejects `cancelled`** (CH-02) and the non-open arithmetic | `CONTRACT_CANCELLED` notice | spread cash posted before commit | `src/farmbench/engine/marketing-contracts.ts#contractCancelOutcome` | source-verified |
+| Exposed | `claim_force_majeure` | `advanced-systems.ts:1953`, order 122.7, phase `*` | evidence from `state.forceMajeure` + inspection notice | rewrites the contract to `relieved` | Night reconciliation reads `relieved` | **`assertMarket` rejects `relieved`** (CH-02) | `FORCE_MAJEURE_RELIEF` notice | reconciliation fee posted by Night branch (unreachable) | `src/farmbench/engine/marketing-contracts.ts#forceMajeureClaimStatus` | source-verified |
+| Executed | delivery settlement | `settleDueForwardContracts` is called by `createMarketSystem` every phase (`market-system.ts:548`) with the completed clock; slot must equal the phase | matches lots by crop+unit, subtracts crop-share/haul reservations, checks liens, applies shrink/drying, calls `sellSpotLot` | consumes inventory, posts cash/receivables, shortfall buyback via `payOrAccrue`, sets contract status | market Night/phase pass | writes `deliveredQuantity`, `grossDeliveredQuantity`, `scaleShrinkQuantity`, `dryingFeeCents`, `receivableCents`, `shortfallQuantity`, `settlementCents`; `assertMarket` requires gross = delivered + shrink | `CONTRACT_DEFAULT`, `CONTRACT_BUYER_BLOCKED` notices | cash or receivables; buyback payable; crop-sale lien row | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` | source-verified |
+| Effective | engine-set prices | forward price = spot x 1.045 (`FORWARD_PREMIUM_BPS` 450); HTA/basis/min-price re-priced at delivery by `contractPricingType`; buyer standing multiplies the base once | - | - | - | - | `ignoredArgs` names clamped caller floors/basis | - | `src/farmbench/engine/marketing-contracts.ts#forwardOfferPriceCents` | source-verified |
+| Settled | deferred pay | delivery posts to `receivables`; payment day settles cash with an optional buyer-default haircut | - | - | evening phase only | `pending_payment` invariant requires delivered == quantity, shortfall 0, receivable > 0 | payment deadline row | 50% haircut on a buyer-default marker | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` | source-verified |
 
-All applicable gates pass on the seller side; the buyer-default branch is structurally present but not reachable end-to-end (documented, not newly reported as a defect here).
+## Full trace
 
-No findings at this stage.
+1. **Sign.** The tool resolves the crop catalog row and a market channel that accepts the crop, requires a morning/afternoon slot the channel publishes, and rejects caller price keys. `signForwardContract` reads the engine spot, returns `NO_MARKET_QUOTE` if absent, clamps a min-price floor to +/-10% of the forward offer and a basis to +/-50c, and persists the contract with `deliveryYearIndex` rolled when the delivery day is behind today. No inventory is required and no quantity is reserved.
+2. **HTA.** An HTA stores the spot at signing but floats at delivery until `price_hta` locks it; the lock is one-shot and, with a fresh advice signal, bounded by the advice cap.
+3. **Delivery.** On the delivery day and slot, `settleDueForwardContracts` walks inventory lots of the contract crop and unit, skips reserved and lien-blocked lots, skips lots above the severe moisture gate, excuses lots above `maxMoisturePct`, applies elevator shrink and drying, and calls `sellSpotLot` with a state-derived price. Shortfalls are bought back at spot + 15c/unit, booked through `payOrAccrue`, and mark the contract `defaulted` with a buyback lien row.
+4. **Receipt.** The settlement receipt records gross/delivered/moisture/shrink cents, penalty and net. For a deferred-pay contract the revenue lands in `receivables` and is collected on the payment day.
+5. **Cancel/roll/relief.** Roll and cancel re-price from the engine quote; force majeure needs a filed record plus inspection/weather evidence.
+
+## Defects and notes
+
+- **CH-01 (Critical):** `settleDueForwardContracts` overwrites `deliveredQuantity` with `contract.quantity - excusedQuantity` when shortfall is zero (`marketing-contracts.ts:1328`). With elevator shrink (`scaleShrinkQuantity > 0`) or an excused moisture-rejected lot, the persisted contract then violates `assertMarket`'s `grossDeliveredQuantity = deliveredQuantity + scaleShrinkQuantity` rule (`invariants.ts:1810-1823`) and its `delivered + shortfall = quantity` rule (`:1846-1851`). Because `runTick` validates every Night tick (`tick.ts:117`; facade validates on the night phase and at the next phase boundary), the tick that settles such a delivery throws and the attempt cannot advance. The committed engine test `tests/unit/engine/p0-contracts-integrity.test.ts:218-256` settles a 15.5%-moisture lot directly and asserts success, but it bypasses the invariant check.
+- **CH-02 (High):** `cancelledForwardTerms`/`relievedForwardTerms` write `status: 'cancelled'|'relieved'` and zero delivered/shortfall (`marketing-plan.ts:697-731`). `assertMarket` only admits `open|pending_payment|settled|defaulted` (`invariants.ts:1805`) and requires every non-open contract to satisfy `delivered + shortfall = quantity` (`:1843-1851`). The exported `isRelievedOrCancelledStatus` predicate that the comment says "lets the invariant hub accept both statuses" is imported by no invariant module. `tests/unit/tools/wave-b-coop-hedging-fixes.test.ts:273` expects `claim_force_majeure` to return `OK` through `invokeTool`; under the current hub it cannot.
+- **CH-03 (High; latent Critical):** `contractCancelOutcome` values the cancelled bushels at the persisted contract price (forward = spot x 1.045) and buys them back at spot + 15c, then charges a ~12.5c/bu fee. At a soybean spot of `S` the per-bushel result is `0.045S - 27.5`; at the catalog base 1150c that is 1202 - 1165 - 12.5 = +24.5c (canola 1050c: +19.5c), repeatable in unlimited quantity in the same phase. Only CH-02's invariant rejection currently stops the cash from committing; fixing the status gate without fixing this formula would create a repeatable money mint.
+- **CH-08 (Medium):** `price_hta` reads `signalRef` but the provider schema does not declare it (`CROSS_CUTTING_HANDLER_ARG_KEYS` has no `price_hta` entry). `roll_forward_contract` reads `deliveryDay` but the provider schema does not declare it, while `CROSS_CUTTING_HANDLER_ARG_KEYS.roll_forward_contract` lists `positionId/position/side`, which the handler never reads. A provider-schema agent cannot price an HTA with an advice signal or roll to a chosen later delivery (the roll defaults to today).
+- **CH-17 (Low):** `signForwardContract`'s doc says it "reserves the committed crop quantity", but no reservation is persisted and spot sales do not check open contract commitments; the same bushels can be promised twice.
+- **CH-18 (Low):** published HTA-lock, basis-lock and deferred-pay storage fees are never charged; only roll, cancel and min-price fees settle.
+- **CH-19 (Low):** `delivery_miss:<buyer>` has no positive writer, so `deliveryMissPenaltyCents` is always 0 and a co-op delivery always computes `daysLate = 0`.
+- **CH-20 (Low):** the `contract_buyback_lien` scheduled row created on a shortfall has no consumer and is not read by `lienSaleGuard`; the notice's "sales liened" claim is not enforced.
+- **Note (Low):** `roll_forward_contract` does not require the new delivery to be later than the old one; it can move a delivery earlier or into the current year.
+- **Note (Low):** `capacityBu` is caller-supplied and optional, so the "buyer receiving capacity" gate is self-certified rather than state-derived.
+
+## Residual risk
+
+- No run executed: settlement outcomes (shrink, excusal, shortfall) are derived from source arithmetic, not observed. The invariant failure in CH-01 is a source-derived contradiction, not a runtime capture.
+- Only the standard opening and seed 1 are recorded; other scenarios and seeds are not examined.

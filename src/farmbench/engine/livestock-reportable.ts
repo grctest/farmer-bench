@@ -8,6 +8,7 @@ export {
   milkDiscardHours,
 } from './calibrated-livestock.ts';
 
+import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { CALIBRATED_DISEASE_RESPONSE } from './calibrated-livestock.ts';
 import { removeHeadAndValue } from './livestock-value.ts';
 import type { HerdDiseaseState, HerdState } from './state/types.ts';
@@ -145,13 +146,14 @@ export function insideControlZone(
 
 /**
  * Calibrated dairy HPAI milk-hold length in ticks. Purpose: the advertised
- * 14-day hold is finally wired from the calibrated response instead of being
- * an unread constant. Owner: reportable disease; Sync: mirrors
- * `CALIBRATED_DISEASE_RESPONSE.dairyHpai.milkHoldDays`; a caller cannot shorten
- * the hold because it is never taken from tool arguments.
+ * 14-day hold is wired from the calibrated response and converted at the
+ * phase boundary instead of being stored as raw days on a tick field. Owner:
+ * reportable disease; Sync: `CALIBRATED_DISEASE_RESPONSE.dairyHpai.milkHoldDays`
+ * times `PHASES_PER_DAY`; a caller cannot shorten the hold because it is never
+ * taken from tool arguments.
  */
 export function dairyHpaiMilkHoldTicks(): number {
-  return CALIBRATED_DISEASE_RESPONSE.dairyHpai.milkHoldDays;
+  return CALIBRATED_DISEASE_RESPONSE.dairyHpai.milkHoldDays * PHASES_PER_DAY;
 }
 
 /** Dates a dairy HPAI milk hold from `currentTick`; other species are unchanged. */

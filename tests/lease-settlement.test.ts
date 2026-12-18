@@ -155,12 +155,7 @@ describe('lease settlement', () => {
 
   test('CRP breach posts a clawback only for the cover restriction and a cash crop', () => {
     const ctx = {
-      clock: {
-        ...base().clock,
-        yearIndex: YEAR,
-        day: crpPaymentDay(),
-        ticks: CURRENT_TICK,
-      },
+      clock: clockAtTick((YEAR * 365 + crpPaymentDay() - 1) * 4),
       seed: 'lease-settlement',
       inspectionProbability: 0.1,
     };
@@ -210,6 +205,10 @@ describe('lease settlement', () => {
           ...(state.fields[0] as FarmState['fields'][number]),
           id: 'F-900',
           parcelId: 'LEASE-PARCEL',
+          gridRef: {
+            ...(state.fields[0] as FarmState['fields'][number]).gridRef!,
+            fieldId: 'F-900',
+          },
         },
       ],
       workOrders: [
@@ -322,12 +321,10 @@ describe('lease settlement', () => {
       ...state,
       negotiation: { sessions: [opened] },
     };
-    const expired = advanceFinancialLifecycles(withSession, {
-      ...state.clock,
-      yearIndex: opened.expiresYearIndex ?? 0,
-      day: (opened.expiresDay ?? 1) + 1,
-      ticks: CURRENT_TICK,
-    }).state;
+    const expired = advanceFinancialLifecycles(
+      withSession,
+      clockAtTick(((opened.expiresYearIndex ?? 0) * 365 + (opened.expiresDay ?? 1)) * 4),
+    ).state;
     expect(expired.negotiation?.sessions?.[0]?.status).toBe('expired');
 
     const reopened = tool('reopen_negotiation').invoke(

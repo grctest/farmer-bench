@@ -1,10 +1,10 @@
 # Food-safety residue lab - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-21-food-safety-residue-lab.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-21-food-safety-residue-lab.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported: the engine already enforces withdrawal windows, per-lot residue gates, traceability, apiary holds, a $15 test fee and a $300 fine, and the dashboard has withdrawal clocks, a shared sale-gate banner across four outlets and a curated residue-test action, but there is no residue lab panel, result card, traceability chain or apiary block card, so the "checkpoint between looks fine and buyer will take it" is never shown.
+Partially supported. The engine already enforces withdrawal windows, per-lot residue gates, traceability, apiary holds, a $15 test fee and a residue fine, and the dashboard has withdrawal clocks, a shared sale-gate banner across four outlets and a curated residue-test action, but there is no residue lab panel, result card, traceability chain or apiary block card, so the "checkpoint between looks fine and buyer will take it" is never shown. Since the previous report no player-facing gap has been fixed: `run_residue_test` is still a specialist form whose `lotId` and `testKind` are typed by hand (`src/farmbench/tools/registry/food-safety-residue-lab.ts:184-206`), the milk tank is still a thermometer plus a days-left hold (`src/_astro/src/components/game/dairy-desk.tsx:155-177,248-257`), and the honey hold is still enforced only as an error in the harvest and market paths (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:36-59`; `src/farmbench/tools/registry/market-channels.ts:963-978`). What moved is small: the shared `SaleGateBanner` now names four statuses in one vocabulary (`Blocked`, `Check`, `Clear`, `Not checked`) and renders withdrawal, milk-hold and PHI clocks (`src/_astro/src/components/game/sale-gate-banner.tsx:16-38,66-110`), and it is mounted in dairy, animals, florist and the grain wizard (`dairy-desk.tsx:148`; `src/_astro/src/components/game/animals-desk.tsx:1998,2118`; `src/_astro/src/components/game/florist-bench.tsx:304`; `src/_astro/src/components/game/grain-sale-wizard.tsx:165`).
 
 ## What the prompt asks for
 
@@ -23,34 +23,36 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Withdrawal clock after treatment | partial | partial | partial | Dairy badge and text (`dairy-desk.tsx:64-80,137-144`); herd clock section (`animals-desk.tsx:1818-1822,1973-1974`); hive withdrawal (`apiary-plan.ts:380-385`). |
-| Milk tank card with status and reason | partial | partial | no | Tank temperature gauge (`dairy-desk.tsx:154-176`); milk hold days (`dairy-desk.tsx:247-253`); no `Sellable / Discard / Blocked / Hold` card. |
-| Milk-discard timer in hours | partial | partial | no | Dump share text (`dairy-desk.tsx:57-62,178-180`); withdrawal is in days or ticks (`dairy-desk.tsx:69-76`), not discard hours. |
-| Residue test before sale | partial | partial | partial | `Run a residue test` (`action-catalog.ts:904-908`); `run_residue_test` (`food-safety-residue-lab.ts:55`); `get_residue_status` is uncurated (`quotes.ts:818`). |
-| Test required / not required, fee, fine | no | no | no | `residueTestRequired` (`food-safety.ts:49`); fee $15 (`food-safety.ts:188`); fine posts to the ledger (`food-safety-residue-lab.ts`); no panel shows either. |
-| Result card with next step | partial | no | no | Result data (`food-safety-residue-lab.ts:238-252`); only a generic settlement ticket (`action-dialog.tsx:983-1050`). |
-| Sale gate badge on every outlet | partial | partial | partial | Shared banner (`sale-gate-banner.tsx:35-99`) in dairy (`dairy-desk.tsx:147`), animals (`animals-desk.tsx:1890,2010`), florist (`florist-bench.tsx:296`) and the grain wizard (`grain-sale-wizard.tsx:157`); honey has no badge. |
-| Traceability chain | no | no | no | `traceabilityComplete` (`food-safety.ts:388`); the herd gate admits it is not published per herd (`herd-plan.ts:897-903`); the lot-quality line is a single warning (`lot-quality.ts:188-190`). |
-| Apiary block card | no | no | no | `apiarySaleBlocked` (`food-safety.ts:1008`); honey block in the harvest and market paths (`apiary-harvest.ts:43-55`; `market-channels.ts:964-974`); `clear_honey_residue` is uncurated (`food-safety-residue-lab.ts:308`). |
-| Disposal path on a positive screen | no | partial | no | `disposeRefusedLot` (`food-safety.ts:701`); no card offers it. |
-| Duplicate test without a second charge | partial | partial | no | Persisted-result short-circuit (`food-safety-residue-lab.ts:118-130`); only discovered. |
-| Treatment preview with earliest sale date | no | no | no | Treatment action is generic (`action-catalog.ts:411-417`); no withdrawal preview in `animal-care-wizard.tsx`. |
-| AI decision line on the blocking gate | no | no | partial | Generic trace rows (`decision-trace-panel.tsx:44-60`); `run_residue_test` maps to `pest` (`decision-trace.ts:63`). |
+| Withdrawal clock after treatment | partial | partial | partial | Milk-room withdrawal text and badge (`src/_astro/src/components/game/dairy-desk.tsx:65-82,136-145`); herd withdrawal clock (`src/_astro/src/components/game/animals-desk.tsx:910-924`); hive withdrawal (`src/_astro/src/game/apiary-plan.ts:372-380`). |
+| Milk tank card with status and reason | partial | partial | no | Tank temperature gauge and teaching bands (`dairy-desk.tsx:155-177`); milk hold days (`dairy-desk.tsx:248-257`); no `Sellable / Discard / Blocked / Hold` card. |
+| Milk-discard timer in hours | partial | partial | no | Dump share text (`dairy-desk.tsx:58-63,179-183`); withdrawal is shown in days or ticks (`dairy-desk.tsx:65-82`), not discard hours. |
+| Residue test before sale | partial | partial | partial | `Run a residue test` (`src/_astro/src/game/action-catalog.ts:907-913`); `run_residue_test` (`src/farmbench/tools/registry/food-safety-residue-lab.ts:184-206`); `get_residue_status` is uncurated (`src/farmbench/tools/registry/quotes.ts:815-825`). |
+| Test required / not required, fee, fine | no | no | no | `residueTestRequired` (`src/farmbench/engine/food-safety.ts:45-51`); fee $15 (`food-safety.ts:239`); fine posts to the ledger (`food-safety-residue-lab.ts:304-360`); no panel shows either. |
+| Result card with next step | partial | no | no | Result data (`src/farmbench/tools/registry/food-safety-residue-lab.ts:264-280,368-380`); only a generic settlement ticket in the action dialog. |
+| Sale gate badge on every outlet | partial | partial | partial | Shared banner (`src/_astro/src/components/game/sale-gate-banner.tsx:48-110`) in dairy (`dairy-desk.tsx:148`), animals (`animals-desk.tsx:1998,2118`), florist (`florist-bench.tsx:304`) and the grain wizard (`grain-sale-wizard.tsx:165`); honey has no badge. |
+| Traceability chain | no | no | no | `traceabilityComplete` (`src/farmbench/engine/food-safety.ts:432-449`); the herd gate admits it is not published per herd (`src/_astro/src/game/herd-plan.ts:899-905`); the lot-quality line is a single warning (`src/_astro/src/game/lot-quality.ts:190-191`). |
+| Apiary block card | no | no | no | `apiarySaleBlocked` (`src/farmbench/engine/food-safety.ts:1024-1039`); honey block in the harvest and market paths (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:36-59`; `src/farmbench/tools/registry/market-channels.ts:963-978`); `clear_honey_residue` is uncurated (`food-safety-residue-lab.ts:444-446`). |
+| Disposal path on a positive screen | no | partial | no | `disposeRefusedLot` (`src/farmbench/engine/food-safety.ts:739`); no card offers it for a residue rejection. |
+| Duplicate test without a second charge | partial | partial | no | Persisted-result short-circuit (`src/farmbench/tools/registry/food-safety-residue-lab.ts:244-263`); only discovered. |
+| Treatment preview with earliest sale date | no | no | no | Treatment action is generic (`src/_astro/src/game/action-catalog.ts:411-420`); no withdrawal preview in `animal-care-wizard.tsx`. |
+| AI decision line on the blocking gate | no | no | partial | Generic trace rows (`src/_astro/src/components/game/decision-trace-panel.tsx:48-57`); `run_residue_test` maps to `pest` (`src/_astro/src/game/decision-trace.ts:65`). |
 
 ## Gaps
 
-- No residue lab panel: `Test required / not required`, the $15 fee, the fine risk, a lot picker and a `Run test` button do not exist; `run_residue_test` is a specialist form where `lotId` and `testKind` are typed by hand (`food-safety-residue-lab.ts:66-84`), and the curated action carries no picker (`action-catalog.ts:904-908`).
-- No result card: the tool returns result, fee, fine and outcome (`food-safety-residue-lab.ts:238-252`), but the player sees a generic settlement ticket with no "Lot cleared for sale" or "Milk rejected" and no disposal action.
-- No traceability chain view: the sale gate openly says traceability is published per saleable lot, not per herd (`herd-plan.ts:897-903`), and no outlet draws animal -> treatment -> lot -> sale with a tick or gap per link.
-- No apiary block card: the honey block is enforced in the harvest and market paths (`apiary-harvest.ts:43-55`; `market-channels.ts:964-974`) but the Apiary desk renders only hive needs, and `clear_honey_residue` has no curated action.
-- The tank card is a thermometer, not a status: no big `Sellable / Discard / Blocked / Hold` word with the reason and the next test date; a disease hold appears only as days left (`dairy-desk.tsx:247-253`).
+- No residue lab panel: `Test required / not required`, the $15 fee, the fine risk, a lot picker and a `Run test` button do not exist; `run_residue_test` is a specialist form where `lotId` and `testKind` are typed by hand (`src/farmbench/tools/registry/food-safety-residue-lab.ts:193-206`), and the curated action carries no picker (`src/_astro/src/game/action-catalog.ts:907-913`).
+- No result card: the tool returns result, fee, fine and outcome (`src/farmbench/tools/registry/food-safety-residue-lab.ts:264-280,368-380`), but the player sees a generic settlement ticket with no "Lot cleared for sale" or "Milk rejected" and no disposal action.
+- No traceability chain view: the sale gate openly says traceability is published per saleable lot, not per herd (`src/_astro/src/game/herd-plan.ts:899-905`), and no outlet draws animal -> treatment -> lot -> sale with a tick or gap per link.
+- No apiary block card: the honey block is enforced in the harvest and market paths (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:36-59`; `src/farmbench/tools/registry/market-channels.ts:963-978`) but the Apiary desk renders only hive needs, and `clear_honey_residue` has no curated action.
+- The tank card is a thermometer, not a status: no big `Sellable / Discard / Blocked / Hold` word with the reason and the next test date; a disease hold appears only as days left (`src/_astro/src/components/game/dairy-desk.tsx:248-257`).
 - Gate coverage is uneven: dairy, animals, florist and the grain wizard share `SaleGateBanner`, but honey, meat and general market outlets show no gate badge with the same vocabulary.
-- The fine is invisible as a concept: it posts to the fines account and records a violation with no card explaining why, the amount or how to avoid it.
+- The fine is invisible as a concept: it posts to the fines account and records a violation with no card explaining why, the amount or how to avoid it (`src/farmbench/tools/registry/food-safety-residue-lab.ts:304-360`).
 - No earliest-legal-sale line before treating; withdrawal clocks appear after the action, not as a treatment preview.
-- No duplicate-test reassurance in the form: the no-double-charge behaviour is only discovered.
-- `get_residue_status` (`quotes.ts:818`) is a read-only tool with no curated entry, so a lot's test state and lineage cannot be inspected from a button.
-- `RESIDUE_HOLD_ACTIVE` and `RESIDUE_REJECTED` have copy (`language.ts:345-347`), but the fine, disposal and apiary-block outcomes have no specific player copy.
-- `AIScreen`: the trace lists `run_residue_test` as a tool name with no gate or clock behind the decision.
+- No duplicate-test reassurance in the form: the no-double-charge behaviour is only discovered (`src/farmbench/tools/registry/food-safety-residue-lab.ts:244-263`).
+- `get_residue_status` (`src/farmbench/tools/registry/quotes.ts:815-868`) is a read-only tool with no curated entry, so a lot's test state and lineage cannot be inspected from a button.
+- `RESIDUE_HOLD_ACTIVE` and `RESIDUE_REJECTED` have copy (`src/_astro/src/game/language.ts:352-353`), but the fine, disposal and apiary-block outcomes have no specific player copy.
+- The AI trace lists `run_residue_test` as a tool name with no gate or clock behind the decision.
+- (new) The shared `SaleGateBanner` carries no residue-test requirement, no fine and no clearance date - only a status word, a label and an optional day clock (`src/_astro/src/components/game/sale-gate-banner.tsx:16-38,66-110`) - so even the outlets that have a gate cannot say "test required" or "tested day 12".
+- (new) The dairy milk hold is published only as `daysRemaining`, with the fallback text "days left not published" (`src/_astro/src/components/game/dairy-desk.tsx:248-257`), so the prompt's hours-level discard timer has no data source on the surface even though ticks exist in the engine.
 
 ## Proposed UX
 
@@ -68,10 +70,10 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 ## Data and server needs
 
 - Add a `residue` desk projection: per lot the product, `residueTestRequired`, persisted result (tested day, passed, reason), hold-until, traceability complete or missing link, and the outlet block; per herd the withdrawal windows and milk-discard hours; per apiary the honey block; the posted test fees and fines.
-- Project `get_residue_status` (`quotes.ts:818`) into `TurnContext` instead of recomputing in the browser.
-- Extend the shared `SaleGateView` to honey, meat and market outlets from `sharedOutletLotBlock` (`food-safety.ts:955`) so every outlet speaks one vocabulary.
-- Carry the earliest legal sale date and the discard-until date from `lotWithdrawalProbe` (`food-safety.ts:138`) into the treatment preview.
-- Map `WITHDRAWAL_ACTIVE`, `MILK_HOLD`, `TRACEABILITY_INCOMPLETE`, `HONEY_WITHDRAWAL_ACTIVE` and `LOT_REFUSED` to specific copy with the next action (`language.ts:71-72,345-347`).
+- Project `get_residue_status` (`src/farmbench/tools/registry/quotes.ts:815-868`) into `TurnContext` instead of recomputing in the browser.
+- Extend the shared `SaleGateView` to honey, meat and market outlets from `sharedOutletLotBlock` (`src/farmbench/engine/food-safety.ts:980-1002`) so every outlet speaks one vocabulary.
+- Carry the earliest legal sale date and the discard-until date from `lotWithdrawalProbe` (`src/farmbench/engine/food-safety.ts:188-213`) into the treatment preview.
+- Map `WITHDRAWAL_ACTIVE`, `MILK_HOLD`, `TRACEABILITY_INCOMPLETE`, `HONEY_WITHDRAWAL_ACTIVE` and `LOT_REFUSED` to specific copy with the next action (`src/_astro/src/game/language.ts:352-353,642`).
 - Curate `run_residue_test`, `cancel_residue_test`, `clear_honey_residue` and `get_residue_status` as actions with lot and colony prefills.
 
 ## Accessibility
@@ -143,6 +145,6 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 ## Core dependencies (out of scope)
 
-- Drug pharmacology, withdrawal-period math, residue detection and lot lineage are engine-owned (`food-safety.ts:49-1031`); the UX presents their state and gates.
+- Drug pharmacology, withdrawal-period math, residue detection and lot lineage are engine-owned (`src/farmbench/engine/food-safety.ts:45-1049`); the UX presents their state and gates.
 - The full veterinary treatment model is the vet's surface; this prompt only reads its records.
 - Detailed food-safety regulation beyond the modelled gates is compliance content, not a frontend change.

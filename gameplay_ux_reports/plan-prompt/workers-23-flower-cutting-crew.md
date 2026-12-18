@@ -1,24 +1,23 @@
 # Flower cutting crew - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-23-flower-cutting-crew.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-23-flower-cutting-crew.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Needs core work - the engine books flower-cut hours and pay, gates the cut on gloves, shift cap and a serviceable cooler, and the People desk and Florist bench show the crew and the bunches afterwards, but the player only meets a generic harvest work order: no cut preview, no crew picker, no per-cut hours or wage estimate, no heat advisory and no pass card.
+Partially supported. The dashboard has the raw materials of a crew story: hired workers with skill, wage, fatigue and hours (`worker-plan.ts:8-15`, `:19-104`), a worker task wizard that warns about skill shortfalls and overtime (`worker-task-wizard.tsx:123-131`), a flower sale gate that checks cooler alerts and grade (`flower-plan.ts:28-102`), and heat/pressure suggestions (`suggestions.ts:183-195`). What is absent is the cut itself: there is no flower cut preview that binds a qualified cutter, no PPE or heat gate, no pass card with bunches and grade, and no payroll receipt. The wage estimate is explicitly "base-wage ... engine owns modifiers, caps and actual pay" (`worker-plan.ts:78`), so the UI cannot honestly promise per-cut hours or cost.
 
 ## What the prompt asks for
 
-- Make the crew a real, visible team: who is qualified, who is fresh, who is gloved, who showed up.
+- Make the crew a visible team: who is qualified, fresh, gloved and who showed up.
 - Show per-cut hours and cost before the cut, and post them once afterwards.
-- Give fatigue, overtime, heat and PPE understandable consequences instead of mystery penalties.
+- Give fatigue, overtime, heat and PPE understandable consequences.
 - Make hired versus owner labour an honest, comparable decision.
-- Recover gracefully from no-shows, shift caps and full coolers.
-- Ensure the cut actually completes the field and the bunches reach the cooler.
-- Provide a crew panel, a cut preview dialog, a pass card, a cooler card, a cut report and empty states.
-- Preview per-cut hours, wage, overtime, PPE status, heat risk, shift cap, cooler space and grade range; settle bunches, grade, pay and fatigue afterwards.
-- Recover from no crew, unqualified, no-show, shift cap, missing PPE, dangerous heat, full cooler, short cash, late payroll and fatigue.
-- Show fatigue and shift meters as number plus word, PPE as text, and every unit (h, $/h, stems, bunches).
-- Give AI mode a trace of crew choice, per-cut hours, wage posting, PPE gate, heat risk and cooler destination.
+- Recover from no-shows, shift caps and full coolers.
+- Ensure the cut completes the field and bunches reach the cooler.
+- Provide a Crew panel, a Cut preview, a Pass card, a Cooler card, a Payroll card, a PPE panel and a Cut report.
+- Preview regular + overtime pay, cash after, hours left and cooler space; label bunch count and grade as estimates until settled.
+- Gate the cut on qualification, gloves and heat; show disabled reasons in text.
+- Give AI mode a trace of crew choice, hours, wage posting, PPE gate, heat risk and cooler destination.
 
 ## Current UX support
 
@@ -26,126 +25,117 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Crew panel: specialty, skill, fatigue, hours/cap, PPE, heat, wage, availability | partial | partial | no | Worker cards `people-desk.tsx:290-483`; crew card `workforce-panel.tsx:44-173`; fatigue band `crew-plan.ts:900-904`; day ring `:925-948`; no PPE or heat badge |
-| Hire a cutter and assign the flower-cutter specialty | yes | yes | no | Actions `action-catalog.ts:667-679`; specialty options `action-fields.ts:166-172`; hire fields `:633-657`; shortcuts `workforce-panel.tsx:12-25` |
-| Cut preview: field, bloom stage, acres, cooler space, crew picker, hours, wage, overtime, owner labour, PPE check, heat advisory, bunch/grade estimate | no | no | no | Only three cut lines on the field card `field-stand-card.tsx:573-594`; the cut is a harvest work order `crop-completion.ts:1370-1400` |
-| Bind crew to the cut (qualified multi-select) | no | no | no | `assign_task` is a separate chore wizard `worker-task-wizard.tsx:35-275`; the work-order operator comes from the scheduler `work-orders-desk.tsx:110-149` |
-| Per-cut hours and wage, before and after | partial | no | no | Engine posts hours and pay `labor.ts:245-340`; the posting is not projected to the UI; generic task wage only `worker-task-wizard.tsx:62-70,104-139` |
-| PPE gate with a visible glove state | partial | no | no | Engine refusal `labor.ts:280-285`; `buy_ppe` catalog `action-catalog.ts:1523-1527`, fields `action-fields.ts:1009-1012`; no pre-cut check or glove stock readout |
-| Heat advisory for the cut | no | no | no | Weather heat dome `weather-strip.tsx:77-130`; suggestions route heat to irrigation `suggestions.ts:94-96,180-192`; heat-stress injury exists `labor.ts:62`; no cut advisory |
-| Shift cap and fatigue consequences | partial | partial | no | Task wizard warnings `worker-task-wizard.tsx:78-103`; coverage gaps `crew-plan.ts:629-663`; the cut cap refusal is post-hoc `labor.ts:292-300` |
-| Cooler space checked before cutting | partial | no | no | Florist cooler section `florist-bench.tsx:381-446`; the engine cooling gate queues the order after booking `crop-completion.ts:1450-1478` |
-| Pass card: bunches, grade, hours by worker, pay, fatigue, cooler fill | partial | no | no | Work-order progress `work-orders-desk.tsx:92-150,384-456`; flower lots `florist-bench.tsx:221-318`; no pass card |
-| Payroll card with one Pay button | yes | yes | no | Payroll board `people-desk.tsx:995-1168`; action `action-catalog.ts:1520`; field `action-fields.ts:1006-1008` |
-| No-show and absence coverage | partial | partial | no | Absence hints `crew-plan.ts:474-509`; wired at `people-desk.tsx:1432`; no-show probability on the card `:358-362` |
-| Disabled cutter explains why in text | partial | no | no | Worker flags and blocked capabilities `people-desk.tsx:406-413`; coverage gaps `crew-plan.ts:629-663`; no cut-specific disabled rows |
-| Bloom window and cut state on the field | partial | no | no | `field-stand-card.tsx:225-249,573-594`; bloom stage says "Not published" `:589-592`; the work-window module exists but only the Perennials desk uses it `work-window.ts:1-133`, `perennial-desk.tsx:19` |
-| Empty states: "No crew hired", "No blooms ready", "Cooler full" | partial | no | no | Crew empty text `workforce-panel.tsx:81-85`; no bloom or cooler empty state for a cut |
-| AI cut trace | no | no | partial | Generic decision trace `decision-trace-panel.tsx:163-237` in `RunDetail.tsx:580`; no cut-specific line |
+| Crew panel with one card per worker | partial | partial | no | `workforce-panel.tsx:84-146`; hired vs owner `:56`, `:73-79` |
+| Qualification / specialty shown on a worker | partial | partial | no | `worker-plan.ts:14-15`, `:60-62`; `workforce-panel.tsx:141-146` shows skill/fatigue only |
+| Skill floor checked before binding | partial | partial | no | `worker-plan.ts:111-119`; `worker-task-wizard.tsx:126-131` |
+| Base wage and overtime estimate | partial | partial | no | `worker-plan.ts:78-104` (overtime warning `:85`, fatigue `:86`, shift cap `:95-98`) |
+| PPE / gloves gate with visible reason | no | no | no | No glove or PPE state in `worker-plan.ts` or `workforce-panel.tsx` |
+| Heat advisory with two options | partial | no | no | Generic heat suggestion `suggestions.ts:183-195`; no cut-specific choice |
+| Cut preview with field, crew, bloom window and deal | no | no | no | Worker task wizard is generic `worker-task-wizard.tsx:55-131`; no flower cut action bound to a field |
+| Pass card with bunches, grade, hours, pay, fatigue | no | no | no | Generic receipt `action-dialog.tsx:969-1129`; flower sale gate `flower-plan.ts:28-102` |
+| Cooler space and grade gate | partial | partial | no | Cooler alert and grade checks `flower-plan.ts:32-95`; grade ladder `processing-desk.tsx:685` |
+| Payroll card with single Pay and late warning | partial | partial | no | Wage estimate only `worker-plan.ts:80-104`; no payroll settlement surface |
+| Rest / fatigue recovery action | no | no | no | Fatigue displayed `workforce-panel.tsx:145-146`; no rest control |
+| No-show / reassign recovery | no | no | no | Availability flags `worker-plan.ts:89-90`; no reassign flow |
+| Empty state "No crew hired yet" | partial | no | no | `workforce-panel.tsx:84-86` ("No hired workers. You are the whole crew") |
+| AI cut trace | no | no | partial | Decision trace `decision-trace-panel.tsx:326-335`; raw tool leaks `:332`; no PPE/heat payload |
 
 ## Gaps
 
-- The flower cut has no player surface of its own: the only flower-specific read is three lines on the field card (`field-stand-card.tsx:573-594`), and the bloom stage is explicitly not published (`:589-592`).
-- No cut preview exists; the cut is a generic harvest work order whose readiness, labour and cooler gates are applied at completion (`crop-completion.ts:1370-1520`).
-- No crew picker or cut binding: the scheduler assigns an operator and the desk reports "operator not qualified" only after the fact (`work-orders-desk.tsx:140-142`); `assign_task` assigns an unrelated chore (`worker-task-wizard.tsx:35-275`).
-- The engine's cut-labour gate - hours, pay, gloves, shift cap - is invisible until it refuses (`labor.ts:245-340`), and the `flowerCutLabour` postings are not projected anywhere in `_astro`.
-- Wage and overtime are estimated only in the generic task wizard (`worker-task-wizard.tsx:62-70`); a flower cut shows neither a wage estimate nor an owner-versus-hired comparison.
-- No heat advisory is tied to the cut: the weather strip reports a heat dome (`weather-strip.tsx:77-130`) and suggestions route heat to irrigation (`suggestions.ts:94-96`), while heat-stress injury is a real labour outcome (`labor.ts:62`).
-- Cooler capacity appears after the cut in the Florist bench (`florist-bench.tsx:381-446`); the engine can queue the cut when the cooler is missing (`crop-completion.ts:1450-1478`), but nothing warns before booking.
-- Crew cards carry no PPE or heat status (`people-desk.tsx:290-483`), and glove stock is never shown anywhere.
-- There is no pass card: progress is a bare percentage (`work-orders-desk.tsx:92-108`) and bunches appear later as storage lots (`florist-bench.tsx:221-318`).
-- Payroll exists (`people-desk.tsx:995-1168`) but is not connected to the cut that earned it, so the player cannot trace hours to pay.
-- The field card never offers a `No blooms ready` or `Cooler full` state for the cut; only the crew list has an empty state (`workforce-panel.tsx:81-85`).
-- The prompt's `Cut before the heat` suggestion does not exist; suggestions cover harvest, water and pests only.
+- There is no flower cut preview. The only task-bound wizard is generic (`worker-task-wizard.tsx:55-131`) and works from a `taskKindMinSkill` map, not a flower cut with acres, bloom window and cooler space.
+- No PPE state exists. `WorkerChoice` carries skill, wage, fatigue, hours, specialty and qualified operations (`worker-plan.ts:8-15`) but no gloves or gear, so the gate and its reason cannot be shown.
+- The wage estimate is a base calculation with warnings, not a settled cost (`worker-plan.ts:78-104`). The UI explicitly cannot promise per-cut hours or wage; the prompt's "post them once afterwards" has no pass card to post to.
+- Heat is a generic suggestion ("A heat warning is active; protect the crop before the next hot day", `suggestions.ts:195`), not a cut decision with shade/water versus evening options.
+- Fatigue is a displayed number (`workforce-panel.tsx:145-146`), not a rest action with a recovery path.
+- No-shows and reassignments have no surface; `flags` only produce a warning string (`worker-plan.ts:89-90`).
+- The cooler is checked only at sale time as an alert code (`flower-plan.ts:32-47`), not as space in bunches before a cut.
+- Payroll has no card, deadline or single Pay button; there is no "wages settle once" receipt.
 
 ## Proposed UX
 
-- **Flower block card:** bloom-window strip from GDD, `Cuts 2 of 4 this year`, cooler space in bunches, and a `Cut` button whose disabled state says why (`No blooms ready`, `Cooler full`, `Gloves missing`), plus `Hire a cutter` when the crew is empty.
-- **Cut preview dialog:** field and bloom stage, acres, cooler space; a crew picker where each row shows qualification, `Gloves: yes/missing`, fatigue band, hours left today and wage; per-cut hours split regular and overtime; `Wage estimate $86 (regular $64 + overtime $22)`, `Cash after $13,240`; an owner-labour alternative with its own hours and cost; a PPE check; a heat advisory; expected bunches and grade range labelled estimate; `Confirm`.
-- **Pass card receipt inside the dialog:** bunches, grade, hours by worker, one wage line, fatigue after, cooler fill, and `Cut another block` / `Done`; the journal line is in addition.
-- **Crew panel per worker:** PPE badges as words (`Gloves: missing`), heat status, hours against the shift cap, and a disabled reason on the row that points to the fix.
-- **Payroll card:** each cut's posted hours link to the payroll line and the single `Pay` action.
-- **Heat advisory block:** `Heat advisory: 34 C. Cut before 11:00, or provide shade and water - injury risk rises.` with the two options and their trade-off.
-- **Empty states:** `No crew hired yet - hire your first cutter` with a CTA, `No blooms ready`, `Cooler full`.
-- **Manual:** keep the harvest work-order form but add crew and hour pickers, bounded and unit-labelled, with estimates marked.
-- **AI cockpit:** a cut job trace - crew, hours, wage posting, PPE gate, heat risk, cooler destination - linked to the settled result.
+- **Crew panel** (Guided, People/Workforce): one card per worker with name, `Flower cutter` chip, `skill 0.72`, a fatigue bar with text (`72 - tired`), `6.5 h today / 8 h cap`, `Gloves: present`, a heat badge, wage and availability. Buttons `Hire`, `Specialty`, `Certify`, `Rest`. Empty state: `No crew hired yet - hire your first cutter`.
+- **Cut preview dialog** opened from the flower field card's `Cut`: field and bloom stage, acres, cooler space, a crew picker that marks qualification (`Not a flower cutter` disabled in text), per-cut hours split into regular and overtime, an owner-labour alternative with its own cost, PPE badges, a heat advisory with `Cut with shade and water` / `Wait until evening`, expected bunches and grade range tagged `estimate`, then `Confirm`.
+- **Pass card receipt** inside the dialog on confirm: acres cut, stems, bunches, hours by worker, wage line, fatigue after, cooler fill, `Cut another block` / `Done`; the Journal line is in addition, never instead.
+- **Cooler card**: capacity in bunches, fill level, temperature, freshness, and actions `Sell`, `Cull`, `Expand` when full (reusing `flower-plan.ts:32-47` gate remedies).
+- **Payroll card**: accrued wages, overtime, deadline, late-penalty warning, one `Pay` button, settles once.
+- **PPE panel**: required versus stocked versus assigned, per worker; `Buy gloves` opens the Shop "Inputs / PPE" path.
+- **Failure rows** that stay on the card with the next action: no crew, unqualified, no-show, over shift cap, missing PPE, dangerous heat, cooler full, cash short, late payroll, fatigued worker.
+- **Manual**: keep `manage_workforce`, cut work-order and PPE forms; render the same preview block and a wage table from published records with no ids.
+- **AI cockpit**: a cut trace strip — crew choice, estimated hours, PPE gate, heat risk, wage posting, cooler destination — each figure linked to the settled result.
 
 ## Data and server needs
 
-- Project `flowerCutLabour` postings per worker (hours, pay, cut key) into the pass card and the payroll line; they exist in engine state but have no UI reference (`labor.ts:245-340`).
-- Project per-worker PPE stock and heat exposure so the crew card can say `Gloves: missing` instead of guessing.
-- Project the cut hours estimate, overtime multiplier and remaining shift cap before the cut from the same functions the completion uses (`flowerCutHoursForAcres`, `postFlowerCutLabour`).
-- Project cooler capacity and fill in bunches; storage alerts and lot readings already exist (`florist-bench.tsx:381-446`).
-- Project bloom window and stage from the `flowerCutting` windows; the observation currently publishes only cuts, expected cuts, GDD and the enabling tool (`observe-views.ts:3419-3430`).
-- Route the cut preview through `/preview` with the same cooling, PPE and shift-cap gates the completion applies (`crop-completion.ts:1450-1510`).
-- Publish a bunch grade range only if the engine produces one; otherwise say `grade settles on the pass card`.
+- Publish a cut-ready crew view: worker id, name, specialty, qualification for flower cutting, skill, fatigue, hours today, shift cap, PPE state, availability and wage, with reasons for any unavailable worker.
+- Publish per-cut hours and a wage estimate tied to a specific field and work order; today's `worker-plan.ts:78-104` is a base estimate and must be labelled as such until the server publishes a cut quote.
+- Publish a cooler-capacity and grade read model (bunches, temperature, shelf life) plus no-show and heat-risk bands.
+- Publish payroll accrual, deadline and a once-only settlement receipt.
+- Redaction: worker wages and performance are farm-private; keep them out of shared leaderboards and show them only in the crew panel and trace.
 
 ## Accessibility
 
-- Fatigue and shift-cap meters show number plus word (`72 - tired`), never colour alone.
+- Fatigue and shift-cap meters show number + word (`72 - tired`), not colour alone.
 - PPE states read as text (`Gloves: missing`).
-- Units appear everywhere: hours, dollars per hour, stems, bunches.
-- Full keyboard path through the crew picker, preview and confirm; focus is trapped in the dialog.
+- Units everywhere: hours, `$/h`, stems, bunches, °C.
+- Full keyboard path through crew picker, preview and confirm; focus is trapped in the dialog and Escape returns to the field's `Cut` with a discard guard.
 - Heat warnings are sentences announced in a live region.
-- Reduced motion stops swaying flowers; the bloom meter keeps its text.
-- Each worker card has a screen-reader summary of hours, pay, fatigue and PPE.
+- Reduced motion stops any swaying-flowers effect; the bloom meter keeps its text.
+- Worker cards have a screen-reader summary of hours, pay, fatigue and PPE.
 - At 360 px the preview stacks field, crew, hours and deal in one column with no horizontal overflow; crew rows and `Confirm` keep 44 px targets.
-- Escape closes the preview with a discard guard and returns focus to the field's `Cut` button; axe is clean of serious/critical violations; control names match visible labels (`Cut 1.2 acres with Maya`).
+- Axe is serious/critical clean with the preview open; each control's name matches its visible label ("Cut 1.2 acres with Maya"), never an id.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has planted flowers and can read a worker card (skill, hours, wage).
-- **Likely misconception:** more crew always means a faster, cheaper cut. The preview must show per-cut hours, the shift cap and the overtime multiplier so cost per bunch is visible.
-- **First success:** hire one cutter, buy gloves, cut one block with the preview open, and move the bunches to the cooler.
-- **Teaching order:** hire a cutter -> check PPE -> cut with a preview -> read the pass card -> pay payroll -> plan around heat and bloom windows.
-- **Safe practice:** the cut preview is free to open and cancel, and owner labour is always offered as an alternative with its own hours.
+- **Likely misconception:** more crew always means a faster, cheaper cut. The preview must show per-cut hours, the shift cap and overtime so cost per bunch is visible.
+- **First success:** hire one cutter, buy gloves, cut one block with the preview open, and move bunches to the cooler.
+- **Teaching order:** hire a cutter, check PPE, cut with a preview, read the pass card, pay payroll, then plan around heat and bloom windows.
+- **Safe practice:** the cut preview is free to open and cancel, and owner labour is always offered with its own hours.
 
 ## Usability risks
 
-- **Cutting without gloves** - prevention: the PPE badge says `Gloves: missing` and the confirm is gated with the reason; recovery: buy PPE or swap in a gloved cutter without losing the field selection.
-- **Blowing the shift cap mid-cut** - prevention: the preview shows hours left today and flags overtime; recovery: split the cut across days or add a cutter.
-- **Filling the cooler and spoiling bunches** - prevention: the preview shows cooler space in bunches before the cut; recovery: sell, cull or expand from the cooler card.
-- **A disabled cutter with an invisible reason** - prevention: each disabled row says why in text (`Not a flower cutter`, `Gloves missing`, `Fatigued`) and the default skips it; recovery: the reason points to the fix.
-- **An estimate dressed as settled** - prevention: the wage estimate and grade range carry `(estimate)` until the cut completes; recovery: the pass card shows the settled hours, pay and grade beside the estimate and explains any difference.
+- **Cutting without gloves** - prevention: the PPE badge says `Gloves: missing` and confirm is gated with the reason; recovery: buy PPE or swap in a gloved cutter without losing the field selection.
+- **Blowing the shift cap mid-cut** - prevention: the preview shows hours left and flags overtime; recovery: split across days or add a cutter.
+- **Filling the cooler and spoiling bunches** - prevention: the preview shows cooler space in bunches first; recovery: sell, cull or expand from the cooler card.
+- **A disabled cutter with an invisible reason** - prevention: each disabled row says why (`Not a flower cutter`, `Gloves missing`, `Fatigued`) and the default skips it; recovery: the reason points to the fix.
+- **An estimate dressed as settled** - prevention: wage and grade range carry `estimate` until the cut completes; recovery: the pass card shows settled hours, pay and grade beside the estimate.
 
 ## Emotional experience and pacing
 
 - **Before:** dawn energy - the block is ready and the crew is waiting.
-- **During:** busy and warm; the heat advisory and the hours ticking should feel real but not punishing.
+- **During:** busy and warm; the heat advisory and ticking hours feel real but not punishing.
 - **After:** pride in clean bunches and an honest wage line; fatigue is visible, not hidden.
 - **Peak and ending:** the pass card with bunches and grade is the peak; paying payroll once is the ending. Remove the feeling that hired labour is a trap.
 
 ## Juice and feedback moments
 
 - **Cut completes** (level 3): bunches fill the pass card and the cooler meter rises; reduced motion: final counts; sound: snip of shears, opt-in.
-- **Heat advisory** (level 1): the sentence appears with the temperature and the two options; reduced motion: same; sound: none.
-- **Payroll paid** (level 2): the wage line clears and the crew cards reset their hours; reduced motion: instant reset; sound: none.
+- **Heat advisory** (level 1): the sentence appears with temperature and two options; reduced motion: same; sound: none.
+- **Payroll paid** (level 2): the wage line clears and crew cards reset hours; reduced motion: instant reset; sound: none.
 
 ## Open questions
 
 - Does a fatigue bar make students rest the crew, or do they push the cap for the harvest?
-- Is owner labour ever the right choice once a cutter is hired, or is it just a safety net?
+- Is owner labour ever the right choice once a cutter is hired, or just a safety net?
 - How much bloom-window pressure is fun before the flower block feels like a treadmill?
 
 ## Acceptance criteria
 
 - [ ] A student can hire or use owner labour, cut a flower block and move bunches to the cooler without JSON or a tool name.
-- [ ] Per-cut hours and wage cost are shown before the cut and posted once after.
-- [ ] Only a qualified cutter can be bound to a flower cut, and the UI explains why.
-- [ ] PPE and heat gates are visible, actionable and honest about their consequences.
+- [ ] Per-cut hours and wage are shown before the cut and posted once after.
+- [ ] Only a qualified cutter can be bound, and the UI explains why.
+- [ ] PPE and heat gates are visible, actionable and honest about consequences.
 - [ ] No-show, shift-cap, fatigue and cooler-full failures each offer a next action.
-- [ ] Hired and owner labour both show honest costs side by side.
-- [ ] The crew panel shows fatigue, hours, PPE and pay for each worker.
+- [ ] Hired and owner labour show honest costs side by side.
+- [ ] The crew panel shows fatigue, hours, PPE and pay per worker.
 - [ ] The flow works keyboard-only with reduced motion.
-- [ ] The cut preview uses pickers for field, crew and work order; no worker, field or work-order id is ever typed.
-- [ ] Hours, wage and overtime are bounded, unit-labelled (`h`, `$/h`) and shown as a deal before Confirm, with estimates labelled.
-- [ ] Confirm ends in an in-dialog pass-card receipt (bunches, grade, hours, pay, fatigue) with a next action.
+- [ ] The preview uses pickers for field, crew and work order; no id is typed.
+- [ ] Hours, wage and overtime are bounded, unit-labelled and shown as a deal before confirm, with estimates labelled.
+- [ ] Confirm ends in an in-dialog pass-card receipt with a next action.
 - [ ] A disabled cutter states its reason in text and the default skips it.
 - [ ] The preview at 360 px has no horizontal overflow, keeps 44 px targets, is axe serious/critical clean, and Escape returns focus to `Cut`.
 
 ## Core dependencies (out of scope)
 
-- Cut rate per acre, fatigue gain and recovery, the overtime multiplier, heat-injury and PPE effects, wage settlement and specialty qualification are engine rules (`labor.ts`, `labour-compliance.ts`, `crop-completion.ts`); the UI previews them but cannot enforce them.
-- Per-cut crew booking tied to a specific cut work order is a scheduler guarantee; where it is missing, the UI must show a generic labour line rather than invent hours.
-- Bloom windows, bunch grade and cooler capacity are engine and catalog values (`flower-enterprise.ts`, `crop-completion.ts`).
-- No-show probability and reliability scoring are engine-owned; the UI shows a risk band only if it is published.
+- Cut rate per acre, fatigue gain/recovery, overtime multiplier, heat-injury and PPE effects, wage settlement and specialty qualification are engine rules; the UI previews them but cannot enforce them.
+- Per-cut crew booking tied to a work order is a scheduler guarantee; where missing, the UI shows a generic labour line rather than inventing hours.
+- Bloom windows, bunch grade and cooler capacity are engine and catalog values. No-show probability and reliability scoring are engine-owned; the UI shows a risk band only if published.

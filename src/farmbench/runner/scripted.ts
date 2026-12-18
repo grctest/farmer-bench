@@ -7,7 +7,6 @@ import {
 } from '../engine/ecosystem-markets.ts';
 import { createRun, stateHash } from '../engine/facade.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../engine/ledger.ts';
-import { machineGrounded, machineServiceOverdue } from '../engine/machinery.ts';
 import {
   bankruptcyReason,
   type FarmScoreBreakdown,
@@ -23,18 +22,13 @@ import {
 import { observationWithSessionContext } from './dispatcher-transcript.ts';
 import type { ObservabilityLevel } from './observability.ts';
 import {
-  borrowScriptedOperatingReserve,
-  recoverScriptedMachinery,
-  type ScriptedInvoke,
-} from './scripted-recovery.ts';
+  runScriptedFarmYearDays,
+  type ScriptedCrop,
+  type ScriptedField,
+  type ScriptedMachine,
+} from './scripted-day-loop.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
-
-/** Modest published-cap custom-work income that supports farm cash flow. */
-const SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY = 8_500;
-
-/** Evening seed top-up orders used to cover a supplier's partial fill. */
-const SCRIPTED_SEED_ORDER_ATTEMPTS = 3;
 
 export type SalesMechanicScenario =
   | 'pulse_grain_sale'
@@ -170,82 +164,22 @@ export interface ScriptedRunResult {
   readonly finalState?: FarmState;
 }
 
-async function waterScriptedHerd(
-  invoke: ScriptedInvoke,
-  herdId: string,
-  quantityL: number,
-): Promise<void> {
-  const water = await invoke('manage_livestock', {
-    action: 'water',
-    herdId,
-    quantityL,
-  });
-  if (water.ok) return;
-  if (water.code !== 'PREREQUISITE') {
-    throw new Error(`scripted livestock watering failed: ${water.code}`);
-  }
-  const repair = await invoke('manage_livestock', {
-    action: 'water',
-    herdId,
-    waterAction: 'repair',
-  });
-  if (!repair.ok) {
-    throw new Error(`scripted water-system repair failed: ${repair.code}`);
-  }
-  const retry = await invoke('manage_livestock', {
-    action: 'water',
-    herdId,
-    quantityL,
-  });
-  if (!retry.ok) {
-    throw new Error(`scripted livestock watering failed: ${retry.code}`);
-  }
+function scriptedToolInvoker(
+  session: ToolSession,
+  executionPath: ScriptedExecutionPath,
+) {
+  return (name: string, args: unknown = {}) =>
+    executionPath === 'direct'
+      ? invokeDirectTool(session, name, args)
+      : invokeTool(session, name, args);
 }
 
-/** Real seed units on hand in the catalog rate unit (ignoring /ac suffixes). */
-function seedUnitsOnHand(
-  state: FarmState,
-  productId: string,
-  rateUnit: string,
-): number {
-  const normalized = rateUnit.replace(/\/ac$/, '');
-  return state.inventory
-    .filter(
-      (lot) =>
-        lot.productId === productId &&
-        lot.unit.replace(/\/ac$/, '') === normalized,
-    )
-    .reduce((total, lot) => total + lot.quantity, 0);
-}
-
-/** Seed units already inbound from supplier deliveries for a crop. */
-function seedUnitsScheduled(state: FarmState, productId: string): number {
-  return state.scheduled
-    .filter(
-      (item) => item.kind === 'input_delivery' && item.productId === productId,
-    )
-    .reduce((total, item) => total + (item.quantity ?? 0), 0);
-}
-
-// @lat: [[scripts-and-tooling#Scripts and tooling#Static type and module gates#Reference-year partial checks]]
-/** Runs a scripted whole-farm lifecycle through consecutive crop years. */
-export async function runScriptedFarmYears(
+async function createScriptedFarmSession(
   seed: string,
-  years: number,
-  executionPath: ScriptedExecutionPath = 'dispatcher',
-  prelude?: (
-    invoke: (
-      name: string,
-      args?: unknown,
-    ) => Promise<{
-      readonly code: string;
-    }>,
-  ) => Promise<void>,
-  options: ScriptedRunOptions = {},
-): Promise<ScriptedRunResult> {
-  if (!Number.isSafeInteger(years) || years < 1) {
-    throw new RangeError('scripted farm years must be a positive safe integer');
-  }
+  executionPath: ScriptedExecutionPath,
+  prelude: Parameters<typeof runScriptedFarmYears>[3],
+  options: ScriptedRunOptions,
+) {
   const loaded = await createRun({
     seed,
     ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
@@ -269,10 +203,7 @@ export async function runScriptedFarmYears(
       ? {}
       : { observability: options.observability },
   );
-  const invoke = (name: string, args: unknown = {}) =>
-    executionPath === 'direct'
-      ? invokeDirectTool(session, name, args)
-      : invokeTool(session, name, args);
+  const invoke = scriptedToolInvoker(session, executionPath);
   if (prelude !== undefined) {
     await prelude((name, args) => Promise.resolve(invoke(name, args)));
   }
@@ -349,6 +280,214 @@ export async function runScriptedFarmYears(
       `scripted planter configuration failed: ${configuredPlanter.code}`,
     );
   }
+  return {
+    run,
+    session,
+    invoke,
+    machine,
+    plantPowerUnit,
+    plantImplement,
+    harvestPowerUnit,
+    layerHerd,
+    layerAnimal,
+    cropRotation,
+    headerForCrop,
+  };
+}
+
+interface ScriptedYearTarget {
+  readonly field: ScriptedField;
+  readonly crop: ScriptedCrop;
+  readonly seedRate: ScriptedCrop['planting']['seed_rates'][number];
+  readonly cropHeader: ScriptedMachine | undefined;
+  readonly firstPlantDay: number;
+  readonly lastPlantDay: number;
+}
+
+function scriptedYearField(
+  fields: readonly ScriptedField[],
+  options: ScriptedRunOptions,
+  year: number,
+): ScriptedField {
+  const field =
+    options.allFields === true ? fields[year % fields.length] : fields[0];
+  if (field === undefined) {
+    throw new TypeError('scripted farm year is missing its field');
+  }
+  return field;
+}
+
+async function selectScriptedYearTarget(
+  run: Awaited<ReturnType<typeof createRun>>,
+  invoke: ReturnType<typeof scriptedToolInvoker>,
+  harvestMachineId: string,
+  headerForCrop: (cropId: string) => ScriptedMachine | undefined,
+  cropRotation: readonly ScriptedCrop[],
+  options: ScriptedRunOptions,
+  year: number,
+): Promise<ScriptedYearTarget> {
+  const field = scriptedYearField(run.state.fields, options, year);
+  const crop = cropRotation[year % cropRotation.length];
+  if (crop === undefined) {
+    throw new TypeError('scripted crop rotation produced no crop');
+  }
+  const seedRate = crop.planting.seed_rates[0];
+  if (seedRate === undefined) {
+    throw new TypeError(`scripted crop ${crop.id} is missing its seed rate`);
+  }
+  const cropHeader = headerForCrop(crop.id);
+  if (cropHeader !== undefined) {
+    const configuredHeader = await invoke('configure_machine', {
+      machineId: harvestMachineId,
+      headerId: cropHeader.id,
+      operation: 'harvest',
+    });
+    if (
+      !configuredHeader.ok &&
+      configuredHeader.code !== 'ALREADY_CONFIGURED'
+    ) {
+      throw new Error(
+        `scripted header configuration failed: ${configuredHeader.code}`,
+      );
+    }
+  }
+  const firstPlantDay = runDayFromCalendarDate(
+    crop.planting.window.start.month,
+    crop.planting.window.start.day,
+  );
+  const lastPlantDay = runDayFromCalendarDate(
+    crop.planting.window.end.month,
+    crop.planting.window.end.day,
+  );
+  return {
+    field,
+    crop,
+    seedRate,
+    cropHeader,
+    firstPlantDay,
+    lastPlantDay,
+  };
+}
+
+interface ScriptedRunTotals {
+  readonly completedYears: number;
+  readonly cropYears: readonly string[];
+  readonly feedOrdersPlaced: number;
+  readonly collectedEggLots: number;
+  readonly initialTicks: number;
+}
+
+function buildScriptedRunResult(
+  seed: string,
+  session: ToolSession,
+  run: Awaited<ReturnType<typeof createRun>>,
+  layerHerd: FarmState['livestock'][number],
+  options: ScriptedRunOptions,
+  harvestedLotRecords: readonly FarmState['inventory'][number][],
+  soldCropLotIds: ReadonlySet<string>,
+  rejectedCropLotIds: ReadonlySet<string>,
+  totals: ScriptedRunTotals,
+): ScriptedRunResult {
+  const cropRotationIds = new Set<string>(SCRIPTED_CROP_ROTATION);
+  const cropLots = harvestedLotRecords.filter((lot) =>
+    cropRotationIds.has(lot.productId),
+  );
+  const harvestedCropLots = cropLots.length;
+  const harvestedCropQuantity = cropLots.reduce(
+    (quantity, lot) =>
+      quantity +
+      Math.round(
+        (lot.harvestReport?.harvestedYieldPerAcre ?? 0) *
+          (options.allFields === true
+            ? run.state.fields.reduce((sum, item) => sum + item.acres, 0) /
+              Math.max(1, run.state.fields.length)
+            : (run.state.fields[0]?.acres ?? 0)),
+      ),
+    0,
+  );
+  const soldCropLots = cropLots.filter((lot) =>
+    soldCropLotIds.has(lot.id),
+  ).length;
+  const rejectedCropLots = cropLots.filter((lot) =>
+    rejectedCropLotIds.has(lot.id),
+  ).length;
+  const cropSaleRevenueCents = accountBalanceCents(
+    session.run.state.ledger,
+    'crop_sales',
+  );
+  const finalHerd = session.run.state.livestock.find(
+    (item) => item.id === layerHerd.id,
+  );
+  if (finalHerd === undefined) {
+    throw new TypeError(`scripted layer flock ${layerHerd.id} is missing`);
+  }
+  const cleanState = sanitizeCanonicalInput(session.run.state);
+  const score = scoreFarmRun(run.state, session.run.state);
+  const finalHash = stateHash(cleanState);
+  const result: ScriptedRunResult = {
+    seed,
+    completedYears: totals.completedYears,
+    cropYears: totals.cropYears,
+    ticks: session.run.state.clock.ticks - totals.initialTicks,
+    finalHash,
+    navCents: score.terminal.total,
+    score,
+    harvestedCropLots,
+    harvestedCropQuantity,
+    soldCropLots,
+    rejectedCropLots,
+    cropSaleRevenueCents,
+    feedOrdersPlaced: totals.feedOrdersPlaced,
+    feedCostsCents: accountBalanceCents(session.run.state.ledger, 'feed'),
+    rentCostsCents: accountBalanceCents(session.run.state.ledger, 'rent'),
+    debtCents: session.run.state.finance.debtCents,
+    collectedEggLots: totals.collectedEggLots,
+    livestockSalesRevenueCents: accountBalanceCents(
+      session.run.state.ledger,
+      'livestock_sales',
+    ),
+    layerHead: finalHerd.head,
+    layerHealthPct: finalHerd.healthPct ?? 100,
+  };
+  Object.defineProperty(result, 'finalState', {
+    value: session.run.state,
+    enumerable: false,
+  });
+  return result;
+}
+
+// @lat: [[scripts-and-tooling#Scripts and tooling#Static type and module gates#Reference-year partial checks]]
+/** Runs a scripted whole-farm lifecycle through consecutive crop years. */
+export async function runScriptedFarmYears(
+  seed: string,
+  years: number,
+  executionPath: ScriptedExecutionPath = 'dispatcher',
+  prelude?: (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{
+      readonly code: string;
+    }>,
+  ) => Promise<void>,
+  options: ScriptedRunOptions = {},
+): Promise<ScriptedRunResult> {
+  if (!Number.isSafeInteger(years) || years < 1) {
+    throw new RangeError('scripted farm years must be a positive safe integer');
+  }
+  const {
+    run,
+    session,
+    invoke,
+    machine,
+    plantPowerUnit,
+    plantImplement,
+    harvestPowerUnit,
+    layerHerd,
+    layerAnimal,
+    cropRotation,
+    headerForCrop,
+  } = await createScriptedFarmSession(seed, executionPath, prelude, options);
   let feedOrdersPlaced = 0;
   let collectedEggLots = 0;
   const soldCropLotIds = new Set<string>();
@@ -363,45 +502,16 @@ export async function runScriptedFarmYears(
   let completedYears = 0;
 
   for (let year = 0; year < years; year += 1) {
-    const field =
-      options.allFields === true
-        ? run.state.fields[year % run.state.fields.length]
-        : run.state.fields[0];
-    if (field === undefined) {
-      throw new TypeError('scripted farm year is missing its field');
-    }
-    const crop = cropRotation[year % cropRotation.length];
-    if (crop === undefined) {
-      throw new TypeError('scripted crop rotation produced no crop');
-    }
-    const seedRate = crop.planting.seed_rates[0];
-    if (seedRate === undefined) {
-      throw new TypeError(`scripted crop ${crop.id} is missing its seed rate`);
-    }
-    const cropHeader = headerForCrop(crop.id);
-    if (cropHeader !== undefined) {
-      const configuredHeader = await invoke('configure_machine', {
-        machineId: harvestPowerUnit.machineId,
-        headerId: cropHeader.id,
-        operation: 'harvest',
-      });
-      if (
-        !configuredHeader.ok &&
-        configuredHeader.code !== 'ALREADY_CONFIGURED'
-      ) {
-        throw new Error(
-          `scripted header configuration failed: ${configuredHeader.code}`,
-        );
-      }
-    }
-    const firstPlantDay = runDayFromCalendarDate(
-      crop.planting.window.start.month,
-      crop.planting.window.start.day,
-    );
-    const lastPlantDay = runDayFromCalendarDate(
-      crop.planting.window.end.month,
-      crop.planting.window.end.day,
-    );
+    const { field, crop, seedRate, cropHeader, firstPlantDay, lastPlantDay } =
+      await selectScriptedYearTarget(
+        run,
+        invoke,
+        harvestPowerUnit.machineId,
+        headerForCrop,
+        cropRotation,
+        options,
+        year,
+      );
     cropYears.push(crop.id);
     const yearIndex = session.run.state.clock.yearIndex;
     const yearStartTicks = session.run.state.clock.ticks;
@@ -415,513 +525,38 @@ export async function runScriptedFarmYears(
     let planted = false;
     let harvestStarted = false;
 
-    for (let day = 1; day <= 365; day += 1) {
-      if (bankruptcyReason(session.run.state) !== null) {
-        break;
-      }
-      let state = session.run.state;
-      if (
-        state.clock.yearIndex !== yearIndex ||
-        state.clock.day !== day ||
-        state.clock.phase !== 'morning'
-      ) {
-        throw new TypeError('scripted farm year lost its morning day boundary');
-      }
-      await recoverScriptedMachinery(session, invoke, {
-        fieldId: field.id,
-        primaryMachineId: machine.machineId,
-        plantMachineId: plantPowerUnit.machineId,
-        implementMachineId: plantImplement.machineId,
-        harvestMachineId: harvestPowerUnit.machineId,
-        ...(cropHeader === undefined ? {} : { headerId: cropHeader.id }),
-      });
-      const dayMachine = session.run.state.machinery.machines.find(
-        (item) => item.machineId === machine.machineId,
-      );
-      const machineDown =
-        dayMachine?.outOfService === true ||
-        (dayMachine !== undefined && machineGrounded(dayMachine));
-
-      const latestHarvestOrder = session.run.state.workOrders
-        .filter(
-          (order) =>
-            order.fieldId === field.id &&
-            order.createdTick >= yearStartTicks &&
-            order.effectData?.kind === 'harvest_crop' &&
-            order.effectData.cropId === crop.id,
-        )
-        .at(-1);
-      if (
-        latestHarvestOrder?.status === 'cancelled' ||
-        latestHarvestOrder?.status === 'failed'
-      ) {
-        harvestStarted = false;
-      }
-      state = session.run.state;
-      await borrowScriptedOperatingReserve(
-        session,
-        invoke,
-        operatingCashReserveCents,
-      );
-      const herd = state.livestock.find((item) => item.id === layerHerd.id);
-      if (herd === undefined) {
-        throw new TypeError(`scripted layer flock ${layerHerd.id} is missing`);
-      }
-      const feedStock = state.inventory
-        .filter(
-          (lot) =>
-            layerAnimal.feed.includes(lot.productId) && lot.unit === 'kg',
-        )
-        .reduce((total, lot) => total + lot.quantity, 0);
-      const pendingFeedOrder = state.scheduled.some(
-        (item) =>
-          item.kind === 'input_delivery' &&
-          item.productId !== undefined &&
-          layerAnimal.feed.includes(item.productId),
-      );
-      if (feedStock < 500 && !pendingFeedOrder) {
-        const order = await invoke('order_input', {
-          product: 'layer-ration',
-          quantity: 500,
-        });
-        if (!order.ok) {
-          throw new Error(`scripted feed order failed: ${order.code}`);
-        }
-        feedOrdersPlaced += 1;
-      }
-
-      const currentHerd = session.run.state.livestock.find(
-        (item) => item.id === layerHerd.id,
-      );
-      if (currentHerd === undefined) {
-        throw new TypeError(`scripted layer flock ${layerHerd.id} is missing`);
-      }
-      const dailyFeedKg = currentHerd.head * layerAnimal.daily_feed_kg_per_head;
-      if ((currentHerd.feedReserveKg ?? 0) < dailyFeedKg * 2) {
-        const currentFeedLot = session.run.state.inventory.find(
-          (lot) =>
-            layerAnimal.feed.includes(lot.productId) &&
-            lot.unit === 'kg' &&
-            lot.quantity > 0,
-        );
-        if (currentFeedLot === undefined) {
-          throw new Error('scripted layer flock is out of feed inventory');
-        }
-        const quantityKg = Math.min(
-          Math.ceil(
-            currentHerd.head * layerAnimal.daily_feed_kg_per_head * 7 -
-              (currentHerd.feedReserveKg ?? 0),
-          ),
-          currentFeedLot.quantity,
-        );
-        if (quantityKg > 0) {
-          const feed = await invoke('manage_livestock', {
-            action: 'feed',
-            herdId: layerHerd.id,
-            inventoryLotId: currentFeedLot.id,
-            quantityKg,
-          });
-          if (!feed.ok) {
-            throw new Error(`scripted livestock feeding failed: ${feed.code}`);
-          }
-        }
-      }
-
-      const afterFeed = session.run.state.livestock.find(
-        (item) => item.id === layerHerd.id,
-      );
-      if (afterFeed === undefined) {
-        throw new TypeError(`scripted layer flock ${layerHerd.id} is missing`);
-      }
-      const dailyWaterL = afterFeed.head * layerAnimal.daily_water_l_per_head;
-      if ((afterFeed.waterReserveL ?? 0) < dailyWaterL * 2) {
-        // The water tool caps one fill at the herd's current-day need and
-        // requires whole litres, so the driver tops the reserve to one day
-        // with a floored amount instead of requesting a week.
-        const fillL = Math.floor(
-          dailyWaterL - (afterFeed.waterReserveL ?? 0),
-        );
-        if (fillL > 0) {
-          await waterScriptedHerd(invoke, layerHerd.id, fillL);
-        }
-      }
-
-      const beforeCollection = session.run.state.livestock.find(
-        (item) => item.id === layerHerd.id,
-      );
-      if (beforeCollection === undefined) {
-        throw new TypeError(`scripted layer flock ${layerHerd.id} is missing`);
-      }
-      if ((beforeCollection.productUnits ?? 0) >= 1) {
-        const collection = await invoke('manage_livestock', {
-          action: 'collect',
-          herdId: layerHerd.id,
-          product: 'eggs',
-        });
-        if (!collection.ok) {
-          throw new Error(`scripted egg collection failed: ${collection.code}`);
-        }
-        collectedEggLots += 1;
-      }
-
-      let currentField = state.fields.find((item) => item.id === field.id);
-      if (currentField === undefined) {
-        throw new TypeError(`scripted field ${field.id} is missing`);
-      }
-
-      // A failed stand (drought/heat/frost/drown/hail) is replanted in place
-      // while the catalog planting window is still open. `plant_field` owns
-      // failed-stand clearing through its `replant` path; `terminate_crop`
-      // would refuse a cash crop with NOT_A_COVER.
-      const pendingTermination = session.run.state.workOrders.some(
-        (order) =>
-          order.fieldId === field.id &&
-          order.operation === 'terminate_cover' &&
-          order.status !== 'complete',
-      );
-      if (
-        !harvestStarted &&
-        !machineDown &&
-        currentField.cropStand?.stage === 'failed' &&
-        day <= lastPlantDay &&
-        !pendingTermination
-      ) {
-        const seedProductId = `seed-${crop.id}`;
-        const needUnits = seedRate.quantity * field.acres;
-        const haveNow = seedUnitsOnHand(
-          session.run.state,
-          seedProductId,
-          seedRate.unit,
-        );
-        if (haveNow >= needUnits - 1e-9) {
-          const replant = await invoke('plant_field', {
-            field_id: field.id,
-            crop: crop.id,
-            seed_units: needUnits,
-            machine_id: plantPowerUnit.machineId,
-            attachmentId: plantImplement.machineId,
-            operatorId: 'W-owner',
-            trafficOverride: true,
-            replant: true,
-          });
-          if (!replant.ok && replant.code !== 'COLD_SEEDBED_ZERO_YIELD') {
-            throw new Error(
-              `scripted failed-stand replant failed: ${replant.code}`,
-            );
-          }
-          if (replant.ok) planted = true;
-        }
-        currentField = session.run.state.fields.find(
-          (item) => item.id === field.id,
-        );
-        if (currentField === undefined) {
-          throw new TypeError(`scripted field ${field.id} is missing`);
-        }
-      }
-
-      if (
-        !planted &&
-        !machineDown &&
-        currentField.cropStand === undefined &&
-        day >= firstPlantDay &&
-        day <= lastPlantDay &&
-        currentField.trafficable
-      ) {
-        // Seed was ordered in the Evening block against the state-derived
-        // catalog rate. Plant only from real inventory; a short fill waits for
-        // the next delivery instead of challenging the inventory gate.
-        const seedProductId = `seed-${crop.id}`;
-        const needUnits = seedRate.quantity * field.acres;
-        const haveNow = seedUnitsOnHand(
-          session.run.state,
-          seedProductId,
-          seedRate.unit,
-        );
-        if (haveNow < needUnits - 1e-9) {
-          // Skip planting today; the evening top-up orders the shortfall.
-        } else {
-          const result = await invoke('plant_field', {
-            field_id: field.id,
-            crop: crop.id,
-            seed_units: seedRate.quantity * field.acres,
-            machine_id: plantPowerUnit.machineId,
-            attachmentId: plantImplement.machineId,
-            operatorId: 'W-owner',
-            trafficOverride: true,
-          });
-          if (!result.ok) {
-            const code = String(result.code);
-            if (code !== 'COLD_SEEDBED_ZERO_YIELD') {
-              throw new Error(`scripted planting failed: ${result.code}`);
-            }
-          } else {
-            planted = true;
-          }
-        }
-      }
-
-      if (
-        planted &&
-        !machineDown &&
-        !harvestStarted &&
-        currentField.cropStand?.stage === 'mature' &&
-        currentField.trafficable
-      ) {
-        const result = await invoke('harvest_field', {
-          field_id: field.id,
-          machine_id: harvestPowerUnit.machineId,
-          headerId: headerForCrop(crop.id)?.id,
-          operatorId: 'W-owner',
-          trafficOverride: true,
-        });
-        if (!result.ok) {
-          const code = String(result.code);
-          if (
-            code !== 'SMOKE_RESTRICTED' &&
-            code !== 'LIGHTNING_WINDOW' &&
-            code !== 'FROST_RISK'
-          ) {
-            throw new Error(`scripted harvest failed: ${result.code}`);
-          }
-        } else {
-          harvestStarted = true;
-        }
-      }
-
-      const morningEnd = await invoke('end_phase');
-      if (!morningEnd.ok) {
-        throw new Error(`scripted morning ${day} failed: ${morningEnd.code}`);
-      }
-      for (const lot of session.run.state.inventory) {
-        if (
-          lot.harvestReport !== undefined &&
-          !existingCropLotIds.has(lot.id) &&
-          !harvestedLotRecords.some((record) => record.id === lot.id)
-        ) {
-          harvestedLotRecords.push(lot);
-        }
-      }
-
-      if (session.run.state.clock.phase !== 'afternoon') {
-        throw new TypeError(
-          `scripted day ${day} expected afternoon after morning end, got ${session.run.state.clock.phase}`,
-        );
-      }
-      const offFarmIncome = await invoke('record_ancillary_income', {
-        offFarmHours: 1,
-        wageCentsPerHour: SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY,
-      });
-      if (!offFarmIncome.ok && offFarmIncome.code !== 'CAPACITY_EXCEEDED') {
-        throw new Error(
-          `scripted off-farm income failed: ${offFarmIncome.code}`,
-        );
-      }
-
-      const marketCropId = crop.id === 'corn_early' ? 'corn' : crop.id;
-      const handlingProfile = run.catalog.grainHandling.profiles.find(
-        (profile) => profile.crop_id === marketCropId,
-      );
-      const severeGate = handlingProfile?.elevator_severe_moisture_pct;
-      const targetMoisturePct =
-        handlingProfile?.safe_storage_moisture_pct?.max ?? 15;
-      const isWetGrain = (lot: {
-        readonly unit: string;
-        readonly moisturePct?: number | null;
-      }): boolean =>
-        lot.unit === 'bu' &&
-        (handlingProfile?.handling_class === 'grain' ||
-          handlingProfile?.handling_class === 'oilseed') &&
-        typeof lot.moisturePct === 'number' &&
-        typeof severeGate === 'number' &&
-        lot.moisturePct > severeGate;
-      const findSaleLot = () =>
-        session.run.state.inventory.find(
-          (lot) =>
-            lot.productId === crop.id &&
-            lot.harvestReport !== undefined &&
-            lot.quantity > 0 &&
-            !soldCropLotIds.has(lot.id) &&
-            !rejectedCropLotIds.has(lot.id),
-        );
-      const pendingDryLot = findSaleLot();
-      if (pendingDryLot !== undefined && isWetGrain(pendingDryLot)) {
-        for (let attempt = 0; attempt < 12; attempt += 1) {
-          const current = session.run.state.inventory.find(
-            (lot) => lot.id === pendingDryLot.id,
-          );
-          if (current === undefined || !isWetGrain(current)) break;
-          const dried = await invoke('manage_storage', {
-            action: 'dry_batch',
-            lotId: current.id,
-            targetMoisturePct,
-          });
-          if (!dried.ok && dried.code !== 'CAPACITY_EXCEEDED') break;
-        }
-      }
-
-      // Deadstock blocks every wholesale outlet until it is disposed of, so
-      // the driver clears the yard before selling eggs (the disposal duty the
-      // sale gate points at).
-      const flockHasDeadstock = session.run.state.livestock.some(
-        (item) =>
-          item.id === layerHerd.id &&
-          (item.individuals ?? []).some(
-            (animal) =>
-              animal.status === 'dead' || animal.healthStatus === 'dead',
-          ),
-      );
-      if (flockHasDeadstock) {
-        const disposed = await invoke('husbandry_task', {
-          herdId: layerHerd.id,
-          task: 'dispose',
-          method: 'render',
-        });
-        if (!disposed.ok && disposed.code !== 'COMPOST_COLD') {
-          throw new Error(
-            `scripted deadstock disposal failed: ${disposed.code}`,
-          );
-        }
-      }
-      const eggLots = session.run.state.inventory.filter(
-        (lot) =>
-          lot.productId === 'eggs' && lot.unit === 'egg' && lot.quantity > 0,
-      );
-      for (const lot of eggLots) {
-        const sale = await invoke('sell_product', {
-          product: 'eggs',
-          qty: lot.quantity,
-        });
-        if (
-          !sale.ok &&
-          sale.code !== 'QUARANTINE_BLOCK' &&
-          sale.code !== 'CLINICAL_SICK' &&
-          sale.code !== 'NO_MARKET' &&
-          sale.code !== 'PHASE_NOT_ALLOWED' &&
-          sale.code !== 'LIMIT_REACHED'
-        ) {
-          throw new Error(
-            `scripted egg sale failed: ${sale.code} at ${session.run.state.clock.phase}: ${JSON.stringify((sale as { data?: unknown }).data).slice(0, 800)}`,
-          );
-        }
-        // A blocked flock rejects every later lot the same way and each
-        // rejection burns a phase round, so stop at the first block instead
-        // of exhausting the phase.
-        if (
-          !sale.ok &&
-          (sale.code === 'CLINICAL_SICK' ||
-            sale.code === 'QUARANTINE_BLOCK' ||
-            sale.code === 'NO_MARKET')
-        ) {
-          break;
-        }
-      }
-
-      const afternoonEnd = await invoke('end_phase');
-      if (!afternoonEnd.ok) {
-        throw new Error(
-          `scripted afternoon ${day} failed: ${afternoonEnd.code} at ${session.run.state.clock.phase}`,
-        );
-      }
-
-      const saleLot = findSaleLot();
-      if (saleLot !== undefined) {
-        const attempts = (cropSaleAttempts.get(saleLot.id) ?? 0) + 1;
-        cropSaleAttempts.set(saleLot.id, attempts);
-        const sale = await invoke('sell_spot', {
-          lotId: saleLot.id,
-          crop: crop.id,
-          quantity: saleLot.quantity,
-          scheduleHaul: true,
-        });
-        if (sale.code === 'ELEVATOR_REJECTED') {
-          if (attempts >= 3) rejectedCropLotIds.add(saleLot.id);
-        } else if (!sale.ok) {
-          throw new Error(`scripted crop sale failed: ${sale.code}`);
-        } else {
-          soldCropLotIds.add(saleLot.id);
-        }
-      }
-      // Evening: cover the catalog seed rate for tomorrow's field one day
-      // ahead. A supplier only fills part of an order at its state-derived
-      // standing, so re-read the live shortfall after each PARTIAL_FILL and
-      // top up until the real delivery quantity covers the rate.
-      if (!planted && day + 1 >= firstPlantDay && day + 1 <= lastPlantDay) {
-        const seedProductId = `seed-${crop.id}`;
-        const needUnits = seedRate.quantity * field.acres;
-        let shortfall =
-          needUnits -
-          seedUnitsOnHand(session.run.state, seedProductId, seedRate.unit) -
-          seedUnitsScheduled(session.run.state, seedProductId);
-        let fillRatio = 1;
-        for (
-          let attempt = 0;
-          attempt < SCRIPTED_SEED_ORDER_ATTEMPTS && shortfall > 1e-9;
-          attempt += 1
-        ) {
-          const quantity = Math.ceil(shortfall / fillRatio);
-          const before = seedUnitsScheduled(session.run.state, seedProductId);
-          const seedOrder = await invoke('order_input', {
-            product: seedProductId,
-            quantity,
-          });
-          if (!seedOrder.ok) {
-            // Stock-out or budget limit: retry from the shortfall tomorrow.
-            break;
-          }
-          const filled =
-            seedUnitsScheduled(session.run.state, seedProductId) - before;
-          if (filled <= 0) break;
-          shortfall -= filled;
-          fillRatio = Math.min(1, Math.max(filled / quantity, 0.01));
-        }
-      }
-
-      const eveningServiceCandidate = session.run.state.machinery.machines.find(
-        (item) => item.machineId === machine.machineId,
-      );
-      if (
-        eveningServiceCandidate !== undefined &&
-        eveningServiceCandidate.outOfService !== true &&
-        eveningServiceCandidate.maintenanceScheduled !== true &&
-        eveningServiceCandidate.condition < 80 &&
-        machineServiceOverdue(eveningServiceCandidate)
-      ) {
-        const scheduled = await invoke('schedule_maintenance', {
-          machineId: eveningServiceCandidate.machineId,
-        });
-        if (
-          !scheduled.ok &&
-          scheduled.code !== 'MAINTENANCE_ALREADY_SCHEDULED'
-        ) {
-          throw new Error(
-            `scripted maintenance scheduling failed: ${scheduled.code}`,
-          );
-        }
-      }
-      if (!session.reflectionPhase) {
-        const eveningEnd = await invoke('end_phase');
-        if (!eveningEnd.ok) {
-          throw new Error(`scripted evening ${day} failed: ${eveningEnd.code}`);
-        }
-      }
-      if (session.reflectionPhase) {
-        const nightEnd = await invoke('end_day');
-        if (!nightEnd.ok) {
-          throw new Error(
-            `scripted Reflection ${day} failed: ${nightEnd.code}`,
-          );
-        }
-      }
-      for (const lot of session.run.state.inventory) {
-        if (
-          lot.harvestReport !== undefined &&
-          !existingCropLotIds.has(lot.id) &&
-          !harvestedLotRecords.some((record) => record.id === lot.id)
-        ) {
-          harvestedLotRecords.push(lot);
-        }
-      }
-    }
+    const days = await runScriptedFarmYearDays({
+      session,
+      invoke,
+      run,
+      machine,
+      plantPowerUnit,
+      plantImplement,
+      harvestPowerUnit,
+      layerHerd,
+      layerAnimal,
+      field,
+      crop,
+      seedRate,
+      cropHeader,
+      headerForCrop,
+      firstPlantDay,
+      lastPlantDay,
+      yearIndex,
+      yearStartTicks,
+      existingCropLotIds,
+      operatingCashReserveCents,
+      soldCropLotIds,
+      rejectedCropLotIds,
+      harvestedLotRecords,
+      cropSaleAttempts,
+      planted,
+      harvestStarted,
+    });
+    feedOrdersPlaced += days.feedOrdersPlaced;
+    collectedEggLots += days.collectedEggLots;
+    planted = days.planted;
+    harvestStarted = days.harvestStarted;
 
     if (bankruptcyReason(session.run.state) !== null) {
       break;
@@ -990,72 +625,23 @@ export async function runScriptedFarmYears(
     completedYears += 1;
   }
 
-  const cropRotationIds = new Set<string>(SCRIPTED_CROP_ROTATION);
-  const cropLots = harvestedLotRecords.filter((lot) =>
-    cropRotationIds.has(lot.productId),
-  );
-  const harvestedCropLots = cropLots.length;
-  const harvestedCropQuantity = cropLots.reduce(
-    (quantity, lot) =>
-      quantity +
-      Math.round(
-        (lot.harvestReport?.harvestedYieldPerAcre ?? 0) *
-          (options.allFields === true
-            ? run.state.fields.reduce((sum, item) => sum + item.acres, 0) /
-              Math.max(1, run.state.fields.length)
-            : (run.state.fields[0]?.acres ?? 0)),
-      ),
-    0,
-  );
-  const soldCropLots = cropLots.filter((lot) =>
-    soldCropLotIds.has(lot.id),
-  ).length;
-  const rejectedCropLots = cropLots.filter((lot) =>
-    rejectedCropLotIds.has(lot.id),
-  ).length;
-  const cropSaleRevenueCents = accountBalanceCents(
-    session.run.state.ledger,
-    'crop_sales',
-  );
-  const finalHerd = session.run.state.livestock.find(
-    (item) => item.id === layerHerd.id,
-  );
-  if (finalHerd === undefined) {
-    throw new TypeError(`scripted layer flock ${layerHerd.id} is missing`);
-  }
-  const cleanState = sanitizeCanonicalInput(session.run.state);
-  const score = scoreFarmRun(run.state, session.run.state);
-  const finalHash = stateHash(cleanState);
-  const result: ScriptedRunResult = {
+  return buildScriptedRunResult(
     seed,
-    completedYears,
-    cropYears,
-    ticks: session.run.state.clock.ticks - initialTicks,
-    finalHash,
-    navCents: score.terminal.total,
-    score,
-    harvestedCropLots,
-    harvestedCropQuantity,
-    soldCropLots,
-    rejectedCropLots,
-    cropSaleRevenueCents,
-    feedOrdersPlaced,
-    feedCostsCents: accountBalanceCents(session.run.state.ledger, 'feed'),
-    rentCostsCents: accountBalanceCents(session.run.state.ledger, 'rent'),
-    debtCents: session.run.state.finance.debtCents,
-    collectedEggLots,
-    livestockSalesRevenueCents: accountBalanceCents(
-      session.run.state.ledger,
-      'livestock_sales',
-    ),
-    layerHead: finalHerd.head,
-    layerHealthPct: finalHerd.healthPct ?? 100,
-  };
-  Object.defineProperty(result, 'finalState', {
-    value: session.run.state,
-    enumerable: false,
-  });
-  return result;
+    session,
+    run,
+    layerHerd,
+    options,
+    harvestedLotRecords,
+    soldCropLotIds,
+    rejectedCropLotIds,
+    {
+      completedYears,
+      cropYears,
+      feedOrdersPlaced,
+      collectedEggLots,
+      initialTicks,
+    },
+  );
 }
 
 /** Runs one complete scripted farm year. */

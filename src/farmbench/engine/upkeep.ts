@@ -45,6 +45,9 @@ export const UPKEEP_CATEGORIES = [
 /** One upkeep debt category. */
 export type UpkeepCategory = (typeof UPKEEP_CATEGORIES)[number];
 
+/** Maximum retained rows in the upkeep ledger. */
+export const MAX_UPKEEP_ITEMS = 64;
+
 /** Coarse debt level surfaced to the agent; detail comes from an inspection. */
 export type UpkeepDebtLevel = 'low' | 'medium' | 'high';
 

@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { Value } from '@sinclair/typebox/value';
-import { JobRequestSchema, TurnSubmissionSchema } from '../src/protocol.ts';
+import {
+  JobRequestSchema,
+  PreviewRequestSchema,
+  TurnSubmissionSchema,
+} from '../src/protocol.ts';
 
 // @lat: [[unit-dashboard-server#Server dashboard tests#protocol]]
 describe('job request protocol', () => {
@@ -115,16 +119,29 @@ describe('job request protocol', () => {
 });
 
 describe('turn submission protocol', () => {
-  test('accepts a large batch', () => {
+  test('caps the batch at the dispatcher limit of 12 calls', () => {
+    const calls = (count: number) =>
+      Array.from({ length: count }, () => ({
+        name: 'scout_crops',
+        args: {},
+      }));
     expect(
       Value.Check(TurnSubmissionSchema, {
         turnId: 'turn-1',
-        calls: Array.from({ length: 13 }, () => ({
-          name: 'scout_crops',
-          args: {},
-        })),
+        calls: calls(12),
       }),
     ).toBe(true);
+    expect(
+      Value.Check(TurnSubmissionSchema, {
+        turnId: 'turn-1',
+        calls: calls(13),
+      }),
+    ).toBe(false);
+    // The dry-run preview shares the same dispatcher cap.
+    expect(Value.Check(PreviewRequestSchema, { calls: calls(12) })).toBe(true);
+    expect(Value.Check(PreviewRequestSchema, { calls: calls(13) })).toBe(
+      false,
+    );
   });
 
   test('accepts a valid batch', () => {

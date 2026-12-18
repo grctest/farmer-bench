@@ -1,34 +1,65 @@
-# Stage 7 - Re-baselining
+# Stage 7 — Re-baselining
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none.
+**Question:** after the pivot, does a second same-year plan supersede the first as
+the queryable baseline, as `lat.md/runner-scripts.md#Whole-farm planning and
+budgeting` (`runner-scripts.md:81`) describes?
+
+## Source trace (file#symbol + live caller chain)
+
+- **Live caller chain:**
+  `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`dispatcher.ts:1556`) →
+  `src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries[0].tool.invoke`
+  (`registry/farm-plan.ts:28-58`) →
+  `src/farmbench/engine/farm-plan.ts#recordFarmPlan` (`farm-plan.ts:94-157`).
+- **The rule.** `recordFarmPlan` computes `previous = current.at(-1)` for the
+  clock's year (`farm-plan.ts:109-112`). If `input.amend === true` it requires a
+  previous plan and otherwise returns `PRECONDITION_FAILED`; if `amend !== true`
+  and a previous plan exists it also returns `PRECONDITION_FAILED`
+  (`farm-plan.ts:112-118`). On success with a previous plan, the new plan carries
+  `revision: (previous.revision ?? 0) + 1` and `supersedes: previous.id`
+  (`farm-plan.ts:138-143`).
+- **Baseline resolution.** `src/farmbench/engine/farm-plan.ts#latestFarmPlan`
+  (`farm-plan.ts:203-224`) collects all `supersedes` ids, drops superseded plans,
+  then reduces by highest `revision` to the current baseline. Live readers:
+  `src/farmbench/tools/registry/farm-plan.ts#get_farm_plan_status`
+  (`registry/farm-plan.ts:110-118`, returns `{ plans, current: latestFarmPlan,
+  alerts }`), `#get_farm_plan_variance` (`registry/farm-plan.ts:71-98`), and
+  `src/farmbench/engine/observe.ts#buildObservation` (`observe.ts:4021,4373`).
+- **Alerts after amendment.** `src/farmbench/engine/farm-plan.ts#farmPlanAlerts`
+  (`farm-plan.ts:244-252`) emits a single low `farmplan:amended` note (revision
+  and day), not recurring noise (`runner-scripts.md:81`).
 
 ## What works
 
-- A second same-year plan succeeds only with `amend: true`
-  (farm-plan.ts:112-118); it gets `revision = previous + 1` and
-  `supersedes: previous.id` (farm-plan.ts:138-143).
-- `latestFarmPlan` picks the highest revision for the year (farm-plan.ts:204-219),
-  and both `get_farm_plan_status` and `get_farm_plan_variance` read it
-  (farm-plan.ts:71-97, 100-120), so the amendment is the queryable baseline.
-- The tool description explicitly advertises amend (farm-plan.ts:26-27).
+- With `amend: true`, the revised plan is a real new record in
+  `extendedSystems.farmPlan.plans`; `latestFarmPlan` resolves it as the current
+  baseline, so `get_farm_plan_status`, `get_farm_plan_variance` and the
+  observation's `farmPlan` all show the post-pivot plan.
+- The revision/supersedes chain is monotonic and queryable by `planId`; the old
+  plan remains in `plans` for variance comparison, which is the intended design.
+- The tool description explicitly teaches the mechanism: "Pass amend:true to
+  re-baseline the current year with a supersedes link"
+  (`registry/farm-plan.ts:26-27`).
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-- Re-baselining is not automatic after a pivot: without `amend: true` the call
-  returns `PRECONDITION_FAILED` (farm-plan.ts:116-118) and the tool result data
-  is `{}` (farm-plan.ts:57), so the agent gets no new plan and no hint that amend
-  is the fix - the code alone must be read from the description.
-- The amendment is not linked to what changed (no pivot ids/domain snapshot), so
-  variance compares against a plan that may predate a structural change with no
-  record of why it was revised.
-- `MAX_FARM_PLANS` bounds the series globally; after twelve plans (across years)
-  an amendment is `RECORD_CAP_EXCEEDED` (farm-plan.ts:119-121) even within one
-  year, because old-year plans are never pruned.
+- **F1 (High): opaque, non-automatic re-baseline refusal.** If the agent simply
+  re-calls `record_farm_plan` with the same year (the natural reading of "record
+  a revised plan"), `recordFarmPlan` returns `{ ok:false, code:
+  'PRECONDITION_FAILED' }` (`farm-plan.ts:116-118`) and the tool maps every
+  failure to `{ state, code: result.code, data: {} }`
+  (`registry/farm-plan.ts:51-57`). The failure carries **no** `enablingTool`,
+  no existing plan id, and no `amend` hint; an agent can believe the re-file was
+  lost or that the tool is broken. The only clue is in the tool description, not
+  the response.
+- **F6 (Low):** `RECORD_CAP_EXCEEDED` can still block an amendment once 12 plans
+  exist, with no compaction of older years (`farm-plan.ts:119-121`).
 
-## Fix
+**Fix:** F1 and F6 in [findings-and-fixes.md](findings-and-fixes.md). Concrete fix:
+on the `PRECONDITION_FAILED` duplicate-year branch, return
+`{ ok:false, code:'PRECONDITION_FAILED', data:{ existingPlanId: previous.id,
+enablingTool:'record_farm_plan', hint:'pass amend:true to re-baseline year
+<year>' } }` and propagate it through the tool instead of `data: {}`. Optionally
+auto-amend when a caller supplies `supersedes` without `amend`.
 
-- On `PRECONDITION_FAILED` return `{ enablingTool: 'record_farm_plan',
-  reason: 'pass amend:true to re-baseline the current year' }`; attach the
-  active-domain snapshot to an amendment; prune or compact prior-year plans
-  before enforcing the cap.
+**Evidence:** source-verified. Runtime not re-probed.

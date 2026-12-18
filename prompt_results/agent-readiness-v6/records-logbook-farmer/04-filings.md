@@ -1,41 +1,28 @@
-# Stage 4 - Filings
+# Stage 4 — Filings
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
-
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `file_report`, `get_nmp_status`, `get_mmp_status`, `get_upcoming_obligations` registered |
-| Reachable | Pass - M/A/E |
-| Executed | Pass (source) - requirement rows come from persisted engine records |
-| Effective | Pass (source) - penalties and caps apply |
-| Observable/recoverable | Pass - each row names its enabling tool |
-| Settled/durable | Pass (source) - once per year |
-| Repeatable/economical | Not established |
+**Stage verdict: partially functional (source-verified).** `file_report`, `get_nmp_status`, `get_mmp_status` and `get_upcoming_obligations` are live and the Night sweeps post penalties with once-only markers. Two material defects: a never-filed requirement pays only one day of penalty while a late filing pays full lateness (R-38-02), and an unrecognised `report_type` returns `OK` with no filing at all.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Eight compliance obligations with due days and caps | `src/farmbench/engine/compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS`, `#compliancePenaltyCents` | SV |
-| Night sweep applies penalties | `src/farmbench/engine/compliance.ts#sweepComplianceFilings` | SV |
-| Annual audit | `#auditComplianceFilings` | SV |
-| MMP deadlines and 10% cap 45,000 | `#sweepMmpDeadlines`, `#MMP_LATE_PENALTY_PCT`, `#MMP_LATE_PENALTY_CAP_CENTS` | SV |
-| Requirements are derived from records | `#complianceRequirements` | SV |
-| Acreage evidence is year-scoped | `#complianceFiledDay`, `#complianceFiledKey` | SV |
+| Claim | Public tool / action + schema | Registration & availability | Handler / engine mutation | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|
+| File a named compliance report | `file_report` (action `file_report`), phase `M/A/E`, domain `compliance`; generated schema admits `report_type`/`reportType`, `applicationDay`, `year_index`, caller penalty keys | `compliance.ts` order 34 → registry | named requirement writes `filed:<id>:<day>` (+ year-scoped `complianceFiledKey` for acreage); `evaluateComplianceFiling` computes penalty; special kinds `nmp`, `application_records`, `mmp*`, `construction_review` | `programsState.applications` markers; `complianceFiledDay` reads them (earliest day preserved for acreage) | observation deadline `filing:<id>` cleared once marker exists; notice on Night penalty | handler returns penalty but posts none; Night posts `fines`/`cash` | `tools/registry/compliance.ts#file_report`; `engine/compliance.ts#complianceFiledKey`, `#complianceFiledDay`; `engine/compliance-system.ts#evaluateComplianceFiling` | source-verified |
+| Requirement discovery + current-clock filing | `get_nmp_status.requirements`, `get_mmp_status`, `get_upcoming_obligations` (phases `*`) | `compliance.ts` 40/41, `finance.ts` 1131 → registry | `complianceRequirements(state)` builds rows `{kind,dueDay,status,enablingTool,evidenceRequired,recordId}` from persisted records | reads markers, violations, certifications, MMP plan, labour obligations, lot holds | `compliance_filing` deadlines with enabling tool `file_report` (`observe-alerts.ts:857`) | none | `engine/compliance.ts#complianceRequirements`; `engine/observe-alerts.ts` | source-verified |
+| Night lateness penalty, once only | no tool action; Night composer | `lending-night.ts#settlementSweepsNight` calls sweeps in fixed order (120-126) | `sweepComplianceFilings` posts `fines`/`cash`, reputation hit, `compliance_penalized:<id>:<year>` or `missing:<id>:<year>` marker | markers prevent double posting; force majeure waiver path | `COMPLIANCE_PENALTY` / `COMPLIANCE_WAIVED` notices | double-entry posting; cash mirror | `engine/compliance.ts#sweepComplianceFilings` (316-449); `engine/finance/lending-night.ts:120-126` | source-verified |
+| Annual revision + audit | `file_report report_type=application_records` | `compliance.ts` 34 | `fileAnnualNitrogenApplicationRecords` versions by `revision`; `auditComplianceFilings` re-checks snapshot at day ≥330 | `annualNitrogenApplicationRecords`; `compliance_audited:<year>` marker | `COMPLIANCE_AUDIT_PASSED` / `COMPLIANCE_AUDIT_FINDING` notices | 30-day capped penalty on drift | `engine/compliance.ts#fileAnnualNitrogenApplicationRecords` (tool), `#auditComplianceFilings` (478-562) | source-verified |
+| MMP deadline sweep + fee | `file_report report_type=mmp|mmp_initial|mmp_annual_update`; `get_mmp_status` | `compliance.ts` 34/41 | `fileManureManagementPlan` charges initial/annual fee, records `manureManagementPlan.filings`; `sweepMmpDeadlines` posts late penalty (10% of fee, cap 45,000) | `mmp_penalized:<year>`, `construction_review:*` markers; retention year stamp | `MMP_ANNUAL_UPDATE_LATE`, `CONSTRUCTION_REVIEW_*` notices | `professional_fees`/`cash` fee; `fines`/`cash` late penalty; NAV liability `complianceLiabilityNavValueCents` while retained | `tools/registry/compliance.ts#fileManureManagementPlan`; `engine/compliance.ts#sweepMmpDeadlines` (628-781); `engine/scoring-nav-helpers.ts#complianceLiabilityNavValueCents` | source-verified |
+| Unknown report type | `file_report report_type=<anything>` | same | falls through to penalty branch with no matching requirement → `penalty=0` → returns `OK` with no state change | nothing persisted | no notice | none | `tools/registry/compliance.ts#file_report` (629-653) | source-verified — defect |
 
-## Trace
+## Complete trace
 
-- Tools: filings and status.
-- Availability: M/A/E; evidence prerequisites.
-- Handler mutation: applications markers, cash/penalties.
-- Night: sweep.
-- Persisted state: applications.
-- Observation: requirement rows.
-- Ledger/NAV: penalties and fees.
-- Rejection/recovery: missing document names the next tool.
+- **Exposed / reachable:** all four tools are single registry entries, provider-visible, phase-gated correctly. `file_report` is `M/A/E`; status reads are `*`. Dispatcher validation covers `report_type` and aliases, and ignores caller penalty keys by `ignoredArgs` where applicable.
+- **Executed / effective:** filing day is observed from `state.clock.day`, never caller-trusted (line 560). Acreage filings add both `filed:acreage_report:<day>` and year-scoped `complianceFiledKey`, so a prior-year report cannot suppress the current-year requirement (`complianceFiledDay` filters on `yearIndex`). Night sweeps read the same markers and post once.
+- **Observable / recoverable:** requirement rows name `recordId` and `enablingTool`; observation deadlines surface `file_report`. `INSUFFICIENT_FUNDS` names `borrow_operating_line`. Late filings return `evaluation` with `penaltyCents`. Unrecognised types return a false success (Low finding).
+- **Settled / durable:** `settleSweepsNight` runs the three compliance helpers in fixed hash order; each uses persisted completion keys. `assertStateInvariants` covers ledger balance and program markers. `complianceLiabilityNavValueCents` carries the MMP fee inside `obligations` until `recordsRetainedThroughYearIndex` passes.
+- **Repeatable / economical:** see R-38-02. A diligent on-time filer pays 0; a late filer pays full accrual; a never-filer pays a single day. This is the inversion that makes the "evidence-first, meets deadlines" edge fragile as an advertised economic advantage.
 
-## Notes
+## Findings at this stage
 
-A prior-year report cannot suppress the next year's obligation.
+- **R-38-02 (Medium, still open)** — never filing is cheaper than filing late; fix and regressions in `findings-and-fixes.md`.
+- **Unknown `report_type` silent OK (Low)** — false-success filing; fix in `findings-and-fixes.md`.
+- No once-only money mint found: all penalty postings are keyed by persisted markers; force majeure waiver is keyed by notice/marker.

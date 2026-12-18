@@ -279,7 +279,7 @@ function personaLensSweepSummary(
     executions === undefined
       ? 'exploit and metamorphic suites not executed'
       : `${executions.exploit.executed}/${executions.exploit.results.length} exploit bots executed (margin ${executions.exploit.marginHeld ? 'held' : 'broken'}); ${executions.metamorphic.results.length} metamorphic relations executed across ${executions.metamorphic.seeds} seeds (pass ${executions.metamorphic.pass ? 'true' : 'false'})`;
-  return `${sweep.seeds} seeds; ${sweep.holdCount}/${results.length} hold (${(sweep.holdFraction * 100).toFixed(1)}%); ${measured.length} measured NAV deltas (mean ${Math.round(meanCents(deltas.map((delta) => delta.navDeltaCents)))} cents); ${results.length - measured.length} hash-derived deltas marked synthetic; proxy true; ${executionSummary}`;
+  return `${sweep.seeds} seeds; ${sweep.holdCount}/${sweep.measured} measured hold (${(sweep.holdFraction * 100).toFixed(1)}%); ${measured.length} measured NAV deltas (mean ${Math.round(meanCents(deltas.map((delta) => delta.navDeltaCents)))} cents); ${sweep.synthetic} hash-derived deltas marked synthetic; proxy true; ${executionSummary}`;
 }
 
 export function personaLensSweepEvidence(

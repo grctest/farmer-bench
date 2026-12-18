@@ -2,15 +2,34 @@
 
 ## What works (source-verified)
 
-- `src/farmbench/engine/livestock-health.ts#processorPickupOutcome` is a bounded model: welfare below the published minimum adds refusal risk, weather severity is `min(1, max((precip-8)/20, (tMax-32)/8))`, a base 3% miss chance rises by 4% for welfare and 25% x severity for weather, and severity >= 28 mm rain or >= 35 C forces a miss. The seeded `uniform` draw is keyed by (seed, day, year/phase, item id), so it is deterministic and replayable.
-- The Night settlement (`livestock.ts` lines 660-730) calls it on the due day with that day's `runWx` (regime-aware weather), so heavy rain and extreme heat really cause misses.
-- A miss reduces the amount by `penaltyPct` and reschedules the item three days out with a `PROCESSOR_PICKUP_MISSED` notice.
+- `src/farmbench/engine/livestock-health.ts#processorPickupOutcome`
+  (~lines 404-470) is a bounded model: welfare below the published minimum adds
+  refusal risk, weather severity is
+  `min(1, max((precip-8)/20, (tMax-32)/8))`, base miss 3%, +4% welfare,
+  +25% x severity weather, forced miss at >= 28 mm rain or >= 35 °C. The seeded
+  `uniform` draw is keyed by seed/day/year/phase/item id, so it is deterministic
+  and replayable.
+- The Night settlement (`src/farmbench/engine/livestock.ts#createLivestockSystem`,
+  ~lines 684-783) calls it on the due day with `runWx` from
+  `weatherForRunDay` (regime-aware weather, ~lines 426-431), so heavy rain and
+  extreme heat really cause misses.
+- A miss reduces `amountCents` by `penaltyPct` and reschedules the item three
+  days out with a `PROCESSOR_PICKUP_MISSED` notice (~lines 720-744).
 
 ## Gaps for an agent
 
-- The risk band shown pre-sale uses exact future weather (stage 6), while the actual miss is a seeded draw - the agent sees more than it should, but not the probability.
-- The forced-miss ceiling (28 mm / 35 C) is unpublished.
+- The outcome is not persisted per herd: `HerdState.pickupMisses` and
+  `lastPickup*` are declared and validated but never written, so the history
+  readout stays `null` (SL-09, Medium).
+- Heat-dome uplift is not applied here: `weatherForRunDay` is called without
+  `events`/`tick` (`livestock.ts`, ~lines 426-431), so an active heat dome does
+  not raise the miss chance (folded into SL-03).
+- The `CAPACITY` reason has no capacity input - it is the fallback label for a
+  random base miss (SL-08, Medium).
+- The constants (3/4/25%, 28 mm / 35 °C, 15% / 10-20% penalties) are inline,
+  uncalibrated and unpublished (SL-08, SL-13).
 
 ## Verdict
 
-**Functional**: weather drives missed pickups with settlement.
+**Functional**: weather genuinely drives missed pickups with settlement - but
+the outcome's inputs and history are only partially wired.

@@ -1,0 +1,147 @@
+PROBE market-path {
+  seed: "1",
+  sameSeedIdentical: true,
+  day1: 664,
+  day45: 658,
+  day93: 661,
+  day204: 621,
+  day250: 574,
+  maxDay: 28,
+  maxPrice: 710,
+  minDay: 255,
+  minPrice: 559,
+  day45RankAmong365: 130,
+  seed2: {
+    day45: 661,
+    day250: 572,
+  },
+}
+PROBE seasonal-factor {
+  cutFlowersProfile: {
+    basePriceCents: 650,
+    preHarvestPeakDay: 45,
+    harvestPeakDay: 250,
+    unit: "bunch",
+  },
+  day45: 1.039994863446881,
+  day93: 1.0226387526457048,
+  day204: 0.9558739590723263,
+  day250: 0.900071926666474,
+}
+PROBE provenance {
+  cutFlowers: {
+    sourceId: "catalog:cut_flowers#provenance.economics",
+    sourceLabel: "Catalog crop economics",
+    confidence: "low",
+    citation: "catalog/data/crops/cut_flowers.json#provenance.economics",
+  },
+}
+PROBE observation {
+  id: "L-000-FLOWER",
+  ok: false,
+  code: "VALIDATION_ERROR",
+  message: "NON_BUSHEL_LOT: cut_flowers is a bunch lot; bushel-only outlets cannot settle bunches",
+}
+PROBE observation {
+  id: "L-FLOWER-PROBE",
+  ok: true,
+  salesKeys: null,
+}
+PROBE capacity {
+  remaining_at_2300_of_2400: 100,
+  remaining_at_2400_of_2400: 0,
+}
+PROBE perishability {
+  nights: 10,
+  grade: "cull",
+  quantity: 294,
+  valueCents: 191100,
+  remainingVaseLifeDays: 0,
+  valueAfterExpiryNotice: 191100,
+  expiryNoticeIds: [ "NOTICE-FLOWER-EXPIRY-L-000-FLOWER" ],
+}
+PROBE demand-cap {
+  seed1_cut_flowers_year0: 249,
+  seed1_sunflower_flowers_year0: 477,
+  seed2_cut_flowers_year0: 211,
+  seed1_cut_flowers_year1: 456,
+  note: "signature has no day parameter: one draw per crop per year",
+}
+PROBE spike-capture {
+  marketPriceCents: 300,
+  directCode: "OK",
+  directPriceCentsPerUnit: 327,
+  directStanding: 50,
+  directCashDelta: 26700,
+  directRemainingCapacity: 2300,
+  directCounterKey: "florist_direct:cut_flowers:bunch",
+  directSales: {
+    "florist_direct:cut_flowers:bunch": 100,
+  },
+  demandCode: "OK",
+  demandRevenueCents: 15000,
+}
+PROBE spike-capture {
+  marketPriceCents: 650,
+  directCode: "OK",
+  directPriceCentsPerUnit: 650,
+  directStanding: 50,
+  directCashDelta: 59000,
+  directRemainingCapacity: 2300,
+  directCounterKey: "florist_direct:cut_flowers:bunch",
+  directSales: {
+    "florist_direct:cut_flowers:bunch": 100,
+  },
+  demandCode: "OK",
+  demandRevenueCents: 32500,
+}
+PROBE spike-capture {
+  marketPriceCents: 1000,
+  directCode: "OK",
+  directPriceCentsPerUnit: 650,
+  directStanding: 50,
+  directCashDelta: 59000,
+  directRemainingCapacity: 2300,
+  directCounterKey: "florist_direct:cut_flowers:bunch",
+  directSales: {
+    "florist_direct:cut_flowers:bunch": 100,
+  },
+  demandCode: "OK",
+  demandRevenueCents: 32500,
+}
+PROBE forged-and-repeat {
+  forgedCode: "OK",
+  forgedIgnoredArgs: [ "demandCapBunches", "priceCents" ],
+  forgedRevenueCents: 65000,
+  forgedCashDelta: 65000,
+  leftoverLot: {
+    id: "L-000-FLOWER",
+    productId: "cut_flowers",
+    quantity: 200,
+    unit: "bunch",
+    valueCents: 195000,
+    grade: "cull",
+    storageQuality: {
+      cropId: "cut_flowers",
+      handlingClass: "ornamental",
+      storedYearIndex: 0,
+      storedDay: 1,
+      flowerQuality: [Object ...],
+    },
+  },
+  repeatCode: "ALREADY_SETTLED",
+  repeatCashDelta: 0,
+  repeatInventoryDelta: 0,
+}
+PROBE sell-spot-forged {
+  code: "NON_BUSHEL_LOT",
+  reason: "cut_flowers is a bunch crop; bushel-only paths cannot settle bunches",
+  cashDelta: 0,
+  inventoryDelta: 0,
+}
+PROBE cooler-gate {
+  directCode: "COOLING_REQUIRED",
+  directEnablingTool: "hold_flowers",
+  demandCode: "OK",
+  demandRevenueCents: 6500,
+}

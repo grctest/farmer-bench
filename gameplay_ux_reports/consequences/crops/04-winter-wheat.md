@@ -4,39 +4,25 @@
 
 ## Verdict
 
-Partially supported - the field card shows stage, GDD progress, soil water, temperature and stand readings, the harvest card labels its moisture estimate, and the year index is visible in the shell and in the rotation table, but the 600-hour vernalization meter, the two-year ribbon, the Feekes window, the Day-365 boundary diff and the straw settlement have no surface, and the vernalization fraction the engine publishes on every field is read by nothing.
+Partially supported - the new Winter wheat commitment card renders the published chilling readout (hours against the 600-hour requirement, shortfall, photoperiod) and the catalog harvest window with its year offset, so the vernalization meter is now real; but the two-year ribbon, the Feekes head-emergence window, DON and sprout risk on the field page, the straw settlement panel and a Day-365 commitment diff still have no surface, and the run-horizon warning exists only inside `get_field_status`.
 
-<!-- test-run-evidence:start -->
-## Test run evidence
+## Since the last report
 
-> 2026-12-16 · `ux_playwright/specs/consequences/crops/04-winter-wheat.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 218 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The vernalization meter shows hours against the 600-hour requirement and the gated stage | gap holds | gap: Gate 6 (pass with one gap) - no vernalization meter exists: vernalizationFraction and photoperiodFactor are projected for every stand but no desk reads them, and the 600-hour requirement is never shown [assertion: Error: expect(locator).toBeVisible() failed] |
-| Every ticket carries the year it settles in | gap holds | gap: WW-H2 - the year index is only a Y1 shell label and a rotation-table column; no harvest, grain or straw ticket carries the year it settles in, and a 365-day run accepts winter wheat that can never be harvested [assertion: Error: expect(locator).toBeVisible() failed] |
-| The Day-365 boundary shows a diff and no silent reset | gap holds | gap: Gate 5 (pass for the stand, chill and lots; partial for carryover evidence) - there is no boundary card or diff: the season recap exists but it is not a Day-365 snapshot compared with the state after [assertion: Error: expect(locator).toBeVisible() failed] |
-| A failed stand cannot mint grain or straw | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('button', { name: /Replant this field/ }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-004/consequences-crops-04-wint-7a99a-cannot-mint-grain-or-straw-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-004/consequences-crops-04-wint-7a99a-cannot-mint-grain-or-straw-/error-context.md) |
-| Grain and straw settle once each, at their own truth | gap holds | gap: Gate 8 (pass for grain and straw truth; one DON-channel gap) - straw is invisible: strawFate is published but unread, and no panel ties a straw lot to its harvest or its own settlement line [assertion: Error: expect(locator).toBeVisible() failed] |
-| Top-dress N is bounded to 0-90 lb/ac with a unit chip and a default, and Review is… | gap holds | gap: Gate 7 (pass with a caveat) - the rate is a generic "0 or more" field with no 0-90 bound, no shortfall default and no protein/cost preview; Review stays disabled until a product is typed in [assertion: Error: expect(locator).toHaveAttribute(expected) failed] |
-| The boundary diff closes on Escape and returns focus to the boundary card | gap holds | gap: the action dialog does return focus on Escape, but there is no boundary card or boundary diff to open and close [assertion: Error: expect(locator).toBeVisible() failed] |
-| An untested DON value renders "not tested", never 0, at every outlet | gap holds | gap: WW-H1 - no DON row exists on the bin, field or sale gate, so an untested value has no "not tested" state to render, and the whole-field harvest path never stamps donRiskPct [assertion: Error: expect(locator).toBeVisible() failed] |
-| Grain and straw each end in their own in-dialog receipt carrying the year index | gap holds | gap: Gate 9 (pass, source-derived) settles grain and straw once, but the harvest dialog is a generic tool form - no grain or straw receipt, and no year index on either. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The ribbon and boundary card have no horizontal overflow at 360 px and no serious or… | gap holds | gap: neither the two-year ribbon nor the boundary card exists, so their 360 px reflow and axe state cannot be checked [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `A failed stand cannot mint grain or straw` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('button', { name: /Replant this field/ }) · Expected: visible · Timeout: 20000ms.
-
-
-
-### Notes
-
-- The failed-stand test failed before its gap marker: no `Replant this field` button is offered in the farm office dialog.
-- `A failed stand cannot mint grain or straw`: a replant button is present but its accessible name is `Replant F-001` (visible text `Replant this field`), so `getByRole('button', { name: /Replant this field/ })` matches nothing.
-<!-- test-run-evidence:end -->
+- **Fixed - vernalization meter**: `WinterWheatCard` now reads the published readout and draws a gauge with "500 of 600 h chilling · 100 h short" (`winter-wheat-card.tsx:237-271`), rendered in the Crops desk (`crop-desk.tsx:2054`). The readout comes from `vernalizationReadout` (`observe-views.ts:743-759`) attached to the field observation at `observe-views.ts:3914-3915`; the 600-hour constant is `phenology.ts:201` via `agronomy.ts:278-279`. The stage gate itself is real (`phenology.ts:665-674`), but the card shows the shortfall basis rather than an explicit "flowering gated" chip.
+- **Fixed - raw tool name in the elevator rumour**: the tool id is now only used to match an action (`info-desk.tsx:788-792`) and the visible button is the label "Inspect the elevator" (`info-desk.tsx:850-859`); `get_elevator_slots` no longer renders as player text.
+- **Partly fixed - two-year ribbon and year index**: the new card reads the harvest window and year offset from the crop catalog (`winter-wheat-card.tsx:149-157,284-299`; catalog published at `observation.ts:5896`), but there is no two-year ribbon: the shell still shows only the four-season journey with a `Y{n}` label (`season-journey.tsx:12-40`) and the rotation table is still the only per-row year (`crop-desk.tsx:1964-1980`).
+- **Partly fixed - Day-365 boundary**: a generic year-boundary carry-over panel now exists on the Finance desk (`finance-desk.tsx:1467-1572`) fed by `carryoverRows`/`carryoverDelta` (`carryover-plan.ts:163-214`), plus an integrity carry-over card (`integrity-desk.tsx:697-731`) and a night-close receipt of cash, alerts and work orders (`day-clock.tsx:80-121`, `GameScreen.tsx:810`). None of it is a Day-365 snapshot/diff of the wheat stand, chilling hours, lots and tickets, and none is on the Crops desk.
+- **Remains - Feekes 10.5.1 card**: the only Feekes text is still in a `get_field_status` tool output (`observability.ts:1946`); no dashboard file matches `Feekes|head emergence` and there is no glossary entry for it (`glossary.ts` has vernalization at 52-56 and mycotoxin at 159-163 only).
+- **Partly fixed - harvest card year/DON/sprout**: the year offset now appears on the commitment card, and `donRiskPct` is stamped on harvest lots server-side (`crop-completion-harvest.ts:1096-1159,1438`) and folded into the mycotoxin index (`observe-views.ts:1297-1343`), but the dashboard never reads `donRiskPct` (no match under `src/_astro/src`) and `sproutRiskPct` is published only by the tool (`observability.ts:1102-1110`). The harvest readiness card still shows moisture only (`crop-desk.tsx:2086-2126`, `crop-plan.ts:809-813`).
+- **Remains - straw panel**: `strawFate` is still projected on the field block (`observe-views.ts:3434`) and read by nothing in the dashboard; `sell_forage` exists as a generic form (`action-fields.ts:937-942`) and straw is still just a forage product class (`lot-quality.ts:621-622`).
+- **Remains - sale gate DON row**: `estimateSale` still builds rows for quantity, base, grade, standing, moisture, dockage, bin mixing and haircut only (`sale-estimate.ts:45-121`), so a DON discount still arrives at the outlet. The lot inspection does show a mycotoxin index gauge (`market-depth.tsx:376-409` reading `lot-quality.ts:316-325`), which is the only DON-adjacent surface.
+- **Partly fixed - top-dress N**: `rate_lb_ac` now carries a `lb/ac` unit chip and a floor of 0 (`action-fields.ts:578-585`), but there is no 90 lb/ac ceiling, no shortfall default and no protein/cost preview. The MRTN band stays advisory (`crop-desk.tsx:1332-1337`) and the N planner says protein is "on the barley field read, not this view" (`crop-desk.tsx:1369-1373`).
+- **Remains - winterkill card**: nothing in the dashboard matches `winterkill|winter kill|winter kill`; the stand card reports emergence, crust loss and an engine replant call only (`field-stand-card.tsx:426-619`).
+- **Remains - untested DON renders "not tested"**: there is no DON row on the bin, field or sale gate, so the "never 0" state still has nowhere to render; the glossary explains mycotoxin (`glossary.ts:159-163`) but no surface asks for a test.
+- **Remains - boundary diff Escape/focus**: the action dialog does return focus on Escape (`action-dialog.tsx:264`), but there is no boundary diff to open or close.
+- **Newly found - replant button name mismatch**: the button has `aria-label="Replant ${row.fieldId}"` with visible text "Replant this field" (`field-stand-card.tsx:602-607`), so its accessible name is "Replant F-001", not "Replant this field".
+- **Newly found - run-horizon warning unreachable**: `get_field_status` computes `requiresMultiYear` and `harvestHorizonNotice` from the catalog window (`observability.ts:1054,1082-1089`), but no field observation carries it, so the commitment card always falls back to "not published here" (`winter-wheat-card.tsx:300-315`) and the plant form has no horizon guard. A 365-day run still accepts a crop whose harvest is past the horizon.
+- **Newly found - chilling fraction computed for every stand**: `vernalizationFraction` and `photoperiodFactor` are projected from `WINTER_WHEAT_CHILLING_HOURS` for any crop stand (`observe-views.ts:3356-3364`), including corn, even though the card filters to winter wheat (`winter-wheat-card.tsx:131-136`). The number is meaningless for non-vernalizing crops and could mislead a reader of the raw field block.
 
 ## What the prompt asks for
 
@@ -57,39 +43,42 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field header: stage, GDD to 1,650, stand, moisture, N, disease | partial | partial | no | Stress chips `crop-plan.ts:71-174`; risk strip `crop-plan.ts:201-433`; N planner `crop-desk.tsx:1245-1374`; GDD only as a percent `crop-plan.ts:111-119` |
-| Two-year ribbon: autumn, dormancy, spring, harvest with year index | no | no | no | Four-season ribbon only `season-journey.tsx:12-40`; the calendar year index exists `protocol.ts:3207-3215` |
-| Vernalization meter: hours of 600, flowering gated until complete | no | no | no | The fraction is published `observe-views.ts:3380-3383` but unread; 600 hours `phenology.ts:134`; glossary term `glossary.ts:51-56` |
-| Planting card: autumn window, chilling outlook per date | partial | partial | no | Window text in the season wizard `season-plan.ts:106-126`; fall soil-temp copy `season-plan.ts:143-148`; no chilling outlook |
-| Spring N top-dress: bounded 0-90 lb/ac with cost preview | partial | partial | no | MRTN band `crop-desk.tsx:1325-1334`; fertilize form `action-catalog.ts:220-229`; generic bounded input `action-inputs.ts:35-45` |
-| Feekes 10.5.1 card: window, wet-head warning, spray action | no | partial | no | The wheat note exists only in a tool output `observability.ts:1946-1951`; generic spray form `action-catalog.ts:230-239` |
-| Harvest card: moisture, DON/sprout risk, year the ticket lands | partial | partial | no | Moisture only `crop-plan.ts:743-914`; the catalog year offset is projected `observation.ts:4892` and unread |
-| Boundary card: Day-365 snapshot and diff | no | no | no | Year index in the shell `season-journey.tsx:34-37`; the season recap exists `season-recap.tsx:51` but is not a boundary diff |
-| Straw panel: bales, moisture, buyer quote, separate settlement | no | partial | no | `strawFate` is published `observe-views.ts:3458` and unread; forage sale `action-catalog.ts:1317-1319`; straw is a forage lot class `lot-quality.ts:608-621` |
-| Sale gate: grain grade, moisture, DON; straw on its own line | partial | yes | yes | Gate `sale-estimate.ts:188-298`; no DON row; mycotoxin gauge on the lot `lot-quality.ts:313-322`; ticket `grain-sale-wizard.tsx:124-128` |
-| Bin page: moisture, heat, sprout/DON risk, days held | partial | partial | no | Bin strip `crop-plan.ts:963-988`; lot passport `lot-quality.ts:375-541`; sprout limiter unread `observe-views.ts:3277-3289` |
-| Estimates labelled, settled values stamped | partial | partial | no | Estimate tag `game-ui.tsx:136-196`; no settled stamp |
-| History: events with cause, magnitude and year | partial | no | no | Rotation table carries yearIndex `crop-desk.tsx:1959-1977`; seasons and yield only |
+| Field header: stage, GDD to 1,650, stand, moisture, N, disease | partial | partial | no | Stress chips `crop-plan.ts:73-174`; risk strip `crop-plan.ts:203-433`; GDD only as a percent `crop-plan.ts:113-121`; `baseTempC`/`upperTempC` projected `observe-views.ts:3352-3355` but unread; N planner `crop-desk.tsx:1252-1381` |
+| Two-year ribbon: autumn, dormancy, spring, harvest with year index | no | no | no | Four-season ribbon only `season-journey.tsx:12-40`; year index exists in the calendar contract `protocol.ts:804`; the wheat card shows one harvest row `winter-wheat-card.tsx:284-299` |
+| Vernalization meter: hours of 600, flowering gated until complete | partial | partial | no | Gauge and shortfall `winter-wheat-card.tsx:237-271`; readout `observe-views.ts:743-759`; 600 h `phenology.ts:201`; stage gate `phenology.ts:665-674`; tool progress `observability.ts:1056-1073`; no explicit gate chip |
+| Planting card: autumn window, chilling outlook per date | partial | partial | no | Window text in the season wizard `season-plan.ts:114-125`; fall soil-temp copy `season-plan.ts:137-148`; no chilling outlook |
+| Spring N top-dress: bounded 0-90 lb/ac with cost preview | partial | partial | no | MRTN band `crop-desk.tsx:1332-1337`; `rate_lb_ac` min 0, unit lb/ac `action-fields.ts:578-585`; no max, default or live preview |
+| Feekes 10.5.1 card: window, wet-head warning, spray action | no | partial | no | Wheat note only in a tool output `observability.ts:1946`; generic spray form `action-catalog.ts:240-243` |
+| Harvest card: moisture, DON/sprout risk, year the ticket lands | partial | partial | no | Moisture only `crop-plan.ts:780-936`; year offset on the commitment card `winter-wheat-card.tsx:284-299`; DON unread in the client, sprout risk tool-only `observability.ts:1102-1110` |
+| Boundary card: Day-365 snapshot and diff | partial | partial | no | Generic carry-over panel `finance-desk.tsx:1467-1572`; carry-over card `integrity-desk.tsx:697-731`; night receipt `day-clock.tsx:80-121`; no crop commitment snapshot |
+| Straw panel: bales, moisture, buyer quote, separate settlement | no | partial | no | `strawFate` published `observe-views.ts:3434` and unread; forage sale form `action-fields.ts:937-942`; straw is a forage lot class `lot-quality.ts:621-622` |
+| Sale gate: grain grade, moisture, DON; straw on its own line | partial | yes | yes | Gate `sale-estimate.ts:189-300`; no DON row; mycotoxin gauge `lot-quality.ts:316-325`; generic sale ticket `grain-sale-wizard.tsx:128-132` |
+| Bin page: moisture, heat, sprout/DON risk, days held | partial | partial | no | Bin strip `crop-plan.ts:985-1010` (moisture, holding window, heating only); passport `lot-quality.ts:378-552`; crop-aware safe band only on the storage desk `lot-quality.ts:784-841`, `storage-desk.tsx:268` |
+| Estimates labelled, settled values stamped | partial | partial | no | Estimate tag `game-ui.tsx:146-194`; receipt basis settled/estimate `game-ui.tsx:352-463`; moisture gauge labels "(estimate)" `crop-desk.tsx:2089` |
+| History: events with cause, magnitude and year | partial | no | no | Rotation timeline with year column `crop-desk.tsx:1922-2035`; seasons and yield only |
 
 ## Gaps
 
-- The vernalization meter has no UI: `vernalizationFraction` and `photoperiodFactor` are projected for every stand (`observe-views.ts:3380-3388`), the requirement is 600 hours (`phenology.ts:134`), and the glossary defines the term (`glossary.ts:51-56`), but no desk reads the fraction.
-- No two-year ribbon or boundary diff: the Year index appears only as "Y1" text in the shell (`season-journey.tsx:34-37`), and the rotation table's year column (`crop-desk.tsx:1959-1977`) is the only place a crop's year is attached to a row.
-- The Feekes stage is tool-output truth (`observability.ts:1946-1951`), not a card; the player cannot see the head-emergence window or the wet-head warning before opening a spray form.
-- Harvest has no year stamp and no DON/sprout risk: `harvestReadiness` reads moisture only (`crop-plan.ts:743-914`), while the engine pushes a winter-wheat sprout-damage limiter (`observe-views.ts:3277-3289`) that the client never displays.
-- Straw is invisible: `strawFate` is on the field block (`observe-views.ts:3458`), the catalog flags `straw_yielding` (`winter_wheat.json`), and `sell_forage` exists (`action-catalog.ts:1317-1319`), but no panel ties a straw lot to its harvest or its settlement.
-- The sale gate has no DON row (`sale-estimate.ts:278-286` shows sample grade only), so a DON discount arrives at the outlet rather than in the preview.
-- Top-dress N is a generic fertilize form: no 0-90 lb/ac bound displayed as a bound, no protein or cost preview, no default of the shortfall.
-- No winterkill card: the stand card reports emergence and crust (`field-stand-card.tsx:424-619`) but not frost-killed stand or its replant/cut-for-straw fork.
+- The vernalization card reads a generic fraction: the field block computes chilling for every stand (`observe-views.ts:3356-3364`), while the card filters to wheat, so the published number has no crop gate and non-wheat readers see a winter-wheat percentage.
+- The stage hold is not named: `stageForStandGdd` returns `vegetative` when flowering/grain-fill/mature is reached without chilling (`phenology.ts:665-674`), and the card prints "Stage vegetative" without saying the stage is gated.
+- No two-year ribbon: the only year-stamped crop row is the harvest line in the commitment card; the shell is a four-season loop (`season-journey.tsx:12-40`).
+- No Day-365 commitment diff: the carry-over panels flatten money/count/state rows (`carryover-plan.ts:163-214`) and the night receipt lists cash, alerts, deadlines and work orders (`day-clock.tsx:80-121`); stand, chill hours, inventory and the ledger are not compared.
+- The Feekes stage and wet-head warning are tool-output truth (`observability.ts:1946`), not a card; the spray form never shows the head-emergence window.
+- Harvest hides DON and sprout risk: `harvestReadiness` reads only moisture from the explain block (`crop-plan.ts:809-813`), while `donRiskPct` (stamped at `crop-completion-harvest.ts:1438`) and the sprout limiter (`observe-views.ts:3253-3264`) are unread.
+- Straw is invisible: `strawFate` is published (`observe-views.ts:3434`), the catalog flags `straw_yielding` (`winter_wheat.json:72`) and `sell_forage` exists (`action-fields.ts:937-942`), but no panel ties a straw lot to its harvest or its settlement.
+- The sale gate has no DON row (`sale-estimate.ts:45-121`) and no commodity stamp, so the 600¢/bu reference (`winter_wheat.json:64-68`) is never shown against the lot.
+- Top-dress N is a generic form: `rate_lb_ac` has a unit but no 0-90 bound displayed as a bound, no shortfall default and no protein or cost preview (`action-fields.ts:578-585`).
+- No winterkill card: the stand card reports emergence and crust (`field-stand-card.tsx:426-619`) but not frost-killed stand or its replant/cut-for-straw fork.
+- The replant CTA's accessible name is the field id, not its visible label (`field-stand-card.tsx:602-607`).
 
 ## Proposed UX
 
 - **Entry:** Crops desk -> Winter wheat group -> field card -> the active-field panel, with a "two-year crop" badge beside the name.
 - **Two-year ribbon at the top of the field page:** autumn (year 1) -> dormancy -> spring -> harvest (year 2), the current segment highlighted, `Y{n}` stamped on every segment and every ticket line. It wraps at 360 px instead of scrolling.
-- **Vernalization meter:** a gauge "420 / 600 chill hours" with the stage chip "flowering gated" and a reason line, plus a hint that names a warm autumn when the pace lags. It reads the published fraction; it never estimates hours itself.
+- **Vernalization meter:** keep the new gauge, add the explicit stage chip "flowering gated" with the reason and a hint that names a warm autumn when the pace lags. It reads the published fraction; it never estimates hours itself.
 - **Feekes card (spring):** the head-emergence window as a date band, a wet-head warning with the Fusarium note, and a spray button carrying the product and cost preview.
-- **Top-dress control:** a bounded number field 0-90 lb/ac, step 1, default the shortfall, unit chip lb/ac, and a live cost estimate; the split-pass note stays with the fertilize work order.
-- **Harvest card:** moisture gauge (already), the DON and sprout risk chips with their source, the harvest window with days left, and "settles in Y2" on the ticket.
+- **Top-dress control:** a bounded number field 0-90 lb/ac, step 1, default the shortfall, unit chip lb/ac and a live cost estimate; the split-pass note stays with the fertilize work order.
+- **Harvest card:** moisture gauge (already), DON and sprout risk chips with their source, the harvest window with days left, and "settles in Y2" on the ticket.
 - **Boundary card:** on Day 365, a snapshot of stand, chill hours, open work orders, inventory and ledger, then a diff after the boundary ("stand persisted 0.83; 4 work orders moved; 2 lots carried"). It is re-openable from the journal and closes on Escape back to the card.
 - **Straw panel:** bales, moisture, buyer quote and "settles on its own line", tied to the same harvest id so a bale is counted once.
 - **Primary flow:** plant in the autumn window -> watch the meter through winter -> top-dress -> Feekes spray -> boundary diff -> harvest in Y2 -> grain and straw tickets side by side -> sale gate.
@@ -97,13 +86,14 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 
 ## Data and server needs
 
-- Read and render `vernalizationFraction` (and the stand's chill hours against 600) from the field projection (`observe-views.ts:3380-3388`); publish hours accrued as well as the fraction if the engine has it.
-- Add planting day and the harvest year offset to the field block beside `gddFraction`, so the ribbon can place the stand on a two-year axis (`observation.ts:4892` already carries the crop's harvest window).
-- Publish the Feekes stage or a stage alias and the head-emergence window from the engine instead of a tool-only note (`observability.ts:1946-1951`).
-- Carry DON (tested value, threshold, discount) and the sprout-damage limiter into the harvest explain block and the sale gate (`observe-views.ts:3277-3289`, `sale-estimate.ts:188-298`).
-- Expose `strawFate` and the straw lot tied to a harvest id in the storage and field projections (`observe-views.ts:3458`).
-- Publish the boundary diff (stand, chill hours, work orders, inventory, ledger deltas) as a desk projection keyed to Day 365 (`protocol.ts:3207-3215` gives the calendar only).
-- Top-dress: expose the 0-90 lb/ac plan bound and the shortfall default in the action input schema.
+- Read and render the chilling readout (`observe-views.ts:743-759`) and gate the raw fraction to vernalizing stands so other crops do not carry a wheat percentage (`observe-views.ts:3356-3364`).
+- Publish the stage-hold flag beside the stand stage so the card can say "flowering gated" from `phenology.ts:665-674` rather than infer it.
+- Add planting day and the harvest year offset to the field block, and project `harvestHorizonNotice`/`requiresMultiYear` (`observability.ts:1054-1089`) so the card can warn inside a 365-day run.
+- Publish the Feekes stage or a stage alias and the head-emergence window from the engine instead of a tool-only note (`observability.ts:1946`).
+- Carry DON (tested value, threshold, discount) and the sprout-damage limiter into the harvest explain block and the sale gate (`observe-views.ts:3253-3264`, `sale-estimate.ts:189-300`).
+- Expose `strawFate` and the straw lot tied to a harvest id in the storage and field projections (`observe-views.ts:3434`).
+- Publish a boundary diff (stand, chill hours, work orders, inventory, ledger deltas) keyed to Day 365; the calendar contract already carries `yearIndex` (`protocol.ts:804`).
+- Top-dress: expose the 0-90 lb/ac plan bound and the shortfall default in the action input schema (`action-fields.ts:578-585`).
 
 ## Accessibility
 
@@ -111,9 +101,9 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - Chill hours, DON and boundary state are icon plus text, never colour alone; the ribbon segments carry `aria-current` like the season ribbon (`season-journey.tsx:21-23`).
 - Numbers in chill hours, bu/ac, bales, % and ¢/bu, tabular; the year index is part of each number's label ("Harvest, year 2").
 - Reduced motion freezes the ribbon; sound is opt-in.
-- At 360 px the ribbon wraps, the boundary diff stacks, and the spray and year controls keep 44 px targets.
+- At 360 px the ribbon wraps, the boundary diff stacks, and the spray and year controls keep 44 px targets. The new commitment card already uses flex-wrap rows (`winter-wheat-card.tsx:215,228,255`), but 360 px and axe were not re-tested this pass.
 - Axe is serious/critical clean with the boundary card open; Escape closes it and returns focus to the boundary card.
-- Plain copy for vernalization, Feekes, head emergence, DON and straw, with first-use glossary links (`glossary.ts:51-56`).
+- Plain copy for vernalization, Feekes, head emergence, DON and straw, with first-use glossary links (`glossary.ts:52-56`; a Feekes entry is missing).
 
 ## Player mental model and learnability
 
@@ -121,7 +111,7 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - **Likely misconception:** "the harvest belongs to this year." The ribbon and every ticket must carry the year, and the boundary card must show what moved across.
 - **First success:** seeing the vernalization meter complete and the head emerge.
 - **Teaching order:** autumn plant -> chill -> spring N -> Feekes spray -> cross-boundary harvest -> grain and straw sale -> rotation.
-- **Safe practice:** Practice mode with a 730-day horizon so one full cycle can be seen before the real run.
+- **Safe practice:** Practice mode with a 730-day horizon so a student can see one full cycle before the real run.
 
 ## Usability risks
 
@@ -129,14 +119,15 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - **Unmet vernalization looks like a stuck crop** - prevention: the meter shows hours and the gated stage with a reason; recovery: a hint names the warm-autumn cause.
 - **Straw is counted twice** - prevention: the straw lot is a separate object with one settlement line; recovery: the ledger shows one posting per bale.
 - **A DON discount is mistrusted** - prevention: the ticket shows the test, the threshold and the discount; recovery: the history shows the wet window that caused it.
-- **The boundary diff traps the player** - prevention: Escape closes it with focus back on the boundary card; recovery: the diff stays re-openable from the journal.
+- **The boundary diff traps the player** - prevention: Escape closes it with focus returning to the boundary card; recovery: the diff stays re-openable from the journal.
 - **An untested DON value reads as zero** - prevention: the sale gate shows "DON not tested" with the test action, never 0; recovery: the ticket prints the result and threshold once tested.
+- **A replant CTA is mislabelled to assistive tech** - prevention: the accessible name matches the visible text "Replant this field"; recovery: screen-reader users can still find the field id in the stand card heading.
 
 ## Emotional experience and pacing
 
 - **Before:** patience - the field is a promise across the winter.
 - **During:** quiet monitoring in dormancy, tension at head emergence.
-- **After:** relief at a clean cross-year ticket, or resolve after a DON discount.
+- **After:** relief at a clean cross-boundary ticket, or resolve after a DON discount.
 - **Peak and ending:** the peak is the first harvest after the long wait; the ending is the boundary diff. Remove boredom from the winter, keep the anticipation.
 
 ## Juice and feedback moments
@@ -166,6 +157,7 @@ Legend: yes = a dedicated surface exists today; partial = reachable through a ge
 - [ ] An untested DON value renders "not tested", never 0, at every outlet.
 - [ ] Grain and straw each end in their own in-dialog receipt carrying the year index.
 - [ ] The ribbon and boundary card have no horizontal overflow at 360 px and no serious or critical axe violations.
+- [ ] The run-horizon warning is visible before planting in a 365-day run.
 
 ## Core dependencies (out of scope)
 

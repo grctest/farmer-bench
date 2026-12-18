@@ -1682,7 +1682,12 @@ export function advanceDisposalCompounding(
         movement?.id ?? `ordinal-${ordinal}`,
       );
     });
-    if (keys.length > 0 && keys.every((key) => settled.has(key))) continue;
+    // A carcass compounds once per night: the night-scoped key makes a Night
+    // re-run idempotent while the next night charges again as daysLate grows.
+    const nightKeys = keys.map((key) => `${key}@${clockOrdinal}`);
+    if (nightKeys.length > 0 && nightKeys.every((key) => settled.has(key))) {
+      continue;
+    }
     const charge = disposalCompoundCharge(stale.daysLate);
     if (charge.fineCents > 0) {
       const ledger = payOrAccrue(
@@ -1735,7 +1740,7 @@ export function advanceDisposalCompounding(
         };
       }
     }
-    for (const key of keys) settled.add(key);
+    for (const key of [...keys, ...nightKeys]) settled.add(key);
     next = {
       ...next,
       extendedSystems: {

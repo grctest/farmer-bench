@@ -186,10 +186,16 @@ function withApplications(
   };
 }
 
-/** Funds key holding the recoverable balance of a defaulted co-op call. */
-export function coopCallDebtKey(yearIndex: number): string {
-  return `coop_call_default_cents:${yearIndex}`;
+/** Funds key holding the recoverable balance of every outstanding defaulted co-op call. */
+export function coopCallDebtKey(_yearIndex?: number): string {
+  return 'coop_call_default_cents';
 }
+
+/** Prefix marking the unpaid remainder of a defaulted co-op call as a payable. */
+export const COOP_CALL_PAYABLE_PREFIX = 'coop_call_payable:';
+
+/** Prefix holding the payable balance of one defaulted co-op call. */
+export const COOP_CALL_PAYABLE_CENTS_PREFIX = 'coop_call_payable_cents:';
 
 /**
  * Applies one published default consequence after the deferral cap: bounded
@@ -220,7 +226,9 @@ export function applyCoopCallDefault(
     Math.max(0, accountBalanceCents(state.ledger, 'coop_equity')),
     equityPenalty,
   );
-  const ledger =
+  const callCents = Math.max(0, Math.round(item.amountCents ?? 0));
+  const payableCents = Math.max(0, callCents - writeDownCents);
+  let ledger =
     writeDownCents > 0
       ? postLedgerEntry(state.ledger, clock, `Co-op call default ${item.id}`, [
           {
@@ -235,11 +243,31 @@ export function applyCoopCallDefault(
           },
         ])
       : state.ledger;
+  if (payableCents > 0) {
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      `Co-op call default payable ${item.id}`,
+      [
+        {
+          accountId: 'losses',
+          direction: 'debit',
+          amountCents: payableCents,
+        },
+        {
+          accountId: 'accounts_payable',
+          direction: 'credit',
+          amountCents: payableCents,
+        },
+      ],
+    );
+  }
   const debtKey = coopCallDebtKey(clock.yearIndex);
+  const payableFundsKey = `${COOP_CALL_PAYABLE_CENTS_PREFIX}${item.id}`;
   const funds = {
     ...(state.programsState?.funds ?? {}),
-    [debtKey]:
-      (state.programsState?.funds?.[debtKey] ?? 0) + (item.amountCents ?? 0),
+    [debtKey]: (state.programsState?.funds?.[debtKey] ?? 0) + writeDownCents,
+    ...(payableCents > 0 ? { [payableFundsKey]: payableCents } : {}),
   };
   const settled: FarmState = {
     ...state,
@@ -252,7 +280,14 @@ export function applyCoopCallDefault(
         equityCents: Math.max(0, coop.equityCents - writeDownCents),
       },
     },
-    programsState: { applications: [...applications, defaultKey], funds },
+    programsState: {
+      applications: [
+        ...applications,
+        defaultKey,
+        ...(payableCents > 0 ? [`${COOP_CALL_PAYABLE_PREFIX}${item.id}`] : []),
+      ],
+      funds,
+    },
     notices: [
       ...state.notices,
       {
@@ -279,6 +314,100 @@ export function applyCoopCallDefault(
   );
 }
 
+/** Folds year-keyed default debt from older saves into the shared balance. */
+function consolidateLegacyCoopCallDebt(state: FarmState): FarmState {
+  const funds = state.programsState?.funds ?? {};
+  const debtKey = coopCallDebtKey();
+  let balance = Math.max(0, Math.round(funds[debtKey] ?? 0));
+  const nextFunds = { ...funds };
+  let changed = false;
+  for (const [key, value] of Object.entries(funds)) {
+    if (key === debtKey || !key.startsWith(`${debtKey}:`)) continue;
+    balance += Math.max(0, Math.round(value ?? 0));
+    delete nextFunds[key];
+    changed = true;
+  }
+  if (!changed) return state;
+  nextFunds[debtKey] = balance;
+  return {
+    ...state,
+    programsState: {
+      applications: state.programsState?.applications ?? [],
+      funds: nextFunds,
+    },
+  };
+}
+
+/** Total restorable default debt, including year-keyed balances from older saves. */
+export function outstandingCoopCallDebtCents(state: FarmState): number {
+  const funds = state.programsState?.funds ?? {};
+  const debtKey = coopCallDebtKey();
+  return Object.entries(funds)
+    .filter(([key]) => key === debtKey || key.startsWith(`${debtKey}:`))
+    .reduce(
+      (total, [, value]) => total + Math.max(0, Math.round(value ?? 0)),
+      0,
+    );
+}
+
+/**
+ * Clears the payable leg of defaulted calls once their restorable balance has
+ * been paid, so a settled default leaves no residual liability.
+ */
+export function settleDefaultedCoopCallPayables(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const applications = state.programsState?.applications ?? [];
+  const payableMarkers = applications.filter((entry) =>
+    entry.startsWith(COOP_CALL_PAYABLE_PREFIX),
+  );
+  if (payableMarkers.length === 0) return state;
+  if (outstandingCoopCallDebtCents(state) > 0) return state;
+  const funds = { ...(state.programsState?.funds ?? {}) };
+  let payableCents = 0;
+  for (const marker of payableMarkers) {
+    const id = marker.slice(COOP_CALL_PAYABLE_PREFIX.length);
+    const key = `${COOP_CALL_PAYABLE_CENTS_PREFIX}${id}`;
+    payableCents += Math.max(0, Math.round(funds[key] ?? 0));
+    delete funds[key];
+  }
+  const ledger =
+    payableCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          'Defaulted co-op call payable settled',
+          [
+            {
+              accountId: 'accounts_payable',
+              direction: 'debit',
+              amountCents: payableCents,
+            },
+            {
+              accountId: 'losses',
+              direction: 'credit',
+              amountCents: payableCents,
+            },
+          ],
+        )
+      : state.ledger;
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    programsState: {
+      applications: applications.filter(
+        (entry) => !entry.startsWith(COOP_CALL_PAYABLE_PREFIX),
+      ),
+      funds,
+    },
+  };
+}
+
 /**
  * Defaults outstanding co-op calls that are past the published deferral cap.
  * Purpose: a capped unpaid call can no longer be pushed forward indefinitely.
@@ -289,14 +418,18 @@ export function settleOverdueCoopCalls(
   state: FarmState,
   clock: SimClock,
 ): FarmState {
-  const overdue = state.scheduled.filter(
+  const reconciled = settleDefaultedCoopCallPayables(
+    consolidateLegacyCoopCallDebt(state),
+    clock,
+  );
+  const overdue = reconciled.scheduled.filter(
     (item) =>
       item.kind === COOP_CAPITAL_CALL_KIND &&
       (item.amountCents ?? 0) > 0 &&
-      coopCallDeferrals(state, item.id) > COOP_CALL_DEFERRAL_CAP,
+      coopCallDeferrals(reconciled, item.id) > COOP_CALL_DEFERRAL_CAP,
   );
-  if (overdue.length === 0) return state;
-  let next = state;
+  if (overdue.length === 0) return reconciled;
+  let next = reconciled;
   for (const item of overdue) {
     next = applyCoopCallDefault(next, item, clock);
   }
@@ -314,13 +447,39 @@ export interface CoopDefaultExposure {
 
 /** Reports outstanding co-op calls and the recoverable default debt. */
 export function coopDefaultExposure(state: FarmState): CoopDefaultExposure {
+  const applications = state.programsState?.applications ?? [];
   const outstanding = state.scheduled.filter(
     (item) =>
       item.kind === COOP_CAPITAL_CALL_KIND && (item.amountCents ?? 0) > 0,
   );
-  const debtKey = coopCallDebtKey(state.clock.yearIndex);
+  const defaultedIds = applications
+    .filter((entry) => entry.startsWith(COOP_CALL_DEFAULT_PREFIX))
+    .map((entry) => {
+      const rest = entry.slice(COOP_CALL_DEFAULT_PREFIX.length);
+      const separator = rest.indexOf(':');
+      return separator < 0 ? rest : rest.slice(separator + 1);
+    });
+  const restorableCents = outstandingCoopCallDebtCents(state);
+  const payableCents = applications
+    .filter((entry) => entry.startsWith(COOP_CALL_PAYABLE_PREFIX))
+    .reduce((total, entry) => {
+      const id = entry.slice(COOP_CALL_PAYABLE_PREFIX.length);
+      return (
+        total +
+        Math.max(
+          0,
+          Math.round(
+            state.programsState?.funds?.[
+              `${COOP_CALL_PAYABLE_CENTS_PREFIX}${id}`
+            ] ?? 0,
+          ),
+        )
+      );
+    }, 0);
   return {
-    callIds: outstanding.map((item) => item.id),
+    callIds: [
+      ...new Set([...outstanding.map((item) => item.id), ...defaultedIds]),
+    ],
     unpaidCents: outstanding.reduce(
       (total, item) => total + (item.amountCents ?? 0),
       0,
@@ -334,10 +493,7 @@ export function coopDefaultExposure(state: FarmState): CoopDefaultExposure {
       (max, item) => Math.max(max, coopCallDeferrals(state, item.id)),
       0,
     ),
-    debtCents: Math.max(
-      0,
-      Math.round(state.programsState?.funds?.[debtKey] ?? 0),
-    ),
+    debtCents: restorableCents + payableCents,
   };
 }
 
@@ -612,7 +768,10 @@ export function settleBookingForfeiture(
     settled = {
       ...state,
       ledger,
-      finance: { ...state.finance, cashCents: accountBalanceCents(ledger, 'cash') },
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
     };
   } else {
     settled = postUncoveredObligation(

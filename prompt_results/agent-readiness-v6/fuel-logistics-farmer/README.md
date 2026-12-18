@@ -1,39 +1,51 @@
-# Fuel-logistics farmer — agent readiness audit (v6)
+# The fuel-logistics farmer — agent-readiness v6 (re-audit)
 
-**Persona:** fuel quartermaster. Edge is supply and price, not repair: bulk-tier buying, yard reserve, delivery timing, burn accounting.
-**Verdict: Partially functional.** Technical support: the purchase/delivery/burn loop is wired, but the yard-to-machine draw is blocked once delivered fuel is used. Economic result: not established (no authorized runtime probe; persona profitability is not proven).
+**Overall verdict: Partially functional.**
 
-## Audit basis
+- **Technical support: Partially functional.** The public fuel loop is wired end to end — `refuel` is a single registered M/A/E machinery tool, yard lots and machine tanks persist, `deliverDueFuel` converts prepaid orders into inventory lots on the next morning, `machineCapabilityVerdict` gates dispatch on `FUEL_EMPTY`, and work-order burn draws the tank against a 5 L reserve. Nine defects remain, including one ledger state-corruption defect, a supply-shock rationing bypass across all refuel paths, and a cash-authority inconsistency in exactly those paths.
+- **Economic viability: Not verifiable.** This is a source-only audit. No fixed-seed dispatcher probe was run (operator instruction), so no claim about persona profitability, a 365-day terminal state, or repeatability is made. Source arithmetic shows the tiers are real (2% at 500 L, 5% at 1,000 L, 15 c/L delivery fee, 20 c/L pump premium), but that does not establish a profitable fuel arbitrage.
 
-- Seed / ruleset / opening / horizon: documented standard ruleset, default opening scenario, 365-day horizon. No fixed-seed dispatcher probe was authorized, so every runtime claim below is `source-verified` or `committed-artifact`, never `runtime-probed`.
-- Docs consumed: `lat.md` (all non-test docs, structurally), root `README.md`, `CHANGELOG.md`; targeted sections: machinery-labor, scheduler, events-markets, finance, scoring, tool-catalog, tool-plumbing.
-- Source traced from `TOOL_REGISTRY` → `refuelToolEntry` → `orderYardFuel`/`scheduleFuelDelivery` → `deliverDueFuel` → Night burn (`machinery-system.ts`) → `postWorkOrderCosts` → ledger/NAV.
+## Evidence labels and provenance
 
-## Stages
+| Label | Meaning here |
+|---|---|
+| **source-verified** | Read directly from current `src/farmbench` in this checkout. All current findings use this label. |
+| **committed-artifact** | A committed design doc / CHANGELOG statement used only as intent, not as proof of runtime behaviour. |
+| **runtime-probed** | None. No dispatcher probe, no test command, no live model provider was run. |
+| **historical** | A prior audit (`prompt_results/agent-extra-readiness/interaction/fuel-reserve-gating-farmer`) used only as a lead. |
 
-| # | Stage | Verdict | Document |
+- **Seed / ruleset / opening / horizon of evidence:** No runtime evidence was used, so no seed, ruleset, opening scenario, or horizon is attached to a claim of success. Static claims are about the current source at all seeds. The historical lead used a documented fixed seed `--seed 1`, a 365-day season, and the standard opening (1,000 L summer diesel lot `L-001`, machines full); that seed is **historical**, not re-probed.
+- **Fixed-seed dispatcher probe:** Skipped by operator instruction. Runtime behaviour was **not re-probed**; this audit relies on static file/symbol evidence only. A source-only audit can establish a defect or an impossibility, never runtime success.
+- Intent sources read: all non-test Markdown directly under `lat.md/` (with the focused sections called out in the prompt), root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not read. `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
+
+## Stage documents
+
+| # | Stage | Document | Headline |
 |---|---|---|---|
-| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Bulk tiers and purchase | partially functional | [stage-2-bulk-tiers-and-purchase.md](stage-2-bulk-tiers-and-purchase.md) |
-| 3 | Yard and machine reserves | partially functional | [stage-3-yard-and-machine-reserves.md](stage-3-yard-and-machine-reserves.md) |
-| 4 | Delivery | partially functional | [stage-4-delivery.md](stage-4-delivery.md) |
-| 5 | Burn accounting | partially functional | [stage-5-burn-accounting.md](stage-5-burn-accounting.md) |
-| 6 | Shock cover | partially functional | [stage-6-shock-cover.md](stage-6-shock-cover.md) |
-| 7 | Profit and repeatability | not functional | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Tanks, lots, quote, reserve and queue counts are visible; pending fuel *details* are not. |
+| 2 | Bulk tiers and purchase | [02-bulk-tiers-and-purchase.md](02-bulk-tiers-and-purchase.md) | One quote authority exists; purchase and refuel take different rationing paths. |
+| 3 | Yard and machine reserves | [03-yard-and-machine-reserves.md](03-yard-and-machine-reserves.md) | Machine 5 L reserve is enforced; no yard reserve floor exists. |
+| 4 | Delivery | [04-delivery.md](04-delivery.md) | Prepaid next-morning lots are real and once-only; cash mirror is written directly. |
+| 5 | Burn accounting | [05-burn-accounting.md](05-burn-accounting.md) | Burn draws the reserve and weight uplift is live; cost uses requested litres and inventory is credited twice. |
+| 6 | Shock cover | [06-shock-cover.md](06-shock-cover.md) | Price shocks reach refuel; rationing does not. |
+| 7 | Profit and repeatability | [07-profit-and-repeatability.md](07-profit-and-repeatability.md) | Cycles are mechanically repeatable; persona profitability not verifiable without a run. |
 
-## Findings (ranked; full detail in [findings-and-fixes.md](findings-and-fixes.md))
+## Findings
 
-| Id | Rank | Finding | Owner symbol |
-|---|---|---|---|
-| FL-1 | Critical | Delivered diesel lots carry no persisted fuel grade, so the yard draw refuses them and the tank is unusable for machine refuel after opening stock | `src/farmbench/engine/machinery-system.ts#deliverDueFuel`, `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` |
-| FL-2 | High | `refuel`/`orderYardFuel`/`scheduleFuelDelivery` ignore supply-shock rationing at order time while `order_input` diesel applies it | `src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery`, `src/farmbench/engine/input-market.ts#placeInputOrder` |
-| FL-3 | Medium | Yard delivery and pump refuel write `finance.cashCents` directly beside the ledger posting instead of deriving from posted balance | `src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery` |
-| FL-4 | Medium | No enforceable yard reserve floor: yard stock can be drawn to zero; reserve semantics exist only for machine tanks | `src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L`, `#FUEL_TANK_RESERVE_L` |
-| FL-5 | Medium | A machine never refueled has no on-board tank: scheduler still charges fuel to cash but the dry-order stall/reserve regime never applies | `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts`, `src/farmbench/engine/machinery-system.ts#workOrderFuelBurnL` |
-| FL-6 | Low | Pump fuel posts to `fuel_expense` while work-order burn posts to `fuel`; the two tracks don't reconcile | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` |
-| FL-7 | Low | `orderYardFuel` reports `litres: 0` and `grade: 'summer'` even though a prefixed delivery was scheduled | `src/farmbench/tools/registry/machinery-logistics.ts#orderYardFuel` |
-| FL-8 | Low | `fuelDeliveryCostCents` floors the per-litre base at 120c, so a catalog/shock quote below the fallback never reaches the delivered price | `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` |
+See [findings-and-fixes.md](findings-and-fixes.md). Counts: **Critical 1, High 3, Medium 3, Low 2** (9 total).
 
-Resolved since the dated audit: F1 (`postWorkOrderCosts` now shares `dieselQuoteCentsPerL` and `fuelConsumptionPosting`). Still open: F2 (→ FL-2), F3 (→ FL-3).
+Top findings:
 
-See [verification.md](verification.md) for evidence classes and limits.
+1. **FL-01 (Critical)** — `fuelConsumptionPosting` burns debit `fuel` and credit `inventory` after refuel already debited `fuel_expense` and credited `inventory` (pump refuel credits `cash` with no inventory debit). One litre is expensed twice and inventory is credited twice; ledger inventory diverges from physical lots.
+2. **FL-02 (High)** — `refuel` / `orderYardFuel` / `scheduleFuelDelivery` apply `supplyShockPriceMultiplier` but never `rationedSupplyQuantity`, while `order_input` diesel does. A fuel shock can ration the catalog path and be bypassed at full volume through `refuel`.
+3. **FL-03 (High)** — Those same paths write `finance.cashCents = state.finance.cashCents - costCents` directly after posting a ledger cash credit, instead of `accountBalanceCents(ledger, 'cash')` used everywhere else.
+
+## Resolved since prior audit
+
+- **Prompt-listed F1 (High) is resolved — source-verified and NOT re-reported.** `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` now derives the price from `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` and posts through `src/farmbench/engine/machinery.ts#fuelConsumptionPosting` / `deliveredFuelPriceCentsPerL`, so burn and purchase share one macro/shock/catalog quote authority. The dated audit's line numbers were leads only; resolution was checked against the current owner, not the old aggregate file.
+- **Prompt-listed F2 and F3 remain open** at their current owners: rationing bypass (FL-02) and direct cash-mirror writes (FL-03).
+- The older `fuel-reserve-gating` report's "same litres expensed twice" finding is a **separate** defect from the resolved price-authority item and is re-derived in current source as FL-01.
+
+## Verification
+
+See [verification.md](verification.md) for the caller graph, the gate-by-gate check, and the explicit statement of what was not re-probed.

@@ -1,17 +1,51 @@
-# Atomic commit and WAL
+# 01 - Commit boundary and WAL
 
-## What the design promises
+Prompt criterion 1: the Night pass writes a recoverable journal entry before it
+mutates committed state.
 
-- `lat.md/persistence.md#Run store`: writers enable foreign keys, a 5,000 ms busy timeout and WAL with `synchronous = FULL`; `commitPhase` writes day-log, snapshot, transcript and grid rows in one transaction.
-- `lat.md/persistence-formats.md#Atomic writes`: manifests and archives are written to a temp path and renamed/linked so readers never see partial data.
+## What the code does
 
-## What the code does (source-verified)
+`src/farmbench/persistence/run-store.ts#openRunStore` (303-338) configures a
+writer with `PRAGMA foreign_keys = ON`, `busy_timeout = 5000`,
+`journal_mode = WAL` and `synchronous = FULL` (315-325). `synchronous = FULL`
+under WAL makes a committed transaction durable across a process crash or power
+loss.
 
-- `src/farmbench/persistence/run-store.ts#openRunStore` sets `PRAGMA busy_timeout = 5000`, `PRAGMA journal_mode = WAL` and `PRAGMA synchronous = FULL` for writers (316-324), and runs migrations inside transactions (843-880).
-- `commitPhaseImpl` (1274-1306) is `db.transaction(() => { appendDayLogImpl; writeSnapshotImpl; appendTranscriptEntriesImpl; pruneSnapshots; })` - all rows for one phase commit atomically. A crash before commit rolls back; a crash after commit leaves all rows.
-- `writeSnapshotImpl` hashes one `canonicalStringify(state)` with `sha256HexUtf8`, and `appendDayLogImpl` dedupes on `(run_id, day, phase, tick, payload_json)`.
-- `src/farmbench/persistence/atomic-write.ts#writeFileAtomic` writes a `.<uuid>.tmp` file with mode 0600, fsyncs and renames; `writeFileAtomicExclusive` links instead, failing on `EEXIST`.
+`#commitPhaseImpl` (1274-1307) is one `db.transaction(...)` that writes, in
+order:
 
-## Verdict
+1. the day-log row (`appendDayLogImpl`, 1310-1333);
+2. the state snapshot, when the cadence says so (`writeSnapshotImpl`,
+   `snapshot-storage.ts` 62-107);
+3. the transcript slice (`appendTranscriptEntriesImpl`, 1114-1136);
+4. snapshot pruning.
 
-PASS for the committed boundary. There is no journal row written *before* the Night pass mutates in-memory state (see 02); the durable unit is the phase.
+Either the whole transaction commits or none of it does. There is no
+per-Night-pass journal: the Night finance subsystems
+(`src/farmbench/engine/finance-system.ts#createFinanceSystem`, documented in
+`lat.md/finance-night.md`) run against in-memory state inside
+`src/farmbench/engine/tick.ts#runTick`, and `src/farmbench/runner/session-commit.ts#commitSessionPhase`
+(77-110) persists only at the phase boundary. A crash mid-Night therefore loses
+the uncommitted Night, and the deterministic engine re-runs it from the previous
+phase snapshot.
+
+## Hard-kill probe
+
+Scratch probe `/tmp/opencode/probe55.ts` spawned a child process that opened a
+SQLite database in WAL mode with `synchronous = FULL`, inserted one committed
+row, began a transaction, inserted a second row and then sent itself `SIGKILL`.
+
+Observed:
+
+- child exit: `signal: "SIGKILL"`, no exit code;
+- after reopening: exactly one row, `committed-before-crash`;
+- the `uncommitted` row was discarded on WAL recovery.
+
+## Atomic file writes
+
+`src/farmbench/persistence/atomic-write.ts#writeFileAtomic` (14-40) writes a
+temp file with mode `0600`, `fsync`s it, closes it and renames over the
+destination; `#writeFileAtomicExclusive` (47-86) uses `link` so an existing
+destination is never replaced. Both clean up the temp file in `finally`. The
+rename is atomic within a filesystem; the parent directory is not `fsync`ed,
+which is a durability nuance rather than a torn-write risk (see F4).

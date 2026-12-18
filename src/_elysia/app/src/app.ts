@@ -15,6 +15,7 @@ import {
   securityPlugin,
 } from './plugins/security.ts';
 import { staticRoutes } from './plugins/static.ts';
+import { MAX_BODY_BYTES } from './request.ts';
 import { createAuthRoutes } from './routes/auth.ts';
 import { createConfigRoutes } from './routes/config.ts';
 import { createJobRoutes } from './routes/jobs.ts';
@@ -54,7 +55,10 @@ export async function createServerApp(
   const headers = securityHeaders(
     await inlineHashesForDist(context.webDistDir).catch(() => undefined),
   );
-  let app = new Elysia({ name: 'farmbench-server' })
+  let app = new Elysia({
+    name: 'farmbench-server',
+    serve: { maxRequestBodySize: MAX_BODY_BYTES },
+  })
     .onRequest(({ request }: RequestContext) => {
       ensureRequestId(request);
     })

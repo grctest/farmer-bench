@@ -1,38 +1,28 @@
-# Path 4 - Conflict posture
+# Conflict posture
 
-Claim under test: `counterpartyKind` and declared conflicts must remain visible
-without leaking truth (`lat.md/information-programs.md#Professional
-consultations`).
+Design: `lat.md/information-programs.md#Professional consultations` - counterparty
+standing and declared conflicts stay visible without publishing truth.
 
-## Source evidence (source-verified)
+## Source evidence
 
-- `counterpartyKind` (`src/farmbench/engine/negotiation.ts:32`) is a pure
-  classifier over the id: coop buyer, `npc-` farm, buyer (elevator, staff,
-  processor, feed mill, food hub, CSA), supplier, landlord (including the named
-  landlord), labour (workers, contractor, vet, beekeeper), else `unknown`.
-- The session persists `counterpartyKind` from the catalog profile at open, and
-  `publicNegotiationSessions` publishes it. The named lessor is bound at
-  opening (`lat.md/community-welfare.md#Counterparty reputation`), so a
-  landlord negotiation reports `landlord` rather than `unknown`.
-- `relationshipScore` and `relationshipFactor` are published. They move the
-  reservation spread but not the identity of the counterparty.
-- Advice-side conflicts (`conflictOfInterest`, `sellsRecommendation`) are
-  published on advice observations (`lat.md/information-programs.md#Advice and
-  rumours`), not smuggled into the negotiation session.
+- `counterpartyKind` (`src/farmbench/engine/negotiation.ts:32-67`) classifies from
+  canonical ids only: co-op buyer, NPC farm, buyer, supplier, landlord, labour, unknown.
+  It never trusts a caller kind; an unknown id stays `unknown` rather than gaining buyer
+  terms.
+- `createNegotiationSession` (`negotiation.ts:406-409`) sets the session counterparty
+  kind from the profile, or `landlord` for a lease subject.
+- `open_negotiation` resolves standing from `buyer_standing` or
+  `landlord_reputation` and returns `standingSource`, `relationshipScore` and
+  `resolvedReputationKey` (`advanced-systems.ts:453-463, 504-514`).
+- Advice sources publish `conflictOfInterest` (`info-network.ts:466`); negotiation
+  sessions publish `counterpartyKind` but no reservation.
 
-## Observed state changes
+## Observed behaviour
 
-None beyond the session record itself.
+The probe session showed `counterpartyKind: "buyer"`, `counterpartyId:
+"elevator-staff"`, `relationshipScore: 50`, `relationshipFactor: 1` and no hidden
+field. Relationship score moves with rounds (RP-2) but the kind is derived.
 
-## Rejection codes
+## Result
 
-`UNKNOWN_PROFILE` when no negotiation profile matches the counterparty kind.
-
-## Score effect
-
-None directly.
-
-## Verdict
-
-PASS (source-verified). Identity and relationship posture are disclosed; the
-reservation stays hidden by the projection (but see path 5).
+PASS. No caller-supplied kind or standing is trusted, and nothing hidden is disclosed.

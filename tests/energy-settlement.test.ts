@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
+import { PHASES_PER_DAY } from '../src/farmbench/core/calendar.ts';
 import {
   buildDigester,
   convertFieldToEnergy,
@@ -7,6 +8,7 @@ import {
   DIGESTER_CAPITAL_CENTS,
   DIVERSIFIED_DECOMMISSION_SHARE,
   diversifiedDecommissionLiabilityCents,
+  ENERGY_SETTLEMENT_DAYS,
   ENERGY_WIND_REFERENCE_MS,
   settleBiogasRevenue,
   settleEnergyContracts,
@@ -155,9 +157,13 @@ describe('energy settlement: wind multiplier readout and regime ordering', () =>
       1,
     );
     if (!converted.ok) throw new Error('conversion failed');
-    const bounded = settleEnergyContracts(converted.state, state.clock, {
-      windMultiplier: 99,
-    });
+    const bounded = settleEnergyContracts(
+      converted.state,
+      { ...state.clock, day: ENERGY_SETTLEMENT_DAYS },
+      {
+        windMultiplier: 99,
+      },
+    );
     expect(bounded.ok).toBe(true);
     if (!bounded.ok) return;
     const site = bounded.state.extendedSystems?.diversified?.energySites[0];
@@ -187,6 +193,11 @@ describe('energy settlement: wind multiplier readout and regime ordering', () =>
     const generation = (kind: string): number => {
       const regimeState: FarmState = {
         ...converted.state,
+        clock: {
+          ...converted.state.clock,
+          day: ENERGY_SETTLEMENT_DAYS,
+          ticks: (ENERGY_SETTLEMENT_DAYS - 1) * PHASES_PER_DAY,
+        },
         climate: {
           ...state.climate,
           regime: {

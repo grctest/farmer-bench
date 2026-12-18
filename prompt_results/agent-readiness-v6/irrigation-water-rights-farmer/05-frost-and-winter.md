@@ -1,41 +1,35 @@
-# Stage 5 - Frost and winter
+# Stage 5 — Frost and winter
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
+**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days · **evidence class: source-verified**.
 
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `manage_water_ops`, `winterise_irrigation`, `plant_field` frost gate registered |
-| Reachable | Pass - M/A/E; tender crop + forecast within buffer |
-| Executed | Pass (source) - Evening arm resolves at Night |
-| Effective | Pass (source) - survival guard capped at 0.85 for 18,000 cents |
-| Observable/recoverable | Pass - alerts, `PIPE_BURST_IRRIGATION_CODE`, `repair_burst_pipe` |
-| Settled/durable | Pass (source) - armed record persisted and consumed |
-| Repeatable/economical | Not established |
+**Stage verdict: Partially functional.** Frost arming resolves same-day at Night against actual seeded temperature, pivot service and controlled drainage are live, and winterisation stamps/clear-burst recovery work — but the close-out fee is posted before the order can bind (double-charge on retry), the burst cannot fire before day 280, and the frost-gate helper named in the design docs has no external caller.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Frost arm is priced and eligibility-gated | `src/farmbench/engine/water-operations.ts#armFrostProtection`; `src/farmbench/engine/water-rights.ts#frostProtectionEligibility` | SV |
-| Night resolves the arm against actual temperature | `#advanceWaterOpsNight`; `src/farmbench/engine/water-rights.ts#frostProtectionOutcome` | SV |
-| Stronger previous guard is not overwritten | `src/farmbench/engine/water-rights.ts#frostGuardActiveOn` | SV |
-| Winterisation has a day-280 deadline and a 6,000-cent cost | `#winterisationStatus`, `#WINTERISATION_DEADLINE_DAY` | SV |
-| Skipping winterisation can cost 65,000 cents and disable irrigation 21 days | `#burstPipeOutcome`, `#BURST_PIPE_REPAIR_COST_CENTS`, `#BURST_REPAIR_WINDOW_DAYS` | SV |
-| Planting frost gate requires an explicit override | `#frostPlantingGate`, `#FROST_TENDER_CROPS` | SV |
+| Claim | Public tool / action | Registration & availability | Handler → engine mutation | Night / scheduler caller | Observation / recovery | Evidence class |
+|---|---|---|---|---|---|---|
+| Arm frost protection for next night | `manage_water_ops action:'frost'`, phase `M/A/E` | `water-operations.ts#waterOpsToolEntries` order 105.1 (L85–413); hand-written schema action enum includes `frost` (L34–44) | `armFrostProtection` (water-operations.ts L354–459): 18,000c via `pay()` (crop_protection debit/cash credit), `FROST-*` record, dedupe/night cap 4/record cap 24 | `advanceWaterOpsNight` (L463–541), called from `labor-system.ts:546` | `FROST_PROTECTION_RESULT` notice; `waterOpsAlerts` (L1092–1132) | source-verified |
+| Same-day resolution on actual temperature | internal | — | `advanceWaterOpsNight` resolves arms due at `frostArmOrdinal === now` and calls `frostProtectionOutcome({forecastMinC: dailyWeather(seed, targetDay).tMinC, protectedCrop})` (L471–500) | nightly | `frostGuardActiveOn` prevents overwriting a stronger previous guard (L482–488, L524–538) | source-verified |
+| Planting frost gate / override | `plant_field` (`*`), `plant_transplants` | `field-work.ts#fieldWorkToolEntries` order 11; frost override consumed downstream in `registry-work-order-planting.ts:174–197` | `frostPlantingGate` (water-rights.ts L1322–1373): tender crops, hardiness, 3°C buffer, override warns | — | `frost_override` exposed in provider schema | source-verified |
+| Pivot service (uniformity only) | `manage_water_ops action:'pivot'` | same tool | `servicePivot` (L662–724): 6,000c, +8 gain or maintained 95%; refuses dryland and cash-poor | — | Post-280 warning names `winterise_irrigation` (registry/water-operations.ts L232–244) | source-verified |
+| Controlled drainage / block-unblock | `manage_water_ops action:'outlet'|'block'|'unblock'` | same tool | `setDrainageOutlet` (L727–764) requires installed tile; `setDrainageBlocked` → `setOutletBlocked` | `controlledDrainageRetention` (L793–807) modulates Night drainage | `get_drainage_status` | source-verified |
+| Winterise before deadline | `winterise_irrigation` (`M/A/E`) + `manage_water_ops action:'winterise'` | `field-work.ts:493` registered; `water-operations.ts` L257–280 delegates | `createWinteriseIrrigationWorkOrder` (registry-work-orders.ts L2447–2599): 6,000c **posted at L2526**, stamp via `applyWinteriseCompletion` at L2583 | scheduler completion stamps `winterisedYearIndex/Day` (water-rights.ts L1232–1254) | `ALREADY_WINTERISED` on repeat if stamped | source-verified |
+| Burst / repair recovery | `repair_burst_pipe` | `infrastructure.ts#infrastructureToolEntries` L653–752 | `burstPipeOutcome` (water-rights.ts L1093–1112): 65,000c + 21-day lock; `clearBurstFromField` clears stamp and cost marker | `agronomy-charges.ts#settleAgronomyCharges` posts once via `burstIrrigationRepairOnceKey` | `BURST_PIPE` notice; `burstActive` gate `PIPE_BURST_ACTIVE` | source-verified |
+| Frost harvest gate | `frostHarvestGateForField` | helper only — no registered entry, no external caller (F27-10) | `frostHarvestGate` called directly by harvest work orders (`registry-work-order-harvest.ts:533/874`) and `registry-work-orders.ts:1087` | harvest completion | `assertFrostHarvestGateParity` pins parity inside the helper only | source-verified |
 
-## Trace
+## Complete trace
 
-- Tools: `manage_water_ops` (`frost`/`pivot`/`outlet`/`status`), `winterise_irrigation`, `plant_field` frost override.
-- Availability: tender crop, armed in Evening, cash.
-- Handler mutation: `FrostArmRecord` with target year/day; winterisation stamp; burst stamp.
-- Scheduler/Night: `advanceWaterOpsNight` in the labour/water Night pass.
-- Persisted state: arm record, burst stamp, `burstCostPosted`.
-- Observation: `waterOpsAlerts`, field decision projection.
-- Ledger/NAV: 18,000 arm, 6,000 winterisation, 65,000 burst (posted once).
-- Rejection/recovery: already contained refused; insufficient cash; second repair cannot charge twice (`clearBurstFromField`).
+1. `manage_water_ops` is a single hand-written-schema entry with `WATER_OPS_ACTIONS = ['frost','trough','heater','pivot','outlet','block','unblock','status','winterise']` (L34–44). The prompt's shorthand "frost/pivot/outlet/status" understates the surface; all nine actions are advertised and all nine have switch cases (L105–413). No duplicate or shadow; the distinct `manage_water` in `livestock.ts` is a different tool.
+2. Frost arm: the handler derives the crop id from `field.cropStand?.cropId ?? field.perennialBlock?.cropId` (L111–112), checks `frostProtectionEligibility` using `forecastMinC ?? dailyWeather(seed, forecastDay).tMinC` (L134–145), then `armFrostProtection` charges 18,000c and stores target year/day. `advanceWaterOpsNight` resolves due arms on the real seeded `tMinC`, never the caller's forecast, and marks non-tender crops ineligible (L493–501).
+3. Winterisation: `createWinteriseIrrigationWorkOrder` first refuses dryland (`NO_IRRIGATION_SYSTEM`, L2459–2473), creates the order (L2474–2479), refuses if already stamped (`ALREADY_WINTERISED`, L2499–2510) or cash-poor (L2511–2522), then posts 6,000c (L2526–2542). With both `machineId` and `operatorId` it calls `maybeActivateCropWorkOrder(requireRunnable:false)` (L2561–2573); without them it marks the order complete and stamps the field directly (L2574–2597).
+4. Burst: `winterisationStatus` sets `overdue = !winterised && day > WINTERISATION_DEADLINE_DAY (280)` (water-rights.ts L1062–1076); `burstPipeOutcome` fails only when `!winterised && overdue && coldSnap` (L1093–1102). `agronomy-field-weather.ts` supplies the cold trigger and stamps `burstUntilDay`; `applyBurstToField` persists it, `burstActive` checks `yearIndex*365+day < until`, and `repair_burst_pipe` clears it without a second charge because `burstCostPosted` is already set.
+5. Recovery at the public surface: `get_water_status` publishes `burst`, `burstUntilDay`, `repairDeadline` (water.ts L294–296); `get_winterisation_status` publishes `burstActive`/`burstUntilDay`/`burstRepairCostCents` (lat.md prior report, historical lead only). The enabling hint `winterise_irrigation` resolves to a registered tool (`field-work.ts:493`).
 
-## Notes
+## Findings at this stage
 
-The frost guard applies only to a still-tender armed crop; the planting gate is separate.
+- **F27-03 [High]** — fee posted before binding: 6,000c is debited at registry-work-orders.ts L2526 but the field is stamped only on completion (L2583) or later when a queued order runs. A failed/unrun activation leaves `winterised === false`, so a retry passes the `ALREADY_CONTAINED` guard and posts another 6,000c. Also, omitting machine/operator bypasses binding entirely and stamps directly. Fix/regressions in `findings-and-fixes.md`.
+- **F27-04 [Medium]** — the winterisation alert in `observe-alerts.ts:1275–1293` lacks `hasIrrigationSystem`, so dryland fields raise a high-severity alert pointing at a tool that refuses them.
+- **F27-05 [Medium]** — `overdue` requires `day > 280`, so an unwinterised irrigated field meeting a hard freeze before day 280 cannot burst; the priced close-out has no early-freeze enforcement.
+- **F27-10 [Low]** — `frostHarvestGateForField` (water-operations.ts L810–842) has no external production caller; the live harvest gates call `frostHarvestGate` directly, so the perennial-block fallback it implements is not reached from a public tool path. Design-doc claim (lat.md/weather.md L27) is untrue in source.
+- **F27-12 [Low]** — the `frost` action's caller-supplied `forecastMinC`/`targetDay` (registry/water-operations.ts L113–156) influence *eligibility* to buy an 18,000c arm; Night resolution still uses actual `tMinC`, so a caller can waste the fee on a mild night but cannot forge a guard.
+- Resolved-by-disclosure (not an open finding): prior "servicePivot does not winterise" is now explicitly stated in the tool description (water-operations.ts L94) and warned after day 280 (L232–244).

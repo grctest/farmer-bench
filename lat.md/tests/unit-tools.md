@@ -238,7 +238,7 @@ Covers [[tests/unit/tools/reference-drift.test.ts]] with 2 tests.
 
 Verifies tool registry inventory: the agent tool set is exactly the canonical union; dry-run previews stay scoped to mutating domains.
 
-Covers [[tests/unit/tools/registry-inventory.test.ts]] with 2 tests.
+Covers [[tests/unit/tools/registry-inventory.test.ts]] with 5 tests.
 
 ## tool schema version and dry_run surface
 
@@ -448,7 +448,7 @@ Covers [[tests/unit/tools/manure-schema-and-invariant.test.ts]] with 8 tests.
 
 Verifies p0 specialty gates integrity: forged passedSpec and caller IP premium cannot mint a premium; negative discounts are clamped and reported at dispatch and in the engine; isolation fails closed with no measured distance and blocks...
 
-Covers [[tests/unit/tools/p0-specialty-gates-integrity.test.ts]] with 5 tests.
+Covers [[tests/unit/tools/p0-specialty-gates-integrity.test.ts]] with 6 tests.
 
 ## perennial-block-schemas
 
@@ -563,3 +563,17 @@ Covers [[tests/unit/tools/wave-c-integrity.test.ts]] with 4 tests.
 Verifies wave C regenerative wiring: rye and clover bank their catalog N credits under the pool invariant; no-till residue and compaction settle without a till pass; biochar survives past day 365 within the invariant cap.
 
 Covers [[tests/unit/tools/wave-c-regenerative.test.ts]] with 4 tests.
+
+## wave6-tool-contract-parity
+
+Verifies wave 6 tool contract parity: an immediate contractor spray records a work order the state invariants accept; auction, livestock, force-majeure and waste-status schemas admit the arguments their handlers actually read.
+
+Covers [[tests/unit/tools/wave6-tool-contract-parity.test.ts]] with 5 tests.
+
+The exported provider schemas come from [[src/farmbench/tools/registry.ts#exportToolSchemas]] and are validated against the invariants in [[src/farmbench/engine/state/invariants.ts#assertStateInvariants]].
+
+## get_shared_market service argument
+
+Verifies the get_shared_market service argument: the schema publishes the contractor-service enum, the boundary accepts every handler spelling and refuses unknown services, and the selected service drives the contractor block.
+
+Covers [[tests/unit/tools/shared-market-service.test.ts]] with 3 tests.

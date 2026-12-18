@@ -1,17 +1,18 @@
 # Stage 8 — Failure modes and recovery (option)
 
-Verdict: **Fully functional**. Evidence class: **source-verified**.
+Verdict: **Partially functional**. Evidence class: **source-verified**. No runtime probe was run.
 
-| Failure | Behavior | Result |
+| Failure mode | Specific, non-destructive behavior | Result |
 |---|---|---|
-| Insufficient cash | `INSUFFICIENT_FUNDS` with `requiredCents` and `borrow_operating_line`; nothing posted | Pass |
-| Unknown contract | `UNKNOWN_CONTRACT` | Pass |
-| Bad side / strike / quantity | `VALIDATION_ERROR`; fractional quantity throws inside `openOptionPosition` and is caught by the handler (the prompt's OP-03 is resolved in current source) | Pass |
-| Taken position id | `VALIDATION_ERROR` with the existing position | Pass |
-| Expiry | Auto-settled; no penalty; margin released | Pass |
-| Duplicate settlement | A non-open position returns zero cash and its prior realized value | Pass |
-| Blocked sale | Lien guard applies to pledged lots only | Pass |
+| Insufficient cash | `open_option` checks `state.finance.cashCents + cashDeltaCents - feeCents < 0` → `INSUFFICIENT_FUNDS` with `requiredCents` and `enablingTool: borrow_operating_line`, original `state` returned (lines 1154–1163). Night margin calls charge cash even when low; no negative-cash mint because the ledger must balance and the operating-line sweep is a separate, published path. | Pass |
+| Ineligible contract/strike/id | `UNKNOWN_CONTRACT`; `VALIDATION_ERROR` for bad side, bad position id, duplicate id, bad strike (engine `RangeError` caught), bad expiry series, fractional quantity (OP-03 resolved). Each returns unchanged `state`. | Pass |
+| Missed notice / expiry | Expiry is auto-settled by Night (`advanceFinancialLifecycles`), so a missed manual `settle_option` is harmless; a second call returns `ALREADY_SETTLED` without mutation. | Pass |
+| Covenant breach | Option cash/NAV flows feed `computeNav` read by `covenantsNight`; breach has published day 306, 7-day cure and enabled tool `get_lender_status`. No option-specific destruction. | Pass |
+| Caller-forged price / premium / exercise / standing | Engine-close price and moneyness always used; `underlyingPriceCents`, `exercise`, `priceCentsPerUnit`, `premiumCentsPerUnit`, `volatilityPct`, `floorPriceCentsPerUnit` echoed in `ignoredArgs`; no caller `standingScore` read. | Pass |
+| Duplicate settlement | `settle_option` refuses non-open positions with `ALREADY_SETTLED`; Night skips non-open positions; ledger once keys on exchange fees (`option-exchange-fee:<id>:open|:settle`) prevent double fees. | Pass |
+| Blocked sale | Not applicable: no option position enters a lot-sale outlet; `lienSaleGuard` protects pledged lots at those outlets (stage 5). | Pass / N/A |
+| Margin-call recovery | Call is posted once and netted via `optionMarginCallCents`, but no `deposit_option_margin` tool exists; the notice has no `enablingTool` and observation maps `OPTION_MARGIN_CALL` to read-only `get_options`. A cash-poor farm can only borrow/sell through other tools (OPT-D). | Partial — OPT-D |
 
-Trace: `open_option`, `settleOptionPosition`, `optionSettlementCashFlowCents`.
+**Trace (complete).** Public tools/actions: `open_option`, `settle_option`, `get_options`, `get_lender_status`, `borrow_operating_line`, `release_lien`/`pay_off_lien` (other domains). Registration/availability: all registered once; result codes `UNKNOWN_CONTRACT`, `UNKNOWN_POSITION`, `ALREADY_SETTLED`, `PRECONDITION_FAILED`, `VALIDATION_ERROR`, `INSUFFICIENT_FUNDS` are in `tools/tool-codes.ts` so the dispatcher classifies them as domain refusals, not harness errors (`runner/dispatcher.ts` lines 1361–1382, 1555–1579). Handler: `advanced-systems.ts#openOptionTool.invoke`/`#settleOptionTool.invoke` early returns. Engine mutation: none on rejection paths; settlement/margin postings occur only after all guards. Scheduler/Night caller: `financial-lifecycle.ts#advanceFinancialLifecycles`, `market-system.ts#postOptionMarginCalls`, `finance/lending-night.ts#covenantsNight`. Persisted state/invariants: unchanged state on rejection; `assertStateInvariants` and `assertLedgerBalanced` on the next tick. Observation: notices `OPTION_AUTO_SETTLED`, `OPTION_MARGIN_CALL`, `COVENANT_BREACH`; enabling-tool map in `observe-alerts.ts`. Ledger/NAV settlement: no posting on rejection; fee once keys. Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
 
-Prompt caveat OP-04 (`floorPriceCentsPerUnit` dead on a plain option) is now explicit: the value is echoed in `ignoredArgs` and only structured-marketing products use a floor. Recorded as Low/informational, not an open defect.
+Findings: OPT-D (Low, no cure path). The horizon trap (OPT-B) also has no recovery path for a short opened after its listed expiry: it cannot be manually closed before next year's expiry. See `findings-and-fixes.md`.

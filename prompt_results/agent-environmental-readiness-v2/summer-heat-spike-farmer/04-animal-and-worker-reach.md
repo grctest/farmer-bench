@@ -1,19 +1,36 @@
-# Stage 4 — Animal and worker reach
+# Stage 4 — Animal and worker reach: heat load, safety risk, and mitigation
 
-Question: does the spike raise heat load or safety risk through the documented bands, with an enabling mitigation?
+**Question (prompt §3.4):** does the spike raise heat load or safety risk through the documented bands, with an enabling mitigation?
 
-## What works
+**Answer: WORKS WITH GAPS.** Both animal intake and worker injury are real state mutations driven by the spike-inclusive weather read, and each has a paid mitigation. The worker heat term is uncalibrated (uncapped, humidity-blind) and no proactive `heat_safety` alert is emitted; two livestock alert producers forecast the wrong (placeholder-seed) weather.
 
-- **source-verified** livestock heat load reads the day's tMax: `heatIntakeFactor` (livestock-ration) slides from 32 °C, `thermalBandsForDay` adjusts rations, and `thermalReserveForHerd` prices water/feed demand; the spike therefore raises heat load on a herd.
-- **source-verified** worker safety uses `heatInjuryFactor(tMaxC) = 1 + max(0, tMax − 32) × 0.08` in the Night injury roll via regime-aware weather (`labor-system.ts:825`), so a spike raises injury risk.
-- **source-verified** mitigations exist: shade/shelter, water fills, shearing (`shearReliefActive`), rest, and barn housing.
+## What works (source-verified)
 
-## Gaps
+- **Spike-inclusive weather reaches the livestock tick.** `src/farmbench/engine/livestock.ts:426–431` builds one `runWx = weatherForRunDay({ seed, climate: state.climate, yearIndex, day })` and passes it into every herd (`tickContext.runWx` at `:555`, consumed by `advanceHerdForTick` at `livestock-tick.ts:727–750`). `weatherForRunDay` applies the spike through `weatherForStateRead`/`resolveWeatherForDay` (stage 2).
+- **Animal heat load.**
+  - `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` (`:212–259`) derives bands via `thermalBandsForDay(() => runWx)` (`livestock-ration.ts#thermalBandsForDay:1121`), then applies `mitigateThermalLoad` using the herd's `shelterKind`, `tMaxC` and `relativeHumidityPct` (`:245–259`). Heat mortality/health penalties are real nightly patches.
+  - `heatIntakeFactor` (`src/farmbench/engine/livestock-ration.ts:936–985`) discounts intake above the thermal band; `livestock-tick.ts:867–873` applies it as a baseline for unmanaged layer flocks, and managed herds carry the same factor inside `herdDiscipline`. The documented enabling mitigation exists: `HeatIntakeInput.airflowHours` (`:923`) raises the factor by up to `+0.12` at 16 h (`:981–983`), and `manage_livestock action:microclimate` persists ventilation through `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#microclimateLivestock` (`:1183–1212`, advertised in `registry-livestock.ts:231–232` and the tool description). `manage_livestock action:shelter` persists `shelterKind` (`registry-livestock-followups.ts:1009–1048`).
+  - `lat.md/community-welfare.md#Animal care` confirms care ledgers feed welfare scoring and livestock health; `lat.md/livestock-systems.md#Welfare and husbandry` notes heat intake slides from 32 °C and that several husbandry hazards are never opt-in — consistent with the live path.
+- **Worker safety risk.**
+  - `src/farmbench/engine/labor-system.ts:816–825` resolves `nightWeather = weatherForStateRead({ seed, climate: state.climate, yearIndex: clock.yearIndex, day: clock.day })` — spike-inclusive — and computes `heatFactor = heatInjuryFactor(nightWeather.tMaxC)`.
+  - `heatInjuryFactor` (`src/farmbench/engine/safety-system.ts#heatInjuryFactor:73–75`) is `1 + max(0, tMaxC - HEAT_STRESS_TEMP_C) * 0.08` with `HEAT_STRESS_TEMP_C = 32` (`:70`). It multiplies the Night injury rate in `labor-system.ts#rollInjury` (`:245–292`, rate at `:286–288`) for hands who worked ≥8 h, producing a real injury record, `WORKER_INJURY` notice and workers-comp claim (`:838–849`). `lat.md/environmental-systems.md#Worker safety` documents this 8%/°C live-temperature term and PPE/certification modifiers.
+  - **Agent-visible reactive readout:** `get_safety_status` (`src/farmbench/tools/registry/observe.ts:1462–1480`) publishes `heatFactor` and per-worker `strainExposure` from the same spike-inclusive `weatherForRunDay`, with `enablingTool: 'buy_ppe'`.
+  - **Mitigations are real and reachable:** PPE stock lowers `ppeStatus(state).factor` (clamped 0.2–1), safety certification halves the base rate (`safety.ts#certifiedRateMultiplier`), and `rest_until_fit` removes an injured hand until fit. `lat.md/machinery-labor.md#Hiring, morale, and comp` + `lat.md/tool-catalog.md#Machinery and labor` register these tools.
 
-- **source-verified** `heatInjuryFactor` is uncapped and humidity-blind: a 45 °C spike gives 2.04× and a humid day is treated as dry (the prompt's caveat confirmed).
-- **source-verified** no `heat_safety` alert is emitted for workers or livestock on the spike day; the agent must notice the weather and derive the risk.
-- Livestock heat loss is booked as a realized value share only on Night, and the spike is one day, so a single spike may be diluted.
+## What is broken / missing
 
-## Fix
+1. **No proactive `heat_safety` alert (M4).** No emitter produces a `heat_safety` code; the only reference is a dead normalizer branch `if (id.includes('ppe') || id.includes('heat_safety')) return 'buy_ppe'` (`observe-alerts.ts:4631`). The agent sees the heat factor only if it calls `get_safety_status`; on a spike day it is not told to buy PPE, rest hands, or fill water before the Night injury roll.
+2. **`heatInjuryFactor` is uncapped and humidity-blind (M3).** `safety-system.ts:73–75` grows linearly without bound (e.g. 40 °C → 1.64×, 50 °C → 2.44×) and ignores `relativeHumidityPct`, even though the same weather read carries humidity and the apiary/husbandry paths use it. A humid spike is no worse than a dry one at equal tMax. Compare `livestock-depth.ts#heatStressIndex` (`:277`), which already combines temperature and RH — the worker path does not reuse it.
+3. **Placeholder-seed heat-window alerts (M5).** Layer (`observe-alerts.ts:1728–1733`) and feedlot (`:1757–1762`) alerts call `forecastWeatherWithConfidence('farmbench', …)` with no climate state, so they neither reflect this run's seed nor its spike; the feedlot alert's 35 °C band can fire on unrelated weather. The broiler alert (`:3108–3114`) correctly uses `weatherForRunDay({ seed, climate: state.climate, … })`. Inconsistent alert quality across species.
+4. **Mitigation-reach caveat.** `manage_livestock action:microclimate` accepts `brooderTempC`, `creepZoneWarmed`, `predatorProofed`, `airflowHours`; only `airflowHours` (and shelter) address summer heat, and the alert text says "prepare shelter and ventilation" without naming `action:microclimate` for layers/feedlot (`observe-alerts.ts:1744, 1774`). The broiler alert names `manage_livestock` and `manage_water_ops` but not the specific microclimate action (`:3118`). An agent must infer the lever.
 
-- `src/farmbench/engine/safety-system.ts#heatInjuryFactor`: cap the factor and add relative humidity (THI); emit a `heat_safety` alert with `rest_worker`/`fill_water` enabling tools when tMax crosses a published band.
+## Fix (exact symbols)
+
+- **M4:** add a bounded alert in `src/farmbench/engine/observe-alerts.ts` (in the same herd/worker alert sweep as `:3102–3128`): when the spike-inclusive `weatherForRunDay(...).tMaxC >= HEAT_STRESS_TEMP_C`, emit a `heat_safety` code with `enablingTool` among `buy_ppe`, `manage_workforce action:certify`, `manage_livestock action:microclimate`, `manage_water_ops`, `rest_until_fit`; register the code in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` / `DOMAIN_REJECTION_CODES` and keep the existing `noticeEnablingTool` branch at `:4631` live instead of dead.
+- **M3:** cap `heatInjuryFactor` (e.g. `1 + min(HEAT_INJURY_MAX_MULTIPLIER_DELTA, ...)`) and extend its signature to accept relative humidity, deriving a THI-style term from `weatherForStateRead(...).relativeHumidityPct` at `labor-system.ts:816–825`; reuse `livestock-depth.ts#heatStressIndex` or publish a shared helper so worker and animal heat agree.
+- **M5:** replace `'farmbench'` at `observe-alerts.ts:1729, 1758` with the run seed and pass `climate`/`yearIndex`; use `weatherForRunDay` as at `:3108`. Put `action:microclimate` in the layer/feedlot alert `enablingTool` strings at `:1744, 1774` so the mitigation is one call away.
+- No change to `HEAT_SPIKE_*` constants or `HEAT_STRESS_TEMP_C` is recommended — both are published and reachable.
+
+## Docs / source cited
+
+`lat.md/community-welfare.md#Animal care`, `#Owner work capacity`; `lat.md/livestock.md#Owner workload and worker health`; `lat.md/livestock-systems.md#Welfare and husbandry`, `#Nutrition and growth`; `lat.md/environmental-systems.md#Worker safety`; `src/farmbench/engine/livestock.ts:424–431, 555, 579`; `src/farmbench/engine/livestock-tick.ts:212–259, 727–750, 867–873`; `src/farmbench/engine/livestock-ration.ts:923–985, 1121`; `src/farmbench/engine/labor-system.ts:245–292, 816–849`; `src/farmbench/engine/safety-system.ts:41–76`; `src/farmbench/tools/registry/observe.ts:1462–1483`; `src/farmbench/engine/observe-alerts.ts:1723–1776, 3102–3128, 4631`; `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1183–1212`.

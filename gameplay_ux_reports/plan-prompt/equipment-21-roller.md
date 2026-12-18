@@ -1,10 +1,10 @@
 # Roller - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-21-roller.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/equipment-21-roller.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the roller already satisfies the honest-roller rule (no calibration or speed control is drawn anywhere), and the engine models a five-day post-sowing window, wet-ground crust penalty and a single-use establishment leg, but the dashboard shows none of it: no crust card, no window indicator and no before/after emergence forecast, so the player rolls blind.
+**Partially supported** - the roller already satisfies the honest-roller rule (no calibration or speed control is drawn anywhere, because the calibration board only lists engine-reported kinds), and the engine models a five-day post-sowing window, a wet-ground cap and a single-use establishment leg (`crop-operations.ts:2166-2275`; `timing-curves.ts:1153`), but the dashboard shows almost none of it: the `roll` action's prose is the only mention of the window (`action-catalog.ts:190-201`), and there is no crust card, no window indicator and no before/after emergence forecast, so the player rolls blind and only learns the outcome from an inbox notice after it settles (`crop-operations.ts:2276-2310`). The stand card shows crust loss after the fact (`field-stand-card.tsx:426-622`), not the decision.
 
 ## What the prompt asks for
 
@@ -24,33 +24,35 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Roller purchasable with real prices, width and power | partial | partial | no | Catalog row: 75 hp, 6.1 m, capabilities roll (`equipment.json:554-580`); dealer list and buy buttons (`shop-dialog.tsx:245-311,400-423`) |
-| `roll` action with field, machine and operator | yes | yes | no | `roll` action labelled "Roll a field" with a description that already states the post-sowing window rule (`action-catalog.ts:195-205`) |
-| Window indicator (too early / in window / too late) | no | no | no | The five-day window is engine-side (`timing-curves.ts:1153`; `crop-operations.ts:2166-2181`); no UI reads it |
-| Crust index and its explanation | partial | no | no | Stand card shows crust loss and emergence (`field-stand-card.tsx:443-540`); no "crust forming" card and no plain explanation of what crusting does |
-| Before/after emergence forecast in the preview | no | no | no | The engine adjusts yield potential and recovered emergence (`crop-operations.ts:2200-2260`); the dialog preview is the engine dry run with no stand line (`action-dialog.tsx:427-530`) |
-| Wet-ground effect explained | partial | partial | no | Soil-water gauge and trafficability on the environment board (`field-desk.tsx:1204-1317`); engine caps the surface when saturation > 0.85 (`crop-operations.ts:2168-2181`); no warning on the roll form |
-| Out-of-window result honestly labelled | partial | partial | no | Engine posts `ROLL_WINDOW_CLOSED` (or `ROLL_PRE_PLANT`) as a notice with the window bounds and enabling tool (`crop-operations.ts:2270-2290`); the inbox shows notices but the form never warned first |
-| No fake calibration or invented settings | yes | yes | yes | No roller-specific calibration appears; the machinery desk shows only engine-reported calibration kinds (`machine-dossier.ts:795-873`) - the honest-roller rule is already met |
-| Owned units listed rather than duplicated | partial | partial | no | Dealer catalog rows are static (`shop-dialog.tsx:245-311`); owned machines are listed separately in the machinery desk records |
-| Wear, service, repair, lay-up | partial | partial | no | Dossier, service marker, repair quote, resume plan and auction (`equipment-desk.tsx:560-760,1755-1830`; `machine-dossier.ts:1380-1416`) |
-| Rolling log with window status | no | no | no | Work orders listed generically (`work-orders-desk.tsx:240-360`); no rolling history |
-| Retry guard (no double-roll or double-charge) | no | partial | no | Engine settles once per order and stamps the roll day (`crop-operations.ts:2250-2258`); the plan tray has no retry state (`plan-tray.tsx:22-127`) |
+| Roller purchasable with real prices, width and power | partial | partial | no | Catalog row: 75 hp, 6.1 m, capability `roll` (`equipment.json:554-581`); dealer list and buy buttons (`shop-dialog.tsx:139-174`, `:543-573`) |
+| `roll` action with field, machine and operator | yes | yes | no | `roll` action labelled "Roll a field", with a description that states the post-sowing window rule (`action-catalog.ts:190-201`) |
+| Window indicator (too early / in window / too late) | no | no | no | The five-day window is engine-side (`timing-curves.ts:1153`; `crop-operations.ts:2171-2182`); no `_astro` or `_elysia` source reads it (grep) |
+| Crust index and its explanation | partial | no | no | Stand card shows crust loss, a high-crust badge and emergence versus target (`field-stand-card.tsx:489-539`); no "crust forming" card and no plain explanation of what crusting does |
+| Before/after emergence forecast in the preview | no | no | no | The engine adjusts recovered emergence and yield potential (`crop-operations.ts:2218-2263`); the dialog preview is the engine dry run with no stand line (`action-dialog.tsx:506-588`) |
+| Wet-ground effect explained | partial | partial | no | Soil-water gauge and trafficability on the environment board (`field-desk.tsx:1233-1256`, `:1296-1300`); engine caps the surface when saturation > 0.85 (`crop-operations.ts:2172`, `:2191-2192`); no warning on the roll form |
+| Out-of-window result honestly labelled | partial | partial | no | Engine posts `ROLL_WINDOW_CLOSED` or `ROLL_PRE_PLANT` as a notice with the window bounds and enabling tool (`crop-operations.ts:2276-2310`); the inbox shows notices but the form never warned first |
+| No fake calibration or invented settings | yes | yes | yes | No roller-specific calibration appears; the machinery desk shows only engine-reported calibration kinds (`equipment-desk.tsx:1656-1748`; `machine-dossier.ts:783-858`) - the honest-roller rule is met |
+| Owned units listed rather than duplicated | partial | partial | no | Dealer rows are the catalog (`shop-dialog.tsx:139-174`); the compare sheet is per machine (`:447-575`); owned machines are listed separately in the machinery desk (`equipment-desk.tsx:1282-1314`) |
+| Wear, service, repair, lay-up | partial | partial | no | Dossier, service marker, repair quote, resume plan and auction (`equipment-desk.tsx:1420-1970`, `:1990-2031`; `machine-dossier.ts:1365-1401`) |
+| Rolling log with window status | no | no | no | Work orders listed generically (`work-orders-desk.tsx:226-320`); no rolling history |
+| Retry guard (no double-roll or double-charge) | no | partial | no | Engine settles once per order and stamps the roll day (`crop-operations.ts:2265-2269`); the plan tray has no retry state (`plan-tray.tsx:36-127`) |
 
 Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The window is invisible. The engine earns the +2.5% leg only inside `ROLL_WINDOW_DAYS = 5` after planting and caps the surface when too wet (`crop-operations.ts:2166-2181`; `timing-curves.ts:1153`), but the roll form shows only field, machine and operator (`action-catalog.ts:195-205`).
-- No crust card. The stand card already displays crust loss and emergence (`field-stand-card.tsx:443-540`), yet there is no "Crust forming - roll in the next 2 days" prompt and no one-line explanation of what a crust does to seedlings.
-- The out-of-window pass is only honestly labelled after it runs, as an inbox notice (`crop-operations.ts:2270-2290`). The player gets no pre-commit "minimal benefit" verdict - even though the action description already states the rule (`action-catalog.ts:198-201`).
-- No emergence before/after in the preview. The engine already computes the recovered emerged population and yield potential change (`crop-operations.ts:2200-2260`); the preview shows cost and changed sections only (`action-dialog.tsx:427-530`).
-- Wet ground is not called out on the roll form, although saturation is a real cap (`crop-operations.ts:2168-2181`) and the environment board carries the moisture gauge (`field-desk.tsx:1204-1317`).
+- The window is invisible. The engine earns the +2.5% leg only inside `ROLL_WINDOW_DAYS = 5` after planting and caps the surface when too wet (`crop-operations.ts:2166-2192`; `timing-curves.ts:1153`), but the roll form shows only field, machine and operator (`action-catalog.ts:190-201`).
+- No crust card. The stand card already displays crust loss and emergence (`field-stand-card.tsx:489-539`), yet there is no "Crust forming - roll in the next 2 days" prompt and no one-line explanation of what a crust does to seedlings.
+- The out-of-window pass is only honestly labelled after it runs, as an inbox notice (`crop-operations.ts:2276-2310`). The player gets no pre-commit "minimal benefit" verdict - even though the action description already states the rule (`action-catalog.ts:194-195`).
+- No emergence before/after in the preview. The engine already computes recovered emerged plants and yield potential change (`crop-operations.ts:2218-2263`); the preview shows cost and changed sections only (`action-dialog.tsx:506-588`).
+- Wet ground is not called out on the roll form, although saturation is a real cap (`crop-operations.ts:2172`, `:2191-2192`) and the environment board carries the moisture gauge (`field-desk.tsx:1233-1256`).
 - The single-use rule is invisible: a second roll in the same stand does not earn the leg (`crop-operations.ts:2183-2190`), but nothing on the form says "already rolled this stand".
-- Field options have no reason on disabled rows (`entity-options.ts:141-157,175-180`), so a wrong-stage or untrafficable field is refused after submit.
+- Field options have no reason on disabled rows (`entity-options.ts:141-157`, `:171-196`), so a wrong-stage or untrafficable field is refused after submit.
 - No rolling log with the window status, so a mistimed pass cannot be reviewed and avoided next time.
-- No owned-unit treatment in the shop card: the dealer list is static and the owned machine appears only in the machinery desk records (`shop-dialog.tsx:245-311`; `equipment-desk.tsx:500-520`).
-- The machinery desk is a deep single page (`equipment-desk.tsx:560-760,1662-1830`), which is heavy for a small implement with a single effect.
+- No owned-unit treatment in the shop card: the dealer list is the catalog and owned machines appear only in the machinery desk (`shop-dialog.tsx:139-174`; `equipment-desk.tsx:1282-1314`).
+- The machinery desk is a deep single page (`equipment-desk.tsx:1420-2031`), which is heavy for a small implement with a single effect.
+- (new) The stand card's "High crust loss" badge is a UI-side threshold at 20% (`field-stand-card.tsx:452-453,489-499`), not an engine-published band, so the player sees a judgement the engine never made.
+- (new) The roll engine's yield-potential change is applied as x1.025 or x0.97 (`crop-operations.ts:2258-2263`) but no surface ever states that the wet or out-of-window pass can cost 3% instead of gaining 2.5%.
 
 ## Proposed UX
 

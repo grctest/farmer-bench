@@ -3,6 +3,7 @@
 import { uniqueNoticeId } from '../../core/ids.ts';
 import { DEFAULT_BUYER_CHANNEL_LB } from '../../engine/apiary-quality.ts';
 import {
+  CALIBRATED_APIARY,
   isColonyReservedForPollination,
   resolveHoneyOversupply,
 } from '../../engine/bees.ts';
@@ -281,41 +282,44 @@ export function withHiveMoveStressNotice(
   ];
 }
 
+const LB_PER_KG = 2.2046226218487757;
+
 /**
- * Carryover economics for unsold honey: the weekly buyer channel clears up
- * to its cap at full price; booked storage carries the rest at a weekly
- * cost; honey with nowhere to go discounts. Unsold lots default to the
- * honey still on the colonies.
+ * Carryover economics for unsold honey read from persisted state: the weekly
+ * buyer channel clears up to its cap at the calibrated local price; booked
+ * storage capacity on the apiary seams carries the rest at a weekly cost;
+ * honey with nowhere to go discounts. Unsold pounds are the honey still on
+ * the colonies and weeks carried are the persisted storage days.
  */
-export function honeyStorageEconomics(
-  state: FarmState,
-  input: Record<string, unknown>,
-): {
+export function honeyStorageEconomics(state: FarmState): {
   readonly unsoldLb: number;
   readonly oversupply: ReturnType<typeof resolveHoneyOversupply>;
 } {
-  const unsoldLbRaw = numberArg(input, 'unsoldLb', Number.NaN);
-  const unsoldLb = Number.isFinite(unsoldLbRaw)
-    ? Math.max(0, Math.floor(unsoldLbRaw))
-    : Math.floor(
-        state.apiary.reduce((total, entry) => total + entry.colony.honeyKg, 0) *
-          2.2046226218487757,
-      );
+  const unsoldLb = Math.floor(
+    state.apiary.reduce((total, entry) => total + entry.colony.honeyKg, 0) *
+      LB_PER_KG,
+  );
+  const storageBookedLb = Math.floor(
+    (state.apiarySeams ?? []).reduce(
+      (total, seam) => total + (seam.storageCapacityKg ?? 0),
+      0,
+    ) * LB_PER_KG,
+  );
+  const weeksCarried = Math.max(
+    0,
+    Math.floor(
+      state.apiary.reduce(
+        (latest, entry) => Math.max(latest, entry.storageDays ?? 0),
+        0,
+      ) / 7,
+    ),
+  );
   const oversupply = resolveHoneyOversupply({
     harvestedLb: unsoldLb,
-    channelCapLb: Math.max(
-      1,
-      Math.floor(numberArg(input, 'channelCapLb', DEFAULT_BUYER_CHANNEL_LB)),
-    ),
-    priceCentsPerLb: Math.max(
-      0,
-      Math.floor(numberArg(input, 'priceCentsPerLb', 650)),
-    ),
-    storageBookedLb: Math.max(
-      0,
-      Math.floor(numberArg(input, 'storageBookedLb', 0)),
-    ),
-    weeksCarried: Math.max(0, Math.floor(numberArg(input, 'weeksCarried', 1))),
+    channelCapLb: DEFAULT_BUYER_CHANNEL_LB,
+    priceCentsPerLb: CALIBRATED_APIARY.localPriceCentsPerLb,
+    storageBookedLb,
+    weeksCarried,
   });
   return { unsoldLb, oversupply };
 }

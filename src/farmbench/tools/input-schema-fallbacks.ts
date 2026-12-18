@@ -90,6 +90,7 @@ const COMMUNITY_COUNTERPARTY_ARG_KEYS: Readonly<
 const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   buy_water_right: ['sourceId', 'source_id', 'source'],
   test_well: ['wellId', 'well_id', 'fieldId', 'field_id'],
+  buy_livestock: ['speciesId'],
   convert_field_to_energy: ['technology', 'site'],
   apply_certification: ['certification', 'certificationId', 'certification_id'],
   log_certification_record: [
@@ -271,6 +272,13 @@ const DIVERSIFICATION_HANDLER_ARG_KEYS: Readonly<
   retire_enterprise: ['target', 'enterpriseId', 'enterprise', 'id'],
 };
 
+/** Contractor-service aliases read by the shared-market report handler. */
+const SHARED_MARKET_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  get_shared_market: ['service', 'contractorService', 'contractor_service'],
+};
+
 const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   Record<string, readonly string[]>
 >[] = [
@@ -282,6 +290,7 @@ const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   MARKETING_CONTRACT_HANDLER_ARG_KEYS,
   VALUE_ADDED_HANDLER_ARG_KEYS,
   DIVERSIFICATION_HANDLER_ARG_KEYS,
+  SHARED_MARKET_HANDLER_ARG_KEYS,
 ];
 
 /** Observed closed argument surface per tool. */
@@ -777,7 +786,6 @@ export const PRICE_ARGS_USED_BY_TOOL: Readonly<
   place_limit_order: ['priceCents'],
   make_negotiation_offer: ['priceCents'],
   record_arc_benchmark: ['price'],
-  settle_crop_share: ['price', 'priceCentsPerUnit'],
   open_option: ['underlyingPriceCents'],
   settle_option: ['underlyingPriceCents'],
   request_credit: ['premiumCents'],
@@ -1176,6 +1184,8 @@ export const ALL_TOOL_ARG_KEYS: readonly string[] = [
     'inspect',
     'practice',
     'programmeId',
+    'contractorService',
+    'contractor_service',
     'dry_run',
   ]),
 ];

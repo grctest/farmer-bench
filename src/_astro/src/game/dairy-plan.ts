@@ -153,8 +153,8 @@ export interface DairyHerdRow {
   readonly milkHold?: {
     readonly active: boolean;
     readonly untilTick: number | null;
-    readonly remainingTicks: number;
-    readonly daysRemaining: number;
+    readonly remainingTicks?: number;
+    readonly daysRemaining?: number;
   };
 }
 
@@ -293,14 +293,20 @@ export function dairyHerdRows(
           };
     const holdRecord = asRecord(herd['milkHold']);
     const holdUntil = holdRecord['untilTick'];
+    const holdRemainingTicks = asNumber(holdRecord['remainingTicks']);
+    const holdDaysRemaining = asNumber(holdRecord['daysRemaining']);
     const milkHold =
       Object.keys(holdRecord).length === 0
         ? undefined
         : {
             active: holdRecord['active'] === true,
             untilTick: typeof holdUntil === 'number' ? holdUntil : null,
-            remainingTicks: asNumber(holdRecord['remainingTicks']) ?? 0,
-            daysRemaining: asNumber(holdRecord['daysRemaining']) ?? 0,
+            ...(holdRemainingTicks === undefined
+              ? {}
+              : { remainingTicks: holdRemainingTicks }),
+            ...(holdDaysRemaining === undefined
+              ? {}
+              : { daysRemaining: holdDaysRemaining }),
           };
     rows.push({
       id,
@@ -438,8 +444,14 @@ export function milkSaleGate(row: DairyHerdRow): SaleGateView {
             id: 'milk-hold',
             label: 'Milk hold',
             status: 'blocked',
-            detail: `Post-report milk hold: ${row.milkHold.daysRemaining} day(s) left.`,
-            daysRemaining: row.milkHold.daysRemaining,
+            detail: `Post-report milk hold${
+              row.milkHold.daysRemaining === undefined
+                ? ' is active; days remaining not published'
+                : `: ${row.milkHold.daysRemaining} day(s) left`
+            }.`,
+            ...(row.milkHold.daysRemaining === undefined
+              ? {}
+              : { daysRemaining: row.milkHold.daysRemaining }),
             remedy: 'get_dairy_status',
           }
         : { id: 'milk-hold', label: 'Milk hold', status: 'open' },

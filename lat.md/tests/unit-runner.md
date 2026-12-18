@@ -90,13 +90,13 @@ Covers [[tests/unit/runner/agent-surface.test.ts]] with 1 test.
 
 Verifies apiary pollination contracts: lists a catalog-priced seasonal offer and accepts only available hives; offers the next crop-year window after the current window has started.
 
-Covers [[tests/unit/runner/apiary-contract-tools.test.ts]] with 3 tests.
+Covers [[tests/unit/runner/apiary-contract-tools.test.ts]] with 4 tests.
 
 ## apiary tools
 
 Verifies apiary tools: harvests extracted honey in Evening and sells it at catalog price; rejects honey harvest outside Evening or without harvestable honey.
 
-Covers [[tests/unit/runner/apiary-tools.test.ts]] with 9 tests.
+Covers [[tests/unit/runner/apiary-tools.test.ts]] with 14 tests.
 
 ## dispatcher idempotency and payload limits
 
@@ -406,9 +406,11 @@ Covers [[tests/unit/runner/replay-viewer.test.ts]] with 5 tests.
 
 ## leaderboard results
 
-Verifies leaderboard results: validates score cards and rejects inconsistent score arithmetic; ranks model medians, shares exact ties, and audits excluded runs only on request.
+Verifies leaderboard results: validates score cards and rejects inconsistent arithmetic; ranks model medians and shares exact ties; audits excluded runs on request; a sealed fingerprint binds the payload and a missing basis is refused.
 
-Covers [[tests/unit/runner/results.test.ts]] with 6 tests.
+Provenance threads the run config, `baseSeed` stays a commitment, and mixed provenance is refused.
+
+Covers [[tests/unit/runner/results.test.ts]] with 11 tests.
 
 ## scripted whole-farm run
 
@@ -546,7 +548,7 @@ Covers [[tests/unit/runner/enh-ignored-args-policy.test.ts]] with 9 tests.
 
 Verifies get_upcoming_obligations: aggregates payables and excludes receivables/prepaid deliveries; rejects out-of-range horizons; projects the payable wall against cash on hand.
 
-Covers [[tests/unit/runner/finance-obligations-tools.test.ts]] with 4 tests.
+Covers [[tests/unit/runner/finance-obligations-tools.test.ts]] with 5 tests.
 
 ## malting-n-guidance
 

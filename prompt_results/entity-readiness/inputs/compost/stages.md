@@ -1,27 +1,16 @@
-# compost - stage trace
+# `compost` stage documents — index
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+This combined file is retained as a pointer from the prior audit. The current, source-verified audit
+uses **one document per section-3 stage**:
 
-## Stage 1 - Identity and catalog
-All gates pass. Engine profile plus catalog row; price from catalog; caller price not trusted. Finding C-3 (Low): the price appears in both the catalog row and the engine profile, so they can drift.
+1. [stage-01-identity-catalog.md](stage-01-identity-catalog.md) — fully functional (Low F-05)
+2. [stage-02-purchase-inventory.md](stage-02-purchase-inventory.md) — fully functional (Low F-06 note)
+3. [stage-03-application-mechanics.md](stage-03-application-mechanics.md) — partially functional (High F-02)
+4. [stage-04-best-worst-use.md](stage-04-best-worst-use.md) — partially functional (High F-01)
+5. [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md) — fully functional
+6. [stage-06-observation-alerts.md](stage-06-observation-alerts.md) — partially functional (F-03)
+7. [stage-07-failure-recovery.md](stage-07-failure-recovery.md) — partially functional (F-01/F-04/F-06)
+8. [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) — partially functional; economics not verifiable
 
-## Stage 2 - Purchase and inventory
-All gates pass. Order debits cash once and delivers units; a rejected order posts nothing. Finding C-5 (Low): a partial inventory fill is ignored rather than reported.
-
-## Stage 3 - Application mechanics
-All gates pass. `applySoilAmendment` charges the fertilizer account and stores a capped dated record; `amendmentUptakeFactor` (1.04) multiplies crop quality, `amendmentWaterFactor` prices water holding, `amendmentNitrogenCredit` reports the slow-release N.
-
-## Stage 4 - Best and worst use
-All gates pass. Active vs out-of-window use differs; a third simultaneous application of one id books the published waste penalty.
-
-## Stage 5 - Enterprise interaction
-All gates pass. `amendmentUptakeFactor` is consumed in the agronomy system.
-
-## Stage 6 - Observation and alerts
-All gates pass. `#amendmentAlerts` surfaces expiry and stale-waste state; `get_amendment_status` returns records verbatim.
-
-## Stage 7 - Failure modes and recovery
-Gates: E/R/X/F/O pass; S partial; P pass. `OUT_OF_WINDOW` is unregistered (C-1) and can classify as a harness error; expired records are never pruned (C-2).
-
-## Stage 8 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. No fixed-seed amendment response run executed.
+Evidence class throughout: **source-verified** (no runtime probe). See [README.md](README.md) for the
+verdict/persona and [findings-and-fixes.md](findings-and-fixes.md) for F-01..F-07.

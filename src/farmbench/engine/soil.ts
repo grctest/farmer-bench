@@ -590,27 +590,30 @@ export function updateSoilWithFlux(
     tileDrainageMm: tileDrainage,
     preDrainWaterFilledPoreSpace: preDrainWfps,
   };
-  const mineralizationKgHa = dailyNitrogenMineralizationKgHa({
-    activeOrganicNitrogenKgHa: soil.activeOrganicNitrogenKgHa,
-    soilTemperatureC: temperatureC,
-    waterContent: waterMm / 1000,
-    wiltingPoint: soil.wiltingPointMm / 1000,
-    fieldCapacity: soil.fieldCapacityMm / 1000,
-    saturation: soil.saturation,
-  });
-  const denitrificationKgHa = dailyDenitrificationLossKgHa({
-    nitrateNitrogenKgHa: soil.nitrateNitrogenKgHa,
-    soilTemperatureC: temperatureC,
-    waterFilledPoreSpace: preDrainWfps,
-    onsetWfps: DENITRIFICATION_ONSET_WFPS,
-    fullWfps: DENITRIFICATION_FULL_WFPS,
-  });
-  const leachingKgHa = nitrateLeachingKgHa({
-    nitrateNitrogenKgHa: soil.nitrateNitrogenKgHa,
-    drainageMm: drainage,
-    denitrificationKgHa,
-    drainageBasisMm: 50 * Math.max(0.25, hoursScale),
-  });
+  const mineralizationKgHa =
+    dailyNitrogenMineralizationKgHa({
+      activeOrganicNitrogenKgHa: soil.activeOrganicNitrogenKgHa,
+      soilTemperatureC: temperatureC,
+      waterContent: waterMm / 1000,
+      wiltingPoint: soil.wiltingPointMm / 1000,
+      fieldCapacity: soil.fieldCapacityMm / 1000,
+      saturation: soil.saturation,
+    }) * hoursScale;
+  const denitrificationKgHa =
+    dailyDenitrificationLossKgHa({
+      nitrateNitrogenKgHa: soil.nitrateNitrogenKgHa,
+      soilTemperatureC: temperatureC,
+      waterFilledPoreSpace: preDrainWfps,
+      onsetWfps: DENITRIFICATION_ONSET_WFPS,
+      fullWfps: DENITRIFICATION_FULL_WFPS,
+    }) * hoursScale;
+  const leachingKgHa =
+    nitrateLeachingKgHa({
+      nitrateNitrogenKgHa: soil.nitrateNitrogenKgHa,
+      drainageMm: drainage,
+      denitrificationKgHa,
+      drainageBasisMm: 50 * Math.max(0.25, hoursScale),
+    }) * hoursScale;
   const nutrientFlux: NutrientFlux = {
     applied: {},
     cropUptake: {},

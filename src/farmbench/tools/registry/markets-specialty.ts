@@ -5,10 +5,6 @@ import {
 } from '../../engine/certifications.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import {
-  COVENANT_COLLATERAL_SALE_MARKER,
-  withCovenantMarker,
-} from '../../engine/credit.ts';
-import {
   isOilseedWeightLot,
   MALTING_PROTEIN_BAND_PCT,
   oilseedLbPerBushel,
@@ -954,7 +950,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (!lien.allowed) {
           return {
-            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            state,
             code: 'SALE_REQUIRES_LIEN_RELEASE',
             data: {
               lotId: lot.id,

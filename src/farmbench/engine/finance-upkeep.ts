@@ -41,6 +41,18 @@ export function upkeepDeferredAccrualTotalKey(yearIndex: number): string {
 }
 
 /**
+ * Persisted annual-cap key for one crop year. The cap is a high-water mark:
+ * it is stored when accrual first posts and can only grow, so a later drop in
+ * debt load cannot shrink the bound below what was already accrued.
+ */
+export function upkeepDeferredAccrualCapKey(yearIndex: number): string {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('upkeep accrual year index must be non-negative');
+  }
+  return `upkeep_accrual_cap:${yearIndex}`;
+}
+
+/**
  * Published cumulative ceiling for one crop year: 53 weekly accruals at the
  * current debt load. Purpose: bounds the year's total posting even if the
  * Night observer ever runs twice for one tick.
@@ -81,8 +93,12 @@ export function applyUpkeepDeferredAccrual(
   );
   if (dailyCents <= 0) return state;
   const totalKey = upkeepDeferredAccrualTotalKey(clock.yearIndex);
+  const capKey = upkeepDeferredAccrualCapKey(clock.yearIndex);
   const cumulativeCents = funds[totalKey] ?? 0;
-  const capCents = upkeepDeferredAccrualAnnualCapCents(totalPoints);
+  const capCents = Math.max(
+    funds[capKey] ?? 0,
+    upkeepDeferredAccrualAnnualCapCents(totalPoints),
+  );
   const accrualCents = Math.min(
     dailyCents,
     Math.max(0, capCents - cumulativeCents),
@@ -95,6 +111,7 @@ export function applyUpkeepDeferredAccrual(
         ...funds,
         [tickKey]: 1,
         [totalKey]: cumulativeCents + accrualCents,
+        [capKey]: Math.max(capCents, cumulativeCents),
       },
     },
   };

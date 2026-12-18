@@ -1,5 +1,6 @@
 // @lat: [[validity-evidence#Validity evidence#Coverage and methodology#Coverage registers and calibration bands]]
 /** Parses findings-and-fixes audit documents into a disposition ledger by family. */
+import { compareCodeUnits } from '../core/canonical.ts';
 
 /** The four dispositions a finding id can be resolved into. */
 const FINDING_STATUSES = [
@@ -112,7 +113,7 @@ function parseFindingEntries(
     contexts.set(anchor.id, context);
   });
   return [...contexts.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => compareCodeUnits(left, right))
     .map(([id, context]) => ({
       id,
       family,
@@ -158,9 +159,9 @@ export function buildFindingCoverageLedger(
     )
     .sort(
       (left, right) =>
-        left.family.localeCompare(right.family) ||
-        left.scenario.localeCompare(right.scenario) ||
-        left.id.localeCompare(right.id),
+        compareCodeUnits(left.family, right.family) ||
+        compareCodeUnits(left.scenario, right.scenario) ||
+        compareCodeUnits(left.id, right.id),
     );
   const byFamily = new Map<string, FamilyCoverage>();
   let totals = emptyFamily('TOTAL');
@@ -175,7 +176,7 @@ export function buildFindingCoverageLedger(
     totals = increment(totals, entry.status);
   }
   const families = [...byFamily.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => compareCodeUnits(left, right))
     .map(([, coverage]) => coverage);
   return { entries, families, totals };
 }

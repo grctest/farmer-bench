@@ -99,7 +99,7 @@ describe('species-specific husbandry', () => {
     if (!eggs.ok) throw new TypeError('eggs failed');
     const herd = eggs.state.livestock.find((item) => item.id === HERD);
     expect(herd?.speciesDetail?.eggsCollectedDozens).toBeGreaterThan(0);
-    expect(herd?.productUnits).toBeGreaterThan(0);
+    expect(herd?.productUnits).toBe(0);
     expect(herd?.speciesDetail?.litterConditionPct).toBe(80);
     const litterAlert = speciesChoreAlerts(eggs.state).find(
       (alert) => alert.id === `species:${HERD}:manage_litter`,

@@ -11,7 +11,7 @@ import {
   schemaRolloutReport,
   toolSchemaStatus,
 } from '../tools/input-schema-fallbacks.ts';
-import { TOOL_REGISTRY } from '../tools/registry.ts';
+import { TOOL_REGISTRY, toolAcceptsDryRun } from '../tools/registry.ts';
 import {
   asRecord,
   normalizeToolArgKeys,
@@ -255,7 +255,10 @@ export function validateToolArgs(
 ): ToolArgValidation {
   const args = normalizeToolArgKeys(rawArgs);
   const ignoredArgs = callerAttestationIgnoredArgs(args);
-  if (asRecord(args)['dry_run'] === true && tool.acceptsDryRun !== true) {
+  const record = asRecord(args);
+  const acceptsDryRun =
+    tool.acceptsDryRun === true || toolAcceptsDryRun(tool.name);
+  if (record['dry_run'] === true && !acceptsDryRun) {
     return {
       ok: false,
       ignoredArgs,
@@ -293,7 +296,14 @@ export function validateToolArgs(
     validate = sharedAjv.compile(schema);
     TOOL_ARG_VALIDATORS.set(schema, validate);
   }
-  if (!validate(args)) {
+  const dryRun = record['dry_run'];
+  const schemaArgs =
+    acceptsDryRun && (dryRun === true || dryRun === false)
+      ? Object.fromEntries(
+          Object.entries(record).filter(([key]) => key !== 'dry_run'),
+        )
+      : args;
+  if (!validate(schemaArgs)) {
     return {
       ok: false,
       ignoredArgs,

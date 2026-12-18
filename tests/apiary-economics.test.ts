@@ -80,6 +80,7 @@ describe('apiary economics: purchasable beneficial inputs', () => {
       state.clock,
       {
         lotId: 'LOT-BEN-CATALOG',
+        cropId: 'soybean',
       },
     );
     expect(result.ok).toBe(true);
@@ -91,7 +92,7 @@ describe('apiary economics: purchasable beneficial inputs', () => {
       'F-001',
       'lady_beetle',
       state.clock,
-      { lotId: 'LOT-BEN-CATALOG' },
+      { lotId: 'LOT-BEN-CATALOG', cropId: 'soybean' },
     );
     expect(again.ok).toBe(true);
     if (!again.ok) return;
@@ -145,7 +146,7 @@ describe('apiary economics: bee-chore labour gate', () => {
     expect(result.state).toBe(state);
     expect(result.state.finance.cashCents).toBe(state.finance.cashCents);
     expect(result.state.inventory[0]?.quantity).toBe(10);
-    expect(dataOf(result)['enablingTool']).toBe('hire_worker');
+    expect(dataOf(result)['enablingTool']).toBe('rest_worker');
   });
 
   test('an available hand leaves the bee chore path intact', () => {

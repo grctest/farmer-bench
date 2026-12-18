@@ -63,6 +63,7 @@ import {
   VERNALIZATION_REQUIRED_CHILLING_HOURS,
   vernalizationProgress,
 } from './phenology.ts';
+import { soilClassYieldMultiplier } from './soil-grading.ts';
 import { productMode } from './sprayer-hygiene.ts';
 import type { ZoneState } from './state/realism-contracts.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
@@ -275,12 +276,19 @@ export interface ZonePlantInput {
   readonly yearIndex: number;
   readonly zoneAcres: number;
   readonly soilTempC: number;
+  readonly soilClass?: string;
   readonly catalogMaxYield: number;
   readonly yieldUnit?: string;
   readonly referencePriceCentsPerUnit?: number;
   readonly seedQuality?: number;
   readonly varietyYieldFactor?: number;
   readonly populationFactor?: number;
+  /**
+   * Catalog establishment share (typical_final_stand_fraction) applied to the
+   * realised yield ceiling exactly as the whole-field planting path does.
+   * Omitted means a full stand.
+   */
+  readonly finalStandFraction?: number;
   readonly targetPopulationPerAcre?: number;
   readonly planterDepthIn?: number;
   readonly downForcePsi?: number;
@@ -401,6 +409,17 @@ export function validateZonePlant(
       };
     }
   }
+  if (
+    input.finalStandFraction !== undefined &&
+    (!Number.isFinite(input.finalStandFraction) ||
+      input.finalStandFraction < 0 ||
+      input.finalStandFraction > 1)
+  ) {
+    return {
+      error: 'VALIDATION_ERROR',
+      detail: 'finalStandFraction must be within 0..1',
+    };
+  }
   if (input.rowSpacingM !== undefined) {
     if (
       !Number.isFinite(input.rowSpacingM) ||
@@ -481,6 +500,10 @@ export function plantZone(
   const seedQuality = input.seedQuality ?? 1;
   const varietyYieldFactor = input.varietyYieldFactor ?? 1;
   const populationFactor = input.populationFactor ?? 1;
+  // The catalog's typical final-stand share prices realised yield on the
+  // whole-field path too; a zone must not escape that haircut by field shape.
+  // It scales the yield ceiling only - the stand keeps the planted population.
+  const finalStandFraction = input.finalStandFraction ?? 1;
   const zoneFactor =
     (input.yieldPotentialPct ?? validated.zone.yieldPotentialPct ?? 100) / 100;
   // Population response: flat inside the optimum band, falling outside it.
@@ -492,13 +515,17 @@ export function plantZone(
           populationPerAcre: populationFactor * 100,
           optimalPopulationPerAcre: 100,
         });
+  const soilClassMultiplier = soilClassYieldMultiplier(
+    validated.zone.soilClass ?? input.soilClass,
+  );
   const potential =
     yieldPotential({
       catalogMaxYield: input.catalogMaxYield,
-      soilClassMultiplier: 1,
+      soilClassMultiplier,
       plantingFitness,
       seedQuality,
-      populationFactor: populationFactor * populationResponse,
+      populationFactor:
+        populationFactor * populationResponse * finalStandFraction,
     }) * Math.max(0, Math.min(2, zoneFactor));
   const varietyAdjustedPotential = potential * varietyYieldFactor;
   const gddTarget = input.gddTarget ?? ZONE_GDD_TARGETS[input.cropId] ?? 1200;
@@ -538,7 +565,7 @@ export function plantZone(
       ? {}
       : { downForcePsi: input.downForcePsi }),
     seedQuality,
-    soilClassMultiplier: 1,
+    soilClassMultiplier,
     plantingFitness,
     yieldPotentialPerAcre:
       Math.round((varietyAdjustedPotential / cutsPerYear) * 1000) / 1000,

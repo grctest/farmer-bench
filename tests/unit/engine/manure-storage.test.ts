@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   advanceManureStorageNight,
@@ -25,6 +26,15 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
 const SEED = 'manure-tests';
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 const FACILITY = 'MF-TEST';
 
 async function base(): Promise<FarmState> {
@@ -192,10 +202,11 @@ describe('manure storage and valorization', () => {
     for (let turn = 0; turn < 3; turn += 1) {
       const later = {
         ...withTurns,
-        clock: {
-          ...withTurns.clock,
-          day: withTurns.clock.day + 7 * (turn + 1),
-        },
+        clock: clockOn(
+          withTurns.clock.yearIndex,
+          withTurns.clock.day + 7 * (turn + 1),
+          withTurns.clock.phase,
+        ),
       };
       const turned = turnCompost(later, windrowId, later.clock);
       expect(turned.ok).toBe(true);
@@ -204,7 +215,11 @@ describe('manure storage and valorization', () => {
     }
     const mature = {
       ...withTurns,
-      clock: { ...withTurns.clock, day: withTurns.clock.day + 60 },
+      clock: clockOn(
+        withTurns.clock.yearIndex,
+        withTurns.clock.day + 60,
+        withTurns.clock.phase,
+      ),
     };
     const cured = advanceManureStorageNight(mature, mature.clock, SEED);
     expect(manureStorageFor(cured)?.windrows[0]?.cured).toBe(true);

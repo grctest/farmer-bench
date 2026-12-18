@@ -415,3 +415,22 @@ describe('milk sale gate', () => {
     ).toBe('not-published');
   });
 });
+
+describe('milk hold honesty', () => {
+  test('an active hold without published days keeps the gap, never zero', () => {
+    const [row] = dairyHerdRows([
+      {
+        id: 'H-6',
+        speciesId: 'dairy_cow',
+        milkHold: { active: true, untilTick: 480 },
+      },
+    ]);
+    expect(row?.milkHold?.daysRemaining).toBeUndefined();
+    const hold = milkSaleGate(row!).blocks.find(
+      (block) => block.id === 'milk-hold',
+    );
+    expect(hold?.status).toBe('blocked');
+    expect(hold?.detail).toContain('not published');
+    expect(hold?.daysRemaining).toBeUndefined();
+  });
+});

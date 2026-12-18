@@ -1,150 +1,132 @@
 # Grain truck + trailer (25 short tons) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-07-grain-truck-25t.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-07-grain-truck-25t.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the haul chain exists end to end (Haul & settle wizard, destination board, elevator queue, settlement estimate, haul tool with engine-side GVW/axle/frost/CDL checks), but the load dialog never previews any of those legal limits, so the player learns about an overweight or out-of-exemption load only from a refusal, and the shop card hides the truck's 25-ton payload.
+Partially supported, with an important new honesty finding. The truck is a real catalog machine (25 t payload, 0.35 L/km, 300 L tank, 7-day lead) and the Haul & settle wizard now shows an estimate-only settlement ticket, elevator queue days and a drying offer. Crucially, `haul-plan.ts` explicitly names destination net estimates, per-buyer receiving capacity and buyer distance/terms as **not published** rather than inventing them. What is still missing is the load itself: no axle bars, GVW bar, frost-limit readout or CDL exemption check is projected, so the compliance chip and disabled Dispatch reason the prompt asks for cannot be shown.
 
 ## What the prompt asks for
 
-- Move grain from field to bin or elevator reliably and legally.
-- Make load limits real and understandable: 25-ton payload, 80,000 lb GVW, axle limits, spring frost restriction.
-- Make compliance legible: the 150-mile CDL farm exemption and what happens outside it.
-- Show time and fuel costs: elevator queue wait, 0.35 L/km burn, 300 L tank.
-- Keep the truck's wear, service and resale visible.
-- Guided Farm: a Haul card on full grain lots, a Truck card in Holdings, a Compliance chip on the haul dialog.
-- Manual: haul work order, load dialog with weight/axle/GVW checks, elevator queue view, refuel, repair and auction.
-- AI cockpit: the model's load planning, compliance checks, queue handling and unload decisions.
-- Preview before dispatch: bushels, tons, axle weight, GVW, distance, exemption check, queue estimate and fuel.
-- Deal before commitment: distance, fuel estimate, queue wait estimate and freight/fee beside the weight bars.
-- Receipt in the dialog: a haul ticket - gross, grade, moisture, dockage, freight, net - with `Haul another load`.
-- Failure recovery: overweight blocked with the exact reduction, out-of-exemption options, frost split load, long queue alternate buyer, empty tank, breakdown, lien, rejected haul leaves grain where it was.
-- Bounds and honesty: bushels whole, bounded and defaulted to the legal maximum; every bar carries its number and unit; an unknown queue wait never renders as zero.
-- Accessibility: numeric labels on bars, text + icon compliance, keyboard path, explicit units, reduced-motion text-only queue updates, 360 px stacked bars, 44 px targets.
+- A Haul card on full grain lots, a Truck card in Holdings, and a Compliance chip on the haul dialog.
+- Manual haul work order, load dialog with weight/axle/GVW checks, elevator queue view, refuel, repair and auction.
+- Load dialog: bushels stepper (whole, bounded 0 to payload max, defaulted to the legal maximum under the frost limit), buyer picker with name and distance, computed tons, per-axle weight bars and a GVW bar.
+- Compliance chip states: green "Legal load", amber "Axle near limit", red "Overweight - reduce load" with the exact number to remove.
+- Load footer showing distance, fuel estimate, queue wait and freight/fee beside the weight bars.
+- Dispatch enabled only when legal; a haul ticket receipt with gross weight, grade, moisture, dockage, freight and net, plus "Haul another load".
+- Frost months show the spring axle limit prominently; out-of-exemption shows "hire a commercial hauler or reduce distance".
+- Truck wear/service/resale in the asset page; state persists across save and year boundary.
+- AI cockpit shows load planning, compliance checks, queue handling and unload decisions.
 
 ## Current UX support
 
+Legend: `yes` = whole requirement visible and operable; `partial` = visible but buried, static or generic; `no` = absent. Paths are relative to `src/_astro/src/` unless they name another package.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buy the 25-ton truck and see payload/price/lead | partial | partial | no | Dealer row shows tier, price, used, lease and 7-day lead (`shop-dialog.tsx:246-311`); `payloadTons` is projected (`protocol.ts:2907`) but the row renders only power and width (`shop-dialog.tsx:267-279`) |
-| Haul a load with lot, truck, destination and quantity | yes | yes | no | Guided `haul-load` action (`action-catalog.ts:723-728`); fields lot/machine/destination/quantity (`action-fields.ts:692-697`) |
-| Load preview: bushels, tons, axle, GVW, distance, exemption, queue, fuel | no | no | no | The form shows no weights; the engine checks GVW and frost axle (`index.ts:405-488`), CDL exemption (`task-assignments.ts:214-318`) and posts `GVW_BREACH` (`crop-haul.ts:372-448`) only on submit |
-| Compliance chip: legal / near limit / overweight | no | no | no | No axle/GVW UI exists; the glossary defines axle weight (`glossary.ts:636-641`) but no surface computes it |
-| Spring frost restriction explained where it applies | no | no | no | Engine applies a lower axle limit in months 2-4 (`index.ts:476-488`; `calibrated-livestock.ts:567-581`); no UI shows the month rule |
-| CDL exemption distance check before dispatch | partial | partial | no | Exemption radius is shown per worker in the People desk (`people-desk.tsx:425-438` via `cdlExemptMiles`, `crew-plan.ts:974,1020`); not in the haul dialog |
-| Elevator queue visible with an alternative | partial | partial | no | Queue days, booked units, slot list, handling/freight/queue cost (`market-depth.tsx:398-446`); destination board with rank buyers (`destination-board.tsx:45-158`); queue line in the wizard (`haul-settle-wizard.tsx:139-144`) |
-| Settlement ticket and receipt | partial | partial | no | Estimate ticket before dispatch (`haul-settle-wizard.tsx:113-147`); generic receipt and settlement details after (`action-dialog.tsx:883-982,983-1073`) |
-| Refuel, repair, service, resale and auction | partial | partial | no | Fuel gauges and rated burn (`equipment-desk.tsx:1002-1004,1428-1490`), service (`:1616-1660`), auction dependants (`:1998-2039`), fuel desk (`protocol.ts:2917-2943`) |
-| Breakdown with a loaded truck | partial | partial | no | Out-of-service badge and repair days (`equipment-desk.tsx:1471-1481`), work-order machine hold (`work-orders-desk.tsx:445-448`); no loaded-truck urgency or transfer option |
-| State persists across save and year boundary | yes | yes | yes | Machines and lots are persisted session state (`observation.ts:3639-3786`) |
-
-Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
+| Shop card with payload and three prices | partial | yes | no | `shop-dialog.tsx:139-179`; `protocol.ts:3370-3389` projects `payloadTons` but row renders hp/width only |
+| 25-ton payload / 300 L tank / 0.35 L/km shown | partial | partial | no | `protocol.ts:3382` payload; fuel tank in `machine-dossier.ts:223`; `fuelLPerKm` absent from `DealerMachineView` |
+| Haul card on full lots / guided haul verb | yes | yes | partial | `action-catalog.ts:727-732` `haul-load`; `components/game/haul-settle-wizard.tsx:16-95` |
+| Load dialog with bushel stepper + buyer picker | no | partial | no | `haul-settle-wizard.tsx:81-95` prefills lot/product/quantity/day, no bushel bounds or buyer picker |
+| Axle / GVW bars + compliance chip | no | no | no | No axle/GVW fields in `protocol.ts:3449-3504` `MachineView`; codes exist in `game/language.ts:450,629,935` |
+| Frost axle limit / spring restriction | no | partial | no | `language.ts:450-451,935-936` plain copy only after a rejection |
+| CDL 150-mile exemption check | no | no | no | Engine gate `registry-work-order-activation.ts:82,533,556`; no projected field |
+| Distance / fuel estimate / freight fee | partial | partial | no | `haul-plan.ts:37-76` ticket uses net quote + handling only; `131-147` names distance/terms not published |
+| Elevator queue wait + alternate buyer | yes | yes | partial | `haul-settle-wizard.tsx:140-145` queue days/bookings; `haul-plan.ts:154-214` destination slots |
+| Settlement ticket with grade/moisture/dockage/freight/net | partial | partial | partial | `haul-plan.ts:37-76` rows = quantity, net quote, gross, handling; no grade/dockage lines |
+| In-dialog receipt with "Haul another load" | partial | yes | partial | `action-dialog.tsx:1043-1134` generic `ToolReceipt` + "Do another" |
+| Refuel / repair / auction from truck card | yes | yes | no | `equipment-desk.tsx:1011-1065` refuel; `1750-1783` repair; `action-catalog.ts:765-777` |
+| Trust: unknown queue never reads zero | yes | yes | no | `haul-plan.ts:154-214` uses `Not published` list; `equipment-desk.tsx:912-914` pattern |
+| AI trace of load/queue/unload decisions | no | no | partial | `decision-trace-panel.tsx:48-57,115-190` tool-call labels only |
 
 ## Gaps
 
-- No weight model in the load dialog: bushels are a raw number (`action-fields.ts:696`, `min: 0`, no max, step, integer or unit) and no tons, axle or GVW figure is computed before dispatch.
-- The 80,000 lb GVW, spring-frost axle limit and CDL exemption are enforced server-side (`index.ts:405-488`; `task-assignments.ts:214-318`) but never shown, so every limit is learned through a refusal code.
-- No compliance chip: the prompt's green/amber/red states have no component, and the glossary's axle definition (`glossary.ts:636-641`) has no matching readout.
-- The destination field is free text (`action-fields.ts:695`); the named buyer list with distance lives only on the destination board inside the wizard (`destination-board.tsx:45-158`).
-- The queue estimate is absent from the load dialog; when the elevator projection is missing the whole queue section disappears (`market-depth.tsx:398` guard), which can read as no wait.
-- Payload is invisible in the shop: `payloadTons` is projected (`protocol.ts:2907`) but not rendered (`shop-dialog.tsx:267-279`).
-- The haul ticket is an estimate before dispatch and a generic settlement after (`haul-settle-wizard.tsx:113-147`; `action-dialog.tsx:983-1073`); there is no gross/grade/moisture/dockage/freight/net ticket stage tuned to a haul.
-- Frost months are not signalled anywhere; a February load looks identical to a June load.
-- Auction is blind to net proceeds and NAV (`equipment-desk.tsx:1998-2039`).
-- A breakdown with a loaded truck is not distinguished from an idle machine in the desk.
+- The load dialog is a two-step lot/delivery wizard (`haul-settle-wizard.tsx:31-95`), not a weight form: quantity is `Math.max(0, Number(quantityText) || 0)` (`41-44`) with no payload bound, frost default or whole-number enforcement.
+- A missing or refused load has no visual weight model: `MachineView` (`protocol.ts:3449-3504`) has `odometerKm` but no axle, GVW or payload-used fields, and `DealerMachineView` (`3370-3389`) publishes only the catalog `payloadTons`.
+- The plain-language codes exist — `GVW_BREACH` (`language.ts:629-630`), `AXLE_FROST_LIMIT` (`450-451`), `SPRING_FROST_AXLE_LIMIT` (`935-936`), `PAYLOAD_EXCEEDED` (`tool-codes.ts:40`) — but they appear only as post-hoc explanations in the receipt/OutcomeBanner (`action-dialog.tsx:1095-1102`), never as a pre-commit chip or disabled reason.
+- Fuel/distance/freight are genuinely not projected: `MATRIX_NOT_PUBLISHED` (`haul-plan.ts:131-147`) says buyer distance, terms and net estimates are computed inside `get_elevator_matrix` and are absent from the observation. The footer the prompt wants cannot be drawn from current data.
+- The settlement ticket (`haul-plan.ts:49-65`) has quantity, net quote, gross estimate and handling; grade, moisture, dockage and freight lines from the prompt are not present.
+- Alternative-buyer comparison is an action (`get_elevator_matrix`, `haul-settle-wizard.tsx:65-79`) rather than an in-wizard list; the board shows shared slots, not ranked buyers (`haul-plan.ts:154-214`).
+- Raw lot and booking ids appear in the wizard subtitle (`haul-settle-wizard.tsx:120`) and prefill (`88-92`).
 
 ## Proposed UX
 
-- **Haul card** on a full lot: lot, bushels, moisture, grade, buyer queue, and one primary `Haul load`; secondary `Rank buyers`.
-- **Load dialog**: source lot locked chip; destination as a named buyer picker with distance and queue; bushels stepper in whole numbers, bounded 0 to the payload maximum and defaulted to the legal maximum for the current frost limit. Below it, three labelled bars - steer, drive, trailer axle, then GVW - each with its number and unit ("52,400 / 80,000 lb"). A compliance chip reads green `Legal load`, amber `Axle near limit`, or red `Overweight - reduce load by 1,200 lb` with the exact reduction.
-- **Frost banner** in months 2-4: "Spring frost restriction: axle limit 12,000 lb until 30 April" with a suggested split load.
-- **Exemption line**: "Elevator is 62 mi - inside the 150 mi farm CDL exemption" or, outside it, "hire a commercial hauler or reduce distance" with both actions.
-- **Deal footer**: distance, fuel estimate, queue wait estimate, freight and fee, cash after - beside the weight bars, each estimate labelled.
-- **Dispatch receipt**: a haul ticket stage - gross weight, grade, moisture, dockage, freight, net - with `Haul another load`; the ticket is the settlement, not a toast.
-- **Truck card**: condition, hours/km, 25-ton payload, fuel gauge with 300 L tank, km to service, resale and book value, current load.
-- **Elevator queue card**: buyer name, wait estimate with its basis, capacity, and "try another buyer" suggestions ranked by net.
-- **Refuel dialog**: yard tank, litres, per-litre price with delivery and bulk discounts.
-- **Auction card**: hammer, commission, transport, lien and net before listing.
-- Primary flow: Haul card -> destination -> bushels -> compliance chip -> deal footer -> Dispatch -> queue -> unload -> haul ticket -> refuel or next haul.
+- **Haul card:** surface `haul-load` (`action-catalog.ts:727-732`) on full lots; reuse the Haul & settle wizard (`haul-settle-wizard.tsx`) but rename its first step "Load" and put a truck picker with payload/hours/condition beside the lot.
+- **Load dialog:** a whole-bushels stepper bounded to the legal maximum, with a buyer picker showing name and distance *when published*; live tons, per-axle bars and a GVW bar with numeric labels. Dispatch stays disabled with the exact reduction written out, e.g. "Overweight by 1,200 lb - reduce load", using the codes at `language.ts:450,629,935` as the copy source. Where the engine publishes no axle data, show "Axle weights not published" instead of bars that imply a check.
+- **Compliance chip:** green/amber/red with text + icon, and a frost-month label "Spring frost restriction" on the lower limit. The CDL exemption shows the published distance limit or an honest "not published" state, with "hire a commercial hauler or reduce distance" as recovery.
+- **Footer + ticket:** keep the estimate-only `SettlementTicket` (`haul-settle-wizard.tsx:119-123`) and extend it with grade/moisture/dockage/freight lines *only when the engine projects them*; otherwise list them as not published. Add "Haul another load" to the receipt (`action-dialog.tsx:1043-1134`).
+- **Manual / AI cockpit:** Manual keeps the same bounds in the `haul_load` schema form (`action-fields.ts:14-31`); the AI cockpit shows load legality, queue handling and unload as tool-call chips in the decision trace (`decision-trace-panel.tsx`), juice 0-1.
 
 ## Data and server needs
 
-- Project the legal envelope into the haul context: payload tons, GVW limit, axle count, per-axle limits for the current month, and the CDL exemption radius (`index.ts:405-488`; `calibrated-livestock.ts:567-581`; `task-assignments.ts:214-318`).
-- Return a pre-dispatch compliance preview from `haul_load` (tons, per-axle lb, GVW lb, frost limit, exemption verdict, exact overweight reduction) instead of only a `GVW_BREACH` refusal (`crop-haul.ts:372-448`).
-- Publish a per-buyer queue estimate with its basis and an explicit "wait unknown" state; never omit the section silently (`market-depth.tsx:398-446`).
-- Add buyer names and distances to the haul destination picker (the board already resolves the elevator name, `destination-board.tsx:16-31`).
-- Render the truck's payload and tank in the shop row and machine card from `DealerMachineView.payloadTons` (`protocol.ts:2907`) and `MachineView.fuelCapacityL` (`protocol.ts:3012`).
-- Project the haul ticket line items (gross, grade, moisture, dockage, freight, net) into the receipt stage.
-- Project the dealer auction quote (hammer, commission, transport, lien, net) into the listing preview.
-- No new route: lots, elevators, machines and settlement already flow through the session context; keep seed redaction in `observation.ts`.
+- Project per-load `payloadLb`, `axleLb[]`, `gvwLb`, `frostAxleLimitLb` and `cdlExemptMiles` into the turn context; today the engine computes them inside `registry-work-order-activation.ts:533-556` and only emits codes.
+- Project the engine's default bushel weight and the legal-max default so the stepper can be bounded and defaulted, rather than `Number(quantityText) || 0` (`haul-settle-wizard.tsx:41-44`).
+- `DealerMachineView` has `payloadTons` (`protocol.ts:3382`) but not `fuelLPerKm`; add the published burn or keep the fuel line explicitly not published.
+- Grade/moisture/dockage/freight for the ticket should come from the elevator matrix projection, which `haul-plan.ts:131-147` currently declares unpublished; do not reconstruct it from market prices.
+- Buyer names and distances for a named picker are not published; redaction is not the issue — the observation simply omits them.
 
 ## Accessibility
 
-- The bushels stepper takes arrows and typed entry; Tab runs source, bushels, destination, checks, Dispatch; Escape cancels the load without leaving the yard and returns focus to the Haul button (`action-dialog.tsx:215-235` discipline).
-- Axle and GVW bars are labelled rows that stack at 360 px without horizontal overflow; each bar exposes its numeric value as text.
-- 44 px targets on the stepper and Dispatch (`action-inputs.tsx:483-607` pattern).
-- Compliance states use text + icon, never colour alone; units are explicit (bu, tons, lb, mi, L).
-- Reduced motion keeps queue updates text-only (`global.css:216`).
-- Axe-clean for serious/critical violations with the load dialog open.
+- Keyboard: stepper takes arrows and typed entry, Tab runs source → bushels → destination → checks → Dispatch, Escape cancels without leaving the yard and restores focus (`action-dialog.tsx:166`, `hooks/use-focus-trap.ts:7`).
+- Axle and GVW bars expose numeric values as text (`field-pass-planner.tsx:38-50` is the existing `<meter>` pattern with `aria-valuetext`).
+- Units explicit: `bu`, `tons`, `lb`, `mi`, `L`, `$`; tabular figures.
+- Compliance uses text + icon, never colour alone; reduced motion makes queue updates text-only (`styles/global.css:216-217,263`).
+- 360 px: bars stack as labelled rows with no horizontal overflow; 44 px targets on stepper and Dispatch; axe clean with the load dialog open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows grain moves from field or bin to an elevator and that a truck has a payload and a legal weight limit.
-- **Likely misconception:** a 25-ton truck can carry 25 tons of anything anywhere. GVW, axle limits, the spring frost restriction and the 150-mile CDL exemption can each stop a load, so the dialog must show every check side by side.
-- **First success:** complete one legal bin-to-elevator haul and read the ticket, with the 80,000 lb GVW bar green.
-- **Teaching order:** load weights, axle/GVW, frost restriction, exemption distance, queue strategy, then wear and service.
-- **Safe practice:** an overweight load cannot be confirmed and a rejected haul leaves grain where it was, so the first attempts cost only time.
+- **Prerequisites:** the student knows grain moves from field/bin to an elevator and that a truck has a payload and a legal weight limit.
+- **Likely misconception:** a 25-ton truck can carry 25 tons anywhere. GVW, axle limits, spring frost restriction and the CDL distance exemption can each stop a load; all checks belong side by side before Dispatch.
+- **First success:** one legal bin-to-elevator haul with a settlement ticket and the GVW bar green.
+- **Teaching order:** load weights → axle/GVW → frost restriction → exemption distance → queue strategy → wear and service.
+- **Safe practice:** an overweight load cannot be confirmed and a rejected haul leaves grain where it was, so early attempts cost only time.
 
 ## Usability risks
 
-- **Guessing the load size and hitting the axle limit** - prevention: per-axle and GVW bars update as bushels change, with the exact overweight reduction; recovery: the stepper trims to the legal number in one click.
-- **Missing the CDL exemption limit** - prevention: the exemption line shows the distance check before dispatch; recovery: "hire a commercial hauler or reduce distance" options.
-- **Believing the queue estimate is a promise** - prevention: the wait is labelled an estimate from the buyer's card; recovery: the queue view offers another buyer or a divert during the haul.
-- **Treating the frost axle limit as a normal limit** - prevention: in frost months the lower limit is labelled "spring frost restriction"; recovery: a suggested split load.
-- **A missing queue estimate reading as no wait** - prevention: "wait unknown" rather than 0 min; recovery: the queue view lists other buyers with real estimates.
-- **An overweight load that looks dispatchable** - prevention: Dispatch is disabled with "Overweight by 1,200 lb - reduce load" and the exact number, not a bare grey button; recovery: the stepper trims in one click.
+- **Guessing load size and hitting the axle limit** - prevention: axle/GVW bars update as bushels change with the exact overweight reduction; recovery: stepper trims to the legal number.
+- **Missing the CDL exemption limit** - prevention: compliance chip shows the distance check before dispatch; recovery: "hire a commercial hauler or reduce distance".
+- **Trust risk — estimate dressed as settled** - prevention: the ticket is explicitly estimate-only (`haul-plan.ts:37-48`) and buyer distance/net are `Not published` (`131-147`); recovery: the settled ticket from the engine appears in the journal and reconciles.
+- **Unknown queue read as zero wait** - prevention: `destinationBoard` (`haul-plan.ts:154-214`) lists not-published fields and real slot capacity instead of inventing a wait; recovery: alternate buyer via `get_elevator_matrix` (`haul-settle-wizard.tsx:65-79`).
+- **Disabled Dispatch with invisible reason** - prevention: button `title`/inline text carries "Overweight by N lb - reduce load" (model: `equipment-desk.tsx:1041-1059`); recovery: one-click trim.
+- **Fuel absent** - prevention: refuel callout from `equipment-desk.tsx:1011-1072`; recovery: queue a refill.
 
 ## Emotional experience and pacing
 
-- **Before:** mild logistics tension - is the load legal, is the elevator busy?
-- **During:** the wait at the scale, with a sense of time passing and a choice to divert.
-- **After:** quiet satisfaction from a clean ticket and a fair settlement.
-- **Peak and ending:** the scale ticket appearing is the peak; the net payment line is the ending. Remove the fear of a surprise rejection at the scale.
+- **Before:** mild logistics tension — is the load legal and is the elevator busy?
+- **During:** the wait at the scale, with time passing and a choice to divert.
+- **After:** quiet satisfaction from a clean ticket and fair settlement.
+- **Peak and ending:** the scale ticket is the peak; the net payment line is the ending. Remove the fear of a surprise rejection at the scale.
 
 ## Juice and feedback moments
 
-- **Load weight bars** (level 1): axle bars fill and the GVW bar turns amber near the limit; reduced motion: numeric labels only; sound: none.
-- **Truck departs** (level 2): the truck token rolls out of the yard and the queue timer starts; reduced motion: instant status line; sound: engine, opt-in.
-- **Settlement ticket** (level 2): grade, moisture, dockage and net settle line by line, ending on the settled values; reduced motion: rows appear at once; sound: ticket print, opt-in.
-- **Overweight refusal** (level 1): the GVW bar flashes once red with the reduction needed; reduced motion: static red bar with text; sound: none.
+- **Load weight bars** (level 1): axle bars fill, GVW turns amber near the limit; reduced motion: numeric labels only; sound: none.
+- **Truck departs** (level 2): token rolls out of the yard and queue timer starts; reduced motion: instant status line; sound: opt-in engine cue (`lib/sfx.ts:44-49`).
+- **Settlement ticket** (level 2): grade/moisture/dockage/net settle line by line; reduced motion: rows at once; sound: opt-in ticket print.
+- **Overweight refusal** (level 1): GVW bar flashes once with the reduction; reduced motion: static red bar with text; sound: none.
 
 ## Open questions
 
-- Are the axle weight bars understandable without a lesson on axle distribution, or is a simplified single limit better for students?
-- How often does the frost restriction actually bind in a normal play season, and is it taught at the right moment?
-- Should queue wait cost time only, or also a visible dollar cost of the driver's hours?
+- Are axle bars understandable without an axle-distribution lesson, or is a single simplified limit better for students?
+- How often does the frost restriction bind in a normal season, and is it taught at the right moment?
+- Should queue wait cost time only, or also a visible dollar cost of driver hours — and can the engine publish that figure?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Payload, GVW and axle weights are previewed and enforced before dispatch.
+- [ ] A student can complete a legal bin-to-elevator haul without reading JSON or a tool name.
+- [ ] Bushels are whole, bounded and defaulted to the legal maximum; every bar carries its number and unit.
+- [ ] Payload, axle and GVW are previewed and enforced before Dispatch, or explicitly marked not published.
 - [ ] The frost restriction and CDL exemption are explained where they apply.
-- [ ] Queue wait is visible and has an alternative.
-- [ ] The settlement ticket shows grade, moisture, freight and net.
+- [ ] Queue wait is visible with an alternate buyer and never renders unknown as zero.
+- [ ] Fuel, queue and fees are shown before Dispatch with estimates labelled.
+- [ ] Dispatch ends in a haul-ticket receipt with "Haul another load".
 - [ ] A rejected haul leaves grain and cash untouched.
-- [ ] No raw tool name, JSON or buyer id appears on the load dialog; buyers are named pickers.
-- [ ] Bushels are whole, bounded and defaulted to the legal maximum; every bar carries its number and unit (bu, tons, lb, mi).
-- [ ] Fuel, queue wait and fees are shown before Dispatch, with estimates labelled.
-- [ ] An unknown queue wait never renders as zero.
-- [ ] Dispatch ends in the haul-ticket receipt with a haul-another action.
+- [ ] No raw lot/buyer/machine id appears on the load dialog.
+- [ ] Truck state persists across save and year boundary.
 - [ ] At 360 px the weight bars have no horizontal overflow and axe is clean with the load dialog open.
 
 ## Core dependencies (out of scope)
 
-- Axle/GVW limits, frost restrictions and exemption rules are engine/compliance logic (`index.ts:405-488`; `task-assignments.ts:214-318`).
-- Elevator queues, grade and settlement are server-side.
-- Distance-based fuel accounting and the default payload weight per bushel are core mechanics.
-- Used condition, lead time and starting-fleet values are catalog facts (`equipment.json`).
+- Axle/GVW limits, frost restrictions, CDL exemption rules, default lb/bushel and fuel-per-km accounting are engine/compliance logic (`registry-work-order-activation.ts:82,533-556`); the UI can only display published values and codes.
+- Elevator queues, grade, dockage and settlement are server-side and partly unpublished (`haul-plan.ts:131-147`).
+- Used condition, lead time and starting-fleet values are catalog facts.
+- A real axle/GVW preview needs a new engine projection; the UI must not fabricate bars from a catalog payload alone.

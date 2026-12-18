@@ -74,8 +74,9 @@ export interface PowerSeamReadout {
   /** Automatic transfer switch state; undefined when not published. */
   readonly autoTransfer?: boolean;
   readonly installedAutomationLoadKw: number;
-  readonly generatorReserveHours: number;
-  /** Estimate only: reserve hours divided by 24. */
+  /** Reserve hours at the reported load; undefined when not published. */
+  readonly generatorReserveHours?: number;
+  /** Estimate only: reserve hours divided by 24. A published zero stays 0. */
   readonly nightsLeft?: number;
   /** True when the estimate is under the engine's two-night reserve. */
   readonly lowReserve: boolean;
@@ -127,12 +128,13 @@ export function powerSeamReadout(raw: unknown): PowerSeamReadout | undefined {
       : undefined;
   const installedAutomationLoadKw =
     finiteNumber(record['installedAutomationLoadKw']) ?? 0;
-  const generatorReserveHours =
-    finiteNumber(record['generatorReserveHours']) ?? 0;
+  const generatorReserveHours = finiteNumber(
+    record['generatorReserveHours'],
+  );
   const nightsLeft =
-    generatorReserveHours > 0
-      ? round(generatorReserveHours / 24, 1)
-      : undefined;
+    generatorReserveHours === undefined
+      ? undefined
+      : round(generatorReserveHours / 24, 1);
   const pausedAutomation = pausedAutomationOf(record['pausedAutomation']);
   const cause = record['cause'];
   return {
@@ -143,7 +145,9 @@ export function powerSeamReadout(raw: unknown): PowerSeamReadout | undefined {
     ...(generatorKw === undefined ? {} : { generatorKw }),
     ...(autoTransfer === undefined ? {} : { autoTransfer }),
     installedAutomationLoadKw,
-    generatorReserveHours,
+    ...(generatorReserveHours === undefined
+      ? {}
+      : { generatorReserveHours }),
     ...(nightsLeft === undefined ? {} : { nightsLeft }),
     lowReserve:
       nightsLeft !== undefined && nightsLeft < GENERATOR_LOW_RESERVE_NIGHTS,

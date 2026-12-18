@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   dayOrdinal,
   MACHINE_SERVICE_DISTANCE_KM,
@@ -361,12 +362,13 @@ describe('FB-SP-04 leased kit cannot be sold or kept past expiry', () => {
       machineId: leaseId,
     });
     expect(sold.code).toBe('LEASED_MACHINE');
-    const expiryClock = {
-      ...state.clock,
-      yearIndex: machine.leaseExpiryYearIndex ?? 0,
-      day: machine.leaseExpiryDay ?? 1,
-      phase: 'night' as const,
-    };
+    const expiryClock = clockAtTick(
+      ((machine.leaseExpiryYearIndex ?? 0) * 365 +
+        (machine.leaseExpiryDay ?? 1) -
+        1) *
+        4 +
+        3,
+    );
     const afterExpiry = createMachinerySystem().run(leased.state, {
       completedClock: expiryClock,
       seed: '7',
@@ -390,7 +392,7 @@ describe('FB-SP-04 leased kit cannot be sold or kept past expiry', () => {
     });
     expect(sold.code).toBe('OK');
     const night = createMachinerySystem().run(bought.state, {
-      completedClock: { ...state.clock, phase: 'night' },
+      completedClock: clockAtTick(state.clock.ticks - (state.clock.ticks % 4) + 3),
       seed: '7',
     });
     expect(night.machinery.machines.some((m) => m.machineId === SPRAY_ID)).toBe(
@@ -573,7 +575,7 @@ describe('FB-SP-09 cold exposure uses the canonical resale basis', () => {
     });
     const frozen = {
       ...laid.state,
-      clock: { ...state.clock, phase: 'night' as const, day: 20 },
+      clock: clockAtTick((state.clock.yearIndex * 365 + 20 - 1) * 4 + 3),
     };
     const after = createMachinerySystem().run(frozen, {
       completedClock: frozen.clock,

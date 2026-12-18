@@ -456,20 +456,19 @@ export function manageLivestockDepth(
           : { animalIds: removal.removedAnimalIds.slice(0, 500) }),
       });
     }
-    const ledger = postLedgerEntry(
-      gate.state.ledger,
-      gate.state.clock,
-      `Auction ${herd.speciesId} x${headCount}`,
-      [
-        { accountId: 'cash', direction: 'debit', amountCents: result.netCents },
-        {
-          accountId: 'livestock_sales',
-          direction: 'credit',
-          amountCents: result.netCents,
-        },
-        ...livestockSaleBookValueEntries(removal.valueRemovedCents),
-      ],
+    const saleEntries = livestockSaleBookValueEntries(
+      removal.valueRemovedCents,
+      { proceedsCents: result.netCents, proceedsAccountId: 'cash' },
     );
+    const ledger =
+      saleEntries.length === 0
+        ? gate.state.ledger
+        : postLedgerEntry(
+            gate.state.ledger,
+            gate.state.clock,
+            `Auction ${herd.speciesId} x${headCount}`,
+            saleEntries,
+          );
     return {
       state: {
         ...gate.state,
@@ -815,24 +814,19 @@ export function manageLivestockDepth(
           : { animalIds: removal.removedAnimalIds.slice(0, 500) }),
       });
     }
-    const ledger = postLedgerEntry(
-      gate.state.ledger,
-      gate.state.clock,
-      `Processor delivery: ${herd.speciesId} x${headCount}`,
-      [
-        {
-          accountId: 'receivables',
-          direction: 'debit',
-          amountCents,
-        },
-        {
-          accountId: 'livestock_sales',
-          direction: 'credit',
-          amountCents,
-        },
-        ...livestockSaleBookValueEntries(removal.valueRemovedCents),
-      ],
+    const saleEntries = livestockSaleBookValueEntries(
+      removal.valueRemovedCents,
+      { proceedsCents: amountCents, proceedsAccountId: 'receivables' },
     );
+    const ledger =
+      saleEntries.length === 0
+        ? gate.state.ledger
+        : postLedgerEntry(
+            gate.state.ledger,
+            gate.state.clock,
+            `Processor delivery: ${herd.speciesId} x${headCount}`,
+            saleEntries,
+          );
     const item = {
       id: `PROC-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
       dueDay: slot.slotDay > 365 ? slot.slotDay - 365 : slot.slotDay,

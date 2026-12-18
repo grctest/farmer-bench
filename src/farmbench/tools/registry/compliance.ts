@@ -809,6 +809,15 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       // (marketing-contracts.ts) gates delivery relief on evidence, and
       // forceMajeureGranted (used here) gates the Night extension and waiver.
       description: 'Evaluate force majeure.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          filed: { type: 'boolean' },
+          trafficabilityZeroTicks: { type: 'integer', minimum: 0 },
+          windowTicks: { type: 'integer', minimum: 0 },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const recorded = state.forceMajeure;

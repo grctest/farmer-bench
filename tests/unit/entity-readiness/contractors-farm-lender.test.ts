@@ -100,7 +100,7 @@ function clockOf(state: FarmState, day: number, yearIndex = 0) {
     day,
     yearIndex,
     phase: 'night' as const,
-    ticks: yearIndex * 1460 + day * 4,
+    ticks: (yearIndex * 365 + day - 1) * 4 + 3,
   };
 }
 
@@ -537,7 +537,7 @@ describe('FL-08 lender consent has a state-gated writer', () => {
     expect(borrowed.code).toBe('OK');
     expect(dataOf(borrowed)['consentGranted']).toBe(false);
     expect(applicationsOf(borrowed.state)).toContain(
-      'new_debt_without_consent',
+      `new_debt_without_consent:${borrowed.state.clock.yearIndex}`,
     );
     expect(applicationsOf(borrowed.state)).not.toContain(
       'lender_consent:new_debt',

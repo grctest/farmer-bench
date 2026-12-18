@@ -8,11 +8,7 @@ import {
   STORY_COUNTY_LAND,
 } from '../../engine/calibrated-finance.ts';
 import { clockAtTick } from '../../engine/clock.ts';
-import {
-  COVENANT_COLLATERAL_SALE_MARKER,
-  CREDIT_PRODUCT_TERM_DAYS,
-  withCovenantMarker,
-} from '../../engine/credit.ts';
+import { CREDIT_PRODUCT_TERM_DAYS } from '../../engine/credit.ts';
 import { validatePastureAssignment } from '../../engine/housing.ts';
 import { PASTURE_FORAGE_CEILING_KG_HA } from '../../engine/housing-grazing.ts';
 import {
@@ -167,7 +163,7 @@ function withoutConservationRestriction(lease: LeaseAgreement): LeaseAgreement {
  * Sync: uses the parcel's catalog rent or auction reserve and the canonical
  * band from engine/lease-engine.ts.
  */
-function catalogLeaseRentPerAcreCents(
+export function catalogLeaseRentPerAcreCents(
   state: FarmState,
   parcel: {
     readonly soil_class: string;
@@ -1066,7 +1062,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (!lien.allowed) {
           return {
-            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
+            state,
             code: 'SALE_REQUIRES_LIEN_RELEASE',
             data: {
               parcelId,

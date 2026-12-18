@@ -1,40 +1,48 @@
-# Flower cut window and warm-hold decay
+# Flower postharvest
 
-Covers `lat.md/flowers.md#Quality, storage, and postharvest` (committed-artifact) against
-source (source-verified).
+Docs basis: `lat.md/flowers.md#Quality, storage, and postharvest`.
+Source: `src/farmbench/engine/flower-quality.ts`,
+`src/farmbench/engine/flower-contract.ts`,
+`src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`.
+Runtime: `/tmp/opencode/probe-spoil.ts`.
 
-## Grade fixed at harvest
+## Harvest grade is stamped from state
 
-`flowerHarvestGrade` (`src/farmbench/engine/flower-quality.ts:56`) derives the grade from
-the stand's persisted cumulative quality minus infection, hail, frost, water stress, four
-points per delayed day and the flowering-heat band. Bands are `florist_a` ≥ 88, `b` ≥ 72,
-`c` ≥ 50, else `cull`. `evaluateFlowerQuality` (85) stores that grade with the turgor, stem
-length, bloom count, damage and vase-life snapshot on the lot. A later sale reads the
-persisted snapshot; there is no path that recomputes the grade upward from a caller label.
+`flower-quality.ts#flowerHarvestGrade` starts from persisted stand quality (0..1 x 100) and
+subtracts infection, hail, frost, water stress, 4 points per delayed day and the
+flowering-heat band, then maps to the ordered ladder
+`FLOWER_GRADES = ['florist_a','florist_b','florist_c','cull']` at 88 / 72 / 50.
 
-## Warm-hold decay
+Runtime (cut_flowers, cumulative quality):
 
-`advanceFlowerQuality` (`src/farmbench/engine/flower-quality.ts:153`):
+| Quality | Grade |
+|---|---|
+| 0.95 | florist_a |
+| 0.75 | florist_b |
+| 0.5 | florist_c |
+| 0.2 | cull |
+| 0.95 with 8 delayed days | florist_c |
 
-- throws on negative/non-finite days and returns the same snapshot for zero days;
-- without a linked cooler uses `NO_COOLER_TEMPERATURE_C` / `NO_COOLER_RH_PCT`;
-- adds temperature and humidity penalties and a bounded spoilage factor;
-- reduces remaining vase life, turgor and increases damage monotonically;
-- steps the grade down at 65%/35% of initial vase life or 25/45% damage, and forces `cull` at zero vase life or 75% damage.
+`evaluateFlowerQuality` builds the immutable snapshot (grade, turgor, stem length, bloom
+count, damage, initial/remaining vase life). It throws `TypeError` for a non-flower crop id.
 
-The Night path `advanceStoredCropQuality` (`src/farmbench/engine/crop-quality.ts:1264`)
-routes flower lots through the flower branch (1275) using `advanceFlowerQuality`, and stamps
-`lastFlowerDecayOrdinal` so one lot cannot decay twice in a day. It runs in the agronomy
-Night pass (`src/farmbench/engine/agronomy.ts:2196`).
+## Warm-hold decay is monotone
 
-## Grade ladder
+`flower-quality.ts#advanceFlowerQuality` decays remaining vase life, raises damage and only
+moves the grade down (`index = max(index, ...)`; cull at zero vase life or 75% damage).
+Temperature and humidity penalties are bounded; no-cooler defaults are 24 C / 55% RH
+(`NO_COOLER_TEMPERATURE_C`), a cooler defaults to 12 C / 70% when not recorded.
 
-`FLOWER_GRADES` (`src/farmbench/engine/flower-contract.ts:33`) is the closed ladder, and the
-canonical `GRADE_DISCOUNTS` table prices `florist_a/b/c/cull` at 0/0.08/0.22/0.65, so a
-downgrade always cuts payable cash.
+Runtime: three days in a warm room left 0 vase days versus 5 in a 4 C / 90% cooler; zero
+days returns the same object; negative days raise `RangeError`.
 
-## Observed outcome
+## Storage path
 
-Cutting early and holding warm lowers the grade through the persisted snapshot and the
-Night decay pass. The only caller-controlled relabel opportunity would be a sale tool that
-accepts a grade argument; flower sale paths ignore caller grades (see prompt 17 evidence).
+`crop-quality.ts#advanceStoredCropQuality` routes ornamental lots through
+`advanceFlowerQuality` using the linked cooler's condition and setpoints (or the lot's own
+holding temp/humidity when no structure is linked), applies a grade-index-derived value loss
+capped at 5% per night, and scales the bunch quantity and value by the keep factor. It
+stamps `lastFlowerDecayOrdinal` so a repeated Night cannot decay the same bunch twice.
+
+Runtime on a warm-held bunch lot (30 C / 40% RH): vase life fell, the grade index never
+decreased across two nights, and value never increased.

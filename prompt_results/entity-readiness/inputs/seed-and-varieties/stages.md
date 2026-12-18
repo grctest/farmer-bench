@@ -1,27 +1,23 @@
-# seed-* / variety ids - stage trace
+# Stage index — `seed-*` / variety ids
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+This file is an index only. Each stage has its own document with a gate summary,
+the complete source trace (tool/schema → registration → handler → engine mutation →
+scheduler/Night → persisted state/invariants → observation → ledger/NAV) and an
+evidence matrix.
 
-## Stage 1 - Identity and catalog
-All gates pass. 19 seed/plug rows and 13 variety ids; `isSeedProductId` validates seed ids. Finding S-2 (Low): `catalog/data/realism/seed_skus.json` is a stub, so realism SKU coverage is unproven.
+| # | Stage | Document | Result |
+|---|---|---|---|
+| 1 | Identity and catalog | [stage-01-identity-and-catalog.md](stage-01-identity-and-catalog.md) | Partially functional |
+| 2 | Purchase and inventory | [stage-02-purchase-and-inventory.md](stage-02-purchase-and-inventory.md) | Fully functional |
+| 3 | Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | Partially functional |
+| 4 | Best and worst use | [stage-04-best-and-worst-use.md](stage-04-best-and-worst-use.md) | Partially functional |
+| 5 | Interaction with the enterprise | [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md) | Partially functional |
+| 6 | Observation and alerts | [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) | Fully functional |
+| 7 | Failure modes and recovery | [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) | Fully functional |
+| 8 | Profit, invariants and repeatability | [stage-08-profit-and-repeatability.md](stage-08-profit-and-repeatability.md) | Not verifiable |
 
-## Stage 2 - Purchase and inventory
-All gates pass. Order debits cash once, deposits and lead time apply, delivery mints a unique seed lot with crop identity and price; cancellation rolls back.
+Gates: **E**xposed, **R**eachable, **e**Xecuted, **E**ffective (written as `Eff`),
+**O**bservable/recoverable, **S**ettled/durable, **P** repeatable/economical.
 
-## Stage 3 - Application mechanics
-All gates pass. `seedPopulationForCrop`/`seedRateSeedsPerAcre` set population; `varietiesForCrop`/`rankVarieties` change the crop choice. Finding S-1 (Medium): five crops have no variety rows.
-
-## Stage 4 - Best and worst use
-All gates pass. Correct rate/window improves stand; over- or under-seeding is priced by population factors; a wrong-crop lot is refused at plant order.
-
-## Stage 5 - Enterprise interaction
-All gates pass. `requireSeedInventoryForPlantOrder` binds the lot to the crop before planting; `consumeSeedInventoryForPlantOrder` posts seed expense once.
-
-## Stage 6 - Observation and alerts
-All gates pass. Seed shortage alerts name `order_input`; pending inputs are visible.
-
-## Stage 7 - Failure modes and recovery
-All gates pass. Unknown SKU, insufficient cash, stock cap, deposit without delivery, cancelled order, wrong-crop lot and no-seed-at-plant each refuse specifically.
-
-## Stage 8 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. No fixed-seed seed-selection run executed.
+Persona: seed `1`, `realism_v1`, canonical opening, 365-day horizon. Source-only;
+runtime not re-probed.

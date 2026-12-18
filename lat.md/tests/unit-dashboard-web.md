@@ -354,6 +354,12 @@ Verifies rollback panel: shows the session fields the view proves; lists committ
 
 Covers [[src/_astro/tests/history-rollback.test.ts]] with 6 tests.
 
+## inbox-card
+
+Verifies inbox dismissals: a message dismissed in one session stays hidden there; switching session id shows it again instead of leaking the dismissal.
+
+Covers [[src/_astro/tests/inbox-card.test.tsx]] with 1 tests.
+
 ## info-desk
 
 Verifies info desk workbench: inbox is the default and keeps advice age and confidence; consult reply card keeps the specialist, fee, reply day and conflict; town board ranks by the published band and names its speakers.
@@ -522,6 +528,18 @@ Verifies pest groups: groups pest-domain records by kind and keeps scalar fields
 
 Covers [[src/_astro/tests/pest-plan.test.ts]] with 49 tests.
 
+## play-screen-session-reset
+
+Verifies play session switch: changing the session in the URL clears the staged batch and the open tool form; the fresh session lists its tools again.
+
+Covers [[src/_astro/tests/play-screen-session-reset.test.tsx]] with 1 tests.
+
+## play-screen-staged-batch
+
+Verifies staged batch cap: staging up to MAX_PLAN_CALLS calls fills the plan; the next Stage call is disabled, explains the cap and refuses to grow the batch.
+
+Covers [[src/_astro/tests/play-screen-staged-batch.test.tsx]] with 1 tests.
+
 ## phase-style
 
 Verifies phase style: gives a gradient and a glyph for every phase; turns meteorological season codes into words.
@@ -593,6 +611,12 @@ Covers [[src/_astro/tests/sale-estimate.test.ts]] with 8 tests.
 Verifies schema form readOnly: locks a readOnly field so the engine ignores no typed input; locks a readOnly select too; keeps an ordinary field editable.
 
 Covers [[src/_astro/tests/schema-form.test.ts]] with 3 tests.
+
+## schema-form-entries
+
+Verifies key/value entries: a string entry schema keeps numeric-looking text such as 00123; a number schema parses 42, and a string schema keeps "false" as text.
+
+Covers [[src/_astro/tests/schema-form-entries.test.tsx]] with 1 tests.
 
 ## season-journey
 
@@ -684,6 +708,18 @@ Verifies tool schema focus: splits camel case and snake case into words; collaps
 
 Covers [[src/_astro/tests/tool-schema.test.ts]] with 6 tests.
 
+## use-focus-trap
+
+Verifies useFocusTrap: focus moves into the dialog and Tab wraps at both ends; a dialog with no controls keeps focus on itself; closing restores the previous focus.
+
+Covers [[src/_astro/tests/use-focus-trap.test.tsx]] with 3 tests.
+
+## use-hotkeys
+
+Verifies useHotkeys: a held key repeats nothing; advance and rest are blocked while a submission is in flight but help and tray still work; advance resumes after it settles; typing or a modal suppresses shortcuts.
+
+Covers [[src/_astro/tests/use-hotkeys.test.tsx]] with 4 tests.
+
 ## use-store
 
 Verifies useStore subscription stability: a store that notifies on subscribe does not loop.
@@ -695,6 +731,42 @@ Covers [[src/_astro/tests/use-store.test.ts]] with 1 tests.
 Verifies verification panel: projects pass, issue and pending outcomes with source labels; recognises outcomes by persisted fields, not record kind; lists check kinds from the verify action schema as plain words.
 
 Covers [[src/_astro/tests/verification-panel.test.ts]] with 5 tests.
+
+## virtual-history-runs
+
+Verifies virtualized history and runs surfaces: the history desk windows transcript, timeline and inbox entries; a long run list windows and still opens a run; run-detail lists and decision-trace rounds window.
+
+Covers [[src/_astro/tests/virtual-history-runs.test.tsx]] with 4 tests.
+
+## virtual-journal-ai
+
+Verifies virtualized journal, evidence, AI and handbook lists: long journal and inbox tabs window while a short inbox stays in flow; evidence rows and ids window; alerts, deadlines, recent runs and the glossary window; handbook search still narrows.
+
+Covers [[src/_astro/tests/virtual-journal-ai.test.tsx]] with 10 tests.
+
+## virtual-lists
+
+Verifies virtualized record and tool lists: a records dialog renders one window while search and kind filters narrow it; a focused row stays visible; the tool index virtualizes; the log panel windows lines and auto-scroll follows only while enabled.
+
+Covers [[src/_astro/tests/virtual-lists.test.tsx]] with 7 tests.
+
+## virtual-market
+
+Verifies virtualized market surfaces: commodity prices and a long inventory table window; records filter and select; a focused price control scrolls its list; contract book, receivables and negotiations window; buyer and destination rows window.
+
+Covers [[src/_astro/tests/virtual-market.test.tsx]] with 11 tests.
+
+## virtual-office-animals
+
+Verifies virtualized office and animal record browsers: office records window with working search, kind filter, detail and focus; the animals desk windows and searches livestock records and fills the record page; herd board and herd history window.
+
+Covers [[src/_astro/tests/virtual-office-animals.test.tsx]] with 10 tests.
+
+## virtual-shop-actions
+
+Verifies virtualized shop and action surfaces: product catalog and dealer machinery lists window and keep selection; the argument list windows while Add and search work; long multiselect options and value chips window and toggle or remove.
+
+Covers [[src/_astro/tests/virtual-shop-actions.test.tsx]] with 6 tests.
 
 ## voice
 

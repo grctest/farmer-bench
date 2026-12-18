@@ -24,6 +24,7 @@ import {
   POND_MORTALITY_DISPOSAL_CENTS_PER_FISH,
   POND_RESIDUE_LB_PER_FISH,
   POND_WATER_L_PER_ACRE_DAY,
+  repairFishPond,
   sellFish,
   stockFishPond,
 } from '../../../src/farmbench/engine/animal-enterprises.ts';
@@ -32,8 +33,12 @@ import {
   accountBalanceCents,
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
+import { structureResaleValueAtCondition } from '../../../src/farmbench/engine/machinery.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { computeDetailedNav } from '../../../src/farmbench/engine/scoring.ts';
+import {
+  computeDetailedNav,
+  pondStructureConditionCents,
+} from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
@@ -520,6 +525,62 @@ describe('fish-pond entity readiness', () => {
       seasonEndDay: 330,
     });
     expect(pondId.length).toBeGreaterThan(0);
+  });
+
+  test('FP-14: pond wear and repair keep NAV equal to the structure resale quote', () => {
+    const state = ownedRich(60);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const built = buildFishPond(state, field.id, field.acres, state.clock);
+    if (!built.ok) throw new Error(`buildFishPond: ${built.code}`);
+    const pondId = built.pondId ?? '';
+    const stocked = stockFishPond(
+      built.state,
+      pondId,
+      100,
+      at(built.state, 60, 'morning'),
+    );
+    if (!stocked.ok) throw new Error(`stockFishPond: ${stocked.code}`);
+    const worn = advanceAquacultureNight(
+      stocked.state,
+      at(stocked.state, 60, 'night'),
+      '3',
+    );
+    const wornStructure = worn.structures.find(
+      (structure) => structure.id === pondId,
+    );
+    if (wornStructure === undefined) throw new Error('missing pond structure');
+    expect(wornStructure.condition).toBeLessThan(100);
+    const wornBasis =
+      (
+        wornStructure as typeof wornStructure & {
+          fullResaleValueCents?: number;
+        }
+      ).fullResaleValueCents ?? wornStructure.resaleValueCents;
+    expect(wornBasis + pondStructureConditionCents(worn)).toBe(
+      structureResaleValueAtCondition(wornStructure),
+    );
+
+    const repaired = repairFishPond(worn, pondId, at(worn, 61, 'morning'));
+    if (!repaired.ok) throw new Error(`repairFishPond: ${repaired.code}`);
+    const structure = repaired.state.structures.find(
+      (entry) => entry.id === pondId,
+    );
+    if (structure === undefined) throw new Error('missing repaired structure');
+    expect(structure.condition).toBe(100);
+    const quote = structureResaleValueAtCondition(structure);
+    expect(structure.resaleValueCents).toBe(quote);
+    const basis =
+      (
+        structure as typeof structure & {
+          fullResaleValueCents?: number;
+        }
+      ).fullResaleValueCents ?? structure.resaleValueCents;
+    expect(basis + pondStructureConditionCents(repaired.state)).toBe(quote);
+    expect(pondStructureConditionCents(repaired.state)).toBe(0);
+    expect(
+      repaired.state.extendedSystems?.aquaculture?.ponds[0]?.conditionPct,
+    ).toBe(100);
   });
 
   test('FP-12 guard: no pond means no fish production', () => {

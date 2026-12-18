@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   mergeFieldZoneHistoriesToField,
+  rotationAcceptance,
   withFieldHistory,
   withFieldHistoryOncePerCropYear,
 } from '../../../src/farmbench/engine/field-history.ts';
@@ -55,6 +56,17 @@ describe('field history year authority', () => {
     expect(state.fields[0]?.fieldHistory).toEqual([
       { cropId: 'corn', yearIndex: 0, yieldPerAcre: 180 },
     ]);
+  });
+
+  test('a zero-interval crop planted twice in one year keeps a finite penalty', () => {
+    const acceptance = rotationAcceptance({
+      history: [{ cropId: 'cover_mix', yearIndex: 0 }],
+      cropId: 'cover_mix',
+      currentYearIndex: 0,
+    });
+    expect(acceptance.requiredIntervalYears).toBe(0);
+    expect(Number.isFinite(acceptance.penaltyFactor)).toBe(true);
+    expect(acceptance.penaltyFactor).toBe(0.96);
   });
 
   test('the zoned merge keeps the latest crop per year', () => {

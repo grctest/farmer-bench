@@ -1,160 +1,132 @@
 # Foreman - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-02-foreman.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-02-foreman.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - a foreman has a crew card, a five-person span badge, a delegation-policy card with tonight's auto-verify/fail-closed projection and a working review board, but the allowlist and blocked spray/harvest list are never shown, the policy form is a bare number and checkbox with no explanation of what it authorises, direct reports are a count with no names, and nothing tells the player a foreman cannot review until a policy is granted.
+**Partially supported — strong supervision telemetry, weak policy decision.** The People desk treats the foreman as a distinct supervisor: `WorkerCard` adds a `Foreman` badge and shows span, morale, no-show, certifications, "Blocked: ... · try ..." capabilities and duty counts (`src/_astro/src/components/game/people-desk.tsx:300-441`), and a `DelegationPolicyCard` shows a review threshold with plain meaning, auto-verify on/off, spend authority, projected auto-verified vs fail-closed critical tasks and outcomes (`people-desk.tsx:560-676`). `DelegationBoard` has four lanes plus a "critical unreviewed — review these first" banner (`people-desk.tsx:1264-1310`), and `workerReadiness`/`delegationPolicy` are honest projections (`src/_astro/src/game/crew-plan.ts:954-1060`). What is missing is the *grant* decision: an autonomy dialog that states exactly what the threshold and auto-verify authorise before `Grant`, a five-person span visibly enforced, an explicit allowlist/blocked list with spray and harvest locked, and an "auto-verify off by default" floor explained. The policy today is a numeric threshold in a generic form, not a trust dial.
 
 ## What the prompt asks for
 
-- The foreman as a distinct supervisor: hired or promoted, span of five, defined allowed tasks; blocked operations shown clearly (spray and harvest are not the foreman's to run); review authority explicit and revocable as a policy with a review threshold and an auto-verify switch; fail-closed review taught (critical work without a review does not quietly complete); the human side kept (wages, morale, no-show, injury and resignation affect the plan).
-- Guided Farm: a foreman card with span usage and a `Review authority: not granted` chip, a delegation board, suggestion cards, journal and inbox; Manual: `Crew` panel -> Foreman detail (Overview, Tasks, Autonomy, Review queue, Payroll, History), `More Tools` -> `Labour` and `Delegation` for hire/promote, policy, verify and coach; AI cockpit: a `Crew` job view with assignments, policy, reviews and `not authorised` refusals.
-- Actions: hire foreman, promote to foreman, assign task, set autonomy policy, review task, coach/warn, fire foreman. Autonomy dialog: a bounded 0-100% threshold slider with a sentence per stop; auto-verify a toggle whose floor is stated, off by default; `Grant` disabled until the summary is shown.
-- Pickers, not ids, for task and worker; wages bounded by the role band.
-- Foreman card: name, role, span `3 / 5`, wage, morale band, fatigue, availability, policy chip (`No review authority`, `Review from 60%`, `Auto-verify on`).
-- Allowlist panel: allowed chore chips and a blocked list (spray, harvest) with a lock icon and reason.
-- Review queue: task, worker, score, `Approve`/`Reject`, and the consequence of each.
-- Payroll card with wage, penalties, comp premium and morale effect; history of assignments, reviews and policy changes.
-- Before assigning: allowed/blocked, span left, availability. Before granting: exactly what the threshold and auto-verify authorise. After a review: result, journal, worker status.
-- Warnings: span full, review backlog growing, fatigue high, morale low, policy unset while critical work waits.
-- Never hide the spray/harvest block or that unreviewed critical work is failing closed.
-- The autonomy dialog prints what stays owner-only (spray, harvest, quarantine release) before `Grant`; the receipt keeps the policy chip, score, task, worker and next state with `Review another` and `Done`.
-- Failure recovery for unauthorised review, blocked spray/harvest, full span, failed review, no-show and resignation; refusals keep the queue and change no cash.
-- Accessibility: keyboard path, text + icons, slider stops announced as sentences, units, reduced motion, tooltips for span/threshold/auto-verify/fail-closed, 360 px reflow, axe clean.
+- Make the foreman a distinct supervisor: hired or promoted, span of five, defined allowed tasks.
+- Show blocked operations: spray and harvest are not the foreman's to run.
+- Make review authority explicit and revocable: policy with review threshold and auto-verify switch.
+- Teach fail-closed review: critical work without review does not quietly complete.
+- Keep the human side: wages, morale, no-show, injury and resignation affect the plan.
+- Guided Farm foreman card with span and `Review authority: not granted` chip, delegation board, suggestion cards, journal/inbox.
+- Manual Foreman detail tabs and `Labour`/`Delegation` tools for hire/promote, policy, verify, coach.
+- AI Crew job view with assignments, policy, reviews and `not authorised` refusals.
+- Autonomy dialog: bounded 0-100% threshold slider with a sentence per stop, auto-verify toggle with floor stated and off by default, `Grant` disabled until the summary is shown; pickers over ids.
+- Deal line before `Grant` and in-dialog receipts for policy and reviews.
+- Accessibility: span/policy as text + icons, slider announces each stop, units, reduced motion, tooltips, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
-Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
+Legend: **yes** = end to end; **partial** = a projection or form exists but the decision-critical piece is missing; **no** = absent.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Foreman card with span, wage, morale, fatigue, availability | partial | partial | no | The worker card shows the `Foreman` badge, span `n / m`, wage, fatigue, morale, no-show and flags (`people-desk.tsx:299-368`); the hierarchy card lists the role level (`people-desk.tsx:501-557`); no policy chip on the card |
-| Policy chip (`No review authority`, `Review from 60%`, `Auto-verify on`) | partial | partial | no | The chip states live on the separate policy card (`people-desk.tsx:592-606`), not the foreman card |
-| Span of five visible and enforced | yes | partial | no | Engine span is 5 for foremen (`delegation.ts:38-39`), enforced in `assignReport` (`delegation.ts:244-252`); the UI shows the badge (`people-desk.tsx:353-357`) |
-| Direct reports listed | no | no | no | The engine publishes each foreman's report array (`observe-views.ts:4770-4772`), but the worker projection copies only `spanUsed`/`spanLimit` (`observation.ts:4527-4538`), and `workerReadiness` reads a numeric `directReports` that is never sent (`crew-plan.ts:1000`) |
-| Allowed and blocked task lists shown | no | no | no | `foremanAllowlist` and `foremanBlockedOperations` are published (`observe-views.ts:4907-4908`) but no component reads them; the allowlist is 9 chores and the blocked list is spray/harvest (`delegation.ts:666-694`) |
-| Policy granted only through a dialog, effects explained | partial | partial | no | `set_autonomy_policy` exists (`labor-performance.ts:66-107`) and the policy card explains the floor in a footnote (`people-desk.tsx:668-673`); the form is a generic number + boolean with no slider, per-stop sentence or pre-grant summary |
-| Review refused without a policy, with the grant action | partial | partial | no | The engine refuses with `FOREMAN_NOT_AUTHORISED` and the tool adds `enablingTool: set_autonomy_policy` (`delegation.ts:383-394`; `registry/delegation.ts:105-112`); the sentence falls back to humanised code (`language.ts:377-391`) and the refusal is shown in the outcome banner (`outcome-banner.tsx:535-556`) |
-| Critical unreviewed work fails closed and is visible | partial | partial | no | The Night pass fails it closed (`delegation.ts:585-...`); the review backlog banner lists ids and says critical work waits (`people-desk.tsx:1297-1311`); the queue is not sorted critical-first and no row shows a score |
-| Auto-verify only above the configured score | partial | partial | no | `nightAutoVerify` requires auto-verify and the threshold (`delegation.ts:480-503`); manual foreman review also requires `autoVerify` (`delegation.ts:383-394`); the UI never shows the score of a task |
-| Review queue with Approve/Reject and consequence | partial | partial | no | Lanes and buttons exist (`people-desk.tsx:1312-1395`), with a note that the engine still applies the reviewer and autonomy gates (`1416-1419`); the consequence of each outcome is not stated |
-| Tonight's projection | yes | yes | - | The policy card shows pending critical -> auto-verified / fail closed, labelled a projection (`people-desk.tsx:614-623`; `delegation.ts:528-583`) |
-| Payroll card with wage, penalties, comp premium, morale effect | partial | partial | - | Payroll board has rate, hours, overtime, accrued and withheld (`people-desk.tsx:995-1167`); comp premium and morale effect are not shown |
-| History of assignments, reviews and policy changes | partial | partial | no | Crew records and record details (`people-desk.tsx:1685-1808`); no per-worker history page |
-| Hire or promote foreman from the card | partial | partial | no | `promote_worker` (`labor.ts:773-820`) and `hire_worker` role foreman (`labor.ts:343-351`); the per-worker verbs pick train/assign/review only (`people-desk.tsx:157-167`), so promote is buried in quick actions |
-| Warnings: span full, backlog, fatigue, morale, policy unset | partial | no | no | Span and morale badges (`people-desk.tsx:353-367`); backlog banner (`1297-1311`); no policy-unset warning and no fatigue threshold tied to review |
-| Refusals with recovery | partial | partial | no | `SPAN_EXCEEDED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `MANAGER_EXHAUSTED`, `NOT_TASK_MANAGER` and `TASK_NOT_REVIEWABLE` have no `language.ts` copy; the enabling tool appears only when supplied (`registry/delegation.ts:105-112`) |
-| Picker over id for review and assignment | partial | partial | no | Workers are grouped by availability with reasons (`entity-options.ts:70-120`); task ids are typed unless opened from a board row (`people-desk.tsx:1284-1290`) |
-| AI cockpit crew view | no | no | no | `hire_worker`, `train_worker` and `assign_task` group under `workers` (`decision-trace.ts:49-54`); `verify_task`, `set_autonomy_policy`, `promote_worker`, `assign_report` and `delegate_work_order` fall into `other` (`decision-trace.ts:91-100`); counts and errors only (`decision-trace-panel.tsx:295-380`) |
+| Foreman distinct role card with span | partial | yes | no | `Foreman` badge + `Span N / M` (`people-desk.tsx:300-316,354-358`) |
+| `Review authority: not granted` chip | partial | yes | no | "No threshold set" / "Auto-verify off" badges (`people-desk.tsx:595-605`); no explicit "not granted" state |
+| Allowed vs blocked task list with locks | no | partial | no | Generic "Blocked: ... · try ..." line (`people-desk.tsx:407-414`); no allowlist panel for spray/harvest |
+| Autonomy dialog with threshold + auto-verify | no | partial | no | `set_autonomy_policy` opens generic form (`people-desk.tsx:569-571,643-653`) |
+| Summary of what policy authorises before Grant | no | no | no | Threshold shown after grant only; explainer text at `people-desk.tsx:667-672` is static |
+| Fail-closed critical work visible | partial | yes | no | "critical unreviewed — review these first" banner (`people-desk.tsx:1296-1309`); projection labeled `estimate` (`:619-621`) |
+| Review queue with Approve/Reject | partial | yes | no | In-review lane with verify prefill (`people-desk.tsx:1366-1370,1283-1289`) |
+| Span of five enforced with next action | no | partial | no | `spanUsed/spanLimit` shown (`crew-plan.ts:1037-1038`); no 6th-report refusal UI |
+| Wage, morale, no-show, injury, resignation | partial | yes | partial | Badges for morale/no-show/injured/ill/off (`people-desk.tsx:317-368`); resignation copy absent |
+| Policy grant / review receipt in dialog | no | no | no | Shared receipt stage unused here (`game-flows.tsx:216,295`) |
+| Unscored work reads `Not scored`, never auto-approved | no | partial | no | No explicit unscored state; threshold is a floor (`people-desk.tsx:667-672`) |
+| AI view of granted policy and approvals | no | no | no | Decision trace only groups tool calls (`decision-trace-panel.tsx:230-232`) |
 
 ## Gaps
 
-- **The allowlist is dead data.** `foremanAllowlist` and `foremanBlockedOperations` are projected (`observe-views.ts:4907-4908`) and enforced (`delegation.ts:666-694`), but no UI reads them; the player learns the block only from a refusal.
-- **No policy chip on the foreman card.** The card shows span, wage, fatigue and morale, while authority lives in a different card (`people-desk.tsx:290-483` vs `559-677`).
-- **The policy form is a bare schema form.** No 0-100 slider, no sentence per stop, no statement of the auto-verify floor, no summary before `Grant`, no owner-only list (spray, harvest, quarantine release); the threshold is a 0..1 number (`worker-performance.ts:220-226`) rather than the prompt's 0-100 slider.
-- **Auto-verify semantics are under-explained.** The engine requires `autoVerify` for *any* foreman review, manual or Night (`delegation.ts:383-394, 480-503`), but the card note only describes it as a review floor (`people-desk.tsx:668-673`); a foreman with a threshold but auto-verify off is effectively still unauthorised.
-- **No report list.** The org chart knows each foreman's direct reports (`delegation.ts:97-118`) and the observation carries the array (`observe-views.ts:4770-4772`), but the worker projection drops it (`observation.ts:4527-4538`), so the card shows only `spanUsed`/`spanLimit` (`people-desk.tsx:353-357`).
-- **No score on the review row.** The review score is the thing the threshold acts on (`worker-performance.ts:86-106`) and the readiness row can publish it (`observe-views.ts:4775-4781`), yet the board shows only progress, attendance, quality and review state (`people-desk.tsx:1346-1366`).
-- **No `Not scored` state.** `taskReviewScore` always returns a number; the UI has no way to say an unscored task cannot satisfy auto-verify.
-- **Critical work is not ordered first.** The backlog banner lists ids (`people-desk.tsx:1297-1311`), but lanes keep input order (`crew-plan.ts:361-372`), so a critical ticket waits behind routine ones.
-- **Promote is hidden.** `promote_worker` exists (`labor.ts:773-820`) but there is no `Promote to foreman` CTA on a hand's card; the verbs are train/assign/review (`people-desk.tsx:157-167`).
-- **Span refusals read as codes.** `SPAN_EXCEEDED` (`delegation.ts:251`) has no plain copy; `language.ts` falls back to `Span exceeded.` with no next action.
-- **No policy-unset warning while critical work waits.** The backlog banner says a manager is needed but not that the manager has no policy (`people-desk.tsx:1307-1309`).
-- **No per-worker history.** Reviews and policy changes live in generic records (`people-desk.tsx:1685-1808`).
-- **The AI trace cannot group foreman decisions** (`decision-trace.ts:91-100`).
+- **No grant dialog.** `set_autonomy_policy` is opened as a generic action (`people-desk.tsx:643-653`); the prompt's "state in plain sentences what the threshold and auto-verify authorise before Grant" is not met. The static explainer (`:667-672`) is not tied to a proposed value.
+- **No sentence-per-stop slider.** The threshold is displayed as a number `0.xx` plus `thresholdMeaning` (`people-desk.tsx:598-601`); there is no bounded 0-100 slider with a sentence at each stop and an accessible announce per stop.
+- **No explicit allowlist/blocklist panel.** Spray and harvest blocking is not shown as a locked list with reasons before assignment; the generic "Blocked" line (`people-desk.tsx:407-414`) depends on engine-published `blockedCapabilities`, so nothing guarantees spray/harvest are named.
+- **Span not enforced visibly.** `spanUsed/spanLimit` (`crew-plan.ts:1037-1038`) is a badge, not a gate with "Release a report / Hire another foreman."
+- **"Not scored" is absent.** The policy explainer says the threshold is a floor (`people-desk.tsx:667-672`) but an unscored task has no explicit state, so it could be mistaken for auto-approvable.
+- **Raw ids everywhere.** `policy.managerId` (`people-desk.tsx:594`), auto-verified task ids (`:633-636`) and delegation board ids (`:1331`) are in mono on the player surface.
+- **No policy/review receipt.** No `Do another`/`Done` receipt stage for a granted policy or a passed/failed review (`game-flows.tsx:295`).
+- **No promotion flow detail.** The foreman card distinguishes role by regex `/foreman/i` (`people-desk.tsx:300`) rather than a player-visible promote control with confirmation.
 
 ## Proposed UX
 
-- **Foreman card** (People desk, foreman first in the hierarchy): name, `Foreman`, span `3 / 5`, wage, morale band, fatigue, availability and a **policy chip** with three states: `No review authority` (outline), `Review from 60%` (secondary), `Auto-verify on` (primary). The chip is the button that opens the autonomy dialog.
-- **Allowlist panel** under the card, collapsed by default: allowed chips (`Water rounds`, `Records filing`, `Parts run`, `Forage check`, `Feeding assist`, `Fence patrol`, `Ditch mowing`, `Lane/culvert check`, `Water round`) and a blocked list `Spray 🔒`, `Harvest 🔒` with `The foreman cannot run or delegate these; the owner or a certified operator must.` (`delegation.ts:666-694`).
-- **Reports list**: each direct report as a row with role, fatigue and a `Reassign` verb; `Span 3 of 5` in the heading.
-- **Autonomy dialog**:
-  - A 0-100 slider with a sentence per stop (`Review almost everything` under 60, `Balanced` from 60, `Auto-verify only near-certain work` from 90), using the same words as `thresholdMeaning` (`crew-plan.ts:1080-1084`).
-  - An `Auto-verify` toggle, off by default, with `Without this, your foreman still cannot approve work - even manually.`
-  - A summary panel shown before `Grant` is enabled: `Your foreman may approve critical work scoring at or above 60%. Spray, harvest and quarantine release stay with you.`
-  - Footer: `3 overdue critical tasks tonight -> 2 auto-verified, 1 fails closed` from the existing projection (`delegation.ts:528-583`).
-- **Review queue**: rows sorted critical-first and by score, each with `TASK-... · Dana · score 0.72 · critical`, `Approve` and `Reject` with their consequences (`approve: the task closes and the wage hold releases`; `reject: returns to the worker with 1 h rework`), and `Not scored` where no score exists.
-- **Fail-closed banner** when critical work lacks a policy: `2 critical tasks will fail closed tonight - grant review authority` with a `Grant` button.
-- **Primary flow**: hire or promote -> assign a routine task -> the policy chip says `No review authority` -> open it -> read the summary -> `Grant` -> the backlog clears -> a failed review returns the task with `Reassign` and `Coach`.
+- **Foreman card** with a `Foreman` badge, span `3 / 5`, wage, morale band, fatigue, availability, and a policy chip (`No review authority`, `Review from 60%`, `Auto-verify on`). Make "No review authority" a first-class chip rather than "No threshold set" (`people-desk.tsx:595-605`).
+- **Task allowlist panel:** allowed chips (water rounds, records filing, parts run, forage check, feeding assist, fence patrol, ditch mowing, lane/culvert check) and a blocked list (spray, harvest) with a lock icon and reason; shown before assignment. Use the same remedy pattern as `SaleGateBanner` (`sale-gate-banner.tsx:70-132`) for blocked rows.
+- **Autonomy dialog** on `ChoreWizard` (`game-flows.tsx:216-295`): 0-100% threshold slider with a sentence per stop, auto-verify toggle with its floor explained and **off by default**, and a live summary — "Your foreman may routine-verify work scoring at or above 60%; spray, harvest and quarantine release stay owner-only; work below 60% waits for you." `Grant` stays disabled until that summary has been shown, then ends on a receipt with the new policy chip and `Review another`/`Done`.
+- **Delegation board** keep the four lanes and critical banner (`people-desk.tsx:1264-1310`), but replace mono ids with human task/worker names and add `Not scored` as an explicit state that never satisfies auto-verify.
+- **Span gate:** on the 6th report, `Assign` reads "Span full (5 of 5) — Release a report / Hire another foreman" on its face, with a visible reason and next action.
+- **Human side:** coach/warn and no-show/resignation states appear on the card with plain copy ("Did not show up today — queue reassigned") and a `Reassign the queue` action; keep morale/no-show/injury badges (`people-desk.tsx:317-368`).
+- **Per mode:** Guided Farm suggests granting authority when the review backlog grows (`SuggestionsPanel` at `suggestions-panel.tsx:29-49`); Manual keeps the full delegate/policy/verify tools; the AI cockpit shows whether the model granted a policy, what it approved and what it rejected, with `humanizeTool` labels (`decision-trace-panel.tsx:48-50`) and no celebration.
 
 ## Data and server needs
 
-- Surface `foremanAllowlist`, `foremanBlockedOperations` and per-worker `directReports` names in the People desk (`observe-views.ts:4907-4908, 4770-4772`); the worker projection drops the report array today (`observation.ts:4527-4538`).
-- Project the review score for every task in the review queue (`worker-performance.ts:86-106`), not only one pending critical task per worker (`observe-views.ts:4775-4781`).
-- Add the auto-verify floor and a `policySummary` string to the readiness policy row, or derive it from the existing `reviewThreshold`/`autoVerify` (`delegation.ts:528-583`).
-- Sort the review backlog critical-first in the projection or the client (`crew-plan.ts:361-372`).
-- Add `language.ts` entries for `SPAN_EXCEEDED`, `FOREMAN_NOT_AUTHORISED`, `AUTONOMY_POLICY_BLOCKED`, `MANAGER_EXHAUSTED`, `NOT_TASK_MANAGER` and `TASK_NOT_REVIEWABLE`.
-- Add a `workers`/`delegation` group for the foreman tools in the AI trace (`decision-trace.ts:91-100`).
-- Expose the comp premium and morale effect on the payroll row (`people-desk.tsx:995-1167`).
+- Publish a foreman-specific `taskAllowlist[]` and `blockedTasks[]` with plain reasons (spray/harvest explicitly included) so the UI does not depend on a generic blocked-capabilities string.
+- Publish `reviewThresholdMin/Max/Step`, `autoVerifyDefault: false`, `autoVerifyFloor` and a pre-grant summary string from the engine/catalog, so the dialog can describe authority before `Grant`.
+- Publish `unscored` as a distinct review state and guarantee it never satisfies auto-verify; publish `spanLimit` and `spanBlockedReason`.
+- Return policy-grant and review receipts (policy chip, score, task, worker, next state) into inbox/journal. Privacy: farm labour data; AI cockpit tool calls keep autonomy labels.
 
 ## Accessibility
 
-- Span and policy states are text plus icons, never colour alone (`people-desk.tsx:353-367`).
-- The slider announces each stop as its sentence, and its accessible name matches the visible stop text.
-- The allowlist and blocked list are real lists with headings; the lock is an icon plus the word `blocked`.
-- Wages and hours carry units (`¢/h`, `h`); the payroll table keeps tabular figures and a caption (`people-desk.tsx:1067-1072`).
-- Keyboard path: crew panel -> foreman card -> policy chip -> dialog -> `Grant`; Escape closes with a discard guard and focus returns to the chip (`action-dialog.tsx:215-235`).
-- Reduced motion: no queue animation; the projection text updates in place.
-- At 360 px the allowlist/blocked chips and the review queue reflow to one column; the slider, toggle and queue buttons keep 44 px targets.
-- Axe serious/critical clean on the foreman card and the autonomy dialog.
+- Keyboard path from Crew panel to policy dialog and queue; span and policy states use text + icons; the slider announces each stop as a sentence and its accessible name/value matches the visible stop.
+- Units on wages and hours with tabular figures; reduced motion disables queue animation (`global.css:216-218,263-264`); tooltips for "span of control", "review threshold", "auto-verify", "fail closed" (reuse `glossary.ts`).
+- At 360 px allowlist/blocked chips and review queue reflow to one column with no horizontal overflow; slider, toggle and queue buttons keep 44 px targets; axe serious/critical clean; Escape closes the autonomy dialog with a discard guard and returns focus to the policy chip with the old value intact (`action-dialog.tsx:166,264`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows tasks can be delegated and reviewed, and has hired at least two workers.
-- **Likely misconception:** a foreman can approve anything. The foreman has a five-person span, a task allowlist, and no review authority until a policy is granted.
-- **First success:** promote or hire a foreman, assign a routine task, grant a review threshold, and watch the backlog clear.
-- **Teaching order:** the foreman card and span, allowed versus blocked tasks, the autonomy policy, then the review queue.
+- **Prerequisites:** the student knows tasks can be delegated and reviewed and has hired at least two workers.
+- **Likely misconception:** a foreman can approve anything. The foreman has a five-person span, a task allowlist and no review authority until a policy is granted.
+- **First success:** promote or hire a foreman, assign a routine task, grant a review threshold and watch the review backlog clear.
+- **Teaching order:** foreman card and span → allowed vs blocked tasks → autonomy policy → review queue.
 - **Safe practice:** the first policy is granted on routine chores with the owner able to override, so a wrong threshold costs little.
 
 ## Usability risks
 
-- **Assigning spray or harvest to the foreman** - prevention: the blocked list with a lock and reason; recovery: `Reassign` to the owner or an operator.
-- **Expecting a review without a policy** - prevention: the chip reads `No review authority`; recovery: the refusal links to `Grant review authority`.
-- **Setting auto-verify without understanding the floor** - prevention: each slider stop is a sentence and the summary precedes `Grant`; recovery: change the policy at any time.
-- **Assuming unreviewed critical work will finish** - prevention: critical tasks show as failing closed; recovery: the queue lists them first.
-- **A missing review score read as 0 and auto-approved** - prevention: unscored work shows `Not scored` and never satisfies auto-verify; recovery: it queues for a human first.
-- **The autonomy dialog trapping focus with unsaved changes** - prevention: Escape closes it with a discard guard; recovery: focus returns to the policy chip with the old value intact.
+- **Assigning spray or harvest** - prevention: blocked list shows both with a lock and reason; recovery: `Reassign` to owner or operator.
+- **Expecting a review without a policy** - prevention: policy chip reads `No review authority`; recovery: refusal links to `Grant review authority`.
+- **Setting auto-verify without understanding the floor** - prevention: dialog explains each slider stop and the floor in a sentence; recovery: change policy any time.
+- **Assuming unreviewed critical work will finish** - prevention: critical tasks show as failing closed (`people-desk.tsx:1296-1309`); recovery: review queue lists them first.
+- **Missing review score read as 0 and auto-approved** - prevention: unscored work reads `Not scored` and never satisfies auto-verify; recovery: queues for a human first.
+- **Autonomy dialog traps focus with unsaved changes** - prevention: Escape closes with a discard guard; recovery: focus returns to the policy chip with old value intact.
 
 ## Emotional experience and pacing
 
-- **Before:** relief at the idea of a right hand.
-- **During:** the tension of deciding how much trust to hand over.
+- **Before:** relief at the idea of a right hand. **During:** the tension of deciding how much trust to hand over.
 - **After:** satisfaction when the backlog clears; a sharp lesson when a review fails.
 - **Peak and ending:** granting the policy and clearing the first backlog is the peak; the payroll card is the ending. Remove the feeling that delegation is a loss of control.
 
 ## Juice and feedback moments
 
-- **Policy granted** (level 1): the chip changes from `No review authority` to the threshold text; reduced motion: same; sound: none.
-- **Review passed** (level 2): the task leaves the queue and the worker status updates; reduced motion: instant queue change; sound: none.
-- **Review failed** (level 1): the task returns to the worker with the reason and a `Reassign` link; reduced motion: same; sound: none.
+- **Policy granted** (level 1): chip changes from `No review authority` to the threshold text; reduced motion: same; sound: none.
+- **Review passed** (level 2): task leaves the queue and worker status updates; reduced motion: instant queue change; sound: none.
+- **Review failed** (level 1): task returns to worker with reason and Reassign link; reduced motion: same; sound: none. Keep the queue calm — it is a decision surface.
 
 ## Open questions
 
 - Is a 0-100% review threshold meaningful to a student, or should it be a plain risk level?
 - Do students trust auto-verify once they understand the floor?
 - Should blocked tasks be visible on the assignment sheet before the player tries?
+- Does a projected fail-closed count (`people-desk.tsx:616-621`) read as a warning or as noise?
 
 ## Acceptance criteria
 
 - [ ] A student can hire or promote a foreman without reading JSON or a tool name.
-- [ ] The span of five is visible and enforced.
-- [ ] Allowed and blocked task lists are shown before assignment.
-- [ ] Review authority is granted only through the policy dialog, with its effects explained.
-- [ ] Without a policy, a review attempt is refused with the enabling action in plain words.
-- [ ] Critical unreviewed work fails closed and is visible, ordered first in the queue.
-- [ ] Auto-verify only approves work above the configured score.
+- [ ] The span of five is visible and enforced with a named next action.
+- [ ] Allowed and blocked task lists are shown before assignment, with spray/harvest locked.
+- [ ] Review authority is granted only through the policy dialog, with effects explained before `Grant`.
+- [ ] Without a policy, a review attempt is refused with the enabling action.
+- [ ] Critical unreviewed work fails closed and is visible.
+- [ ] Auto-verify only approves work above the configured score; unscored reads `Not scored`.
 - [ ] Wages post once and morale/no-show effects are visible.
-- [ ] The result appears in the journal/inbox and a refusal changes nothing.
-- [ ] The autonomy dialog states, before `Grant`, what the threshold and auto-verify authorise and what remains owner-only.
-- [ ] An unscored task reads `Not scored` and is never auto-verified; a policy grant ends in a receipt with the new chip.
-- [ ] The threshold slider is bounded 0-100 with a sentence per stop and a keyboard path on every stop.
-- [ ] The foreman card and autonomy dialog are axe clean, Escape-safe with focus return, and overflow-free at 360 px.
+- [ ] No raw tool name, JSON, manager id or task id appears on a player surface.
+- [ ] The autonomy dialog states, before `Grant`, what threshold and auto-verify authorise and what remains owner-only; a grant ends in a receipt.
+- [ ] At 360 px the foreman card and autonomy dialog have no horizontal overflow, 44 px targets and axe-clean.
 - [ ] A test names the behaviour: no policy means the review is refused with the grant action, and spray/harvest cannot be assigned.
 
 ## Core dependencies (out of scope)
 
-- Span limits, allowlist/blocklist, review scoring and the override floor are engine rules (`delegation.ts:35-76, 666-694`; `worker-performance.ts:86-106`).
-- Wage bands, payroll penalties and workers' comp are engine and catalog values (`labor-payroll.ts:19-...`).
-- Morale, resignation and no-show probabilities are engine calibration (`crew-morale.ts`).
-- Injury seeding is engine-owned; the foreman's life outside work is out of scope by design.
+- Span limits, allowlist/blocklist, review scoring and the override floor are engine rules (`src/farmbench/engine/...`); the UI displays the published state.
+- Wage bands, payroll penalties and workers' comp are engine and catalog values.
+- Morale, resignation and no-show probabilities are engine calibration; injury seeding is engine-owned.
+- A pre-grant policy summary and an explicit allowlist/span refusal must be published before the UI can promise the dialog and gate described here; this report does not design that engine change.

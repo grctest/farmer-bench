@@ -1,10 +1,10 @@
 # Local CSA certification - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/certification-05-local-csa.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/certification-05-local-csa.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - Local CSA appears as a row in the Certification desk's credentials table with its 12% premium, 800¢/acre fee, 10% audit chance and one-record requirement, and the engine correctly gates the premium on the buyer's `requires_certification` declaration, but the client never shows which buyer requires the certification, has no buyer directory badge or filter, no CSA card, records drawer or audit panel, and the premium is only visible inside a sale result.
+Partially supported - Local CSA exists as a catalog program with its 12% premium, 800¢/acre fee, one-record requirement and 10% audit chance (certifications.json:100-122), and the engine correctly gates the premium on the buyer's `requires_certification` declaration and reports the withheld reason in the sale result (certifications.ts:583,1039-1222; market-channels.ts:1353-1364). But the client never shows which buyer requires the certification: the buyer board renders standing only (market-depth.tsx:471-521,523-591), no `_astro` file reads `requires_certification` or the `gateSatisfied` flag that `get_market_channels` already publishes (quotes.ts:331-354), and there is no CSA card, records drawer or audit panel. The premium is therefore learned only after a sale, which is exactly the "I have the badge" mistake the prompt wants to prevent. This run adds a sharp naming trap: the channel called "Direct / CSA share" pays a 22% premium and does *not* require the CSA certificate, while the "Regional food hub" pays 8% and does require it (markets.json:76-99,150-177) - and no surface explains that. The credentials slice is also dumped as a dotted-path readout on the Market desk (market-desk.tsx:1328; market-depth.tsx:1416-1471).
 
 ## What the prompt asks for
 
@@ -25,32 +25,36 @@ Partially supported - Local CSA appears as a row in the Certification desk's cre
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| CSA terms visible (12%, 800¢/ac, 1 record, 10% audit) | partial | partial | partial | catalog `certifications.json:89-110`; credentials table `certification-desk.tsx:920-1000`; slice `observe-views.ts:1609-1645` |
-| Buyer directory with requirement badges | no | no | no | `requires_certification` is read by the engine (`quotes.ts:320-335`) but no client component renders it; buyer list `market-depth.tsx:255-315` shows standing only |
-| "Pays local CSA premium" filter with count | no | no | no | no channel filter in `_astro`; `get_market_channels` is a raw tool (`quotes.ts:280-350`) |
-| Outlet-restricted premium explained at apply | no | no | no | wizard/plan never mention outlet restriction (`program-application-wizard.tsx`, `program-plan.ts:126-208`) |
-| Apply with fee and dated status | partial | partial | partial | curated action `action-catalog.ts:1125-1129`; fields `action-fields.ts:847-863`; engine `tools/registry/certification.ts:82-250` |
-| Records with evidence | no | partial | partial | `log_certification_record` (`tools/registry/certification.ts:257-390`); not curated; count only `certification-desk.tsx:976-980` |
-| Audit window, result, suspension | partial | partial | no | audit chance column `certification-desk.tsx:981-985`; seeded schedule `tools/registry/certification.ts:40-75`; reinstatement `observe-alerts.ts:760-765` |
-| Premium only on requiring outlet | partial | partial | partial | gate `certifications.ts:305-315`, `:1075-1085`; channel declares it `markets.json:149-171`; result only `market-channels.ts:1354-1362`, `markets-tool-sell-spot.ts:926-936` |
-| Explicit no-premium line with reason | no | no | no | no preview surface; the withheld reason exists only in the result (`certifications.ts:1188-1200`) |
-| Unknown outlet requirement treated as not eligible | partial | partial | no | engine treats an unresolved outlet as no match (`certifications.ts:350-360`); no UI copy |
+| CSA terms visible (12%, 800¢/ac, 1 record, 10% audit) | partial | partial | partial | catalog `certifications.json:100-122`; credentials table `certification-desk.tsx:921-1001`; slice `observe-views.ts:1622-1659` |
+| Buyer directory with requirement badges | no | no | no | `requires_certification` is read by the engine `quotes.ts:331-354` but no client component renders it; buyer board `market-depth.tsx:471-521,523-591` shows standing only |
+| "Pays local CSA premium" filter with count | no | no | no | no channel filter in `_astro`; `get_market_channels` is a raw tool `quotes.ts:280-359` |
+| Outlet-restricted premium explained at apply | no | no | no | wizard/plan never mention outlet restriction `program-application-wizard.tsx:89-236`; `program-plan.ts:115-201` |
+| Apply with fee and dated status | partial | partial | partial | curated action `action-catalog.ts:1128-1134`; fields `action-fields.ts:883-895`; engine `certification.ts:80-254` |
+| Records with evidence | no | partial | partial | `log_certification_record` `certification.ts:264-388`; not curated; count only `certification-desk.tsx:977-981` |
+| Audit window, result, suspension | partial | partial | no | audit cell `certification-desk.tsx:982-986`; seeded schedule `certification.ts:443-496`; reinstatement `observe-alerts.ts:772-781` |
+| Premium only on requiring outlet | partial | partial | partial | gate `certifications.ts:307-315`, `:1114-1131`; food hub declares it `markets.json:171`; result only `market-channels.ts:1353-1364`, `markets-tool-sell-spot.ts:921-936` |
+| Explicit no-premium line with reason | no | no | no | no preview surface; the withheld reason exists only in the result `certifications.ts:1182-1188` |
+| Unknown outlet requirement treated as not eligible | partial | partial | no | engine treats an unresolved outlet as no match `certifications.ts:583`; no UI copy |
 | Guided "Sell local" card / buyer-match step | no | no | no | `suggestions.ts` has no CSA entry; no buyer-match step |
-| AI timeline of buyer choice and premium claim | no | no | partial | decision trace groups tool calls (`decision-trace-panel.tsx:120-230`); no premium claim view |
-| Apply receipt with buyer count | no | no | no | receipt stage exists (`action-dialog.tsx:86-90`); no CSA-specific content |
-| Duplicate application refused | partial | partial | partial | `ALREADY_ENROLLED` (`tools/registry/certification.ts:126-136`); copy points to Programs (`language.ts:97`) |
+| AI timeline of buyer choice and premium claim | no | no | partial | decision trace groups tool calls `decision-trace-panel.tsx:120-230`; no premium claim view |
+| Apply receipt with buyer count | no | no | no | receipt stage exists `action-dialog.tsx:1043-1085`; no CSA-specific content |
+| Duplicate application refused | partial | partial | partial | `ALREADY_ENROLLED` `certification.ts:130-136`; copy points to Programs `language.ts:102-105` |
 
 Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The central lesson is invisible in the client. The catalog declares `requires_certification: "local_csa"` on the Regional food hub (`markets.json:149-171`), the engine gates the premium on it (`certifications.ts:305-315`), and `get_market_channels` publishes it with a live `certified` flag (`quotes.ts:320-345`), but no `_astro` component reads `requires_certification` at all - the buyer list (`market-depth.tsx:255-315`) shows standing, not requirements.
-- No CSA card: the credentials table row is the only CSA surface (`certification-desk.tsx:960-994`), with no premium explanation, records, audit, buyer count or next action.
-- No records drawer or audit panel; the one required record has no form and the audit exists only as a percentage column.
-- No pre-sale premium preview: the premium is applied inside the sale (`market-channels.ts:1244`, `:1354-1362`) and the withheld reason is returned in the result (`certifications.ts:1188-1200`), so the player learns the restriction after committing, which is exactly the "I have the badge" mistake the prompt wants to prevent.
-- Unknown requirement has no UI treatment; the engine's neutral no-match (`certifications.ts:350-360`) is never explained to the player.
-- The duplicate message still points to the Programs desk (`language.ts:97`) although the CSA application lives in the Certification desk.
-- No Guided "Sell local" card or buyer-match step; the "local and sustainable identity" path is not surfaced anywhere.
+- (remains) The central lesson is invisible in the client. The catalog declares `requires_certification: "local_csa"` on the Regional food hub (`markets.json:171`), the engine gates the premium on it (`certifications.ts:307-315`), and `get_market_channels` publishes it with a live `certified` flag (`quotes.ts:331-354`), but no `_astro` component reads `requires_certification` or `gateSatisfied` - the buyer board (`market-depth.tsx:523-591`) shows standing, not requirements.
+- (remains) No CSA card: the credentials table row is the only CSA surface (`certification-desk.tsx:961-995`), with no premium explanation, records, audit, buyer count or next action.
+- (remains) No records drawer or audit panel; the one required record has no form and the audit exists only as a percentage cell.
+- (remains) No pre-sale premium preview: the premium is applied inside the sale (`market-channels.ts:1243,1353-1364`) and the withheld reason is returned in the result (`certifications.ts:1182-1188`), so the player learns the restriction after committing - exactly the "I have the badge" mistake the prompt wants to prevent.
+- (remains) Unknown requirement has no UI treatment; the engine's neutral no-match (`certifications.ts:583`) is never explained to the player.
+- (remains) The duplicate message still points to the Programs desk (`language.ts:102-105`) although the CSA application lives in the Certification desk (`office-dialog.tsx:217-218,283`).
+- (remains) No Guided "Sell local" card or buyer-match step; the "local and sustainable identity" path is not surfaced anywhere.
+- (new) The buyer whose name says CSA does not require the CSA certificate: "Direct / CSA share" pays a 22% channel premium with no `requires_certification` (`markets.json:76-99`), while "Regional food hub" pays 8% and requires `local_csa` (`markets.json:150-177`). Nothing in the UI explains that the certificate's 12% stacks on the food hub, not on the CSA-named buyer, so the most natural assumption is the exact wrong one.
+- (new) The terms only exist after enrolment: the credentials table is fed from applications (`observe-views.ts:1622-1659`), so before applying the desk says "No certification programs published for this session" (`certification-desk.tsx:924-928`) even though `get_certifications.availablePrograms` has every term (`certification.ts:409-422`).
+- (new) The records cell reads `0/0` before certification because expected records are only computed once certified (`certifications.ts:337-352`; `certification-desk.tsx:977-981`).
+- (new) The credentials slice is also rendered as a dotted-path readout on the Market desk (`market-desk.tsx:1328`; `market-depth.tsx:1416-1471,1478-1506`), so the same program data appears twice, once as a table and once as key paths.
 
 ## Proposed UX
 
@@ -65,13 +69,14 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 ## Data and server needs
 
-- Project the channel requirement into the client buyer directory: the `get_market_channels` rows already carry `requires_certification` and a live `certified` flag (`quotes.ts:320-345`); the Market desk needs that slice typed rather than reading buyer standing alone (`market-depth.tsx:255-315`).
-- Type the `credentials` slice (`protocol.ts:1410`) and add `startedAt`, `certifiedAt`, `daysRemaining`, records expected and suspension fields (`certifications.ts:130-180`).
-- Expose pre-sale outlet eligibility and the withheld reason for each buyer from `resolveCertificationSale` (`certifications.ts:1050-1200`).
-- Curate `log_certification_record` with field picker and evidence (`tools/registry/certification.ts:257-390`).
-- Surface the seeded audit schedule and next audit day (`tools/registry/certification.ts:460-472`).
-- Fix `ALREADY_ENROLLED` copy to point to the Certification desk (`language.ts:97`).
-- Count requiring buyers for the Apply receipt from the same channel authority the sale uses, so the receipt cannot disagree with settlement.
+- Project the channel requirement into the client buyer directory: the `get_market_channels` rows already carry `requires_certification`, `gateSatisfied` and `effectivePremiumPct` (`quotes.ts:331-354`); the Market desk needs that slice typed rather than reading buyer standing alone (`market-depth.tsx:523-591`).
+- Type the `credentials` slice (`protocol.ts:1519`) and add `startedAt`, `certifiedAt`, `daysRemaining`, records expected and suspension fields (`compliance-state.ts:19-36`).
+- Expose pre-sale outlet eligibility and the withheld reason for each buyer from `resolveCertificationSale` (`certifications.ts:1039-1222`).
+- Curate `log_certification_record` with field picker and evidence (`certification.ts:264-388`).
+- Surface the seeded audit schedule and next audit day (`certification.ts:42-73,480-485`).
+- Fix `ALREADY_ENROLLED` copy to point to the Certification desk (`language.ts:102-105`).
+- Count requiring buyers for the Apply receipt from the same channel authority the sale uses, so the receipt cannot disagree with settlement (`quotes.ts:331-354`).
+- Name which certification each channel requires, not just a boolean, so the "Direct / CSA share" channel can be shown as certificate-free (`markets.json:76-99,150-177`).
 
 ## Accessibility
 
@@ -86,7 +91,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows different buyers can offer different prices and that some buyers have requirements.
-- **Likely misconception:** having the badge raises every price. The 12% premium applies only at outlets that require certification, so the buyer directory and the sale preview must make the restriction the central lesson - not the fee, not the audit.
+- **Likely misconception:** having the badge raises every price - or the reverse, that the buyer named CSA pays the CSA premium. The 12% premium applies only at outlets that require certification, so the buyer directory and the sale preview must make that restriction the central lesson - not the fee, not the audit.
 - **First success:** apply, filter buyers by "requires certification", and see the 12% line on an eligible sale preview.
 - **Teaching order:** the buyer directory and its badges, the CSA card, application and records, the audit, then reading the premium per buyer at sale.
 - **Safe practice:** the directory and the sale preview are readable before applying; a student can compare a requiring and a non-requiring buyer without spending the fee.
@@ -99,6 +104,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - **Missing records** - prevention: the records drawer shows completeness; recovery: the blocked premium names the exact record needed.
 - **Duplicate application** - prevention: Apply is disabled once status exists; recovery: the refusal links to the existing status with no second charge.
 - **The 12% badge read as global** - prevention: the premium appears only inside a requiring buyer's row and the card repeats the condition; recovery: after a non-requiring sale the receipt shows the missed premium as a lesson, not a silent discount.
+- **The CSA-named buyer read as the CSA-paying buyer** - prevention: every buyer row names its channel and whether *that* channel requires the certificate, with the "Direct / CSA share" row explicitly marked `No certificate required`; recovery: the filter lists the buyers that do pay it.
 
 ## Emotional experience and pacing
 
@@ -124,7 +130,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A student can identify which buyers require certification and pay the local CSA premium.
+- [ ] A student can identify which buyers require certification and pay the local CSA premium - and that the CSA-named buyer may not.
 - [ ] The 12% premium appears only on eligible sales, with an explicit reason when it does not.
 - [ ] The fee and obligations - including the outlet restriction - are shown before applying.
 - [ ] Records with evidence gate the premium and explain what is missing.
@@ -138,5 +144,5 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 ## Core dependencies (out of scope)
 
-- Outlet requirement resolution and premium settlement are core/catalog-owned (`certifications.ts:1050-1200`); the UI must display the actual outcome, including when an outlet's requirement cannot be resolved.
-- Audit draws and transition accounting are engine-owned (`certifications.ts:634-660`).
+- Outlet requirement resolution and premium settlement are core/catalog-owned (`certifications.ts:1039-1222`); the UI must display the actual outcome, including when an outlet's requirement cannot be resolved.
+- Audit draws and transition accounting are engine-owned (`certifications.ts:186-192`).

@@ -191,10 +191,12 @@ function setKey(
 function KeyValueEditor({
   value,
   disabled,
+  entrySchema,
   onChange,
 }: {
   value: Record<string, unknown>;
   disabled?: boolean;
+  entrySchema?: Record<string, unknown>;
   onChange: (value: Record<string, unknown>) => void;
 }) {
   const entries = Object.entries(value);
@@ -222,7 +224,14 @@ function KeyValueEditor({
             value={typeof entry === 'string' ? entry : JSON.stringify(entry)}
             disabled={disabled}
             onChange={(event) =>
-              onChange({ ...value, [key]: parseLoose(event.target.value) })
+              onChange({
+                ...value,
+                [key]:
+                  entrySchema !== undefined &&
+                  propertyType(entrySchema) === 'string'
+                    ? event.target.value
+                    : parseLoose(event.target.value),
+              })
             }
           />
           <button
@@ -597,6 +606,7 @@ function Field({
             <KeyValueEditor
               value={asRecord(item)}
               disabled={disabled}
+              entrySchema={asRecord(items['additionalProperties'])}
               onChange={(next) => {
                 const copy = [...list];
                 copy[index] = next;
@@ -640,6 +650,7 @@ function Field({
         <KeyValueEditor
           value={asRecord(value)}
           disabled={disabled}
+          entrySchema={asRecord(schema['additionalProperties'])}
           onChange={onChange}
         />
       </div>
@@ -681,6 +692,7 @@ function Field({
           <KeyValueEditor
             value={asRecord(value)}
             disabled={disabled}
+            entrySchema={asRecord(schema['additionalProperties'])}
             onChange={onChange}
           />
         )}

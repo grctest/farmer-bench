@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { CapacityResources } from '../../../src/farmbench/engine/scheduler/capacity.ts';
@@ -33,6 +34,15 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
 const catalog = await loadCatalogBundle();
 const resources: CapacityResources = { crew: 1, machines: 1, trucks: 0 };
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 const plan = planOperation(
   { acres: 40, widthM: 200, lengthM: 809 },
   { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
@@ -293,7 +303,7 @@ describe('queue discipline', () => {
     const seeded = {
       ...state,
       workOrders: [operatorPaused, weatherPaused],
-      clock: { ...state.clock, day: 30, phase: 'night' as const },
+      clock: clockOn(state.clock.yearIndex, 30, 'night'),
     };
     const system = createSchedulerSystem({ resources });
     const next = system.run(seeded, {
@@ -345,7 +355,7 @@ describe('queue discipline', () => {
     let seeded: FarmState = {
       ...state,
       workOrders: [late],
-      clock: { ...state.clock, day: 11, phase: 'night' as const },
+      clock: clockOn(state.clock.yearIndex, 11, 'night'),
     };
     const system = createSchedulerSystem({ resources });
     for (let night = 0; night < OVERDUE_BUMP_CAP + 3; night += 1) {
@@ -354,11 +364,7 @@ describe('queue discipline', () => {
           completedClock: seeded.clock,
           seed: 'queue-bump-cap',
         }),
-        clock: {
-          ...seeded.clock,
-          day: seeded.clock.day + 1,
-          phase: 'night' as const,
-        },
+        clock: clockOn(seeded.clock.yearIndex, seeded.clock.day + 1, 'night'),
       };
     }
     const capped = seeded.workOrders.find((entry) => entry.id === 'CAPPED');
@@ -391,11 +397,11 @@ describe('queue discipline', () => {
     const seeded = {
       ...state,
       workOrders: [paused],
-      clock: {
-        ...state.clock,
-        day: 10 + OVERDUE_AUTO_CANCEL_DAYS + 1,
-        phase: 'night' as const,
-      },
+      clock: clockOn(
+        state.clock.yearIndex,
+        10 + OVERDUE_AUTO_CANCEL_DAYS + 1,
+        'night',
+      ),
     };
     const system = createSchedulerSystem({ resources });
     const next = system.run(seeded, {
@@ -431,7 +437,7 @@ describe('queue discipline', () => {
     const seeded = {
       ...state,
       workOrders: [late, onTime],
-      clock: { ...state.clock, day: 30, phase: 'night' as const },
+      clock: clockOn(state.clock.yearIndex, 30, 'night'),
     };
     const system = createSchedulerSystem({ resources });
     const next = system.run(seeded, {

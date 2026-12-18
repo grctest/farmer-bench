@@ -1,116 +1,129 @@
 # LOD-delta farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/09-lod-delta-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/09-lod-delta-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine decides LOD on the 1/5/10 ladder with a bounded memory estimate, records a downgrade notice and publishes it to the Field desk's Grid telemetry drawer and the season recap (`lod.ts:97-131`, `grid-telemetry.tsx:428-497`, `season-recap.ts:662-671`), but the morning-briefing banner, map detail badge, memory meter with the ladder and the dirty-chunk/delta detail are missing.
+Partially supported. The dashboard is honest about a detail downgrade: the grid field table shows allocated cell size, requested cell size, a "Degraded"/"Full" badge with the warning as its title and the deciding phase, a per-field list of downgrades with reasons (`src/_astro/src/components/game/grid-telemetry.tsx:411-498`), and a season recap LOD row that marks a downgrade as fail with notice counts (`src/_astro/src/game/season-recap.ts:695-705`). It also publishes a memory estimate in MB and a live checksum (`grid-telemetry.tsx:1042-1061`). Missing are the decision moment and the replay: no morning banner the player accepts, no memory-versus-limit meter, no dirty-chunk table, no delta checksum/byte size and no round-trip match report. The player is told after the fact, not asked before.
 
 ## What the prompt asks for
 
-- The chosen cell size and any detail downgrade announced in the morning briefing.
-- A memory estimate against the limit, bounded and clearly labelled as an estimate, beside the actual allocation.
-- Coarsening only on the 1 m / 5 m / 10 m ladder, always marked as a degraded decision.
-- The downgrade warning embedded where the player reads, not lost on the way.
-- Dirty-chunk ids sorted and complete so a delayed replay knows what changed.
-- Delta bytes sorted and checksummed so a coarsened delta cannot drift between runs.
-- An honest round trip: restore matches the pre-delay grid, or the mismatch is reported.
-- A season report Map detail evidence card with pass, fail or unavailable per guarantee.
-- A detail badge on the map with the reason, and a field memory card with the ladder drawn.
-- Manual grid status reads, a detail selector and delta fields in the snapshot form.
+- The chosen cell size and any downgrade in the morning briefing.
+- A correct, bounded memory estimate against the limit, clearly an estimate.
+- Coarsening only along 1 m → 5 m → 10 m, always marked as degraded.
+- The downgrade warning embedded in what the player reads, not lost on the way.
+- Sorted, complete dirty-chunk ids so a delayed replay knows what changed.
+- Deterministic, checksummed delta bytes that cannot drift between runs.
+- Restoring from the delta matching the pre-delay grid, or reporting the mismatch.
+- A season report with pass, fail or unavailable for bounds, warning and replay.
+- A detail badge with reason, a memory ladder meter and a downgrade banner.
+- A dirty-chunk table with sortable rows and copyable ids.
+- A detail dialog previewing memory before/after and smoothed layers before Confirm, with a persistent receipt.
+- Keyboard rung controls, 360 px stacking and axe-clean dialogs.
 
 ## Current UX support
 
+Legend: yes = the surface carries the requirement today; partial = a published value or generic surface exists but the core interaction is missing; no = no player-facing affordance.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Downgrade announced in the morning briefing | partial | partial | no | A `GRID_LOD_DOWNGRADE` notice is emitted (`grid-tick.ts:1543`, `:1591`), but the journal notices tab lists notices sorted by id (`journal-panel.tsx:647-724`) and the day recap has no notice feed |
-| Map detail badge | no | no | no | FarmBoard renders field cards with crop rows and acreage only (`farm-board.tsx:126-195`) |
-| Memory estimate vs limit | partial | partial | no | `estimateMB` per field (`protocol.ts:3691-3692`) rendered in the drawer (`grid-telemetry.tsx:1052-1060`); the limit `DEFAULT_MAX_GRID_MB` (`lod.ts:45`) is never shown |
-| Ladder 1/5/10 drawn and current rung marked | partial | partial | no | Caption "LOD ladder 1 → 5 → 10 m" (`grid-telemetry.tsx:378-380`); the ladder is engine data (`lod.ts:105`) with no rung graphic |
-| Downgrade marked as degraded | yes | yes | partial | `Degraded`/`Full` badge with the warning in `title` and a warning list (`grid-telemetry.tsx:428-440`, `:485-497`) |
-| Warning visible where the player reads | no | no | no | The notice text is in the notices tab; no banner or badge carries it on the farm |
-| Dirty-chunk list per delayed day | no | partial | no | `dirtyChunkIds` only in `get_grid_status` output (`grid.ts:239`); no table anywhere |
-| Delta checksum, chunk count, byte size, determinism note | no | partial | no | `deltaChecksum` per layer in the tool (`grid.ts:237`); no size or determinism label, no `gridSnapshotDeltaStats` surface (`grid-snapshots.ts:210-221`) |
-| Round-trip match or mismatch reported | no | no | no | The CLI replay reports `resumedMatches` (`replay.ts:370-379`); no dashboard read |
-| Detail selector | no | no | no | `SPATIAL_DEFAULTS` pins `cellM: 1` (`run-config.ts:89-93`); `resolveSpatialConfig` admits 1/5/10 (`run-config.ts:119-131`) but no form or CLI flag selects it |
-| Map detail evidence card | partial | partial | no | The season recap has an `LOD` row and a layer-inventory row (`season-recap.ts:662-671`, `:724-738`), not a dedicated evidence card |
-
-Legend: yes = the mode can do this today; partial = a fragment exists but not the player-facing requirement (a raw tool read or one evidence row counts as partial); no = nothing in that mode.
+| Allocated and requested cell size | yes | yes | no | `src/_astro/src/components/game/grid-telemetry.tsx:414-420`, `476-481`; type `src/_elysia/app/src/protocol.ts:4122-4129` |
+| Degraded badge with reason and phase | yes | partial | no | `grid-telemetry.tsx:429-441` badge with `lodWarning` title; `486-498` reason list with `lodPhase` |
+| LOD ladder stated | partial | partial | no | Table caption "LOD ladder 1 → 5 → 10 m" (`grid-telemetry.tsx:379-381`); no selector to move along it |
+| Downgrade in season evidence | yes | no | no | `src/_astro/src/game/season-recap.ts:695-705` marks degraded fields as fail and counts `GRID_LOD_DOWNGRADE` notices (`644-646`) |
+| Memory estimate in MB | yes | partial | no | `grid-telemetry.tsx:1053-1061` shows `estimateMB` at the current cell size; source `src/_elysia/app/src/sessions/observation.ts:5049-5050` |
+| Memory estimate versus limit | no | no | no | No limit is published; `SpatialView` has `estimateLayers`, `namedLayers`, no memory ceiling (`protocol.ts:4259-4261`) |
+| Dirty / closed chunk counts | partial | partial | no | `grid-telemetry.tsx:707-714` shows `dirtyBefore` minus `closedChunks`; fields at `protocol.ts:4154-4156` |
+| Dirty-chunk list with ids/layers | no | no | no | No chunk table exists; `grid-telemetry.tsx:1064-1067` defers snapshots to `get_grid_status` |
+| Delta checksum / byte size / determinism | no | no | no | No delta record in `protocol.ts:4241-4271`; live checksum is a different value (`5175-5180`) |
+| Round-trip match / mismatch report | no | no | no | No replay receipt anywhere; Compare view compares runs (`src/_astro/src/islands/CompareScreen.tsx:136-149`) |
+| Downgrade banner in morning briefing | no | no | no | Downgrade is a drawer list (`grid-telemetry.tsx:486-498`) and a recap row (`season-recap.ts:695-705`) |
+| Detail dialog before/after preview | no | no | no | No detail control exists; start screen posts seed and mode only (`src/_astro/src/components/game/start-farm-screen.tsx:42-49`) |
+| Smoothed label on values | partial | no | no | Badge says "Degraded" with a title, but layer values are not individually marked smoothed (`grid-telemetry.tsx:988-1028`) |
+| Evidence rows for bounds/warning/replay | partial | no | no | `season-recap.ts:623-792` has LOD and Layer inventory; no bounds or replay row |
 
 ## Gaps
 
-- The downgrade warning is not in the morning briefing. `lodBriefingWarning` (`lod.ts:71-73`) is designed to be embedded verbatim, but the dashboard's day recap shows cash, messages, alerts and deadlines, and the notices tab is a flat id-sorted list (`journal-panel.tsx:670-677`), so a downgrade competes with every other notice.
-- The Field desk drawer is the only LOD surface (`grid-telemetry.tsx:346-497`) and it lives inside the Office dialog's Fields tab, not on the farm or the map. `farm-board.tsx` has no per-field detail chip.
-- No memory meter: the estimate is one sentence (`grid-telemetry.tsx:1052-1060`), with no limit line, no bar and no actual allocation beside it. `SpatialFieldView.estimateMB` is documented as "layer-count memory estimate versus the allocated SoA bytes" (`protocol.ts:3691`) but only the estimate is projected.
-- No detail selector or memory card. `resolveSpatialConfig` is the only authority (`run-config.ts:119-131`) and no UI or CLI flag passes `cellM`.
-- Dirty chunks and delta details stay in the tool: `grid.ts:231-241` publishes `snapshotLayers[].dirtyChunkIds` and `deltaChecksum`, but the drawer's own copy says snapshots and checkpoints need a run store and defers to `get_grid_status` (`grid-telemetry.tsx:1063-1066`).
-- No round-trip or determinism read is projected to the dashboard; `gridSnapshotDeltaStats` and `restoreGridSnapshotsForReplay` are persistence-side (`grid-snapshots.ts:210-221`, `:228-267`).
-- `glossary.ts` has no "LOD" or "map detail" entry, so first use is unexplained.
-- The AI cockpit's `JobView` carries no LOD decision, warning or delta record (`protocol.ts:833-846`).
+- **No decision moment.** There is no "1 m needs about 180 MB; the limit is 128 MB; it will run at 5 m" dialog. The start screen offers only seed and mode (`start-farm-screen.tsx:42-49`), and the downgrade appears later as a badge.
+- **No memory limit.** `estimateMB` is published (`grid-telemetry.tsx:1053-1061`) but no ceiling exists in `SpatialView` (`protocol.ts:4259-4261`), so a meter cannot be drawn honestly.
+- **The ladder is text, not a control.** The caption at `grid-telemetry.tsx:379-381` names 1/5/10 m, but there is no selector, default or memory note per rung.
+- **No dirty-chunk table.** Only counts are shown (`grid-telemetry.tsx:707-714`); no ids, layers or change counts, so a delayed replay cannot be inspected.
+- **No delta record.** The projection has a live checksum over current state (`observation.ts:5175-5180`) but no delta checksum, byte size or determinism note for a coarsening event.
+- **Warning delivery is unverifiable.** The recap counts notices (`season-recap.ts:644-646`) but there is no badge that persists into the briefing and journal with an acknowledgement state.
+- **Layer values are not marked smoothed.** The layer inventory shows units and `seed only`/`advanced` (`grid-telemetry.tsx:988-1028`), not which values were coarsened at reduced detail.
+- **Evidence states are coarse.** `season-recap.ts:11-23` reports `reported`/`not reported`; a "warning not delivered" finding cannot be a pass/fail row.
 
 ## Proposed UX
 
-- **Morning briefing banner:** when a `GRID_LOD_DOWNGRADE` notice is pending, one line at the top of the day recap: "Map detail reduced to 5 m for Field 3 - memory limit." A `Why` disclosure adds "about 180 MB at 1 m; the limit is 256 MB" and an `Acknowledge` button. It persists until acknowledged.
-- **Map detail badge:** a small chip on each field card: `1 m` neutral, `5 m · smoothed` amber, `10 m · smoothed` orange. Hover and focus carry the reason; the board legend gains a `smoothed` entry.
-- **Field memory card (Office > Fields > field detail):** a meter of estimated MB against the limit with the actual allocated MB beside it, the ladder drawn as three ticks (`1 m`, `5 m`, `10 m`), the current rung highlighted, and the note "Estimate only; the actual allocation is on the right."
-- **Dirty-chunk table (Checkpoint detail):** columns chunk, layer, changed cells and checksum prefix, sortable, with a footer "24 chunks · 4 layers · 1,152 cells - deterministic delta" and copyable ids.
-- **Season report Map detail evidence card:** rows `Ladder bounds`, `Warning reach`, `Dirty chunks complete`, `Delta determinism`, `Round-trip`, `Settlement`, each pass, fail or unavailable with one line of detail.
-- **Primary flow:** a big field allocates -> the briefing explains the downgrade -> the map badge says 5 m -> the memory card reconciles estimate and actual -> a delayed day's chunks replay -> the evidence card records the match.
+- **Morning banner:** "Map detail reduced to 5 m for this field (memory limit)." with Accept, "Use a smaller field" and "Raise detail" actions. Once acknowledged, a persistent "5 m · smoothed" badge remains on the map and in the briefing.
+- **Detail card / dialog:** three rungs (1 m / 5 m / 10 m) with current rung marked and a remembered default. Preview states "1 m needs about 180 MB; the limit is 128 MB; it will run at 5 m", with the estimate dotted-underlined and the ladder drawn.
+- **Memory meter:** estimated MB against the limit as a bar with both numbers ("estimated 180 MB of 128 MB limit"), labelled estimate and paired with the actual allocation when published. If no limit is available, show "Estimate available; limit unavailable".
+- **Receipt:** reuse `src/_astro/src/components/game/action-dialog.tsx:1061-1129` to keep old rung, new rung, reason and affected fields with "Raise detail" and "Close"; the banner stays in the briefing until acknowledged.
+- **Dirty-chunk table:** a real table with chunk id, layer, change count and copyable id, sorted by id, for a delayed day; link it from the checkpoint detail (which does not yet exist — see the replay gap).
+- **Delta detail:** checksum, chunk count and byte size with a "deterministic" note; a round-trip result "Replay from the delta matched" or "Mismatch — both records kept, file a finding".
+- **Smoothed labels:** carry a "smoothed at 5 m" chip on each affected layer value, not only on the field row.
+- **Evidence card:** add bounds, warning reach, dirty chunks, delta determinism, round-trip and settlement rows to Spatial evidence (`src/_astro/src/components/game/season-recap.tsx:186-194`) with real pass/fail/unavailable states (`season-recap.ts:11-23`).
+- **Detail-change states:** a field row is `full`, `degraded — reason`, `coarsening pending` (after Confirm, before the next tick) or `replay mismatch`. Each state is a word plus an icon; the existing Degraded/Full badge (`grid-telemetry.tsx:429-435`) becomes the base for the two new states rather than a separate vocabulary.
+- **Warning reach:** the banner stays until acknowledged, and the acknowledgement is per field; a second field that degrades later gets its own banner, so one dismissal never hides a new downgrade. The journal keeps a dated "map detail reduced" line that links back to the receipt.
+- **Replay detail states:** `match — checksum verified`, `mismatch — both records kept`, `delta unavailable — in-memory check only`. A missing delta never renders an empty checksum that could be read as equal; "unavailable" is the value.
+- **Memory honesty:** the meter shows "estimated 180 MB of 128 MB limit" with "estimate" dotted-underlined and the actual allocation beside it when published. If only the estimate is known, the second number reads "limit unavailable", not a guessed ceiling; the ladder still shows which rung the field actually runs at.
+- **AI cockpit:** job view shows LOD decision, warning text and delta record, read-only and level 0-1. No celebration or sound in this mode.
 
 ## Data and server needs
 
-- Forward the LOD notice into the day recap with `{ id, code, message, fieldId, requestedCellM, cellM, estMB, maxGridMB, day, phase }`; the notice is already generated (`grid-tick.ts:1543-1591`) and the notices are on `TurnContext` (`protocol.ts:4187-4190`).
-- Add `maxGridMB`, `ladder` and an actual allocation MB to the per-field spatial projection beside `estimateMB` (`protocol.ts:3644-3697`).
-- Project dirty-chunk and delta stats from `GridSnapshotRecord.deltas` (`grid-snapshots.ts:22-28`) with `gridSnapshotDeltaStats` (`grid-snapshots.ts:210-221`) and the restored checksum from `restoreGridSnapshotsForReplay` (`grid-snapshots.ts:228-267`).
-- A detail-change route only if the product decides players may choose detail; today `resolveSpatialConfig` (`run-config.ts:119`) is the sole authority.
-- Add the LOD decision and warning to `JobView` progress so the cockpit can show it without opening a run (`protocol.ts:833-846`).
-- The UI formats engine numbers only; it never estimates memory itself (`lod.ts:49-55`).
+- Publish a memory limit alongside `estimateMB` so a meter can be drawn; today only the estimate exists (`protocol.ts:4167-4168`, `observation.ts:5049-5050`).
+- Publish a sorted dirty-chunk list with ids, layers and change counts for a delayed day; the projection has only `dirtyBefore` and `closedChunks` (`protocol.ts:4154-4156`).
+- Publish a delta record: checksum, chunk count, byte size, a determinism flag and a round-trip verdict.
+- Publish an acknowledgement state for the downgrade warning so the briefing can keep it until dismissed.
+- Publish a per-layer "smoothed" flag at reduced detail, or state that layer values are field-wide means only (`protocol.ts:4169-4172`).
+- No personal data is involved; chunk ids are copyable in a table, never in the banner or badge.
 
 ## Accessibility
 
-- A detail change is written as "1 m to 5 m", never shown only as blur or hatch.
-- Memory is `MB` with a bar and the numbers, and the ladder ticks are labelled in metres.
-- The dirty-chunk list is a real table with copyable ids and text statuses.
-- Reduced motion: no blur animation; the badge and banner change instantly.
-- "LOD" is explained on first use as "map detail level", ideally through the glossary.
-- At 360 px the memory meter, banner and chunk table stack with no horizontal overflow; rung controls are 44 px.
-- The memory meter's accessible name reads "estimated 180 MB of 256 MB limit" to match the visible numbers; axe-clean with the detail dialog open.
+- A detail change is written "1 m to 5 m", not shown only as blur; the existing badge already uses words (`grid-telemetry.tsx:429-435`).
+- Memory is MB with a bar and the numbers, and the ladder is labelled; the meter's accessible name reads "estimated 180 MB of 128 MB limit".
+- The dirty-chunk list is a real table with copyable ids; the zone strip table is the existing pattern (`field-desk.tsx:754-857`).
+- Reduced motion: no blur animation; the badge changes instantly, consistent with `src/_astro/src/styles/global.css:216-235`.
+- "LOD" is explained as "map detail level" on first use, linked from the banner.
+- At 360 px the meter, banner and dirty-chunk table stack with no horizontal overflow; current tables scroll (`grid-telemetry.tsx:377`), so the new views need reflow.
+- Axe-clean on the detail dialog; rung buttons are 44 px and the current rung is announced.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows more detail costs memory and that a map can be smoothed.
-- **Likely misconception:** "5 m is a different field." The badge and a boundary overlay must show the same field with coarser cells.
+- **Likely misconception:** "5 m is a different field." The badge and a boundary overlay correct it: same field, coarser cells.
 - **First success:** seeing the 5 m badge and the memory meter drop together.
-- **Teaching order:** memory card, downgrade banner, map badge, dirty-chunk replay.
+- **Teaching order:** memory card, downgrade banner, map badge, replay detail.
 - **Safe practice:** a practice season; detail can be raised again on a smaller field.
 
 ## Usability risks
 
-- **Coarsening happens silently** - prevention: the briefing banner and the persistent badge; recovery: reshape the field or change detail.
+- **Coarsening happens silently** - prevention: briefing banner and persistent badge; recovery: change detail.
 - **The player thinks yields changed because the map is blurry** - prevention: "smoothed display, same field" copy; recovery: the evidence card.
-- **Trust risk: replay claims a match while a chunk is missing** - prevention: a sorted, complete chunk list with a count; recovery: the delta detail.
-- **The warning is lost between briefing and map** - prevention: the badge persists and the banner needs acknowledgement; recovery: the journal history entry.
-- **The memory estimate is read as a measured allocation** - prevention: "estimate" on the number and the actual beside it; recovery: both values in the evidence card.
-- **Accepting a downgrade hides the way back** - prevention: `Raise detail` stays on the receipt; recovery: change the rung on a smaller field.
+- **Trust risk: replay claims a match while a chunk is missing** - prevention: sorted, complete chunk list and delta detail; recovery: keep both records and file a finding.
+- **The warning is lost between briefing and map** - prevention: badge persists and the journal keeps a history entry; recovery: re-open the morning briefing.
+- **The memory estimate is read as a measured allocation** - prevention: "estimate" on the number and actual allocation beside it (`grid-telemetry.tsx:1053-1061`); recovery: evidence card lists both.
+- **Accepting a downgrade hides the way back** - prevention: "Raise detail" stays on the receipt; recovery: change the rung on a smaller field.
 
 ## Emotional experience and pacing
 
 - **Before:** ambition for a big farm.
-- **During:** watching the detail ladder move with a clear reason and a meter that stops at the limit.
-- **After:** acceptance with trust - no feeling of being cheated.
-- **Peak and ending:** the replay matching after a delayed day is the peak; the ending is a field that fits. Remove surprise.
+- **During:** watching the detail ladder with a clear reason; keep the dialog calm (level 1).
+- **After:** acceptance with trust — no feeling of being cheated.
+- **Peak and ending:** replay matching after a delayed day is the peak; the ending is a field that fits. Remove surprise.
 
 ## Juice and feedback moments
 
 - **Downgrade** (level 2): the map softens one step and the badge appears; reduced motion: instant badge; sound: a low whoosh, opt-in.
 - **Memory meter** (level 1): the bar fills to the limit and stops; reduced motion: static; sound: none.
-- **Replay matches** (level 3, milestone): dirty chunks tick off and the checksum matches; reduced motion: static; sound: a soft completion, opt-in.
+- **Replay matches** (level 3): dirty chunks tick off and the checksum matches; reduced motion: static; sound: a soft completion, opt-in. Earned and skippable.
 
 ## Open questions
 
 - Should the player choose detail, or only accept the engine's decision?
-- Is "memory MB" meaningful to students, or should the card lead with "your field is too big for 1 m"?
-- How long should a downgrade warning persist before it becomes noise?
+- Is "memory MB" meaningful to students, or should the meter use a relative scale?
+- How long should a downgrade warning persist before acknowledgement is assumed?
+- Can the engine publish a memory limit and a delta checksum, or must the UI mark both unavailable?
 
 ## Acceptance criteria
 
@@ -121,16 +134,16 @@ Legend: yes = the mode can do this today; partial = a fragment exists but not th
 - [ ] Coarsening uses only the 1/5/10 ladder and never goes below 10 m.
 - [ ] A downgrade is marked in the decision record and the briefing.
 - [ ] Dirty chunks for a delayed day are complete, sorted and replayable.
-- [ ] A delta replay matches the pre-delay grid or is reported as a mismatch.
+- [ ] A delta replay matches the pre-delay grid, or the mismatch is reported.
 - [ ] The memory estimate is labelled as an estimate and shown beside the actual allocation.
-- [ ] The detail rung is chosen from the 1/5/10 ladder only, with the current rung marked, a default, and the memory estimate labelled.
-- [ ] The deal (memory before and after, smoothed layers, reason) is visible before Confirm, and a downgrade ends in a receipt that stays in the briefing until acknowledged.
-- [ ] No chunk id or layer id appears in the briefing or badge; they live in the dirty-chunk table with copy.
-- [ ] At 360 px there is no horizontal overflow, rung controls are 44 px, and axe is clean with the dialog open.
+- [ ] The detail rung is chosen from 1/5/10 only, with current rung, default and labelled memory estimate.
+- [ ] The deal (memory before/after, smoothed layers, reason) is visible before Confirm, and a downgrade ends in a receipt that stays until acknowledged.
+- [ ] No chunk id or layer id appears in the briefing or badge; they live in the table with copy.
+- [ ] At 360 px there is no horizontal overflow, rung controls are 44 px and axe is clean with the dialog open.
 - [ ] A test names the behaviour: a delayed day's dirty-chunk list is sorted, complete and replays to a matching checksum.
 
 ## Core dependencies (out of scope)
 
-- LOD selection, memory estimation and delta encoding are engine-owned (`spatial/parallel/lod.ts`, `spatial/grid-tick.ts`).
-- The grid tick cadence and chunk layout are engine-owned (`CHUNK_CELLS`, `GRID_TICKS_PER_YEAR`).
-- If the engine cannot estimate memory, the UI shows unavailable rather than a guess.
+- LOD selection, memory estimation and delta encoding are engine-owned; the UI displays the decision and never invents a limit or a delta.
+- Grid tick cadence and chunk layout are engine-owned; the UI shows published counts only.
+- If the engine cannot estimate memory or publish a delta, the UI shows unavailable rather than a guess.

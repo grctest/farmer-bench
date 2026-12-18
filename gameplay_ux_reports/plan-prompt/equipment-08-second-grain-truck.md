@@ -1,10 +1,10 @@
 # Second grain truck - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-08-second-grain-truck.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/equipment-08-second-grain-truck.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - two truck units can exist as separate machines with separate dossiers, fuel gauges and work orders, and the plan tray can stage two hauls in one round, but there is no two-lane dispatch board, no shared-bottleneck panel, no with/without comparator and no bottleneck-driven upgrade suggestion, so the "prove the upgrade pays" loop is not playable.
+**Partially supported** - two truck units can exist as separate machines with separate dossiers, fuel gauges and work orders, and the plan tray can stage two hauls in one round; since the previous report the dealer card now compares new, used and lease with delivery and cash after, the Settlement desk gained a Book → Haul → Settle wizard with an estimate ticket and the shared elevator queue in its preview, and the destination board names which buyer figures are not published. What is still missing is the two-truck loop itself: there is no two-lane dispatch board, no "Truck 1"/"Truck 2" shared identity, no constraints panel tied to the second truck, no with/without comparator, no bottleneck-driven upgrade suggestion, no shared two-load receipt, no visible per-load compliance and no shared yard-fuel check for two refuels.
 
 ## What the prompt asks for
 
@@ -26,32 +26,33 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Second truck is a distinct purchasable unit | partial | partial | no | Dealer row with price/used/lease/lead (`shop-dialog.tsx:246-311`); machine instances carry `machineId` and name (`protocol.ts:2974-2976`) |
-| Two hauls dispatched in parallel | partial | partial | no | Two `haul-load` chores can be staged in one plan (`plan-tray.tsx:35-125`); no two-lane board, and dispatch is one action at a time (`action-catalog.ts:723-728`) |
-| Per-unit identity ("Truck 1", "Truck 2") | partial | partial | no | Machine picker is "name (id)" (`entity-options.ts:455-457`); two trucks share the same catalog name, distinguished only by an opaque id |
-| Per-unit cards: condition, hours/km, fuel, service, driver | yes | partial | no | Machine dossier per selected machine (`equipment-desk.tsx:1428-1490`), fuel per machine (`protocol.ts:2936-2943`), service marker (`:1616-1660`), booking board (`:1862-1908`) |
-| Shared bottleneck panel (elevator, bin, dryer) | partial | partial | no | Elevator queue and costs (`market-depth.tsx:398-446`), destination board (`destination-board.tsx:45-158`), dryer asset view (`protocol.ts:2946-2955`); nothing ties them to the second truck |
-| With/without comparator | no | no | no | The season recap has no truck or equipment comparison (grep finds no truck/machine rows in `season-recap.tsx` or `season-recap.ts`) |
-| Bottleneck-driven upgrade suggestion | no | no | no | `suggestions.ts` has harvest and sprayer-cleanup entries (`:113-136,321-344`) but no haul-capacity or equipment-purchase suggestion |
-| Contained breakdown of one unit | partial | partial | no | Per-machine out-of-service/repair rows (`equipment-desk.tsx:1471-1481,1758-1791`) and work-order machine hold (`work-orders-desk.tsx:445-448`); no stalled-load flag or transfer action |
-| Shared yard fuel check for two refuels | partial | partial | no | Yard level, capacity and quote (`protocol.ts:2917-2943`; `equipment-desk.tsx:862-1075`); refuel form has machine and litres (`action-fields.ts:1042`) |
-| Compliance per load per truck | no | no | no | Engine GVW/axle/frost checks (`index.ts:405-488`); the haul form shows no weights (`action-fields.ts:692-697`) |
-| Two-line receipt | partial | partial | no | Plan preview lists results (`plan-tray.tsx:104-123`); each action gets its own receipt (`action-dialog.tsx:883-982`), not one shared two-load ticket |
-| State persists across save and year boundary | yes | yes | yes | Machines are persisted session state (`observation.ts:3639-3786`) |
+| Second truck is a distinct purchasable unit | partial | partial | no | Dealer rows with new/used/lease prices, lead and a compare table with delivery and cash after (`shop-dialog.tsx:121-188,447-575`); machine instances carry `machineId` and `name` (`protocol.ts:3449-3452`) |
+| Two hauls dispatched in parallel | partial | partial | no | Two `haul-load` chores can be staged in one plan (`plan-tray.tsx:52-125`); the Haul & settle wizard chains Book → Haul → Settle for one lot (`haul-settle-wizard.tsx:16-269`); dispatch itself is one action at a time (`action-catalog.ts:727-732`) |
+| Per-unit identity ("Truck 1", "Truck 2") | partial | partial | no | Machine picker is "name (id)" (`entity-options.ts:448-450`); two trucks share one catalog name and are distinguished only by an opaque id; `MachineView` has no ordinal or nickname (`protocol.ts:3449-3452`) |
+| Per-unit cards: condition, hours/km, fuel, service, driver | yes | partial | no | Machine dossier with condition, fuel and service (`equipment-desk.tsx:1426-1484,1610-1654`), repair and resume (`:1750-1783`), booking board (`:1854-1900`) |
+| Shared bottleneck panel (elevator, bin, dryer) | partial | partial | no | Elevator queue, slots and costs (`market-depth.tsx:707-753`), destination board with committed/free bushels (`destination-board.tsx:89-196`; `haul-plan.ts:98-214`), dryer asset (`protocol.ts:3421-3430`); nothing ties them to a second truck |
+| With/without comparator | no | no | no | The season recap has no truck or equipment rows (`season-recap.tsx:1-274`) |
+| Bottleneck-driven upgrade suggestion | no | no | no | `suggestions.ts` offers plant, harvest, feed and sprayer-cleanup entries (`:123-159,324-346`) but no haul-capacity or machine-purchase suggestion |
+| Contained breakdown of one unit | partial | partial | no | Per-machine out-of-service badge and repair time (`equipment-desk.tsx:1465-1475,1750-1783`), work-order machine hold (`work-orders-desk.tsx:443-447`); no stalled-load flag, transfer or contractor option on a board |
+| Shared yard fuel check for two refuels | partial | partial | no | Yard level, capacity, tier and quote (`equipment-desk.tsx:854-964`; `protocol.ts:3392-3408`); refuel form has machine and litres (`action-fields.ts:1069-1080`) but no check of two refuels against shared supply |
+| Compliance per load per truck | no | no | no | Engine enforces GVW, axle and payload (`crop-haul.ts:372-448`; `scheduler/index.ts:420-470`); the haul form shows no weight or limit (`action-fields.ts:719-724`) |
+| Two-line receipt | partial | partial | no | Plan preview lists results (`plan-tray.tsx:125`); each action ends in a generic single tool receipt (`action-dialog.tsx:1043-1131`), never a shared two-load ticket |
+| State persists across save and year boundary | yes | yes | yes | Machines are persisted session state (`observation.ts:5501-5503`) |
 
 Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- No Two-truck Dispatch board: the only way to run two hauls together is staging two chores in the plan tray (`plan-tray.tsx:35-125`), with no lanes, ETA, queue or per-lane status.
-- Unit names collide: both trucks are "Grain truck + trailer (25 short tons)" with different ids (`entity-options.ts:455-457`), so "Truck 1"/"Truck 2" is not the shared vocabulary the prompt requires.
-- No shared constraints panel: elevator queue, bin space and dryer throughput are scattered (`market-depth.tsx:398-446`; `protocol.ts:2946-2955`) and never say "this caps your second truck".
-- No with/without comparator: the season recap has no per-truck delivered bushels, fuel, maintenance or net.
-- No upgrade suggestion: `suggestions.ts` never proposes a second truck, even when combines sit waiting.
-- One breakdown is only desk-local: there is no stalled-load flag, transfer action or contractor option on the board.
-- The parallel dispatch receipt does not exist: two separate receipts replace the shared two-line ticket.
-- The purchase card does not show the bottleneck evidence or the honest "may not help" estimate; the shop only lists price and lead (`shop-dialog.tsx:246-311`).
-- Compliance is per load but invisible, and the yard fuel check for two simultaneous refuels is not previewed.
+- No Two-truck Dispatch board: the only way to run two hauls together is staging two chores in the plan tray (`plan-tray.tsx:52-125`), with no lanes, ETA, queue or per-lane status. *(new evidence: the Haul & settle wizard (`haul-settle-wizard.tsx:16-269`) is still single-truck and never picks a machine.)*
+- Unit names collide: both trucks are "Grain truck + trailer (25 short tons)" with different ids (`entity-options.ts:448-450`), so "Truck 1"/"Truck 2" is not the shared vocabulary the prompt requires.
+- No shared constraints panel: elevator queue, bin space and dryer throughput are scattered (`market-depth.tsx:707-753`; `protocol.ts:3421-3430`) and never say "this caps your second truck"; the destination board is the closest thing and lists what is unpublished (`haul-plan.ts:131-147`).
+- No with/without comparator: the season recap has no per-truck delivered bushels, fuel, maintenance or net (`season-recap.tsx:1-274`).
+- No upgrade suggestion: `suggestions.ts` never proposes a second truck, even when combines sit waiting (`:116-160`).
+- One breakdown is only desk-local: there is no stalled-load flag, transfer action or contractor option on a board (`equipment-desk.tsx:1750-1783`; `work-orders-desk.tsx:443-447`).
+- The parallel dispatch receipt does not exist: two separate receipts replace the shared two-line ticket (`action-dialog.tsx:1043-1131`).
+- Purchase preview improved but is incomplete (fixed in part): the dealer card now shows new/used/lease, delivery and cash after (`shop-dialog.tsx:447-575`), but it still carries no bottleneck evidence and no honest "may not help" throughput estimate.
+- Compliance is per load but invisible, and the yard fuel check for two simultaneous refuels is not previewed (`crop-haul.ts:372-448`; `action-fields.ts:1069-1080`).
+- (new) The Haul & settle wizard's confirm prefills lot, product, quantity, day and ticket but never a truck (`haul-settle-wizard.tsx:81-95`), so the player only meets the truck choice later in the generic form.
 
 ## Proposed UX
 
@@ -67,22 +68,22 @@ Legend: yes = the mode exposes the task end to end; partial = an action or reado
 
 ## Data and server needs
 
-- Project a stable per-unit ordinal or player-editable nickname ("Truck 1") into `MachineView`, so every lane and control can share it (`protocol.ts:2974-2976`).
-- Expose the bottleneck evidence as typed data: trucks busy, combines waiting, grain waiting, elevator queue, bin headroom and dryer throughput per day.
+- Project a stable per-unit ordinal or player-editable nickname ("Truck 1") into `MachineView`, so every lane and control can share it (`protocol.ts:3449-3452`).
+- Expose the bottleneck evidence as typed data: trucks busy, combines waiting, grain waiting, elevator queue, bin headroom and dryer throughput per day (`market-depth.tsx:707-753`; `protocol.ts:3421-3430`).
 - Add a throughput projection with its assumptions and an honest confidence label to the purchase preview; never present it as guaranteed.
-- Add per-lane dispatch results to `haul_load` so one lane can fail while the other succeeds and keeps its load (`action-fields.ts:692-697`; `crop-haul.ts:372-448`).
+- Add per-lane dispatch results to `haul_load` so one lane can fail while the other succeeds and keeps its load (`action-fields.ts:719-724`; `crop-haul.ts:372-448`).
 - Project a with/without comparison from actual season totals per truck (delivered bushels, fuel, maintenance, net) rather than a UI estimate.
-- Project shared yard fuel before two refuels and offer a delivery action when short (`protocol.ts:2917-2943`).
-- Project the dealer auction quote per unit (hammer, commission, transport, lien, net).
+- Project shared yard fuel before two refuels and offer a delivery action when short (`protocol.ts:3392-3408`).
+- Project the dealer auction quote per unit (hammer, commission, transport, lien, net); today the auction check lists only dependants (`equipment-desk.tsx:1990-2031`).
 - No new route: machines, elevators, storage and settlement already flow through the session context; keep seed redaction in `observation.ts`.
 
 ## Accessibility
 
 - Each lane is its own tab stop group with a named heading ("Truck 1", "Truck 2"); the compare toggle is reachable after both lanes.
-- Escape closes the dispatch sheet and returns focus to the lane it came from (`action-dialog.tsx:215-235` discipline).
+- Escape closes the dispatch sheet and returns focus to the lane it came from, following the dialog's discard-guard discipline (`action-dialog.tsx:262-271`).
 - Two lanes read as "Truck 1: ...; Truck 2: ..." to a screen reader, and each lane control carries its truck name in its accessible name.
 - Bottleneck states use text + icon, never colour alone.
-- Reduced motion keeps ETA updates textual (`global.css:216`).
+- Reduced motion keeps ETA updates textual (`global.css:216-236`).
 - At 360 px the two lanes stack as full-width cards with no horizontal overflow; 44 px targets on lane actions.
 - Axe-clean for serious/critical violations on the dispatch board.
 

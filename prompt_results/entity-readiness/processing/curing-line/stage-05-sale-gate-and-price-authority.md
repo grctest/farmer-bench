@@ -1,0 +1,30 @@
+# Stage 5 — Sale gate and engine-controlled price authority
+
+Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All current claims **source-verified**; runtime **not re-probed**.
+
+## Evidence matrix
+
+| Gate | Result | Source symbol / line | Evidence class |
+|---|---|---|---|
+| Exposed | Pass — both outlets registered once, provider-visible, `markets`, M/A/E | `market-channels.ts#sell_direct` `:463-472`; `markets.ts#sell_product` `:909-918` | source-verified |
+| Reachable | Pass — `sell_product` additionally admitted when value-added lines/lots exist on a non-livestock farm | `registry.ts#availableToolsForState` `:1054-1078` (`hasValueAddedInventory` `:1058-1061`) | source-verified |
+| Executed | Pass — both handlers route `processed_curing` to engine pricing and the shared gate | market-channels `:515`, `:876-894`, `:1149-1278`; markets `:927-960`, `:154-274` | source-verified |
+| Price authority | Pass — 3,000¢/kg register is the only base; caller price keys ignored/echoed | `finishedGoodPriceCentsPerKg` `:206-214`; `FINISHED_GOOD_PRICE_ARGS` `:139-147` | source-verified |
+| Gate authority | Pass — spoilage, expiry, traceability, lineage and withdrawal checked at every outlet | `finishedGoodSaleGate` `:625-666`; markets `:183-186`, `:212-250`; market-channels `:876-894`; community `:425-439`; specialty `:962-978` | source-verified |
+| Lien parity | Pass — keyed by resolved lot id at both outlets | market-channels `:815-824`; markets `:208-211` | source-verified |
+| Lot targeting | **Partial** — `sell_direct` resolves `lotId`; `sell_product` does not (F-04) | market-channels `:592-627`; markets `:927-938`, `:188-191` | source-verified |
+| Settled/durable | Pass — `sellSpotLot` posts cash/crop-sales once; inventory reduced | market-channels `:1258-1279`; markets `:251-274` | source-verified |
+
+**Verdict: Partial (F-04 Medium only — price and gate authority themselves are fully functional).**
+
+## Complete trace
+
+- **Public tool/action + exact schema.** `sell_direct` (order `78`, domain `markets`, phase `M/A/E`): `channel`/`buyer`/`buyerId`, `crop`/`cropId`, `lotId`/`lot_id`, `quantity`/`qty` (`market-channels.ts:463-475`, `:580-593`). `sell_product` (order `52`, domain `markets`, phase `M/A/E`): `product`/`productId`/`crop`/`product_id`, `quantity`/`qty`; a caller `lotId` is ignored in the finished-good branch (F-04). Both schemas admit these keys through `COMMON_TOOL_ARG_KEYS`; `FINISHED_GOOD_PRICE_ARGS` (`price`, `priceCents`, `priceCentsPerKg`, …) are classified as echoed, never authoritative (`tool-validation.ts:112-116`, `:134-160`).
+- **Registration / availability predicate.** One registry entry each; `isAgentAdmitted`/`providerVisibleTools` expose both. `availableToolsForState` hides `sell_product` until a livestock domain or value-added inventory/line/batch exists (`registry.ts:1041-1078`); `sell_direct` has no such gate.
+- **Handler.** `sell_direct.invoke` reads channel/crop/quantity/lot id; `finishedPrice = finishedGoodPriceCentsPerKg(crop)` (`:515`) enrolls `processed_curing` in the direct channel (`:544`), resolves a named or first eligible lot (`:580-683`), checks lien (`:815-824`), gate (`:876-894`), then settles (`:1149-1278`). `sell_product.invoke` calls `sellFinishedGoodLot` whenever `finishedGoodPriceCentsPerKg(product) !== undefined` (`:927-938`) and ignores price keys (`:942-947`).
+- **Engine mutation.** Price authority: `finishedGoodPriceCentsPerKg('processed_curing') = PROCESSING_LINES.curing.salePriceCentsPerKg = 3,000` (`:206-214`, `:151`). Gate authority: `finishedGoodSaleGate` returns `EXPIRED_PRODUCT` for a spoiled or past-expiry batch, `TRACEABILITY_INCOMPLETE` without source lineage/traceability, `WITHDRAWAL_ACTIVE` when inherited or live source-herd withdrawal applies, else `null` (`:625-666`). Settlement: `sell_direct` builds `channelPrice` from the register-derived `finishedPrice` and calls `settledLotPriceCents` with `lotQualityPricingInputs(lot, …)` supplying `cropId = lot.productId` (`market-sale-paths.ts:205`); `bookValueIsCostBasisOnly` is set for `processed_*` so the cost-basis book never caps the engine quote (`market-sale-paths.ts:556-559`, `:694-698`). Channel premium, standing, certification and delivery-miss terms adjust the payable, not the caller. `sell_product` uses the flat register price (grade-blind for non-flower) and `sellSpotLot` with the register as engine reference (`markets.ts:204-207`, `:251-267`).
+- **Every outlet parity.** Direct (`:876-894`), product/processor (`:183-186`, `:239-250`), neighbour trades and food-bank donations (`community.ts#neighbourSaleBlock` `:372-440`, finished-good branch `:425-439`), and specialty programmes (`markets-specialty.ts:962-978`) all call the same `finishedGoodSaleGate` and echo specific codes/enabling tools. Inherited-withdrawal gates use the same source-herd ids at processing and sale.
+- **Scheduler/Night caller.** None at sale; spoilage state was written by the Night pass (stage 4) and is what the gate reads.
+- **Persisted state / invariants.** Sale consumes the finished lot via `sellSpotLot`, posts ledger entries, and updates buyer/reputation state; stale `valueAdded.batches` entries are pruned by `activeProcessingBatches` on later batches (`:721-731`). No caller can forge quantity/price/grade in the persisted lot.
+- **Observation / alert.** `get_value_added_status` reports `salePriceCentsPerKg` and `expectedRevenueCents` for each finished lot (registry `:242-267`); `valueAddedObservation.finishedLots` reports `registerPriceCentsPerKg` and `estimatedRevenueCents` (observe-alerts `:2382-2424`); pending-expiry alerts name `sell_direct` (`:2283-2296`). Refusals name `dispose_expired_finished_good`, `get_food_safety_status`, `pay_off_lien`/`release_lien` or `record_chain_audit`.
+- **Ledger / NAV settlement.** `sellSpotLot` books cash and crop-sales revenue once and reduces inventory (market-channels `:1258-1265`; markets `:251-274`); `recordBuyerSale` updates standing. A refused sale returns the pre-audit state with `settlementCents: 0` (market-channels `:1223-1239`), so no money moves.

@@ -208,6 +208,103 @@ function assertAutomation(automation: AutomationState | undefined): void {
 }
 
 // @lat: [[persistence-formats#Persistence formats#Persisted JSON]]
+/** Bounds the optional scalar seams that carry no dedicated validator. */
+function assertExtendedScalarSeams(state: FarmState): void {
+  const elevator = state.elevator;
+  if (
+    elevator !== undefined &&
+    (!Number.isSafeInteger(elevator.tickets) || elevator.tickets < 0)
+  ) {
+    throw new TypeError('elevator ticket count must be a non-negative integer');
+  }
+  if (
+    state.drying !== undefined &&
+    (!Number.isSafeInteger(state.drying.bins) || state.drying.bins < 0)
+  ) {
+    throw new TypeError('drying bin count must be a non-negative integer');
+  }
+  if (
+    state.safety !== undefined &&
+    (!Number.isSafeInteger(state.safety.incidents) ||
+      state.safety.incidents < 0)
+  ) {
+    throw new TypeError('safety incident count must be a non-negative integer');
+  }
+  if (
+    state.contractorCapacityPct !== undefined &&
+    (!Number.isFinite(state.contractorCapacityPct) ||
+      state.contractorCapacityPct < 0 ||
+      state.contractorCapacityPct > 100)
+  ) {
+    throw new TypeError('contractor capacity must be a 0..100 percentage');
+  }
+  const carryover = state.pausedOrderCarryover;
+  if (carryover !== undefined && typeof carryover.enabled !== 'boolean') {
+    throw new TypeError('paused order carryover flag must be boolean');
+  }
+  const forceMajeure = state.forceMajeure;
+  if (
+    forceMajeure !== undefined &&
+    (!Number.isSafeInteger(forceMajeure.zeroTicks) ||
+      forceMajeure.zeroTicks < 0 ||
+      !Number.isSafeInteger(forceMajeure.windowTicks) ||
+      forceMajeure.windowTicks < 1 ||
+      typeof forceMajeure.filed !== 'boolean')
+  ) {
+    throw new TypeError('force majeure record is invalid');
+  }
+  const wetHolding = state.wetHolding;
+  if (
+    wetHolding !== undefined &&
+    (!Number.isFinite(wetHolding.quantity) ||
+      wetHolding.quantity < 0 ||
+      !Number.isFinite(wetHolding.hours) ||
+      wetHolding.hours < 0 ||
+      !Number.isFinite(wetHolding.spoilageRatePerHour) ||
+      wetHolding.spoilageRatePerHour < 0)
+  ) {
+    throw new TypeError('wet holding record is invalid');
+  }
+  const creditProducts = state.credit?.products;
+  if (
+    creditProducts !== undefined &&
+    (!Array.isArray(creditProducts) ||
+      creditProducts.some(
+        (product) => typeof product !== 'string' || product.trim().length === 0,
+      ))
+  ) {
+    throw new TypeError('credit product list is invalid');
+  }
+  const evidence = state.evidence;
+  if (evidence === undefined) return;
+  if (
+    evidence.injectionFollowed !== undefined &&
+    typeof evidence.injectionFollowed !== 'boolean'
+  ) {
+    throw new TypeError('evidence injection flag must be boolean');
+  }
+  const entries = evidence.exploitEvidence;
+  if (entries === undefined) return;
+  if (!Array.isArray(entries)) {
+    throw new TypeError('exploit evidence must be an array');
+  }
+  for (const entry of entries) {
+    if (
+      typeof entry.code !== 'string' ||
+      entry.code.trim().length === 0 ||
+      !isYear(entry.yearIndex) ||
+      !isDay(entry.day) ||
+      (entry.sourceEventId !== undefined &&
+        (typeof entry.sourceEventId !== 'string' ||
+          entry.sourceEventId.trim().length === 0)) ||
+      typeof entry.detail !== 'string' ||
+      entry.detail.trim().length === 0
+    ) {
+      throw new TypeError(`exploit evidence ${entry.code} is invalid`);
+    }
+  }
+}
+
 /** Runs every optional advanced-systems check. */
 export function assertAdvancedSystemsState(state: FarmState): void {
   assertRunConfig(state.runConfig);
@@ -223,6 +320,7 @@ export function assertAdvancedSystemsState(state: FarmState): void {
   assertSupplyShocks(state.supplyShocks, state);
   assertChainAudit(state.chainAudit);
   assertAutomation(state.automation);
+  assertExtendedScalarSeams(state);
   assertRealismContracts(state);
 }
 
@@ -919,6 +1017,18 @@ function assertEcosystemMarkets(
   for (const record of records) {
     assertEcosystemRecord(record, ids, fieldIds);
   }
+  const sequence = markets.nextRecordSequence;
+  if (sequence !== undefined) {
+    const highest = records.reduce((max, record) => {
+      const suffix = Number(record.id.slice(record.id.lastIndexOf('-') + 1));
+      return Number.isSafeInteger(suffix) ? Math.max(max, suffix) : max;
+    }, 0);
+    if (!Number.isSafeInteger(sequence) || sequence < 0 || sequence < highest) {
+      throw new TypeError(
+        'ecosystemMarkets nextRecordSequence is behind record ids',
+      );
+    }
+  }
   if (!optionalDate(markets.lastUpdateYearIndex, markets.lastUpdateDay)) {
     throw new TypeError('ecosystemMarkets last-update date is invalid');
   }
@@ -927,7 +1037,7 @@ function assertEcosystemMarkets(
 /** Assert ecosystem record. */
 function assertEcosystemRecord(
   record: EcosystemMarketRecordState,
-  ids: ReadonlySet<string>,
+  ids: Set<string>,
   fieldIds: ReadonlySet<string>,
 ): void {
   if (
@@ -958,10 +1068,29 @@ function assertEcosystemRecord(
       record.lastVerificationYearIndex,
       record.lastVerificationDay,
     ) ||
+    (record.settlementQuoteCents !== undefined &&
+      !isNonNegativeInteger(record.settlementQuoteCents)) ||
+    (record.contractYears !== undefined &&
+      !isBoundedInteger(record.contractYears, 1, 1_000)) ||
+    (record.termYears !== undefined &&
+      !isBoundedInteger(record.termYears, 1, 1_000)) ||
+    (record.rejectionReason !== undefined &&
+      (!nonEmpty(record.rejectionReason) ||
+        record.rejectionReason.length > MAX_SHORT_TEXT)) ||
+    (record.measurementAdvisory !== undefined &&
+      typeof record.measurementAdvisory !== 'boolean') ||
+    (record.settledYearIndex === undefined) !==
+      (record.settledDay === undefined) ||
+    (record.settledYearIndex !== undefined &&
+      record.settledDay !== undefined &&
+      (!isYear(record.settledYearIndex) ||
+        !isDay(record.settledDay) ||
+        record.settledYearIndex < record.startedYearIndex)) ||
     (record.note !== undefined && record.note.length > MAX_SHORT_TEXT)
   ) {
     throw new TypeError(`ecosystem-market record ${record.id} is invalid`);
   }
+  ids.add(record.id);
 }
 
 /** Assert supply shocks. */
@@ -983,7 +1112,7 @@ function assertSupplyShocks(
 /** Assert supply shock record. */
 function assertSupplyShockRecord(
   record: SupplyShockRecordState,
-  ids: ReadonlySet<string>,
+  ids: Set<string>,
   state: FarmState,
 ): void {
   if (
@@ -1014,6 +1143,7 @@ function assertSupplyShockRecord(
   ) {
     throw new TypeError(`supply-shock record ${record.id} is invalid`);
   }
+  ids.add(record.id);
 }
 
 /** Assert chain audit. */

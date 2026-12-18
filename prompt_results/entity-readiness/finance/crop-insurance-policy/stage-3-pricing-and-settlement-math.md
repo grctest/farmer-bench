@@ -1,17 +1,31 @@
-# Stage 3 — Pricing and settlement math (crop insurance)
+# Stage 3 — Pricing and settlement math
 
-Verdict: **Partially functional**. Evidence class: **source-verified**.
+**Stage verdict:** Partially functional (live integer-cent pricing from persisted state; acre-basis defects CI-A/CI-B). **Evidence class:** `source-verified`.
 
-| Gate | Evidence | Result |
+## Trace
+
+| Field | Current source |
+|---|---|
+| Public tool / action | `enroll_insurance` (premium quote), `report_crop_loss`, `claim_prevented_planting`, `appeal_insurance_denial`. |
+| Exact schema | Generated from handler keys; `appeal_insurance_denial` declares `policyId`, `claimId`, plus caller overrides (`deniedCents`, `lossDay`, `appealDay`, `evidenceComplete`, `windowDays`) that are all echoed in `ignoredArgs`. |
+| Handler | `insurance.ts#insuranceToolEntries` — all four crop-insurance handlers. |
+| Engine mutation / pricer | `insurance-engine.ts#indemnityCents` (Math.round, integer cents), `#indemnityCentsFromPolicy`, `#preventedPlantingCents` (factor default 0.55), `#preventedPlantingCentsForCrop` (`rmaPreventedPlantingFactor` = 0.55 corn / 0.60 soybean), `#insuranceSubsidyCents`, `#rmaInsurancePremiumCents`. |
+| Night caller | `insurance-night.ts#insuranceSettlementNight` calls `indemnityCentsFromPolicy(next, policy)` at line ~317 (live at year-end settlement); `insurance-engine.ts#deniedIndemnityForPolicy` reuses it for appeal denied amount. `claim_prevented_planting` calls `preventedPlantingCentsForCrop` and schedules a `prevented_planting_payment` item settled by `settleDuePreventedPlanting`. |
+| Persisted state & invariants | `policy.settledYear`/`settledCents`, scheduled item + funds claim/acres keys; `assertInsuranceState` rejects non-integer/negative `settledCents` and paid claims without noticed/documented coverage. |
+| Ledger/NAV | Indemnity posted `cash` debit / `other_income` credit via `applyEffects` or `postLedgerEntry`; NAV sees it through cash, not a standalone insurance bucket. |
+
+## Evidence matrix
+
+| Claim | Evidence | Class |
 |---|---|---|
-| Premium from catalog | `rmaProducerPremiumCentsPerAcre(crop, coverage) × insuredAcres` | Pass |
-| Subsidy from published table | `INSURANCE_RATES` row for the coverage level; ledger carries only the farmer share via `insuranceSubsidyCents` | Pass |
-| Indemnity formula | `#indemnityCents(guaranteedYield, actualYield, priceCents, acres)` = `round(max(0, gap) × price × acres)` | Pass |
-| Price from policy/catalog | `indemnityCentsFromPolicy` uses persisted `harvestPriceCentsPerBu` or the RMA profile | Pass |
-| Acre basis | Indemnity multiplies by `policy.insuredAcres`, while the fraud test only fires above `plantedAcres × 1.05` | **Gap (CI-A)** |
-| Yield basis | `actualBuPerAcre = harvestedBu / plantedAcres`, where `plantedAcres` sums both harvest-log acres and current stand acres | **Gap (CI-B)** |
-| Prevented planting | `#settleDuePreventedPlanting` re-reads the persisted claim, blocks if the crop is planted/harvested, and dedupes by policy/event/year | Pass |
+| Indemnity live at settlement | `insuranceSettlementNight` computes `indemnityCentsFromPolicy(next, policy)` and posts a balanced `cash`/`other_income` entry. | source-verified |
+| Integer cents & bounded inputs | `indemnityCents` uses `Math.round(shortfall * priceCents * acres)`; `insuranceSubsidyCents` rejects non-safe-integer/negative gross and out-of-range subsidy; `rmaInsurancePremiumCents` rejects negative/non-finite acres. | source-verified |
+| Published constants | Projected/harvest price, APH, premium and 0.55/0.60 factor from `RMA_CROP_PROFILES`; no caller label enters. `appeal_insurance_denial` ignores caller amount/date/evidence overrides. | source-verified |
+| Prevented-planting path | `preventedPlantingCentsForCrop(acres, guaranteeCentsPerAcre, crop)` uses `rmaPreventedPlantingFactor`; acres bounded by filed acreage, policy insured acres and cumulative/policy claim keys. | source-verified |
+| Indemnity on unplanted acres (≤5%) | Fraud only when `insuredAcres > plantedAcres * 1.05`, but `indemnityCentsFromPolicy` multiplies by `policy.insuredAcres`. At 1.049× the farm is paid on unplanted acres. → **CI-A**. | source-verified |
+| Planted-acre double count | Both `insuranceSettlementNight` and `indemnityCentsFromPolicy` add `harvestLog` acres and current `field.cropStand` acres for the same crop/year; a partially harvested surviving stand is counted twice, lowering actual bu/acre and raising the shortfall. → **CI-B**. | source-verified |
+| Duplicate settlement guarded | `settledYear === clock.yearIndex` short-circuit; prevented planting uses `preventedPlantingPaidKey`/claim keys; appeal uses `INSURANCE_APPEAL_GRANTED` notice check. | source-verified |
 
-Trace: `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`; `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` (day 365).
+## Open items
 
-Findings **CI-A** (Low): up to 5% over-insurance pays indemnity on acres not planted; cap the acre basis at planted acres or tighten the fraud band. **CI-B** (Low): a partially harvested field with a surviving stand can be counted twice, diluting actual yield and inflating the indemnity; count each acre once.
+- **CI-A (Low)**, **CI-B (Low)** — see `findings-and-fixes.md` for exact fixes and regression scenarios.

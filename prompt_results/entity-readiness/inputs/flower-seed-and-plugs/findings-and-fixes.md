@@ -1,11 +1,37 @@
-# Findings and fixes - flower seed and plugs
+# Findings and fixes — flower seed and plugs
 
-| ID | Severity | Finding | Exact fix | Positive / negative regression |
-|---|---|---|---|---|
-| FL-01 | Medium | Plug trays are purchasable but not accepted by the planting path (`isSeedProductId` excludes them). | Admit plug ids in the seed identity (or add `isPlugProductId`) and consume them at plant order. | Positive: a plug lot plants. Negative: a plug cannot plant a different crop. |
-| FLW-02 | Medium | Flower population bands never set the persisted stand target. | Apply the band in `createCropStand` for flower crops. | Positive: stand target matches the catalog band. Negative: other crops unchanged. |
-| FLW-03 | Low | No flower saved-seed/hybrid guard. | Refuse relicensing for hybrid flower SKUs. | Positive: a hybrid cannot be saved. Negative: an open-pollinated lot can. |
-| FLW-05 | Low | Economics not evidenced. | Add a flower seed-cost lens. | Positive: seed cost is visible in the budget. Negative: no invented revenue. |
+All findings are **source-verified** in the current codebase. Severity: Critical
+(core-loop blocker / state corruption / money mint), High (advertised capability
+dead / materially misleading), Medium (partial mechanic / hidden state / agent
+friction), Low (localized schema/document/helper drift).
 
-## Not re-reported (resolved in current source)
-Flower seed/plug SKUs and crop ids exist, population bands are present, planting identity prevents cross-crop aliasing, and ordering/deposit/delivery/lot creation are live.
+| ID | Severity | Finding | Exact fix (file/symbol) | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| FLW-01 | **Critical** | `plug-cut_flowers` / `plug-sunflower_flowers` are catalog-valid and purchasable but `isSeedProductId` excludes them and the plant path only accepts `seed-<cropId>`. A plug lot cannot plant — the plug half of the entity has no loop. | `src/farmbench/engine/input-market.ts#isSeedProductId` (517–523): admit `plug-` ids (or add `isPlugProductId` + shared `isPlantableSeedProductId`). Add a crop resolver from the delivered lot's `specialtyIdentity.approvedSkuId` (strip `seed-`/`plug-`) instead of private `#seedProductIdForCrop` (1374). Change `#seedLotsForPlantOrder` (1379–1393) and `#resolveSeedInventory` (`src/farmbench/tools/registry-work-order-planting.ts` 445–515, named-lot check 1194–1207) to match that crop identity and treat a plug cell as one plant when converting `seedUnits`. Keep oilseed/other-crop refusal. No catalog change needed. | Order `plug-cut_flowers`, take delivery, plant `cut_flowers` with that lot → `OK`, stand created, seed expense posted once. | `plug-cut_flowers` lot on `sunflower_flowers` → `VALIDATION_ERROR`; `seed-sunflower` oilseed lot on either flower → `VALIDATION_ERROR`. |
+| FLW-02 | **High** | `applyPlantCompletion` derives a persisted stand target from `seedPopulationForCrop(...).finalStandSeedsPerAcre` only for `canola`; flower population bands (36,900 / 15,480 plants/ac) never reach `createCropStand`. The catalog population claim has no live effect on the persisted stand. | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (1045–1050, 1134–1138): replace the `crop.id === 'canola' ? ... : null` gate with `const populationTarget = effectData.targetPopulationPerAcre ?? seedPopulationForCrop(crop).finalStandSeedsPerAcre` for every crop with a band, and pass `targetPlantsPerAcre: populationTarget === null ? undefined : Math.round(populationTarget)`. Keep the tool's band plausibility check (`registry-work-order-planting.ts` 1032–1058) as the caller override. `src/farmbench/engine/phenology.ts#createCropStand` already consumes the field — no change there. | Plant `cut_flowers` with no explicit target → stand persists `targetPlantsPerAcre = 36900` and derived `emergedPlantsPerAcre`; replant trigger has a live target. | A crop with no band row (or an out-of-band caller target) keeps current behavior; non-flower stands unchanged. |
+| FLW-03 | **Medium** | `order_input` accepts `savedSeed: true` for any `category: 'seed'` SKU, including flower seed, and `relicense_seed` clears a trait breach for any seed lot. No flower SKU carries a hybrid flag, so cut-flower hybrid seed can be saved/relicensed without guard. Identity and expense are not bypassed, but true-to-type quality is unguarded. | Add `hybrid?: boolean` to `ProductCatalogSchema`/`InputProductSchema` in `src/farmbench/catalog/products.ts` (near line 177) and set `hybrid: true` on `seed-cut_flowers` (and any F1 ornamental) in `src/farmbench/catalog/data/products/seed.json`. In `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` `order_input` reject `savedSeed === true` for a hybrid SKU with `SAVED_SEED_NOT_ALLOWED` and `enablingTool: order_input`; in the `relicense_seed` branch (520–592) reject hybrid lots. Leave `SAVED_SEED_PRICE_SHARE` and `#relicenseSeedLot` unchanged for open-pollinated crops. | Open-pollinated crop saved seed still costs 30% of list and can be relicensed with the fine. | `savedSeed: true` on `seed-cut_flowers` → `SAVED_SEED_NOT_ALLOWED`; `relicense_seed` on its lot → refusal. |
+| FLW-04 | **Medium** | `isSeedProductId` excludes plug ids, so `cancelInputOrder` (line 421) refunds a cancelled plug order in full even though the order paid a seed-category deposit, and `byproductSaleGate` (`src/farmbench/engine/diversified-enterprises.ts` 309) treats a plug lot as sellable, unlike every other seed lot. | Broaden `src/farmbench/engine/input-market.ts#isSeedProductId` to include `plug-` ids, or introduce `isInputSeedLotProductId` used by `#cancelInputOrder` (421) and `src/farmbench/engine/diversified-enterprises.ts#byproductSaleGate` (309). Keep the plant-path fix (FLW-01) separate so this does not by itself grant plantability. | Cancel a `plug-cut_flowers` order → `depositForfeitedCents` equals the seed deposit; byproduct gate refuses the plug lot. | A fertilizer/refund-only input still refunds in full and is not gated as a seed lot. |
+| FLW-05 | **Low** | Flower economics are entirely `estimate`/`low`, no dedicated flower seed-cost lens or sourced plug-tray price exists, and no fixed-seed run was authorized; economic viability is not evidenced. A "seeds per tray" figure exists only in prose notes, not a structured field. | Add a flower seed-cost/plug-tray provenance row to `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` and `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` (owner, issue, tolerance, unit, sourceId), publish `provenanceGaps` on the crop-guide/`get_input_market` read, add `seedsPerTray?: number` to `ProductCatalogSchema` (`catalog/products.ts`) and populate it on the plug rows in `catalog/data/products/seed.json`. Authorize a fixed-seed flower-seed lens before claiming profitability. Do not edit tests as part of this report. | `get_crop_guide` shows a tracked provisional seed-cost gap and a 50 cells/tray basis for plugs. | No invented revenue, no fabricated profitability flag, no change to existing price arithmetic. |
+| FLW-06 | **Low** | Bare `engine/varieties.ts#varietiesForCrop`/`#rankVarieties` have no flower rows, so `get_crop_guide` (`tools/registry/observability.ts` 1808) and strip-trials (`engine/strip-trials.ts` 446) omit the four catalog flower varieties even though `rankVarietiesCanonical` and `order_input` expose them. | Either add the four rows from `catalog/data/varieties/varieties.json` (ids `cut_flowers_mixed_early/full`, `sunflower_flowers_ornamental_early/tall`) to `src/farmbench/engine/varieties.ts#VARIETIES` with GDD targets 650/720 and provisional traits, or change the two callers above to use `src/farmbench/engine/varieties.ts#rankVarietiesCanonical` / `src/farmbench/catalog/varieties.ts#varietiesForCropFromCatalog`. | `get_crop_guide` for `cut_flowers` lists two distinct varieties; variety-ordered seed SKUs resolve. | Oilseed `sunflower` still lists only its two oilseed varieties; no cross-crop variety leakage. |
+
+## Resolved since prior audit
+
+The prior report in this folder (evidence class `historical`) already recorded
+these as resolved, and current source confirms them:
+
+- Flower seed/plug SKUs and the two flower crop ids exist and validate
+  (`catalog/data/products/seed.json`, `catalog/schemas.ts#CROP_IDS`).
+- Population bands are present and asserted at crop load
+  (`catalog/seed-populations.ts#SEED_POPULATION_BANDS`, `#assertSeedPopulations`).
+- Planting identity prevents cross-crop aliasing
+  (`input-market.ts#requireSeedInventoryForPlantOrder`, `#seedProductIdForCrop`;
+  `yield.ts#waterStressCropIdFor`).
+- Ordering, deposit, delivery, lot creation and at-most-once seed expense are
+  live (`input-market.ts#placeInputOrder`, `#deliverDueInputOrders`,
+  `#mintOrderedSeedLot`; `registry-work-order-planting.ts#postPlantingSeedExpense`;
+  `scheduler/index.ts#runScheduler`).
+
+No dated audit ID is re-reported as open without a fresh source citation. This
+audit **raises** the prior Medium ratings for the plug (FLW-01 → Critical) and
+population-band (FLW-02 → High) gaps as the prompt requires, and adds FLW-04
+and FLW-06 from current-source inspection.

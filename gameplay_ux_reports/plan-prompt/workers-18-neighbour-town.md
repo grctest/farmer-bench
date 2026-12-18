@@ -1,10 +1,10 @@
 # Neighbour town (Milltown) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-18-neighbour-town.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/workers-18-neighbour-town.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - Milltown is a real donation counterparty with standing, a daily intake cap, a donation history and a town board with events and rumours; but there is no Milltown card, no donation dialog that names the destination or checks its reach, no non-cash preview, and the town's events are not connected to the town's relationship.
+Partially supported - Milltown is a real donation counterparty with standing, a daily intake cap, a donation history and a town board with events and rumours; but there is no Milltown card, no donation dialog that names the destination or checks its reach, no non-cash preview, and the town's events are not connected to the town's relationship. Since the previous report, `DUPLICATE_DONATION` gained plain copy and the published donation history now carries product and cash amount per record; everything else remains. The reach limit is still enforced only at commit, the confirm stage still reads as a generic tool receipt, and a produce gift still has no surface that says it earns no cash before the player commits.
 
 ## What the prompt asks for
 
@@ -30,33 +30,38 @@ Partially supported - Milltown is a real donation counterparty with standing, a 
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Milltown card: `Milltown, town`, 2.5 km south, standing, today's events, Donate | partial | partial | no | Record exists (`catalog/data/community/neighbours.json:50-60`); the row shows id, label, score and a risk badge (`neighbours-desk.tsx:176-197`); standing and community band appear in the panel header (`counterparty-panel.tsx:396-415`); distance and events are never on the row |
-| Donate produce / donate cash | partial | partial | no | `donate` tool (`community.ts:1385-1600`) exposed as a specialist action (`action-catalog.ts:2674-2704`) with no tailored fields; the counterparty picker labels raw ids (`entity-options.ts:257-273`) |
-| Destination picker names its kind and re-runs the reach check | no | no | no | The picker is a plain id list; the reach check happens only inside the engine at commit (`community.ts:292-303`) |
+| Milltown card: `Milltown, town`, 2.5 km south, standing, today's events, Donate | partial | partial | no | Record exists (`catalog/data/community/neighbours.json:50-60`); the row shows id, label, score and a risk badge (`neighbours-desk.tsx:177-198`); standing and community band appear in the panel header (`counterparty-panel.tsx:397-415`); distance and events are never on the row (`counterparty-plan.ts:105-132`) |
+| Donate produce / donate cash | partial | partial | no | `donate` tool (`community.ts:1383-1392`) exposed only through the specialist fallback (`action-catalog.ts:2694-2715`) with no tailored fields; the counterparty picker labels raw ids (`entity-options.ts:255-275`) |
+| Destination picker names its kind and re-runs the reach check | no | no | no | The picker is a plain id list; the reach check happens only inside the engine at commit (`community.ts:291-306`) |
 | Donation dialog: lot or cash, quantity, distance result, `No cash for produce gifts` | no | no | no | No donate override in `action-fields.ts` or `tool-form-overrides.ts`; the generic form has no non-cash line |
-| Intake capacity and bounded quantity | partial | partial | no | `Intake N units left` badge (`counterparty-panel.tsx:412-414`) from the community slice (`community.ts:1535-1562`); no meter and no bound in the form |
-| Standing gain preview and non-cash guarantee | no | no | no | No donate case in `action-summary.ts`; standing is applied only at commit (`community.ts:1507-1520`, `:1581-1597`) |
-| Donation receipt with destination and standing line | partial | partial | no | Generic receipt (`action-dialog.tsx:883-981`); `standingGain` and `transferId` appear as generic detail rows through the outcome banner (`outcome-banner.tsx:217-246`) |
-| Donation history and standing timeline | yes | partial | no | `counterpartyCauses` reads donation history (`counterparty-plan.ts:384-405`); history projected (`observe-views.ts:2159-2169`); no dedicated timeline |
-| Town events feed | partial | no | no | Town board and event offers in the Info desk (`info-desk.tsx:704-...`, `:918-...`); not linked to Milltown's card |
-| Town rumour board | partial | no | no | `info-desk.tsx:533-565`, `:723-850`; glossary `glossary.ts:924-949` |
-| Out-of-range / closed / replayed refusal with recovery | partial | partial | no | Engine checks (`community.ts:292-303`, `:327-335`); `INTAKE_CAPACITY_EXCEEDED` copy (`language.ts:160-161`); out-of-range maps to the generic `INVALID_COUNTERPARTY` sentence (`language.ts:158-159`) |
-| Refusal leaves inventory untouched | yes | partial | no | Engine checks before any move (`community.ts:1434-1440`); the generic error surface shows the code |
-| In-dialog receipt and `Give again` | partial | partial | no | Receipt stage with `Do another` (`action-dialog.tsx:974-978`); no destination or standing line |
-| Empty state | no | no | no | `No matching actions.` (`counterparty-panel.tsx:353-355`) is not a town invitation |
+| Intake capacity and bounded quantity | partial | partial | no | `Intake N units left` badge (`counterparty-panel.tsx:387-415`) from the community slice (`engine/community.ts:1501-1528`); no meter and no bound in the form (`community.ts:1452-1466` enforces at commit) |
+| Standing gain preview and non-cash guarantee | no | no | no | No donate case in `action-summary.ts:466-483`; standing is applied only at commit (`community.ts:1510-1524`, `:1591-1599`) |
+| Donation receipt with destination and standing line | partial | partial | no | Generic receipt (`action-dialog.tsx:1043-1133`); `standingGain` and `transferId` appear as generic detail rows (`outcome-banner.tsx:217-246`) |
+| Donation history and standing timeline | yes | partial | no | `counterpartyCauses` reads donation history (`counterparty-plan.ts:367-429`); history projected (`observe-views.ts:2159-2183`); no dedicated timeline |
+| Town events feed | partial | no | no | Town board and event offers in the Info desk (`info-desk.tsx:653-680,705-747,912-1009`); not linked to Milltown's card |
+| Town rumour board | partial | no | no | `info-desk.tsx:534-565,724-747`; glossary `glossary.ts:929,948-949` |
+| Out-of-range / closed / replayed refusal with recovery | partial | partial | no | Engine checks (`community.ts:291-306`, `:321-335`); `INTAKE_CAPACITY_EXCEEDED` copy (`language.ts:165-166`); out-of-range maps to the generic `INVALID_COUNTERPARTY` sentence (`language.ts:163-164`); `DUPLICATE_DONATION` copy (`language.ts:558-559`) |
+| Refusal leaves inventory untouched | yes | partial | no | Engine checks before any move (`community.ts:1435-1441`); the generic error surface shows the code |
+| In-dialog receipt and `Give again` | partial | partial | no | Receipt stage with `Do another` (`action-dialog.tsx:1127-1131`); no destination or standing line |
+| Empty state | no | no | no | "No matching actions." (`counterparty-panel.tsx:354-356`) is not a town invitation |
 
 Legend: yes = the mode exposes the task end to end and legibly; partial = a generic or incomplete affordance exists; no = absent from that mode; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- **Milltown has no card.** It is one row among counterparties, grouped by role, showing `neighbour-town town 50`; its name, distance and south bearing are dropped by `rowFromFacts` (`counterparty-plan.ts:102-129`).
-- **The donation form is generic.** `donate` has no curated fields, no lot eligibility list, no quantity bound, and no destination explanation; it is only marked irreversible (`action-catalog.ts:2492-2507`).
-- **The reach check is invisible until refusal.** The engine compares the town's distance with `TOWN_DONATION_MAX_DISTANCE_KM = 5` (`community.ts:104`, `:292-303`), but the dialog never shows `Milltown · 2.5 km · within 5 km reach`, and the refusal sentence does not mention distance (`language.ts:158-159`).
-- **Nothing says a produce gift is non-cash.** The only hint is the tool description; there is no `No cash for produce gifts` preview or receipt line.
-- **Standing gain is not previewed.** The engine computes `appliedGain` at commit (`community.ts:1507-1520`), and the donated portion is neutralized in NAV (`community.ts:464-473`); the form shows neither.
-- **Town events are elsewhere and disconnected.** Event offers and rumours live in the Info desk (`info-desk.tsx:704-...`), not on the town's counterparty card, so `Read events` has no entry point from Milltown.
-- **The receipt is not a donation receipt.** It shows the action summary and cents lines, not the destination, the standing gain or a gift stamp (`action-dialog.tsx:883-935`).
-- **Refusal recovery is weak.** A closed intake or a duplicate leaves only a code; there is no `Remind me`, no original receipt for a replay and no `Change outlet`.
+Prior gaps were re-checked one by one against the current code; all remain open unless marked otherwise, and new findings are marked (new).
+
+- **Milltown has no card.** It is one row among counterparties, grouped by role, showing `neighbour-town town 50`; its name, distance and south bearing are dropped by `rowFromFacts` (`counterparty-plan.ts:105-132`).
+- **The donation form is generic.** `donate` has no curated fields, no lot eligibility list, no quantity bound, and no destination explanation; it is only marked irreversible (`action-catalog.ts:2512`) with the generic acknowledgement (`action-dialog.tsx:787-797`) and then emitted by the specialist fallback (`action-catalog.ts:2694-2715`).
+- **The reach check is invisible until refusal.** The engine compares the town's distance with `TOWN_DONATION_MAX_DISTANCE_KM = 5` (`engine/community.ts:104`; `community.ts:291-306`), but the dialog never shows `Milltown · 2.5 km · within 5 km reach`, and the refusal sentence does not mention distance (`language.ts:163-164`).
+- **Nothing says a produce gift is non-cash.** The only hint is the tool description (`community.ts:1390-1391`); there is no `No cash for produce gifts` preview or receipt line.
+- **Standing gain is not previewed.** The engine computes `appliedGain` at commit (`community.ts:1510-1524`), and the donated portion is neutralized in NAV (`scoring.ts:630-653`); the form shows neither.
+- **Town events are elsewhere and disconnected.** Event offers and rumours live in the Info desk (`info-desk.tsx:653-680,912-1009`), not on the town's counterparty card, so `Read events` has no entry point from Milltown.
+- **The receipt is not a donation receipt.** It shows the action summary and cents lines, not the destination, the standing gain or a gift stamp (`action-dialog.tsx:1043-1133`).
+- **Refusal recovery is weak.** A closed intake or a duplicate leaves only a code; there is no `Remind me`, no original receipt for a replay and no `Change outlet`. The duplicate copy now exists (fixed below) but names no receipt.
+- (fixed) `DUPLICATE_DONATION` now has plain language copy: "That donation was already recorded; the earlier one stands." (`language.ts:558-559`).
+- (new) The donation history now carries `productId` and `amountCents` per record (`observe-views.ts:2172-2182`), but not the destination name or `transferId`, so the history still cannot show the destination per donation or reopen a receipt.
+- (new) The town reach rule is published in the engine's `donationRules` (`engine/community.ts:490-515`), but the community observation block (`engine/community.ts:1501-1528`) does not include it and no client file reads `townMaxDistanceKm`, so an in-range preview needs a projection change, not just UI work.
 
 ## Proposed UX
 
@@ -72,12 +77,12 @@ Legend: yes = the mode exposes the task end to end and legibly; partial = a gene
 
 ## Data and server needs
 
-- Render the published neighbour detail (`name`, `kind`, `distanceKm`, `bearing`, `standing`) and the donation rules (`townMaxDistanceKm`, intake) from the community slice (`observe-views.ts:2145-2171`, `community.ts:512-529`, `:1535-1562`).
+- Render the published neighbour detail (`name`, `kind`, `distanceKm`, `bearing`, `standing`) and the donation rules (`townMaxDistanceKm`, intake) from the community slice (`observe-views.ts:2158-2183`, `engine/community.ts:490-515`, `:1501-1528`).
 - Surface `donationRules.townMaxDistanceKm` beside the destination, or expose a read-only `check_donation` projection so the dialog can say in-range before commit.
-- Publish the lot eligibility result (`donationOutletDecision`, `community.ts:282-306`) to the dialog instead of only the post-commit code.
-- Include `standingGain`, `appliedGain`, `transferId` and the destination name in a typed donation receipt (`community.ts:1507-1520`).
-- Map the town-distance refusal to its own code and copy rather than the generic `INVALID_COUNTERPARTY` (`language.ts:158-159`).
-- Keep the event feed where it is (`info-desk.tsx:918-...`) but read the same rows from the Milltown card.
+- Publish the lot eligibility result (`donationOutletDecision`, `engine/community.ts:278-300`) to the dialog instead of only the post-commit code.
+- Include `standingGain`, `appliedGain`, `transferId` and the destination name in a typed donation receipt (`community.ts:1510-1524`).
+- Map the town-distance refusal to its own code and copy rather than the generic `INVALID_COUNTERPARTY` (`language.ts:163-164`).
+- Keep the event feed where it is (`info-desk.tsx:912-1009`) but read the same rows from the Milltown card.
 
 ## Accessibility
 
@@ -142,6 +147,6 @@ Legend: yes = the mode exposes the task end to end and legibly; partial = a gene
 
 ## Core dependencies (out of scope)
 
-- Standing deltas, donation eligibility, distance limits, intake and cash-gift accounting are engine rules (`community.ts:264-370`, `:464-473`, `:1385-1600`); the UX presents them.
+- Standing deltas, donation eligibility, distance limits, intake and cash-gift accounting are engine rules (`engine/community.ts:265-344`, `:490-515`; `engine/scoring.ts:630-653`; `tools/registry/community.ts:1383-1600`); the UX presents them.
 - The town catalog entry is catalog data (`neighbours.json:50-60`); the UX reads it.
 - No social or home-life simulation is intended.

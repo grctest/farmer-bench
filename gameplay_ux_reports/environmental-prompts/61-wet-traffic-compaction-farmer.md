@@ -1,179 +1,142 @@
 # Wet-traffic compaction - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/61-wet-traffic-compaction-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/61-wet-traffic-compaction-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. The engine already writes a persisted compaction number with a bounded wet-pass uplift and a 0.75 yield floor, and a compaction chip plus a deep-compaction alert reach the dashboard, but no surface previews the debit, shows the yield factor, or keeps a compaction history.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/61-wet-traffic-compaction-farmer.e2e.ts` · 12 expected · 2 unexpected · 0 flaky · 202 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The field card shows soil moisture, trafficability with the engine's reason, and the… | UNEXPECTED FAIL | Error: the farm has fields · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0 (artifact: ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-61-w-f7ab8-value-before-any-operation-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-61-w-f7ab8-value-before-any-operation-/error-context.md) |
-| A heavy pass on wet soil previews the compaction debit and the yield-factor change, and… | gap holds | gap: no order preview names the compaction debit even though the uplift helper already prices weight, tyre pressure, traffic lane and WFPS (soil-grading.ts:97-123); no projection is published at decision time (C7) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Compaction persists across days and is visibly relieved by tillage, freeze-thaw or… | gap holds | gap: no compaction history or relief readout exists - the relief shares per tillage system, freeze-thaw and root relief are engine-only, and the alert is the only persistence story (tillage-policy.ts:24-59,130-166); an unconditional nightly x0.999 decay erodes ~30% a year (C4) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The same compaction value is shown everywhere it is read: field card, operation… | gap holds | gap: compactionAtHarvest is stamped on the harvest result and never read by the client, so the field card, operation preview and harvest summary cannot agree (crop-completion-harvest.ts:1583-1585); the engine itself reads one persisted value in settlement, the explain view, growth quality and the grid kernel (stage 5) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The yield factor is labelled an estimate until harvest and the harvest summary… | gap holds | gap: no yield factor is shown at all, so it cannot be tagged a modelled estimate or reconciled at harvest - the engine curve is max(0.75, 1 - compaction x 0.6), flat at 0.75 from compaction 0.42 (stage 5) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A blocked pass names the next workable window or a valid alternative | gap holds | gap: trafficability is a badge plus reason, but no next workable window is published and no lighter-implement or other-field alternative is offered (field-desk.tsx:1222-1231); a forced pass is priced in wear and fuel but not in compaction [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON or field id appears in the order dialog; the field is chosen… | gap holds | gap: there is no field picker showing name, acres and crop, and fields are listed by raw id [assertion: Error: no snake_case engine identifiers outside the allowed set] |
-| The pass depth is bounded, unit-labelled and defaulted; the compaction bar is never an… | gap holds | gap: no depth stepper exists with mm units, bounds and a default, and no compaction bar is rendered at all [assertion: Error: expect(locator).toBeVisible() failed] |
-| The order preview shows the deal - implement weight, compaction debit, yield factor… | gap holds | gap: the order preview carries no implement weight, compaction debit or yield factor before -> after - implement_weight_kg is catalog data no client prints (equipment.ts:133-141) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The compaction bar and trafficability pill at 360 px have no horizontal overflow, 44 px… | gap holds | gap: no compaction bar or trafficability pill with a matched accessible name renders in the desk [assertion: Error: expect(locator).toBeVisible() failed] |
-| A test names the behaviour: a wet-soil pass previews a debit, the settled post differs… | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The field card shows soil moisture, trafficability with the engine's reason, and the…` fails before its gap marker: Error: the farm has fields · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0.
-- **New truth** - `A test names the behaviour: a wet-soil pass previews a debit, the settled post differs…` was marked as a known gap but now passes; re-verify the surface and remove the marker.
-
-
-
-### Notes
-
-- The Guided Farm renders `1 field · 40 ac`, yet `get_field_status` yields 0 rows through `details['fields'] ?? []`, so `soilWaterMm`, `trafficable` and `waterFilledPoreSpace` cannot be read.
-- The unexpected pass is on the `test.fail` note `gap: there is no wet-soil pass preview, settled post or compaction history to compare`: both `getByText(/compaction.*estimate|estimate.*compaction/i)` and `getByText(/compaction.*history|history.*compaction/i)` matched visible text.
-<!-- test-run-evidence:end -->
+Partially supported at the readout level, not at the decision level. The field card publishes a "Compaction" chip as a percentage with a warning tone above 0.5 (`src/_astro/src/game/crop-plan.ts:151-160`), the field desk shows trafficability as a pill with the engine's reason (`src/_astro/src/components/game/field-desk.tsx:1179-1184,1223-1231,1296-1300`), the stand card shows water-filled pore space with a numeric readout (`src/_astro/src/components/game/field-stand-card.tsx:148,349-352`), and the water desk lists WFPS and trafficability per field (`src/_astro/src/components/game/water-desk.tsx:1815,1855-1857,1890-1905`). The glossary defines Trafficable (`src/_astro/src/game/glossary.ts:74-77`). But the prompt's core loop is missing: no heavy-pass order previews implement weight, compaction debit or yield-factor before → after; no relief card offers tillage / freeze-thaw / rooting with shares and costs; no persisted compaction history chart; no harvest summary attributes a loss to compaction; and the 0.85 WFPS activation and 0.75 yield floor are nowhere in the UI. `field-pass-planner.tsx:65-111,203-264` handles stone and weed passes, not compaction, and `machine-dossier.ts:1295-1302` only notes that compaction was recorded. The number is visible but inert — exactly the "notice that expires by morning" failure the prompt warns against, except here the chip persists without a story.
 
 ## What the prompt asks for
 
-- A field Soil block with moisture in mm and % of capacity, water-filled pore space (WFPS) with the 0.85 line marked, trafficability with the engine's reason, compaction 0-1 with a plain word, infiltration and the yield factor.
-- A wet-pass decision: the order dialog previews implement weight, compaction debit and yield factor before -> after, labelled as an estimate until the pass settles.
-- Persistence: compaction carried across days and seasons until tillage, freeze-thaw or roots relieve it, never a notice that expires by morning.
-- Cause and effect at harvest: the compaction factor and its 0.75 floor visible on the field, and the harvest summary attributing the shortfall.
-- Relief as a real choice: tillage, freeze-thaw and rooting with documented shares, and deep ripping bound to a real work order with hours, fuel and cost.
-- A taught distinction between "wet today" (trafficability) and "scarred" (compaction).
-- A blocked pass that names the next workable window or a lighter implement, with the refusal journaled.
-- A post-pass receipt: field, implement and weight, moisture at the time, compaction before -> after, yield factor before -> after.
-- Traffic lanes as a way to halve the debit, introduced mid-game.
-- Accessibility: bar plus word plus number, units, keyboard path, reduced motion, 360 px stacking.
+- Soil moisture and trafficability in front of every heavy operation, with compaction cost previewed before dispatch.
+- A compaction reading that persists across days and seasons until tillage, freeze-thaw or roots relieve it.
+- A compaction factor with a 0.75 floor visible on the field and attributed in the harvest summary.
+- Relief as a real choice: tillage, freeze-thaw and rooting with documented shares and a bounded deep-rip work order with cost.
+- Teaching the distinction between a wet field (today's trafficability) and a compacted field (a persisted scar).
+- A field card Soil block with moisture, WFPS and the 0.85 line, trafficability pill with reason, compaction bar 0-1 with a plain word and yield factor.
+- An operation warning with implement weight in tonnes, compaction debit and yield factor before → after, all estimates until settled.
+- An in-dialog receipt naming field, implement, moisture at the time and compaction before → after, with `Do another field`.
+- Field and implement pickers with labels (name, acres, crop, weight), a bounded whole-number depth stepper in mm, and a display-only compaction bar.
+- Keyboard path with Escape and a dirty guard, 360 px stacked Soil block, 44 px targets, axe clean.
 
 ## Current UX support
 
+Legend: yes = dedicated labelled surface; partial = reachable through a generic card, form or log; no = absent from the current client.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Moisture and trafficability with reason | partial | partial | partial | `FieldEnvironmentBoard` prints the soil-water gauge, a trafficable badge and the reason (`field-desk.tsx:1197-1326`, reason at 1295-1299); the field record hints repeat the block (`field-desk.tsx:192-198`) |
-| Compaction persisted value | partial | partial | partial | A `Compaction` stress chip shows a percent (`crop-plan.ts:149-160`); the machine dossier warns when the field fact is above zero (`machine-dossier.ts:1310-1319`); the value is projected from state (`observe-views.ts:3441-3446`) |
-| Plain-word compaction label and yield factor | no | no | no | Only a raw percentage is rendered (`crop-plan.ts:154-157`); `compactionYieldFactor` is never read by the client |
-| WFPS with the 0.85 activation line | no | partial | partial | WFPS is published (`observe-views.ts:3231,3547`) and shown by the stand card (`field-stand-card.tsx:146,347-352`), with no 0.85 marker and never in the field Soil block |
-| Wet-pass warning with debit and yield delta | no | no | no | The shared dry run exists for field work (`input-schema-fallbacks.ts:334-346`), but no preview block names compaction, weight or a factor (`action-dialog.tsx:467-473`) |
-| Implement weight in the preview | no | no | no | `implement_weight_kg` is catalog data (`equipment.ts:133-141`) and no client surface prints it |
-| Relief card (tillage, freeze-thaw, rooting) | partial | partial | no | A tillage-system action exists (`action-catalog.ts:354-360`) and the policy table publishes relief multipliers (`tillage-policy.ts:24-59,130-166`), but no card says what relief it buys |
-| Deep rip as a work order | partial | partial | no | `start_work_order` accepts `deepDepthCm`/`shankSpacingCm` (`registry-work-orders.ts:800-855`) while the till action exposes only machine, operator, depth and passes (`action-catalog.ts:165-174`) |
-| Blocked pass names the next window | no | no | no | Trafficability is a badge plus reason (`field-desk.tsx:1222-1231`); no next-fit estimate is published anywhere |
-| Harvest summary attributes compaction | no | no | no | `compactionAtHarvest` is stamped on the harvest result (`crop-completion-harvest.ts:1583-1585`) and never read by the client; `FieldPerformanceCard` only lists alert-linked factors (`crop-desk.tsx:1376-1420`) |
-| Compaction history across seasons | no | no | no | `fieldHistory` carries only crop, year and yield (`field-history.ts:6-12,21-45`); no compaction series is projected |
-| Infiltration consequence | partial | partial | partial | Infiltration capacity is published from texture and organic matter (`observe-views.ts:3675-3682`) but never shown in the field desk and is not compaction-adjusted there |
-| Post-pass receipt | no | no | no | The generic receipt prints up to four `*Cents` lines (`action-dialog.tsx:900-940`); nothing names compaction, weight or moisture at the time |
-
-Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value exists but is raw, buried or unlabelled; no = absent from the mode.
+| Soil moisture and field capacity | partial | partial | partial | `src/_astro/src/components/game/water-desk.tsx:1496-1499,1694-1696` shows mm with capacity; `crop-plan.ts:135-148` shows a Soil water chip. |
+| WFPS with 0.85 activation line | partial | partial | no | `field-stand-card.tsx:349-352` and `water-desk.tsx:1855-1857` show a %; no 0.85 line or explanation is drawn. |
+| Trafficability pill with reason | partial | partial | partial | `field-desk.tsx:1179-1184,1223-1231,1296-1300` shows "not trafficable" plus reason text. |
+| Compaction value with plain word | no | no | no | `crop-plan.ts:151-160` prints a % with tone only; no bar, word ("firm"/"heavy") or yield factor. |
+| Compaction persisted across days | partial | partial | partial | `machine-dossier.ts:1295-1302` notes a recorded compaction value; no history chart ties it to passes. |
+| Heavy-pass preview with weight and debit | no | no | no | No implement-weight or compaction-debit input in `src/_astro/src/game/action-fields.ts`; `field-pass-planner.tsx:203-264` covers stone/weed only. |
+| Yield factor with 0.75 floor | no | no | no | No `yieldFactor` or floor symbol in the client. |
+| Relief card (tillage / freeze-thaw / roots) | no | no | no | No relief rows in `field-desk.tsx` or `field-pass-planner.tsx`; `crop-plan.ts:163-166` shows only a tillage-system string. |
+| Deep-rip work order with cost | no | no | no | No rip action in `action-catalog.ts` or `work-orders-desk.tsx:222-248`. |
+| Harvest attribution of compaction loss | no | no | no | `src/_astro/src/game/harvest-attribution.ts` and `season-recap.ts:810-816` have no compaction line. |
+| In-dialog pass receipt | partial | partial | partial | Generic `ToolReceipt` (`src/_astro/src/components/game/action-dialog.tsx:1043-1129`) has no moisture-at-time or compaction before → after lines. |
+| Named field / implement pickers | partial | partial | partial | `src/_astro/src/game/entity-choices.ts:39` provides named fields; many desks still print ids (`field-desk.tsx`, `field-pass-planner.tsx:65`). |
+| Missing moisture read as unavailable | partial | partial | partial | `NotPublished` exists (`src/_astro/src/components/common/game-ui.tsx:209-219`) but is not used for a missing moisture read at a gate. |
+| 360 px / 44 px / axe | partial | n/a | n/a | `src/_astro/src/components/ui/button.tsx:21-31` gives h-6 to h-9 controls, below 44 px. |
 
 ## Gaps
 
-- The field Soil block never shows compaction, WFPS or the yield factor together: `FieldEnvironmentBoard` stops at soil water and trafficability (`field-desk.tsx:1197-1326`) while compaction lives in a separate chip strip (`crop-plan.ts:149-160`).
-- The 0.85 WFPS activation point, the 0.25 uplift cap and the 0.75 floor are engine constants (`soil-grading.ts:97-123,221-230`) the player never sees; the chip's `%` is unlabelled and has no band word.
-- No order preview names the compaction debit even though the uplift helper already prices weight, tyre pressure, traffic lane and WFPS (`soil-grading.ts:97-123`) and planting persists the result (`crop-completion.ts:1168-1237`).
-- `trafficLaneId` halves the uplift (`soil-grading.ts:118-122`) but the order form exposes neither a lane choice nor the halved debit.
-- The till action is the only relief verb surfaced (`action-catalog.ts:354-360`); the relief shares per tillage system (`tillage-policy.ts:24-59`), the per-tick relief (`tillage-policy.ts:130-166`), freeze-thaw and root relief have no readout.
-- Deep rip settings are hidden behind optional `start_work_order` arguments (`registry-work-orders.ts:800-855`); no card binds a ripping order with hours, fuel and the carryover projection.
-- The harvest result's `compactionAtHarvest` (`crop-completion-harvest.ts:1583-1585`) never reaches the harvest summary or the field performance card, so the yield drag is unattributed.
-- The deep-compaction alert is the only persistence story: it appears in the alerts tab as an engine sentence with `get_soil_report` as the enabling tool (`observe-alerts.ts:2792-2822`), and no history chart shows the pass that wrote the value.
-- There is no word label (`firm`/`heavy`) and no band; a player reads `42%` with no scale.
-- The glossary defines `Trafficable` (`glossary.ts:72-77`) but has no compaction entry, so the wet-versus-compacted distinction is never taught.
-- A missing compaction value renders as an absent chip rather than "not read", which is indistinguishable from zero.
+- **Compaction is a chip, not a persisted scar.** `crop-plan.ts:151-160` shows a percentage and tone; there is no bar + word + yield factor, no history with pass/relief markers, and no cross-season carry view.
+- **The 0.85 and 0.75 constants are invisible.** WFPS is shown as a bare % (`field-stand-card.tsx:349-352`, `water-desk.tsx:1855-1857`) and no yield-factor floor appears anywhere, so the uplift and its bound cannot be taught.
+- **No pre-dispatch deal.** `action-fields.ts` has no implement-weight, compaction-debit or depth field for heavy operations; `field-pass-planner.tsx:203-264` offers stone/weed passes only. The player cannot see the cost of a wet pass.
+- **No relief mechanics in the UI.** Tillage is a string chip (`crop-plan.ts:163-166`); no tillage/free-thaw/rooting shares, no deep-rip order, no cost or carryover projection.
+- **No harvest attribution.** `harvest-attribution.ts` and `season-recap.ts:810-816` never mention compaction, so a low yield cannot be traced to the pass.
+- **Trafficability is shown but not a gate with alternatives.** `field-desk.tsx:1223-1231` shows a pill; no dialog offers a lighter implement or another field when blocked.
+- **Receipt lacks the causal numbers.** `action-dialog.tsx:1043-1129` shows settled lines generically; no moisture-at-time, compaction before → after or implement weight is preserved.
+- **No glossary term for compaction.** Trafficable exists (`glossary.ts:74-77`), but "compaction", "water-filled pore space" and the 0.75 floor are undefined.
 
 ## Proposed UX
 
-- **Field Soil block** (one compact card row group, always the same order): `Soil water 78 of 102 mm`, `WFPS 0.79 · above the 0.85 smear line? No`, a trafficability pill (`Too wet for heavy work - saturated 0-10 cm` or `Fit`), a compaction bar `0.42 · firm` with `Yield factor 0.75 (floor)` beside it, and `Infiltration 12 mm/h`. Every number has a unit; the bar is display-only.
-- **Order dialog Ground conditions strip** above Review for till, plant, harvest, stone pick and haul: `Implement: row cultivator 2,400 kg`, `Wet-soil debit +0.06 compaction (estimate)`, `Yield factor 0.88 -> 0.83 (estimate)`, and a lane chip `Controlled traffic lane - debit halved` when a lane applies. The strip stays calm at level 1 and the confirm button never hides the estimate tag.
-- **Blocked state**: Review stays visible and disabled with the reason on its face (`Too wet - next workable window in 2 days, estimate`), plus two enabled alternatives, `Use a lighter implement` and `Choose another field`. No dead end.
-- **Relief card** in the field plan: three rows, each with the documented share and what it needs - `Tillage (no-till policy): -2% per pass, fuel cost`, `Freeze-thaw: 9 days ahead, free`, `Cover-crop roots: gradual, needs a cover season` - plus `Deep rip` opening the real work order with hours, fuel and `Carryover 0.34 -> 0.31 next year`.
-- **Post-pass receipt** inside the same dialog: `Elm field · row cultivator 2.4 t · moisture 0.79 WFPS`, `Compaction 0.36 -> 0.42`, `Yield factor 0.88 -> 0.83`, with the settled values replacing the estimates and `Do another field`.
-- **History sparkline** on the field record: compaction over the season with a marker per pass and per relief, each marker labelled with the cause; the alert links into the same chart.
-- **Harvest summary line**: `Compaction at harvest 0.42 - up to 6% of this yield` with `Why?` expanding to the passes that raised it.
-- **Empty state**: `No compaction recorded on this field. Heavy passes on wet soil are what create it.`
-- **Estimate styling**: a dotted underline plus the word `estimate` on every projected value; the posted value is solid and replaces it in place, never animated to a different end number.
+- **Rebuild the field card Soil block as a two-row story.** Row 1 — today: `Soil water 42 mm · 68% of capacity`, `WFPS 82% (uplift begins at 85%)`, `Trafficability: not trafficable · 34 mm standing water`. Row 2 — persistent: `Compaction 0.62 · heavy · yield factor 0.83 (estimate)` with a display-only bar, word label and number. Keep the chip from `crop-plan.ts:151-160` but add the word and factor.
+- **Operation warning in the order dialog.** Above Review, show implement weight in t, the compaction debit, and yield factor before → after, each tagged `estimate`, with the moisture reading and its age. A blocked field keeps Review visible but disabled with "Too wet for this implement · next workable window in 2 days", and offers a lighter implement or another field as enabled alternatives.
+- **Depth and picker controls.** Field picker from `entity-choices.ts:39` showing name, acres, crop and compaction word; implement picker labelled with weight in t; whole-number depth stepper in mm defaulted to the last pass, bounded to field area; compaction bar is read-only.
+- **Relief card in the field plan.** Three rows — tillage (share, fuel, residue effect), freeze-thaw (read-only day count, never a slider), rooting cover (share and seed) — plus a deep-rip button opening a bounded work order with hours, fuel, expected relief and carryover projection in `work-orders-desk.tsx:222-248`.
+- **History chart.** Compaction over days/seasons with markers for each pass and relief, paired with a text summary; cause and effect in one picture, static under reduced motion.
+- **Receipt and harvest line.** After settling, keep a dialog receipt with field, implement + weight, moisture at the time, compaction before → after and yield factor before → after, plus `Do another field` (`action-dialog.tsx:1043-1129`). Add a compaction-attributed shortfall line to `harvest-attribution.ts` and `season-recap.ts:810-816`.
+- **Empty state:** "No compaction recorded on this field. Heavy passes on wet soil are what create it."
 
 ## Data and server needs
 
-- A compaction series per field (day, value, cause: pass, relief, freeze-thaw, roots) for the history chart; `fieldHistory` today stores only crop, year and yield (`field-history.ts:6-12`).
-- A wet-pass preview projection that runs `compactionUplift` with the chosen machine's weight, tyre pressure, lane and current WFPS and returns debit plus yield factor before/after as estimates (helpers exist at `soil-grading.ts:97-123,221-230`).
-- Implement weight and tyre pressure exposed from the equipment catalog (`equipment.ts:133-141`) to the order view.
-- A band/word label for compaction and a next-workable-window estimate (with band and basis) from the weather engine.
-- Infiltration capacity after compaction, or an explicit statement that the published capacity is texture-only (`observe-views.ts:3675-3682`).
-- The harvest compaction attribution (`compactionAtHarvest`, `crop-completion-harvest.ts:1583-1585`) on the harvest summary, with the yield-factor share.
-- A relief projection per tillage system, freeze-thaw days ahead and cover-crop rooting share, plus the deep-rip carryover estimate (`soil-grading.ts:127-215`).
+- Project into the field observation: `compaction01` with a persisted date/history, `compactionWord`, `yieldFactor` with `basis: estimate`, `wfpsPct` with the 0.85 activation flag, `trafficabilityReason`, `nextWorkableWindow`, `implementWeightT`, `compactionDebitEstimate` and relief shares by type (`src/_astro/src/game/crop-plan.ts:151-160`, `field-desk.tsx:1179-1184` already read adjacent keys).
+- Publish the settled compaction and yield factor after a pass through `preview-details.ts:20-64` so the estimate and the settled value can differ honestly; keep seed redaction (`:8,30`).
+- Do not let the client compute WFPS uplift or the 0.75 floor; `src/_elysia/app/src/sessions/observation.ts:3275` publishes the pore-space value.
+- Supply named implement and field options from `entity-options.ts:171` and `entity-choices.ts:39` so ids stop appearing in order dialogs.
+- If the engine publishes a static saturation instead of a live measurement, the UI must say "moisture not read" through `NotPublished` (`game-ui.tsx:209-219`), never 0%.
 
 ## Accessibility
 
-- Keyboard path: field record -> Soil block -> order dialog -> Ground conditions -> Review -> receipt, with focus returned to the same field record.
-- Compaction is bar, word and number together; wetness and trafficability each carry an icon and text, never colour alone.
-- All values use tabular figures and units (mm, %, WFPS fraction, 0-1 factor, t, mm/h); the factor is always three characters or fewer with a fixed decimal count.
-- Reduced motion: the bar snaps to its settled value with a 150 ms highlight; the history sparkline renders statically.
-- Plain copy on first use: `WFPS - how full the soil's pores are with water; above 85% the soil smears under a machine`.
-- At 360 px the Soil block stacks rows vertically with wrapped text, and the trafficability pill and Review button stay 44 px tall; axe is clean with the dialog open.
+- Keyboard path: field card → operation wizard → preview → confirm → receipt, focus restored to the field card; Escape closes with a discard guard when depth changed (`action-dialog.tsx:264-285`).
+- Compaction is bar + word + number; wetness and trafficability carry icon + text; mm, % and the 0-1 factor use tabular figures consistently.
+- Reduced motion: bar snaps and history chart does not animate points (`src/_astro/src/styles/global.css:216-218,263-264`).
+- 360 px: Soil block rows stack with wrapped text and no overflow; trafficability pill and confirm button ≥44 px — current buttons are h-6/h-9 (`src/_astro/src/components/ui/button.tsx:21-31`).
+- Axe serious/critical clean with the order dialog open; bar, icon and pill names match visible text.
+- Plain copy: add Compaction, Water-filled pore space and Yield factor to the glossary; only Trafficable exists (`glossary.ts:74-77`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** soil holds water, machines are heavy, and wet ground deforms.
-- **Likely misconception:** "Compaction is a soil type" or "the warning clears tomorrow" - the fix is a persisted bar with its history and a separate wetness row.
-- **First success:** one knowingly wet pass ticks the bar up, then a tillage relief ticks it down.
-- **Teaching order:** trafficability -> wait or go -> the debit -> persistence across days -> relief -> the harvest line.
-- **Safe practice:** practice mode with a low-value field where a warned pass is allowed and relief can follow.
+- **Prerequisites:** soil holds water, machines are heavy, wet things deform.
+- **Likely misconception:** compaction is just a bad soil type, or the warning clears tomorrow. The persisted bar and history show the farm wrote the scar by driving, and only relief takes it down.
+- **First success:** watching the bar tick up after one knowingly wet pass, then down after a tillage relief.
+- **Teaching order:** trafficability → wait or go → debit → persistence across days → relief → yield line at harvest.
+- **Safe practice:** Practice mode with a low-value field; the warned pass is allowed and relief can follow.
 
 ## Usability risks
 
-- **A wet field is read as a compacted field** - prevention: two rows with different labels and different timelines; recovery: the history shows moisture returning to normal while compaction stays.
-- **The warning is dismissed as noise** - prevention: it carries the projected yield factor, not just "wet"; recovery: the harvest summary attributes the loss to the pass.
-- **The yield factor is read as exact** - prevention: it is labelled a modelled estimate with a floor note, and only harvest settles it; recovery: the season line compares the projection with the actual yield.
-- **Relief is assumed free or instant** - prevention: the relief card lists fuel, hours and the freeze-thaw wait; recovery: each relief is a work order with a receipt.
-- **A blocked pass is a dead button** - prevention: the reason and next window sit on the disabled Review, with lighter-implement and other-field alternatives enabled; recovery: the refusal is journaled with the moisture at the time.
-- **A missing read is read as dry soil** - prevention: `moisture not read` blocks the heavy-pass recommendation instead of showing 0%; recovery: the gate stays closed until a value arrives.
+- **Wet field read as compacted field** - prevention: two separate rows with different timelines; recovery: history shows moisture returning while compaction stays. Today both are collapsed into a chip and a pill.
+- **Warning dismissed as noise** - prevention: carry the projected yield factor, not just "wet"; recovery: harvest attributes the loss. Neither exists now.
+- **Trust risk: yield factor read as exact** - prevention: tag it a modelled estimate and show settled only at harvest; recovery: season recap compares actual vs projection.
+- **Relief assumed free or instant** - prevention: list fuel, hours and freeze-thaw wait; recovery: each relief is a work order with a receipt.
+- **Blocked pass shows a disabled button with no reason** - prevention: write the reason and next window on the disabled Review and offer enabled alternatives; recovery: journal the refusal with moisture at the time.
+- **Missing moisture read as dry** - prevention: "moisture not read" and a closed gate, never 0%; recovery: retry the read.
 
 ## Emotional experience and pacing
 
-- **Before:** urgency - the window is closing and the crop is waiting.
-- **During:** a deliberate pause weighing two honest costs instead of a block.
+- **Before:** urgency — the window is closing and the crop is waiting.
+- **During:** a deliberate pause weighing two honest costs; the preview is calm (level 1).
 - **After:** the calm of a dry pass or the dull weight of a knowingly smeared field, then a plan to fix it.
-- **Peak and ending:** the peak is the first relief pass dropping the bar; the ending is the harvest line showing what compaction cost. Remove guilt copy and red alarm flashes; keep it matter-of-fact.
+- **Peak and ending:** the peak is the first relief pass dropping the bar; the ending is the harvest line. Remove guilt-tripping and red alarm flashes — stay matter-of-fact.
+- Never celebrate a wet pass; a level 2 bar movement with a plain reason is enough (`src/_astro/src/game/juice.ts:7-16`).
 
 ## Juice and feedback moments
 
-- **Compaction bar rises after a wet pass** (level 2): the bar fills to the settled value and the word flips from `firm` to `heavy`; reduced motion: final bar with a 150 ms highlight; sound: a low, short earth thud, opt-in.
-- **Relief pass completes** (level 2): the bar retreats and a marker drops onto the history chart; reduced motion: static chart; sound: a soft tillage pass, opt-in.
-- **Trafficability blocked** (level 1): a calm amber pill with the reason and the next window; reduced motion: static pill; sound: none.
+- **Compaction bar rises after a wet pass** (level 2): bar fills to the settled value and word changes "firm" → "heavy"; reduced motion: final bar + 150 ms highlight; sound: low earth thud, opt-in.
+- **Relief pass completes** (level 2): bar retreats and history marks the relief; reduced motion: static chart; sound: soft tillage pass, opt-in.
+- **Trafficability blocked** (level 1): calm amber pill with reason and next window; reduced motion: static; sound: none.
+- No screen shake or alarm colour on a compaction event.
 
 ## Open questions
 
-- Is one compaction bar per field enough, or does a student need the zone view to believe persistence?
-- How much of the WFPS math must be visible before the 0.85 line feels fair rather than arbitrary?
+- Is one compaction bar per field enough, or do students need the zone view (`grid-telemetry.tsx:251` has a `compaction01` layer) to believe persistence?
+- How much of the WFPS math must a student see before the 0.85 line feels fair rather than arbitrary?
 - Should a warned-but-allowed pass require a second acknowledgement, or does that become nagging?
+- Can a next-workable-window be shown when the weather surface publishes no future-day verdict (`weather-strip.tsx:163-169`)?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] A student completes the core task without JSON or a tool name.
+- [ ] Every irreversible or expensive action has a preview and confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The field Soil block shows moisture, trafficability with reason, WFPS and the persisted compaction value with a word band and yield factor before any operation.
-- [ ] A heavy pass on wet soil previews the weight, the compaction debit and the yield-factor change, and the settled value posts on the receipt.
-- [ ] Compaction persists across days and is visibly relieved by tillage, freeze-thaw or rooting - never reset by a notice expiring.
-- [ ] The same compaction value is shown in the Soil block, the order preview and the harvest summary.
-- [ ] The yield factor is labelled an estimate until harvest, and the harvest summary attributes the loss.
-- [ ] A blocked pass names the next workable window or an enabled alternative.
-- [ ] No raw tool name, JSON or field id appears in the dialog; the field is picked by name, acres and crop.
-- [ ] The pass depth is bounded, unit-labelled and defaulted; the compaction bar is never editable.
-- [ ] The deal - weight, debit, factor before -> after - is visible above Review, and the receipt repeats the settled values.
-- [ ] At 360 px the Soil block has no horizontal overflow, targets are 44 px, and axe is clean with the dialog open.
-- [ ] A test names the behaviour: a wet-soil pass previews a debit, the settled post differs only by settlement, and the history records the pass.
+- [ ] The field card shows moisture, trafficability with reason and persisted compaction before any operation.
+- [ ] A heavy pass on wet soil previews debit and yield-factor change, and posts the settled value.
+- [ ] Compaction persists across days and is relieved by tillage, freeze-thaw or roots — never reset by a notice expiring.
+- [ ] The same compaction value appears on the field card, operation preview and harvest summary.
+- [ ] The yield factor is an estimate until harvest and the harvest summary attributes the loss.
+- [ ] A blocked pass names the next window or a valid alternative.
+- [ ] No raw tool name or field id appears; the field is a picker with name, acres and crop.
+- [ ] Depth is bounded, unit-labelled and defaulted; the compaction bar is display-only.
+- [ ] The preview shows the deal above Review and the receipt repeats settled values; Escape closes and returns focus.
+- [ ] At 360 px the Soil block stacks with no overflow, targets are 44 px and axe is serious/critical clean.
+- [ ] A test names the behaviour: a wet pass previews a debit, the settled post differs only by settlement, and history records it.
 
 ## Core dependencies (out of scope)
 
-- The compaction uplift curve, the 0.85 WFPS activation, the 0.25 cap and the 0.75 yield floor are engine calibration (`soil-grading.ts`); the UI displays them.
-- Live WFPS at operation time and the zone-level infiltration modifier are engine-owned; where the engine supplies a static saturation the UI must not claim a live measurement.
-- Trafficability gating and tillage policy multipliers are engine authority (`tillage-policy.ts`).
-- Harvest yield settlement and the persisted deep-compaction carryover remain engine authority (`crop-completion-harvest.ts`, `soil-grading.ts`).
+- The compaction curve, 0.85 WFPS activation, 0.25 cap and 0.75 yield floor are engine calibration; the UI displays them.
+- Live WFPS and any zone-level infiltration modifier are engine-owned; a static saturation must not be labelled a live measurement.
+- Trafficability gating and tillage policy multipliers are engine authority.
+- Harvest yield settlement remains engine authority. A heavy-pass compaction preview and a deep-rip action do not exist in the current tool contract; adding them is a core change.

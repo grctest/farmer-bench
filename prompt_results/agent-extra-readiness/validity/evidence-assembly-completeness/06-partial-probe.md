@@ -1,36 +1,76 @@
 # Stage 6 - Partial probe
 
-## Probe
+**Question:** publish a bundle with one section removed via `--collect --base`; does the
+release block?
 
-Run `validity:gates --collect` with a base file that omits V1-V5/V8, then try to
-publish.
+Operator constraint: no test/benchmark/season runs were executed for this audit. The probe
+is traced statically through the exact symbols, which the prompt allows as an alternative
+to a fixed-seed run.
 
-## Observed (source-verified trace)
+## What the docs promise
 
-1. `runCollection` normalizes the base (592-608), collects V6/V7/V9/V13 live,
-   and builds evidence (664-676).
-2. `validityReleaseReport` renders V1-V5/V8 as `missing()` → `publishable:false`
-   (gates.ts:502-559).
-3. `publishable = report.publishable && ...` is false; the script exits 1
-   (684-685, 705-706).
-4. `farmbench publish --evidence dist/validity-evidence.json` would likewise
-   fail V1-V5/V8 and exit 2.
+`lat.md/validity-evidence.md` § *Automated evidence assembly* and
+`lat.md/validity.md` § *Publication gates*: a missing section is a failing gate, and
+publication requires every gate to pass. `lat.md/validity.md` § *Independent verifiers*:
+V1, V3, V9 and V13 fail closed without their verifiers.
 
-So a partial bundle is blocked at the collection step.
+## What the code actually does
 
-## The `--base` caveat
+`bun run validity:gates -- --collect --base base.json` →
+`scripts/validity-gates.ts#main` (validity-gates.ts:120-122) → `#runCollection`
+(validity-gates.ts:588-709):
 
-`normalizeEvidenceBase` (validity-gates.ts:433-507) maps supplied v1-v10
-sections into the collection input, and `collectAutomatedValidityEvidence`
-prefers them over live collection for V6/V7/V9/V13
-(`base.exploits ?? collect...`). An externally supplied V7 dominance section
-therefore substitutes for the live sweep - but `evaluateDominance` recomputes
-via `verifyDominance` and requires exact equality (gates.ts:956-974), so the
-substitution cannot publish a false sweep. V5 has no such verifier, so a
-supplied V5 is accepted on its numbers.
+1. `normalizeEvidenceBase` folds the base into collector input (validity-gates.ts:435-509).
+2. `collectAutomatedValidityEvidence` fills V6/V7/V9/V13 live (validity-gates.ts:666-676).
+3. `validityReleaseReport` evaluates every mandatory gate; absent sections are `missing()`
+   (gates.ts:508-575).
+4. `publishable = report.publishable && verifiersSatisfied && performanceParity.pass`
+   (validity-gates.ts:686-687), exit 0 only when publishable (validity-gates.ts:708).
 
-## Also
+Removing any one mandatory section from the base therefore keeps that gate out of the
+evidence object and the report fails it - the release does block. That part works.
 
-`--base` accepts only v1-v10: a base file with v11/v12 fails with
-"unsupported key in --base evidence" (470-477), even though
-`normalizeEvidenceInput` accepts them elsewhere.
+## Live-caller chain
+
+`scripts/release.ts#runReleaseWorkflow` → `validity-gates --collect --base
+dist/validity-evidence-input.json` (release.ts:140-157) → `runCollection`; the exit code is
+the block signal consumed by the release loop (release.ts:291-302).
+
+## What is broken or missing for an AI agent
+
+The probe is supposed to distinguish "complete" from "one section missing". Today it cannot:
+
+- **C1 (Critical):** V6 always fails because the evidence is `static + engine` but the
+  verifier is `static` only (validity-gates.ts:654-663; production-verifiers.ts:122;
+  gates.ts:948-972). Removing a section changes nothing observable in the V6 verdict.
+- **C2 (Critical):** V13 always fails because executed coverage is never collected in
+  `runCollection` (validity-gates.ts:681-683; production-verifiers.ts:125-136, 152;
+  gates.ts:1108-1122). Every `--collect` run is red regardless of the base.
+- **H2 (High):** for V2, V4, V5 and V8 the base *is* the evidence: those gates have no
+  verifier hooks (gates.ts:131-162), so a base file can restore a removed section without
+  any live check. The probe cannot tell an honest section from a fabricated one.
+- **H5 (High):** a base V9 section also suppresses the live secret/payload scan
+  (validity-gates.ts:505; production-verifiers.ts:112-119).
+- **M2 (Medium):** the base whitelist is v1-v10, so a probe that removes V11, V12 or V13
+  cannot be expressed at all (validity-gates.ts:460-471), and a collection artifact that
+  contains v13 is rejected on round-trip.
+- **M3 (Medium):** adding v10 to the base only turns an absent V10 into a failing one,
+  because `runCollection` has no V10 verifier (validity-gates.ts:507, 677;
+  production-verifiers.ts:138-155; gates.ts:625-641).
+- **H4 (High):** V1 cannot pass in this path even when present: the base merge drops
+  `committedRulesHash`/`committedScoringHash` and the script parses no `--rules-hash` or
+  `--attempts` (validity-gates.ts:484-495, 512-533; gates.ts:760-828).
+
+## Fixes
+
+- Make the collection path capable of green first (C1, C2), then the removal probe becomes
+  meaningful.
+- Verify V2/V4/V5/V8 independently (H2), scan secrets regardless of supplied V9 (H5), and
+  widen the base whitelist (M2).
+- For a true single-section removal probe, add a `--remove <gateId>` option that deletes
+  exactly one section from the assembled evidence and prints which gate turned red.
+
+## Verdict
+
+The release blocks, but it blocks on everything: the probe cannot attribute the block to
+the removed section, and `--base` can substitute for several sections without proof.

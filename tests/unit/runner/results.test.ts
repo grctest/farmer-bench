@@ -12,14 +12,20 @@ import type {
 } from '../../../src/farmbench/engine/scoring.ts';
 import {
   buildLeaderboard,
+  buildResultProvenance,
   createRunResultRecord,
+  createSealedRunResultRecord,
   exportLeaderboard,
   loadRunResultRecords,
   seasonLeaderboardPath,
   validateLeaderboard,
   validateRunResultRecord,
+  verifySealedRunResultRecord,
+  writeLeaderboard,
   writeRunResultRecord,
 } from '../../../src/farmbench/runner/results.ts';
+import { writeSeasonManifest } from '../../../src/farmbench/season/manifests.ts';
+import type { AttemptManifest } from '../../../src/farmbench/season/orchestration.ts';
 
 /** Result. */
 function result(
@@ -80,6 +86,26 @@ function nav(total: number) {
     debt: 0,
     obligations: 0,
     total,
+  };
+}
+
+/** Provenance input with the fields every sealed card needs. */
+function provenanceInput(
+  overrides: Partial<Parameters<typeof buildResultProvenance>[0]> = {},
+): Parameters<typeof buildResultProvenance>[0] {
+  return {
+    rulesHash: 'rules',
+    catalogHash: 'catalog',
+    scoringHash: 'scoring',
+    engineBuildHash: 'engine',
+    cliRunnerIdentity: 'runner',
+    provider: 'provider',
+    modelKey: 'model',
+    modelSettings: {},
+    horizonDays: 365,
+    seasonCommitment: 'commitment',
+    bundleHash: 'bundle',
+    ...overrides,
   };
 }
 
@@ -267,6 +293,149 @@ describe('leaderboard results', () => {
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
+  });
+
+  test('a sealed fingerprint binds the scored payload and old seals fail closed', () => {
+    const provenance = buildResultProvenance(provenanceInput());
+    const first = createSealedRunResultRecord(
+      result('model', 'sealed-1', 100),
+      provenance,
+    );
+    const second = createSealedRunResultRecord(
+      result('model', 'sealed-2', 200),
+      provenance,
+    );
+    expect(first.provenanceFingerprint).not.toBe(second.provenanceFingerprint);
+    expect(() =>
+      verifySealedRunResultRecord({
+        ...second,
+        provenance: first.provenance,
+        provenanceFingerprint: first.provenanceFingerprint,
+      }),
+    ).toThrow(/fingerprint/);
+    const { sealVersion, ...legacy } = second;
+    void sealVersion;
+    expect(() => verifySealedRunResultRecord(legacy)).toThrow();
+    const board = buildLeaderboard([second]);
+    expect(board.entries[0]?.medianRun).toMatchObject({
+      runId: 'sealed-2',
+      schemaVersion: 2,
+    });
+    expect(validateLeaderboard(board)).toEqual(board);
+  });
+
+  test('provenance threads the resolved run config and falls back to engine defaults', () => {
+    const explicit = buildResultProvenance(
+      provenanceInput({
+        rulesetId: 'standard',
+        livestockDetail: 'herd',
+        spatialCellM: 5,
+      }),
+    );
+    expect([
+      explicit.rulesetId,
+      explicit.livestockDetail,
+      explicit.spatialCellM,
+    ]).toEqual(['standard', 'herd', 5]);
+    const defaulted = buildResultProvenance(provenanceInput());
+    expect([
+      defaulted.rulesetId,
+      defaulted.livestockDetail,
+      defaulted.spatialCellM,
+    ]).toEqual(['realism_v1', 'individual', 1]);
+  });
+
+  test('leaderboard publication treats baseSeed as a commitment but rejects a raw seed', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-results-seeds-'));
+    try {
+      const attempt = {
+        runId: 'seed-season:model:public-base:2',
+        seasonId: 'seed-season',
+        provider: 'provider',
+        modelKey: 'model',
+        seed: 'public-base:replicate:2',
+        baseSeed: 'public-base',
+        outcome: 'completed',
+        failureClass: null,
+        score: score(100, 'completed'),
+        navCents: 100,
+        navBasis: 'holding',
+        excludedFromRanking: false,
+        openingNavCents: 0,
+        stateHash: 'state',
+        transcriptRounds: 1,
+        usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+        latencyMs: 1,
+        stance: 'none',
+        inspectionProbability: 0.1,
+        contextSource: 'default',
+        contextTokens: null,
+        promptTemplateHash: 'template',
+        noActionResponses: 0,
+        malformedResponses: 0,
+      } satisfies AttemptManifest;
+      await writeSeasonManifest(dataDir, 'seed-season', [attempt]);
+      const board = (baseSeed: string) =>
+        buildLeaderboard([
+          createRunResultRecord(
+            {
+              seasonId: 'seed-season',
+              runId: 'run-1',
+              provider: 'provider',
+              modelKey: 'model',
+              baseSeed,
+            },
+            score(100, 'completed'),
+          ),
+        ]);
+      await expect(
+        writeLeaderboard(dataDir, board('public-base'), 'seed-season'),
+      ).resolves.toContain('leaderboard.json');
+      await expect(
+        writeLeaderboard(
+          dataDir,
+          board('public-base:replicate:2'),
+          'seed-season',
+        ),
+      ).rejects.toThrow(/seed/);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test('rejects mixed provenance identities and a missing requested NAV basis', () => {
+    const withIdentity = (runId: string, rulesHash: string) =>
+      createRunResultRecord(
+        {
+          seasonId: 'season-1',
+          runId,
+          provider: 'provider',
+          modelKey: 'model',
+        },
+        score(100, 'completed'),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        buildResultProvenance(provenanceInput({ rulesHash })),
+      );
+    expect(() =>
+      buildLeaderboard([
+        withIdentity('run-1', 'rules-a'),
+        withIdentity('run-2', 'rules-b'),
+      ]),
+    ).toThrow(/provenance identity/);
+    expect(() =>
+      buildLeaderboard([result('model', 'run-1', 100)], {
+        basis: 'forced',
+      }),
+    ).toThrow(/forced basis/);
+    expect(() =>
+      buildLeaderboard([result('model', 'run-1', 100)], {
+        basis: 'holding',
+      }),
+    ).toThrow(/holding basis/);
   });
 });
 

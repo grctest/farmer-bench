@@ -1,128 +1,113 @@
 # Transplant chill and establishment - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/71-transplant-chill-establishment-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/71-transplant-chill-establishment-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. The Nursery card already shows the seeded night low with its band, a health x night-cold establishment estimate, the frost gate and the warm-window alternative, and the engine consumes a batch exactly once; but the hand-off is the generic action form with a prefilled batch id and no night choice, there is no Hold verb, no in-dialog receipt, and the settled population and warm counterfactual are honestly declared not published.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/71-transplant-chill-establishment-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 271 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The batch card shows readiness, plugs, night temperature and the window | gap holds | gap: the nursery card has no batch on a starter farm; when a batch exists it shows readiness, plugs, "Tonight" and the window as separate rows rather than one batch card with a night temperature and its band; TCE-02: the chill factor is computed only inside the hand-off after the batch is consumed, so no pre-plant night read is published [assertion: Error: expect(locator).toBeVisible() failed] |
-| Establishment is derived from the night weather, not a caller-supplied bonus | gap holds | gap: establishment is shown only as a per-batch gauge labelled "health x night cold"; the hand-off dialog never shows the derivation, so nothing proves the caller cannot supply a bonus; TCE-01: the factor resolves a parallel regime instead of the run's persisted climate, and TCE-05: it is stepwise on tMinC only [assertion: Error: expect(locator).toBeVisible() failed] |
-| One hand-off consumes one batch exactly once | gap holds | gap: no hand-off dialog shows the one batch and its field, and no completed hand-off is kept on the card to prove a batch cannot be planted twice; TCE-06: the engine has no direct one-consumption guard - only the pending planting order makes a double hand-off indirect [assertion: Error: expect(locator).toBeVisible() failed] |
-| The stand population and quality effect appear after hand-off | gap holds | gap: the stand reconciliation shows population against target only when a transplant credit exists, and there is no quality effect line; TCE-03: on default zoned fields the positive bonus is applied at 1/100 scale, and population reaches yield but not grade [assertion: Error: expect(locator).toBeVisible() failed] |
-| The recap shows a warm-window counterfactual | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-71-t-92e01-warm-window-counterfactual-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-71-t-92e01-warm-window-counterfactual-/error-context.md) |
-| Forecast uncertainty and unpublished values are shown honestly | gap holds | gap: no batch exists to carry a night band, so the uncertainty range ("°C (80%)") is never rendered; the card's honest not-published notes only appear once a batch is raised; TCE-04: the chill uses regional weather, not the destination field's frost pocket [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON or batch id appears in the hand-off dialog; batch and field are… | gap holds | gap: there is no hand-off dialog; batch cards print the raw batch id in mono and the button opens a generic tool form, not batch and field pickers [assertion: Error: expect(locator).toBeVisible() failed] |
-| The night is chosen from candidate nights with low bands, and the establishment figure… | gap holds | gap: the night is not chosen at all - the hand-off form takes a date field - and the establishment gauge carries no unit-labelled percentage with an estimate label outside an existing batch; TCE-02: the settlement always reads the current clock day, so waiting for a warmer night is advice the dialog cannot act on [assertion: Error: expect(locator).toBeVisible() failed] |
-| The dialog compares tonight with the warm window before Confirm, and the receipt… | gap holds | gap: the batch card compares tonight with the warm window, but the hand-off dialog does not, and no receipt repeats the night low and the settled stand; TCE-02: the warm window is a read-only line, not a selectable night [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px the dialog has no horizontal overflow, Confirm and Hold are 44 px, and axe is… | gap holds | gap: there is no hand-off dialog to open, no Hold button, and the shared button size is h-8 (32 px), below 44 px [assertion: Error: every target is at least 44 px tall] |
-| A test names the behaviour: a frost night lowers the persisted establishment, one… | gap holds | gap: no hand-off can be made in the UI, so a frost night cannot lower a persisted establishment and the stand card cannot pair the factor with the population; the engine does apply the factor to population and health (stage 3), but TCE-03 dilutes the bonus on zoned fields [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The recap shows a warm-window counterfactual` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
-
-<!-- test-run-evidence:end -->
+Partially supported. The Nursery card honestly reads the engine's night-cold establishment estimate, shows the seeded night low with a frost band, prints the warm-window alternative on the card and even declares the counterfactual `Not published` (`src/_astro/src/components/game/nursery-card.tsx:80,182-192,216-250,310-313`). But the hand-off is not a decision surface: `Plant this batch…` opens a generic form prefilled with a raw `batchId`, with no field/night picker, no expected-versus-warm comparison at the point of choice, no Hold action and no in-dialog receipt (`nursery-card.tsx:251-266,296-309`). Settled population is also unpublished, so the stand card can show a credit split but not the population a hand-off implied (`nursery-card.tsx:318-321`, `src/_astro/src/components/game/field-stand-card.tsx:520-569`).
 
 ## What the prompt asks for
 
-- A batch read: readiness, plug count, age, night temperature and the planting window before hand-off.
-- Establishment derived from the seeded night cold and batch health, shown as an estimate - not a caller bonus.
-- A hand-off dialog with a batch picker, a field picker, and a night chosen from candidate nights with their low bands.
-- One hand-off consuming one batch exactly once, with the field population set from the persisted factor.
-- A stand card carrying the population, establishment and quality effect after hand-off.
-- A warm-window comparison and a season recap of a cold night against a warm counterfactual.
-- Frost warnings that keep the warm window selectable, and a Hold that names its aging risk.
-- An in-dialog receipt (batch, field, date, night low, establishment, population set) before Done.
-- Accessibility: night temperature as number plus band plus frost word, percentages with tabular figures, a keyboard path, 360 px stacking, 44 px targets, axe clean.
+- A batch card showing readiness, plug count, age, night temperature and planting window before hand-off.
+- The night cold as a band with a frost word and its uncertainty, not a bare date.
+- Establishment derived from seeded night weather and shown as an estimate, never as a caller bonus.
+- A hand-off dialog that consumes one batch exactly once and sets field population from the persisted factor.
+- A night/date chosen from candidate nights with low bands, not typed free text.
+- Tonight's expected establishment and population compared with the warm-window alternative before Confirm.
+- A Hold action that keeps the batch and shows the next window with its aging risk.
+- A stand card with emerged population, establishment and the quality effect.
+- A journal line naming the night temperature and an in-dialog receipt with `Plant another batch` before Done.
+- A season recap comparing the cold night with a warm counterfactual, only when one was actually run.
+- Pickers over ids: batch and field chosen by crop, plugs and readiness, with no raw `batchId` shown.
+- Accessibility: 360 px stacking, 44 px Confirm and Hold, tabular percentages, axe clean with the dialog open.
 
 ## Current UX support
 
+Legend: yes = a dedicated, labelled surface exists; partial = the value or verb exists but is generic, raw or unlabelled; no = absent from the mode.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Batch card: readiness, plugs, age, night, window | partial | partial | yes | `nursery-card.tsx:88-267` shows crop, plugs, health, window and night low; there is no batch age, and readiness is only days-to-ready. The view comes from `transplantView` (`observe-views.ts:5915-6080`). |
-| Night forecast with band and frost flag | yes | no | yes | `nursery-card.tsx:161-214` pairs the low with the weather band and the frost gate; `windowForecast` carries `nightMinC` and frost fields (`observe-views.ts:6000-6025`). |
-| Establishment as a seeded estimate | yes | no | yes | `MetricGauge ... estimate` (`nursery-card.tsx:175-191`) reads `expectedEstablishmentPct` from `transplantEstablishmentPreview` (`transplants.ts:341-389`). |
-| Hand-off dialog: batch picker, field picker, date | partial | partial | yes | `plant-transplants` targets a field but the batch is a prefilled hidden id and there is no date select (`action-catalog.ts:1556-1566`; `nursery-card.tsx:250-265`). |
-| One batch consumed once | partial | partial | yes | `useTransplantBatch` removes the batch (`transplants.ts:445-520`), but the card keeps no completed-hand-off record; only the field credit appears (`nursery-card.tsx:321-345`). |
-| Hold with the next window and aging risk | no | no | no | No hold tool exists; the batch simply expires at `readyThroughDay` (`transplants.ts:466-472`). |
-| Stand card with population and quality effect | partial | partial | yes | `field-stand-card.tsx:542-548` shows the establishment credit beside the stand; `populationBonusSplit` publishes population and target (`observe-views.ts:764-782`). |
-| Warm-window comparison before Confirm | partial | no | partial | A read-only "Warm window" line (`nursery-card.tsx:215-249`) from `transplantNightForecast` (`transplants.ts:391-443`); it is not a choice in the dialog. |
-| Season recap counterfactual | no | no | no | The card says the counterfactual is not published (`nursery-card.tsx:309-312`); the recap has no transplant row (`season-recap.ts:347-450`). |
-| In-dialog receipt | partial | partial | no | The generic `ActionDialog` has a receipt stage (`action-dialog.tsx:86-87,443-455`) but no batch, night or establishment lines. |
-| No raw id or tool name on the surface | no | partial | no | The batch id is the visible handle (`nursery-card.tsx:120-122`) and alerts print "call raise_transplants" (`transplants.ts:596-609`) with the raw next step (`nursery-card.tsx:288-290`). |
-
-Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value exists but is raw, buried or unlabelled; no = absent from the mode.
+| Batch card: readiness, plugs, night, window | partial | partial | partial | `src/_astro/src/components/game/nursery-card.tsx:124-175`; batch age is not rendered; AI projection at `src/_elysia/app/src/sessions/observation.ts:3113-3127` |
+| Night forecast band + frost word | partial | no | partial | Frost risk and night low on the card (`nursery-card.tsx:28-29,163-173,193-215`); no candidate-night picker |
+| Establishment shown as an estimate | yes | no | partial | `nursery-card.tsx:80,182-192`; observation publishes `expectedEstablishmentPct` (`observation.ts:3075-3077,3179`) |
+| Warm-window alternative on the card | partial | no | no | Card copy at `nursery-card.tsx:216-250`; no comparison inside a decision surface |
+| Hand-off dialog with field/night pickers | no | no | no | `onOpenAction('plant-transplants', { batchId })` opens the generic form (`nursery-card.tsx:251-266`, `src/_astro/src/game/action-catalog.ts:1579-1587`) |
+| One batch consumed exactly once | no | no | no | Only a text hint (`src/_astro/src/game/hints.ts:35-36`); no UI guard or receipt |
+| Settled population / implied population | no | no | no | `Settled population` is `NotPublished` (`nursery-card.tsx:318-321`) |
+| Stand card population, establishment, quality | partial | no | no | Credit/stand split is shown (`src/_astro/src/components/game/field-stand-card.tsx:520-569`); no quality effect |
+| Hold action with aging risk | no | no | no | Only Plant and Raise buttons (`nursery-card.tsx:296-309`) |
+| Season recap warm counterfactual | no | no | no | Card declares `Not published` (`nursery-card.tsx:310-313`); no recap rows (`src/_astro/src/game/season-recap.ts:1206-1219`) |
+| Empty state | partial | n/a | n/a | Card's no-batch copy (`nursery-card.tsx:60-71,83-86`) |
+| Job / work-order queue | no | no | no | Only the generic work-orders desk (`src/_astro/src/components/game/work-orders-desk.tsx:77-81`) |
+| Picker over id | no | no | no | Raw `batch.batchId` displayed and used as prefill (`nursery-card.tsx:121-123,258-260`), `nurseryFieldId` at `136` |
+| In-dialog receipt | no | no | no | No bespoke hand-off dialog exists |
 
 ## Gaps
 
-- The batch id is the player's handle: `TRANS-...` in mono (`nursery-card.tsx:120-122`) and engine alert prose naming tools (`transplants.ts:596-609`), with `enablingTool` printed as the next step (`nursery-card.tsx:288-290`).
-- No dedicated hand-off dialog: `plant-transplants` opens the generic form with a hidden prefilled batch and a bare `frostOverride` boolean (`action-catalog.ts:1556-1566`), so the warm-window line cannot be acted on.
-- No night choice: the settlement always reads the current clock day (`transplants.ts:481-486`), so "wait for a warmer night" is advice the player cannot follow inside the dialog.
-- No Hold verb and no aging cost: nothing lets the player keep a batch deliberately with its risk priced.
-- No receipt: after Confirm the batch, field, night low, establishment and the population basis are not repeated in the dialog.
-- The completed hand-off disappears: no card line records field and date, so a double-plant attempt is answered only by an engine `UNKNOWN_ID`.
-- The stand's settled population is not posted on the nursery card even though `populationBonusSplit` carries it, so the estimate and the settled number never meet.
-- The warm counterfactual is absent from the recap, so the season cannot show what a cold night cost.
+- **The hand-off has no decision surface.** `onOpenAction('plant-transplants', { batchId })` (`nursery-card.tsx:251-266`) passes a raw batch id into the generated form; there is no field picker, no candidate-night list, no side-by-side establishment comparison and no receipt.
+- **Required inputs have no curated controls.** `extraInputs: ['batchId','frostOverride']` (`action-catalog.ts:1587`) has no entry in `action-fields.ts`'s field metadata, so the player sees a schema field rather than a batch/night choice.
+- **The population a hand-off implies cannot be shown.** `Settled population` is `NotPublished` (`nursery-card.tsx:318-321`), so the dialog cannot state what percent of target the chosen night produces.
+- **The one-batch rule is prose only.** `hints.ts:35-36` advises checking the frost gate but nothing in the UI consumes the batch once or shows the completed hand-off on the card.
+- **Hold is missing.** `nursery-card.tsx:296-309` offers only `Plant this batch…` and `Raise a batch…`; a frost night offers no safe way to wait with the aging risk visible.
+- **The stand card has no quality effect.** `populationBonusSplit` (`field-stand-card.tsx:543-569`) shows credit, stand, basis and enabling tool but no quality consequence.
+- **The counterfactual is honestly absent.** `NotPublished` (`nursery-card.tsx:310-313`) and the recap's no-counterfactual rule (`season-recap.ts:795-801`) mean no warm-night comparison can ever be claimed.
+- **Ids reach the player.** Raw `batchId` (`nursery-card.tsx:121-123,258-260`), `nurseryFieldId` (`136`) and printed `enablingTool` strings (`290,342`) bypass the humanising helpers in `tool-labels.ts:51-67`.
+- **Manual and AI are thin.** The Manual column is a schema form (`src/_astro/src/islands/PlayScreen.tsx:17,839`) and the AI column a job log (`src/_astro/src/islands/AIScreen.tsx:62,229`), neither with a night comparison.
 
 ## Proposed UX
 
-- **Nursery desk** (a tab on the Crop desk is enough) with one batch card per batch: `Pumpkin · 1,200 plugs`, `Ready day 144 · window closes day 158 (10 days left)`, `Health 92%`, `Tonight 4 °C · band 1-6 °C (80%)`, `Frost risk: stand may fail - override required`, and a gauge `Expected establishment 88% (est.)` with `about 1,056 plugs survive; the stand is set at settlement`.
-- **Two-night comparison** as a small table above Confirm: `Tonight 88% (est.) · frost` against `Day 146 95% (est.) · 2 days of waiting, window closes day 158`; the warm row is selectable, the frost row is not removed.
-- **Hand-off dialog**: batch picker (crop, plugs, health, window), field picker (name, acres, prepared state), night select from the candidate nights with their bands, a note `One batch is consumed by this hand-off`, and a **Hold** button that says `Holding keeps 92% health but the window closes in 10 days`.
-- **Receipt in the dialog**: batch, field, night low, establishment estimate, `population set at the planting settlement` - not a plug arithmetic - with `Plant another batch` before Done.
-- **Stand card**: `Settled stand 1,020 of 1,100 target · establishment credit 1.8% · quality effect`, reading the persisted credit rather than re-deriving it.
-- **Recap row**: `Cold-night hand-off: 88% (est.) versus 95% on the warm night - about 7% of stand, priced as a model estimate`, shown only when the engine can publish the counterfactual; otherwise an honest unavailable line.
-- **Empty state**: `No batches ready. The nursery grows plugs; the hand-off card opens when a batch is ready.`
+- **Nursery desk summary** keeps the existing batch cards but adds batch age, a tray count and a readiness percent with a `Ready` chip; the night low is a number with a band and a `Frost expected` word, never colour alone.
+- **Hand-off dialog** in the shared `step | preview | receipt` shell (`action-dialog.tsx:115,474-506`): a batch picker by crop/plugs/readiness (consumed batches removed), a field picker by name/acres/prepared state, and a short list of candidate nights each with its low band and frost word. No free date field and no visible id.
+- **Preview block** above Confirm: `Tonight, 2 °C — expected establishment 62% (estimate), about 1,240 plants` beside `Warm window in 2 days, 11 °C — expected establishment 94% (estimate), about 1,880 plants`, with the batch aging note. Both figures carry `estimate` and the night band that produced them.
+- **Hold action** as an equal option in the dialog and on the card: `Hold the batch`, with the next window and the aging risk spelled out.
+- **Receipt** after confirm: batch, field, date, night low, establishment (settled factor), population set and `Plant another batch` then `Done`; the card then shows the completed hand-off with field and date instead of an id.
+- **Stand card** gains the settled population against target, the establishment percent and the resulting quality note, with the journal line naming the night temperature.
+- **Season recap** prints a warm-window comparison only where the engine actually ran one; otherwise the existing `Not published` note stays (`season-recap.ts:795-801`).
+- **Work order** for the transplant appears in the plan queue and Crew panel with batch, field and window, so automation can hold a batch on frost while the commit stays explicit.
+- **Per-mode:** Guided Farm gets the dialog, comparison, Hold and receipt; Manual keeps the schema form but gains a read-only night band and factor; the AI cockpit shows readiness, night low, factor, hand-off call and resulting population as honest status rows.
 
 ## Data and server needs
 
-- A completed hand-off record on the transplant view (batch, field, date, night low, establishment) so the card can show what happened.
-- A hold action, or an explicit aging rule the dialog can price, before a Hold button is offered.
-- A night/day argument for the hand-off if the dialog is to schedule a warmer night; today the settlement uses the clock day (`transplants.ts:481-486`).
-- The warm-counterfactual price and yield delta, or an explicit unavailable state (`nursery-card.tsx:309-312`).
-- Batch age and any hardening measure if they are ever tracked; today only `healthPct` exists (`transplants.ts:73-83`).
-- Readiness as a percent only if the engine publishes one; otherwise keep days-to-ready.
+- Add batch age and a named night-low band/frost word to `transplantDeskView` (`src/_elysia/app/src/sessions/observation.ts:3060-3183`), which currently publishes `expectedEstablishmentPct`, `nightMinC`, `nightWeatherFactor`, `frostFailedStandRisk` and `windowForecast` (`3081-3110`) but not age or a named band.
+- Publish the implied population for each candidate night and the settled population after hand-off, so the receipt can reconcile rather than show `NotPublished` (`nursery-card.tsx:318-321`).
+- Expose the batch-consumed-once state and the completed hand-off's field/date as typed observation fields, not a text hint (`hints.ts:35-36`).
+- Publish a quality effect on the stand (`field-stand-card.tsx:520-569` currently has only a credit split) and a warm counterfactual only if the engine ran it (`observation.ts:383,1067`).
+- Replace raw batch/field ids and printed `enablingTool` strings with picker labels via `tool-labels.ts:51-67`.
+- Privacy: nursery data is farm state; no operator keys or model prompts belong on the card.
 
 ## Accessibility
 
-- Keyboard: batch card -> Transplant -> field picker -> night select -> Review -> Confirm; Escape closes and focus returns to the batch card; Hold is reachable inside the dialog.
-- The night is a number plus band plus frost word, never colour alone; percentages use tabular figures and carry "est." when projected.
-- 360 px: the batch card and dialog stack in one column; the comparison rows and field picker fit without horizontal overflow; Confirm and Hold are 44 px targets.
-- Reduced motion: the stand meter fills without animation.
-- Plain language for "establishment", "plug" and "hardening off" - already glossed (`glossary.ts:79-99`).
-- The establishment gauge's accessible name includes the percentage and the word "estimate"; axe is clean with the dialog open.
+- Keyboard path: Batch card → Transplant → batch/field picker → candidate-night list → Review → Confirm; Escape closes with a discard guard if the night changed and focus returns to the batch card. Hold is reachable without leaving the dialog.
+- The night dial pairs a frost word with the number and band; the establishment estimate's accessible name includes its percentage and the word `estimate`.
+- Percentages and populations use tabular figures; units (°C, %, plants) are written on every value.
+- Reduced motion: the stand fills without animation; existing reduced-motion rules suppress `fb-rise`/`fb-stamp` (`src/_astro/src/styles/global.css:216-235`).
+- Plain copy for establishment, hardening off and plug via the glossary (`src/_astro/src/game/glossary.ts:80-85`).
+- At 360 px the batch card and hand-off dialog stack in one column; the night dial, comparison rows and field picker fit without horizontal overflow; Confirm and Hold are 44 px targets.
+- Axe serious/critical clean with the dialog open; accessible names match visible content and colour is never the only carrier of the frost state.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** transplants must root; cold nights slow or kill establishment; a batch is finite.
-- **Likely misconception:** "If the batch is ready, plant it." Readiness is not a safe night - the dialog shows both.
-- **First success:** a warm hand-off producing a full stand.
-- **Teaching order:** batch readiness -> night forecast -> establishment estimate -> hand-off -> stand -> counterfactual.
-- **Safe practice:** practice mode with a hardy crop and a mild first night.
+- **Prerequisites:** transplants need to root, cold nights slow or kill establishment, and a batch is finite.
+- **Likely misconception:** "If the batch is ready, plant it." Readiness is not a safe night — the dialog shows both side by side.
+- **First success:** a warm hand-off producing a full stand, with the receipt naming the night low.
+- **Teaching order:** batch readiness → night forecast → factor → hand-off → stand → counterfactual (only if run).
+- **Safe practice:** practice mode with a hardy crop and a mild first night; Hold is free and the comparison is visible.
 
 ## Usability risks
 
-- **The estimate is read as a guarantee** - prevention: the gauge says "est." and carries the night band; recovery: the stand card posts the settled population.
-- **The batch is double-consumed** - prevention: the dialog shows one batch and its field, and the picker removes consumed batches; recovery: the completed hand-off stays on the card.
-- **The warm-window cost is hidden** - prevention: the comparison shows the window closing day beside the warmer night; recovery: Hold prices the aging.
-- **Trust risk: the stand disagrees with the estimate** - prevention: the stand card shows the credit and the population together; recovery: the journal line names the night temperature.
-- **A frost night is disabled with no reason** - prevention: the row carries "frost expected - stand may fail" while the warm night stays selectable.
+- **The factor is read as a guarantee** — prevention: label it an estimate with the night band; recovery: the stand card reconciles the settled population.
+- **The batch is double-consumed** — prevention: the dialog shows one batch and one field, and consumed batches leave the picker; recovery: the card shows the completed hand-off and the journal names it.
+- **The warm-window cost is hidden** — prevention: show batch aging, the next window and the establishment difference in the same block; recovery: Hold keeps the batch with its aging risk visible.
+- **Trust risk: a population that disagrees with the factor shown** — prevention: the stand card displays the factor and the population together with the journal night line; recovery: a discrepancy line names the gap instead of hiding it.
+- **A frost night is disabled with no reason** — prevention: the candidate carries `Frost expected — stand may fail` and the warm night stays selectable; recovery: Hold offers the next window with its risk.
+- **An unpublished value is read as zero** — prevention: `Settled population not published`, never 0 plants; recovery: the card keeps the last settled stand and names the gap.
+- **A consumed batch is offered again** — prevention: the picker removes it; recovery: the receipt and journal show the field and date.
 
 ## Emotional experience and pacing
 
-- **Before:** parental pride in the trays.
-- **During:** a focused decision as the frost band narrows.
-- **After:** either a full stand or the quiet lesson of a cold night.
+- **Before:** parental pride in the trays and a glance at the night forecast.
+- **During:** a focused decision as the frost band narrows, on a calm level-1 surface.
+- **After:** the satisfaction of a full stand or the quiet lesson of a cold night — never a mystery number.
 - **Peak and ending:** the peak is the hand-off confirmation; the ending is the stand card. Remove the feeling that the weather is arbitrary.
 
 ## Juice and feedback moments
@@ -130,32 +115,34 @@ Legend: yes = a dedicated, labelled surface exists for this mode; partial = the 
 - **Batch reaches ready** (level 2): the tray card fills and the ready chip appears; reduced motion: static chip; sound: a soft chime, opt-in.
 - **Hand-off completes** (level 3): the plugs set into the field and the stand meter fills; reduced motion: final meter; sound: one planter pass, opt-in.
 - **Frost warning** (level 2): the night dial turns to a frost word with the warm alternative; reduced motion: static card; sound: one low note, opt-in.
+- **Hold placed** (level 1): the batch chip reads `Held — next window in 2 days`; reduced motion: static chip; sound: none.
 
 ## Open questions
 
-- How much of the establishment formula should the player see, versus only its inputs?
-- Should the nursery be its own desk or a tab on the Crop desk?
-- Is the warm counterfactual best shown at hand-off or in the recap?
+- How much of the establishment formula should the player see versus only its inputs and the band?
+- Should the nursery be its own desk or a tab on the field desk, given the existing Nursery card placement?
+- Is a warm counterfactual best shown in the recap or immediately after hand-off, and can it ever be honest without a second run?
+- What should the batch picker do when two batches share a crop and readiness?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] Every expensive or irreversible action has a preview and a confirmation ending in a receipt.
+- [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The batch card shows readiness, plugs, night temperature and the window.
-- [ ] Establishment is derived from the night weather and health, not a caller bonus.
-- [ ] One hand-off consumes one batch exactly once and the completed hand-off is recorded.
+- [ ] Establishment is derived from night weather, not a caller-supplied bonus, and is labelled an estimate.
+- [ ] One hand-off consumes one batch exactly once and the card shows the completed hand-off.
 - [ ] The stand card shows the settled population and the quality effect.
-- [ ] The dialog compares tonight with the warm window before Confirm.
-- [ ] The night is chosen from candidate nights with low bands, and the establishment figure is unit-labelled and marked an estimate.
-- [ ] Frost risk is explained on the disabled night while the warm night stays selectable.
-- [ ] No raw tool name, JSON or batch id appears in the dialog; batch and field are pickers.
-- [ ] The receipt repeats the night low and the settled stand basis afterwards.
-- [ ] At 360 px the dialog has no horizontal overflow, Confirm and Hold are 44 px, and axe is clean.
-- [ ] A test names the behaviour: a frost night lowers the persisted establishment, one hand-off consumes the batch once, and the stand card shows the factor with the population.
+- [ ] A warm-window counterfactual appears only where the engine ran one; otherwise `Not published` is shown.
+- [ ] No raw tool name, JSON or batch id appears; batch and field are pickers showing crop, plugs and readiness.
+- [ ] Night is chosen from candidate nights with low bands, and establishment is unit-labelled and estimate-labelled.
+- [ ] The dialog compares tonight with the warm window before Confirm and the receipt repeats night low and settled stand.
+- [ ] At 360 px there is no horizontal overflow, Confirm and Hold are 44 px, and axe is serious/critical clean with the dialog open.
+- [ ] A test names the behaviour: a frost night lowers persisted establishment, one hand-off consumes the batch once, and the stand card shows factor with population.
 
 ## Core dependencies (out of scope)
 
-- Establishment from night temperature and health, batch consumption and the population settlement are engine transplant rules (`transplants.ts`).
-- Night temperature comes from engine weather; the UI shows the band and the frost flag.
-- Yield, NAV and the warm counterfactual are engine settlement.
+- Establishment from night temperature, batch consumption and population are engine transplant rules; the UI displays them.
+- Night temperature comes from engine weather; the UI shows the band and the frost flag, never recomputes it.
+- Yield and NAV effects remain engine settlement; a warm counterfactual is only shown if the engine actually ran it.
+- Publishing a settled population and a hardening trend are engine data needs; until then the card keeps an honest `Not published` state.

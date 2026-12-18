@@ -1,10 +1,10 @@
 # Skid loader pallet forks - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-41-skid-loader-forks.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/equipment-41-skid-loader-forks.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the forks are a real catalog attachment with three labelled prices, a fixed slot in the Loader bay and an engine suitability table (`lift`/`carry`), but there is no material-handling chore or pallet picker anywhere in the dashboard, no construct preview or receipt for the +10% gain, no switch-time pill, no rated-load readout, and no attachment detail for service, lay-up or resale.
+**Partially supported** - the forks are a real catalog attachment (1.2 m, $1,650 / $825 / $44, rated 1.0 T, lift/carry) with three labelled prices, a fixed slot in the Loader bay and an engine suitability table, but there is no material-handling chore or pallet picker anywhere in the dashboard, no construct preview or receipt for the +10% gain, no switch-time pill, no rated-load readout, and no attachment detail for service, lay-up or resale. The parent-loader relationship is lost in Holdings, which prints each machine with condition and `down` only. New this run: the bay matches slots by name regex so a second or renamed forks record disappears, and the 1.0 T rating plus the overload refusal remain engine-only.
 
 ## What the prompt asks for
 
@@ -18,59 +18,61 @@
 - AI cockpit: a trace of the forks chosen, materials moved, condition gain and sale.
 - Before/after feedback plus wrong-attachment, wet/grounded and reserve warnings.
 - A receipt kept in the dialog after the material move or construct job, with "Do another".
-- Deal visible before commitment: condition before → after, switch time, fuel estimate, 5 L reserve and the 70 L tank level.
+- Deal visible before commitment: condition before -> after, switch time, fuel estimate, 5 L reserve and the 70 L tank level.
 - A night-resolution path that does not lose a queued job.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Forks as a distinct asset with condition | partial | partial | no | Split out by label (`equipment-desk.tsx:654-661`) and listed with a condition gauge (`equipment-desk.tsx:246-289`); catalog row `equipment.json:499-526` |
-| Three prices, new / used / lease, instant delivery | yes | yes | no | Dealer card `shop-dialog.tsx:277-298`; catalog `equipment.json:513-525` |
-| 1.2 m narrow width and material-handling job named | partial | partial | no | Width renders (`shop-dialog.tsx:272-276`); capabilities print `construct` and no "material handling" words (`shop-dialog.tsx:299-303`) |
-| Mount/switch with 0.5 h and 8 km/h | partial | partial | no | Mount button (`equipment-desk.tsx:2161-2183`); only a sentence about quoted hours (`:2106-2111`); constants `machinery.ts:822-827` |
-| Lift/carry suitability and rated load | partial | partial | no | `application-constraints.ts:1979-1986`; rating read only by the gate (`application-constraints.ts:2029-2041`); no UI shows 1.0 T |
-| Construct order adds +10% once per order | partial | partial | no | Gain `infrastructure-assets.ts:110`; guard `:1584-1599`; effect `work-orders.ts:346-365`; booking `registry-work-orders.ts:404-469` |
-| Required attachment named before binding | partial | partial | no | Stamped at booking (`registry-work-orders.ts:450-458`), enforced at dispatch (`machine-capability.ts:384-424`); no chip in the form |
-| Queued job survives the Night resolve | partial | partial | no | Order status, pause reason and progress are published (`protocol.ts:4104-4154`), but the desk prints raw values (`work-orders-desk.tsx:119`, `:137-139`) |
-| Fuel from the loader tank with reserve | partial | partial | no | Reserve `machinery.ts:1469`; global fuel card `equipment-desk.tsx:982-1015`; bay badge lacks the reserve (`:2092-2099`) |
-| Service, repair, lay-up, sale | partial | partial | no | Generic workshop groups (`equipment-desk.tsx:801-810`) and care wizard (`:844-857`); the bay has only Mount |
-| AI replay of the material move | no | no | partial | Trace groups rounds and domains (`decision-trace-panel.tsx:177-260`); no material-move domain or numbers |
+| Forks as a distinct asset with condition | partial | partial | no | catalog row 1.2 m, $1,650, rated 1.0 T, lift/carry (`equipment.json:499-526`); machine list `equipment-desk.tsx:247-289`; bay slot `:2063-2170` |
+| Three prices, new / used / lease, instant delivery | yes | yes | no | dealer list `shop-dialog.tsx:157-174`; compare strip `:480-535`; `lead_time_days: 0` (`equipment.json:524`) |
+| 1.2 m narrow width and material-handling job named | partial | partial | no | width renders (`shop-dialog.tsx:152-156`); the card prints raw `construct` and no "material handling" words (`:175-184`) |
+| Mount/switch with 0.5 h and 8 km/h | partial | partial | no | Mount button (`equipment-desk.tsx:2144-2165`); bay sentence `:2098-2103`; constants `machinery.ts:778-783`, math `:955-980` |
+| Lift/carry suitability and rated load | partial | partial | no | suitability table `application-constraints.ts:1972-1979`; rating read only by the gate `:2001-2036`; no UI shows 1.0 T |
+| Construct order adds +10% once per order | partial | partial | no | gain `infrastructure-assets.ts:111`; guard `:1085`, `:1571`; effect `work-orders.ts:348-369`; booking `registry-work-orders.ts:870-895` |
+| Required attachment named before binding | partial | partial | no | stamped `registry-work-orders.ts:881-894`, enforced `machine-capability.ts:385-424`; no chip in the form |
+| Queued job survives the Night resolve | partial | partial | no | order status, pause reason and progress are published, but the desk prints raw values (`work-orders-desk.tsx:119-120`, `:137-139`) |
+| Fuel from the loader tank with reserve | partial | partial | no | reserve floor `machinery.ts:1399`, `:1457-1484`; global Fuel card `equipment-desk.tsx:977-1010`; bay badge lacks the reserve `:2084-2090` |
+| Service, repair, lay-up, sale | partial | partial | no | dossier `equipment-desk.tsx:713-760`, care wizard `:840`; the bay has only Mount `:2144-2165` |
+| AI replay of the material move | no | no | partial | `start_work_order` filed under workers (`decision-trace.ts:54`); no material-move domain or numbers |
 
 Legend: yes = the mode exposes the task end to end; partial = data or a generic form exists but the player-facing step is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **No material-handling verb.** Neither `action-catalog.ts` nor the tool registry has a pallet, material-lot or "handle materials" action; the forks can only join a construct order through the generic `start_work_order` specialist form (`action-catalog.ts:2674-2695`).
-- **No pallet or lot picker.** The prompt wants the pallet or material lot chosen by name from the farm's own lists; the only inventory picker is the generic `lotId` option set (`entity-options.ts:430-490`).
-- **No forks detail page.** The bay shows condition only (`equipment-desk.tsx:2151-2160`); hours, service due, resale, fuel share, last job and next action are never surfaced even though `MachineView` carries them (`protocol.ts:2973-3029`).
-- **Rated load and overload are invisible.** The gate refuses `actual > rated` with a ratio (`application-constraints.ts:2029-2041`) and the configure form accepts `actualLoadT` and `misuseOverride`, but neither the 1.0 T rating nor a load input appears in the bay.
-- **No construct card or receipt.** The +10%, the once-per-order rule and the order id appear only in an Inbox line whose badge is the raw tool name (`journal-panel.tsx:409`).
-- **The switch is not priced on screen.** 0.5 h and 8 km/h exist (`machinery.ts:822-827`) but the bay says only that the configure action quotes them (`equipment-desk.tsx:2106-2111`).
-- **Used purchase hides its condition.** The compare strip lists the used price alone (`shop-dialog.tsx:360-373`); the engine delivers 58% and 2,000 h (`machinery.ts:700-701`, `registry/machinery.ts:1179-1181`).
-- **No site-state warning on the job.** Wet or frozen ground and the x2.5 mud wear (`machinery.ts:202`) never reach the construct form.
-- **The parent relationship is lost in Holdings.** The Manual Holdings list prints each machine with condition and `down` only (`holdings-card.tsx:65-82`), so the forks look like a standalone machine.
-- **The AI trace cannot replay the job.** `start_work_order` is filed under workers (`decision-trace.ts:57`) and the transcript lists tool names without arguments or results (`RunDetail.tsx:668-670`).
+- **No material-handling verb.** Neither `action-catalog.ts` nor the tool registry has a pallet, material-lot or "handle materials" action (the definitions at `action-catalog.ts:157-316` are field operations only); the forks can only join a construct order through the generic `start_work_order` specialist form.
+- **No pallet or lot picker.** The prompt wants the pallet or material lot chosen by name from the farm's own lists; the only inventory picker is the generic `lotId` option set.
+- **No forks detail page.** The bay shows condition only (`equipment-desk.tsx:2137-2143`); hours, service due, resale, fuel share, last job and next action are never surfaced even though the machine dossier carries them (`:713-760`).
+- **Rated load and overload are invisible.** The gate refuses `actual > rated` with a ratio (`application-constraints.ts:2023-2034`) and the configure form accepts `actualLoadT` and `misuseOverride` (`:2001-2007`), but neither the 1.0 T rating nor a load input appears in the bay.
+- **No construct card or receipt.** The +10%, the once-per-order rule and the order id appear only in an Inbox line whose badge is the raw tool name (`journal-panel.tsx:533`).
+- **The switch is not priced on screen.** 0.5 h and 8 km/h exist (`machinery.ts:778-783`) but the bay says only that the configure action quotes them (`equipment-desk.tsx:2098-2103`).
+- **Used purchase hides its condition.** The compare strip lists the used price alone (`shop-dialog.tsx:501-517`); the engine delivers 58% and 2,000 h (`registry/machinery.ts:1169-1171`).
+- **No site-state warning on the job.** Wet or frozen ground and the x2.5 mud wear (`machinery.ts:159-169`, `:193-220`) never reach the construct form.
+- **The parent relationship is lost in Holdings.** The Holdings list prints each machine with condition and `down` only (`holdings-card.tsx:68-79`), so the forks look like a standalone machine.
+- **The AI trace cannot replay the job.** `start_work_order` is filed under workers (`decision-trace.ts:54`) and the transcript lists tool names without arguments or results.
+- **(new) The bay drops duplicate or renamed forks.** Slots are matched by `/bucket|blade|fork/` over the label and then by the first matching record (`equipment-desk.tsx:2105-2108`), so two forks records (owned plus leased) render as one with no note.
+- **(new) The narrowness is not used anywhere.** The 1.2 m width is printed in the shop (`shop-dialog.tsx:152-156`) but no job, gate or card distinguishes the forks from the wider bucket or blade by width, so the prompt's "narrow, precise" fantasy has no mechanical echo.
 
 ## Proposed UX
 
-- **Shop card**: "Skid loader pallet forks · 1.2 m", chips `Material handling`, `Construction`, `Fits your skid loader`, three prices as a compare strip, "Delivers today", and a used line with 58% and 2,000 h.
-- **Loader bay**: the loader's tank gauge with `5 L reserve`, three slots, and a `Switch 0.5 h · 8 km/h` pill. Each slot card shows rated load (`1.0 T`) and opens its detail.
-- **Attachment detail**: condition, hours, service due, resale, fuel share, last job and a next-action row (`Mount`, `Handle materials`, `Service`, `Lay up`, `Sell`).
-- **Material picker**: the farm's lots and material stacks by name and quantity, never an id; the forks' 1.0 T rating is shown beside the pick.
-- **Construct job card**: structure, required-attachment chip, before → after condition with `+10`, hours, litres, wear, and a `once per work order` note.
-- **Receipt**: stays open on the material move or construct with the seal, `+10% structure condition`, fuel and wear lines, and `Do another`.
+- **Shop card:** "Skid loader pallet forks · 1.2 m", chips `Material handling`, `Construction`, `Fits your skid loader`, three prices as a compare strip, "Delivers today", and a used line with 58% and 2,000 h.
+- **Loader bay:** the loader's tank gauge with `5 L reserve`, three slots, and a `Switch 0.5 h · 8 km/h` pill. Each slot card shows rated load (`1.0 T`) and opens its detail; every attachment record is listed.
+- **Attachment detail:** condition, hours, service due, resale, fuel share, last job and a next-action row (`Mount`, `Handle materials`, `Service`, `Lay up`, `Sell`).
+- **Material picker:** the farm's lots and material stacks by name and quantity, never an id; the forks' 1.0 T rating is shown beside the pick.
+- **Construct job card:** structure, required-attachment chip, before -> after condition with `+10`, hours, litres, wear, and a `once per work order` note.
+- **Receipt:** stays open on the material move or construct with the seal, `+10% structure condition`, fuel and wear lines, and `Do another`.
 - **Primary flow:** notice a structure or stack -> open it -> `Handle materials` -> pick the forks and the load -> preview rating, switch, fuel and wear -> confirm -> watch the queued order -> read the receipt -> service or sell.
-- **Night resolve**: the job card keeps its queued/active/complete state after the pass instead of dropping to a toast.
-- **Mode labels**: manual move `Human`; Night-resolved `AI-assisted`; cockpit replay `AI`.
+- **Night resolve:** the job card keeps its queued/active/complete state after the pass instead of dropping to a toast.
+- **Mode labels:** manual move `Human`; Night-resolved `AI-assisted`; cockpit replay `AI`.
 
 ## Data and server needs
 
-- A material-handling work order or construct sub-task with a named picker for the material lot; today only `lift`/`carry` sub-tasks exist inside `construct_structure` (`work-orders.ts:346-365`).
-- Construct preview details on `start_work_order`: condition before/after, required attachment, switch hours and km, fuel estimate, wear and site state.
-- `configure_machine` preview fields for `switchHours`, `switchKm`, `ratedLoadT` and the overload verdict (`machinery.ts:1004-1020`, `application-constraints.ts:2029-2041`).
-- Attachment hours, service due, resale and fuel share from `MachineView` (`protocol.ts:2973-3029`).
-- The loader's capacity and reserve beside the attachment, plus the `FuelMachineView` reserve fields already published for the global card (`protocol.ts:2935-2943`).
+- A material-handling work order or construct sub-task with a named picker for the material lot; today only `lift`/`carry` sub-tasks exist inside `construct_structure` (`work-orders.ts:366-368`).
+- Construct preview details on `start_work_order`: condition before/after, required attachment, switch hours and km, fuel estimate, wear and site state (`registry-work-orders.ts:870-895`).
+- `configure_machine` preview fields for `switchHours`, `switchKm`, `ratedLoadT` and the overload verdict (`machinery.ts:955-980`; `application-constraints.ts:2001-2036`).
+- Attachment hours, service due, resale and fuel share from the machine dossier (`equipment-desk.tsx:713-760`).
+- The loader's capacity and reserve beside the attachment (`protocol.ts:3411-3418`).
 - Typed work-order receipt data for the +10% gain so the Inbox line can become a card.
 
 ## Accessibility
@@ -96,6 +98,7 @@ Legend: yes = the mode exposes the task end to end; partial = data or a generic 
 - **Overloading the 1.0 T rating** - prevention: the picker shows the load in tonnes against the rating; recovery: the refusal gives the overload ratio and a lighter load.
 - **Treating the forks as a separate machine in Holdings** - prevention: the row names the parent loader; recovery: the NAV line keeps attachment and loader distinct but linked.
 - **Trust risk: a missing fuel figure read as zero** - prevention: an unknown burn prints "not published", never 0 L; recovery: the job report fills in actual litres and hours.
+- **(new) A duplicate forks record mistaken for the mounted one** - prevention: the bay lists each record with id, condition and mounted state; recovery: the duplicate note explains which is mounted.
 
 ## Emotional experience and pacing
 
@@ -136,7 +139,7 @@ Legend: yes = the mode exposes the task end to end; partial = data or a generic 
 
 ## Core dependencies (out of scope)
 
-- Construction and wear math are engine-side (`infrastructure-assets.ts:110`, `machinery.ts:202`).
+- Construction and wear math are engine-side (`infrastructure-assets.ts:111`, `machinery.ts:159-220`).
 - There is no pallet or material-stack entity yet; material handling is only a construct sub-task, so a real picker needs a core model.
 - Configure-before-bind refusal is a shared core workflow dependency.
 - Per-attachment economics are not evidenced; show actuals, not promises.

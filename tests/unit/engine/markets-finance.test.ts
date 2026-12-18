@@ -1,6 +1,7 @@
 /** Markets. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   accrueInterest,
@@ -35,6 +36,15 @@ import {
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 
 // @lat: [[unit-engine#Engine unit tests#markets]]
 describe('markets', () => {
@@ -369,7 +379,11 @@ describe('markets', () => {
 
     const state = {
       ...signed.state,
-      clock: { ...signed.state.clock, phase: 'evening' as const },
+      clock: clockOn(
+        signed.state.clock.yearIndex,
+        signed.state.clock.day,
+        'evening',
+      ),
       inventory: [
         {
           id: 'FWD-EVENING-LOT',

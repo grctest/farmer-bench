@@ -1,10 +1,10 @@
 # Landlord counterparty - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-12-landlord.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/workers-12-landlord.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the Land desk already lists parcels, lease files with rent, term end, notice days and obligations, pasture leases carry notice/renewal deadlines and conservation clawback rows, and a guided renewal wizard embeds a working negotiation room shared with the Market contract book; but there is no landlord card, no lease-form comparison, no renewals calendar with act-by urgency, no conservation acknowledgement or clawback response, and a pending rent renegotiation is invisible.
+Partially supported - the Land desk lists parcels, lease files with rent, term end, notice days and obligations, the Animals pasture sheet carries notice/renewal deadlines beside rent installments, conservation duty, notice day and clawback, and the lease renewal wizard embeds a working negotiation room shared with the Market contract book's band bar, probe ledger and offer composer; but there is no landlord card, no lease-form comparison, no renewals calendar with act-by urgency, no conservation acknowledgement or clawback response, and a pending rent renegotiation is still invisible to the player. The room's copy says the accepted band is not the counterparty's minimum and that the reservation price is not shared, which mitigates the old probe-ledger trust risk without removing it.
 
 ## What the prompt asks for
 
@@ -28,34 +28,36 @@ Partially supported - the Land desk already lists parcels, lease files with rent
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Landlord card: standing, leases, offers, next deadline | partial | partial | partial | Standing `counterparty-panel.tsx:183-215`; lease files `land-desk.tsx:452-496`; deadlines `land-desk.tsx:634-652`; no combined card |
-| Lease offers drawer and form cards | partial | partial | no | Structures accepted `leases.ts:143-148`; generic action form; no offer cards or comparison |
+| Landlord card: standing, leases, offers, next deadline | partial | partial | partial | Standing `counterparty-panel.tsx:186-215`; lease files `land-desk.tsx:456-491`; obligations `land-desk.tsx:635-651`; no combined card |
+| Lease offers drawer and form cards | partial | partial | no | Structures accepted `leases.ts:137-144`; generic action form; no offer cards or comparison |
 | Lease-form comparison (rent, risk, "good when") | no | no | no | Nothing in the dashboard compares fixed/flex/crop-share/grazing |
-| Negotiation room: rounds, offer, relationship, expiry | yes | yes | partial | `lease-renewal-wizard.tsx:212-367`; band and composer `contract-book.tsx:304-510`; probe ledger `contract-book.tsx:390-424`; hidden-fields note `contract-book.tsx:678-682` |
-| Counteroffer preview (rent and standing effect) | partial | partial | no | Composer shows mark multiplier and band warnings `contract-book.tsx:426-510`; no rent or standing preview |
-| Renewals calendar with act-by dates | partial | partial | no | Land obligations `land-desk.tsx:634-652`; pasture notice/renewal rows `animals-desk.tsx:2645-2660`; Money calendar markers `finance-plan.ts:770-795`; HUD pin `deadline-pin.ts:62-80` |
-| Conservation terms, reminders, clawback response | partial | partial | no | Pasture sheet `animals-desk.tsx:2660-2678`; obligation strings `land-plan.ts:126-139`; no acknowledgement or response |
-| Rent ledger (due, paid, late consequence) | partial | partial | no | Installments string `animals-desk.tsx:2619-2630`; calendar rent markers `finance-plan.ts:697,770-795`; no ledger table |
-| Missed deadline consequence visible | partial | partial | no | Close-deadline warnings `lease-plan.ts:257-273`; late flag `deadline-pin.ts:24-26,62-80`; no lapsed-offer record |
-| Signing preview and receipt | partial | partial | partial | Renewal preview `lease-renewal-wizard.tsx:143-169`; generic receipt `action-dialog.tsx:900-970`; no lease settled lines |
-| Pending rent renegotiation status | no | no | no | Tool `action-catalog.ts:1455-1462`; no projection of the pending request or its deadline |
-| Accessibility of rounds, bands, dialogs | partial | partial | partial | Round as text `lease-renewal-wizard.tsx:227-232`; band `contract-book.tsx:304-369`; focus trap `action-dialog.tsx` |
-| Empty state | partial | n/a | n/a | "No lease records on file." `lease-renewal-wizard.tsx:176-179` |
+| Negotiation room: rounds, offer, relationship, expiry | yes | yes | partial | `lease-renewal-wizard.tsx:210-367`; band `contract-book.tsx:406-468`; probe ledger `contract-book.tsx:492-526`; hidden-fields note `contract-book.tsx:825-830` |
+| Counteroffer preview (rent and standing effect) | partial | partial | no | Composer shows the mark multiplier and band warnings `contract-book.tsx:528-619`; no standing-effect preview |
+| Renewals calendar with act-by dates | partial | partial | no | Land obligations `land-desk.tsx:635-651`; pasture notice/renewal rows `animals-desk.tsx:2745-2765`; Money calendar markers `finance-plan.ts:692-693, 744-805`; HUD pin `deadline-pin.ts:68-91` |
+| Conservation terms, reminders, clawback response | partial | partial | no | Pasture sheet `animals-desk.tsx:2768-2790`; obligation strings `land-plan.ts:126-139`; no acknowledgement or response |
+| Rent ledger (due, paid, late consequence) | partial | partial | no | Installments string `animals-desk.tsx:2727-2735`; calendar rent markers `finance-plan.ts:692-693, 744-805`; no ledger table |
+| Missed deadline consequence visible | partial | partial | no | Close-deadline warnings `lease-plan.ts:266-281`; late flag `deadline-pin.ts:33-55`; expired renegotiation notices `financial-lifecycle.ts:343-380`; no lapsed-offer record |
+| Signing preview and receipt | partial | partial | partial | Renewal preview `lease-renewal-wizard.tsx:144-169`; generic receipt `action-dialog.tsx:969-1134`; no lease settled lines |
+| Pending rent renegotiation status | no | no | no | Tool `action-catalog.ts:1457-1466`; no projection of the pending request or its deadline |
+| Accessibility of rounds, bands, dialogs | partial | partial | partial | Round as text `lease-renewal-wizard.tsx:227-240`; band `contract-book.tsx:406-468`; focus trap `action-dialog.tsx` |
+| Empty state | partial | n/a | n/a | "No lease records on file." `lease-renewal-wizard.tsx:179` |
 
 Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- The landlord story is split across four surfaces - standing in the Counterparty panel, leases on the Land desk, deadlines in the obligations list, rent markers in the Money calendar - with no landlord card tying them together.
-- Lease forms are a free `structure` select in the generic form (`leases.ts:143-148`); there is no card, no "good when" line and no worst/best case, so the cheapest rent still looks best.
-- There is no renewals calendar. Notice and renewal rows exist only for pasture leases in the Animals desk (`animals-desk.tsx:2645-2660`), Land desk obligations are a flat list (`land-desk.tsx:634-652`), and Money calendar markers are buried in the Finance desk (`finance-plan.ts:770-795`).
-- Conservation restrictions surface as raw `key: value` obligation strings (`land-plan.ts:126-139`) or three pasture-sheet rows (`animals-desk.tsx:2660-2678`): no plain-language list, no acknowledgement, no reminder schedule and no clawback notice with Pay/Review.
-- A pending rent renegotiation (request, proposed rent, decision deadline) is never projected, so the player cannot see that the landlord owes an answer.
-- The negotiation room is step 0 of the Lease renewal wizard (`lease-renewal-wizard.tsx:171-369`) rather than a room opened from a lease; the same session renders again in the Market contract book (`contract-book.tsx:660-695`) with different affordances.
-- The band and probe ledger (`negotiation-plan.ts:148-192`) turn a counter outside the accepted band into a "held" inference about the hidden reservation price; that is a trust risk as much as a learning aid.
-- Rent is one installments string plus a calendar dot; there is no due/paid/late ledger with a consequence.
-- The signing preview lists lease fields but never the total rent, worst case, standing effect and next notice date as one block above Sign (`lease-renewal-wizard.tsx:143-169`), and the receipt is the generic money-line receipt (`action-dialog.tsx:906-920`).
-- A missed deadline only warns while it is near (`lease-plan.ts:257-273`); after it passes there is no lapsed-offer record and no recovery card.
+- The landlord story is split across four surfaces - standing in the Counterparty panel, leases on the Land desk, deadlines in the obligations list, rent markers in the Money calendar - with no landlord card tying them together (`counterparty-panel.tsx:186-215`; `land-desk.tsx:456-491, 635-651`; `finance-plan.ts:744-805`).
+- Lease forms are a free `structure` select in the generic form (`leases.ts:137-144`); there is no card, no "good when" line and no worst/best case, so the cheapest rent still looks best.
+- There is no renewals calendar. Notice and renewal rows exist only for pasture leases on the Animals desk (`animals-desk.tsx:2745-2765`), Land desk obligations are a flat list (`land-desk.tsx:635-651`), and Money calendar markers are buried in the Finance desk (`finance-plan.ts:744-805`).
+- Conservation restrictions surface as raw `key: value` obligation strings (`land-plan.ts:126-139`) or pasture-sheet rows for duty, notice day and clawback (`animals-desk.tsx:2768-2790`): no plain-language list, no acknowledgement, no reminder schedule and no clawback notice with Pay/Review.
+- A pending rent renegotiation (request, proposed rent, decision deadline) is never projected, so the player cannot see that the landlord owes an answer; the engine only posts an expiry notice (`financial-lifecycle.ts:343-380`).
+- The negotiation room is step 0 of the Lease renewal wizard (`lease-renewal-wizard.tsx:210-367`) rather than a room opened from a lease; the same session renders again in the Market contract book (`contract-book.tsx:804-852`) with different affordances - the contract book shows an expiry date and relationship score (`:660-676`) while the wizard row shows only `expires day N` (`lease-renewal-wizard.tsx:249-252`).
+- The band and probe ledger (`negotiation-plan.ts:13-28, 53-71`; `contract-book.tsx:406-526`) turn a counter outside the accepted band into a "held" inference about the hidden reservation price; the copy says the band is not the counterparty minimum and the reservation price is not shared (`contract-book.tsx:469-474, 725-727`), which mitigates but does not remove the trust risk.
+- Rent is one installments string plus a calendar dot; there is no due/paid/late ledger with a consequence (`animals-desk.tsx:2727-2735`; `finance-plan.ts:744-805`).
+- The signing preview lists lease fields but never total rent, worst case, standing effect and next notice date as one block above Sign (`lease-renewal-wizard.tsx:144-169`), and the receipt is the generic money-line receipt (`action-dialog.tsx:969-1134`).
+- A missed deadline only warns while it is near (`lease-plan.ts:266-281`); for lease offers there is no lapsed record and no recovery card, and the late flag is a HUD pin rather than a lease row (`deadline-pin.ts:33-55`).
+- **(new) The rent-renegotiation request has no status surface even though it is a catalog action with required inputs.** `Renegotiate rent` opens a form asking for `leaseId`, `managerId` and `proposedRentCents` (`action-catalog.ts:1457-1466`) and the per-lease verbs prefill only the lease id (`animals-desk.tsx:2810-2839`); after submission the request, the proposed rent and the decision deadline appear nowhere.
+- **(new) The two negotiation surfaces read the same session differently.** The renewal wizard row omits the expiry date and relationship weight that the contract-book header prints (`lease-renewal-wizard.tsx:249-252` vs `contract-book.tsx:660-676`), so the same session reads differently in two places.
 
 ## Proposed UX
 
@@ -72,12 +74,12 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 ## Data and server needs
 
 - Project lease-form quotes per structure with rent, variability, worst and best case, and the risk bearer, so the drawer has honest numbers.
-- Project every lease's notice, renewal, offer expiry and rent due into `context.deadlines` (the `lease:<id>:notice|renewal` convention already exists in `animals-desk.tsx:2510-2521`).
-- Project the pending rent renegotiation (id, current and proposed rent, status, decision due day) from `landAuctions.renegotiations`.
-- Project conservation restrictions with an acknowledgement state and clawback notices with amount and due day.
+- Project every lease's notice, renewal, offer expiry and rent due into `context.deadlines` (the `lease:<id>:notice|renewal` convention already exists in `animals-desk.tsx:2620-2628`).
+- Project the pending rent renegotiation (id, current and proposed rent, status, decision due day) from `landAuctions.renegotiations` (written by `financial-lifecycle.ts:343-380`).
+- Project conservation restrictions with an acknowledgement state and clawback notices with amount and due day (`animals-desk.tsx:2768-2790`).
 - Project a rent schedule of due day, amountCents and status for the ledger.
-- The negotiation session is already projected (`negotiationDesk`, `lease-plan.ts:150-215`); add a landlord entry point and keep the hidden reservation price hidden.
-- Keep absent values labelled "not reported", never zero, as `land-desk.tsx:70,373-377` already does.
+- The negotiation session is already projected (`leaseNegotiations`, `lease-plan.ts:157-218`); add a landlord entry point and keep the hidden reservation price hidden.
+- Keep absent values labelled "not reported", never zero, as `land-desk.tsx:74, 376-378` already does.
 
 ## Accessibility
 
@@ -106,7 +108,7 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - **Misreading the rounds meter** - prevention: "Round 3 of 5" as text; recovery: the last move and concession indicator stay visible.
 - **Reading flex or share rent as settled** - prevention: those figures stay labelled estimates with a worst case until rent posts; recovery: the ledger shows the posted amount.
 - **The negotiation room trapping the player** - prevention: Escape closes with a discard guard and Accept/Sign are 44 px; recovery: focus returns to the offer card with the round count unchanged.
-- **Treating the probe ledger as the landlord's true floor** - prevention: the copy says the reservation price is not shared and the band is an accepted range, not a minimum; recovery: the agreed price and the refusal reason are the only settled facts.
+- **Treating the probe ledger as the landlord's true floor** - prevention: the copy says the reservation price is not shared and the band is an accepted range, not a minimum (`contract-book.tsx:469-474, 725-727`); recovery: the agreed price and the refusal reason are the only settled facts.
 
 ## Emotional experience and pacing
 
@@ -143,6 +145,7 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - [ ] Flex and share rent are labelled estimates with a worst case, and every round count and deadline is bounded text ("Round 3 of 5", "Act by Jun 3").
 - [ ] The signing preview restates rent, risk sharing, standing effect and next notice date, and signing ends in an in-dialog receipt.
 - [ ] The negotiation room closes on Escape with a discard guard and returns focus to the offer card.
+- [ ] A submitted rent renegotiation shows its proposed rent, status and decision deadline somewhere the player can see.
 - [ ] At 360 px the comparison table stacks without horizontal overflow, axe is clean of serious/critical violations, and a test fails if a deadline can pass without a visible consequence.
 
 ## Core dependencies (out of scope)

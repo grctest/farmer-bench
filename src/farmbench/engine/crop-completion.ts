@@ -8,7 +8,11 @@ import varietyCatalogData from '../catalog/data/varieties/varieties.json' with {
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { seedPopulationForCrop } from '../catalog/seed-populations.ts';
-import { janDayOfYearFromRunDay } from '../core/calendar.ts';
+import {
+  absoluteRunDay,
+  DAYS_PER_CROP_YEAR,
+  janDayOfYearFromRunDay,
+} from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import {} from './agronomy-field-weather.ts';
 import {} from './application-constraints.ts';
@@ -555,7 +559,10 @@ export function harvestDelayDays(
 ): number {
   const maturityOrdinal = findMaturityOrdinal(stand);
   if (maturityOrdinal === null) return 0;
-  const harvestOrdinal = completedClock.yearIndex * 365 + completedClock.day;
+  const harvestOrdinal = absoluteRunDay(
+    completedClock.yearIndex,
+    completedClock.day,
+  );
   return Math.max(0, harvestOrdinal - maturityOrdinal);
 }
 
@@ -650,20 +657,20 @@ export function estimateHarvestMoisture(
     return typicalMoisture;
   }
   const maturityOrdinal = findMaturityOrdinal(stand);
-  const harvestOrdinal = completedClock.yearIndex * 365 + completedClock.day;
+  const harvestOrdinal = absoluteRunDay(
+    completedClock.yearIndex,
+    completedClock.day,
+  );
   if (maturityOrdinal === null || maturityOrdinal > harvestOrdinal) {
     return typicalMoisture;
   }
   const weatherDays = Array.from(
     { length: harvestOrdinal - maturityOrdinal },
     (_, index) => {
-      const ordinal = maturityOrdinal + index;
-      return weatherForRunDay({
-        seed,
-        climate,
-        yearIndex: Math.floor(ordinal / 365),
-        day: (ordinal % 365) + 1,
-      });
+      const { yearIndex, day } = clockFromAbsoluteRunDay(
+        maturityOrdinal + index + 1,
+      );
+      return weatherForRunDay({ seed, climate, yearIndex, day });
     },
   );
   const humidity = weatherDays.map((weather) => weather.relativeHumidityPct);
@@ -691,10 +698,29 @@ export function findMaturityOrdinal(
   for (const record of stand.qualityHistory) {
     accruedGdd += record.growthGdd ?? 0;
     if (accruedGdd >= stand.gddTarget * 0.95) {
-      return record.yearIndex * 365 + record.day;
+      return absoluteRunDay(record.yearIndex, record.day);
     }
   }
   return null;
+}
+
+/**
+ * Inverse of `absoluteRunDay`: splits a zero-based run-day ordinal back into
+ * the one-based clock coordinate weather lookups take.
+ */
+export function clockFromAbsoluteRunDay(ordinal: number): {
+  readonly yearIndex: number;
+  readonly day: number;
+} {
+  if (!Number.isSafeInteger(ordinal) || ordinal < 0) {
+    throw new RangeError(
+      'absolute run day must be a non-negative safe integer',
+    );
+  }
+  return {
+    yearIndex: Math.floor(ordinal / DAYS_PER_CROP_YEAR),
+    day: (ordinal % DAYS_PER_CROP_YEAR) + 1,
+  };
 }
 
 /** Returns the midpoint between two numeric bounds. */
@@ -993,13 +1019,10 @@ function applyPlantCompletion(
   });
   // skipping the plough on flagged ground costs stand health.
   const plowPenaltyFactor = field.plowRequiredNext === true ? 0.85 : 1;
-  // CAN-05: canola's published 0.65 final stand belongs in the realised
+  // A crop's published final-stand fraction belongs in the realised
   // ceiling, not just the advisory population band. The work-order factor
   // still validates the seed rate; only yield pricing takes the haircut.
-  const finalStandFraction =
-    crop.id === 'canola'
-      ? (crop.planting.typical_final_stand_fraction ?? 1)
-      : 1;
+  const finalStandFraction = crop.planting.typical_final_stand_fraction ?? 1;
   const yieldPopulationFactor = planterPopulationFactor * finalStandFraction;
   const seedbedFactor = plantingSeedbedFactor({
     cropId: crop.id,

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { EntityRecordView } from '@/api/types.ts';
-import { ModeBadge, RiskBadge } from '@/components/common/game-ui';
+import { Clock, ModeBadge, RiskBadge } from '@/components/common/game-ui';
 import { WorkspaceTabs } from '@/components/common/workspace-tabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -1635,9 +1635,23 @@ function CropProtectionDrawer({
                   : `Last spray mode ${selected.lastSprayMode}${selected.lastSprayDay === undefined ? '' : ` on day ${selected.lastSprayDay}`}.`}
               </p>
             </div>
-            <p className={plantBack.open === false ? 'text-warning' : MUTED}>
-              {plantBack.text}
-            </p>
+            <div className={plantBack.open === false ? 'text-warning' : MUTED}>
+              <Clock
+                kind="plant-back"
+                remaining={
+                  plantBack.elapsedDays === undefined ||
+                  plantBack.requiredDays === undefined
+                    ? undefined
+                    : Math.max(0, plantBack.requiredDays - plantBack.elapsedDays)
+                }
+                {...(plantBack.requiredDays === undefined
+                  ? {}
+                  : { interval: plantBack.requiredDays })}
+                {...(plantBack.elapsedDays === undefined
+                  ? { detail: plantBack.text }
+                  : {})}
+              />
+            </div>
             <p className={MUTED}>
               Treated does not mean safe: the efficacy gap stays in the field,
               and the harvest attribution names causes rather than a final loss.

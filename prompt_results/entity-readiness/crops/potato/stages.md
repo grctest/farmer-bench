@@ -1,83 +1,39 @@
-# potato - stage trace
+# potato — stage summary (source-verified re-run)
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+Persona: seed `3`, ruleset `realism_v1`, canonical opening, 365-day horizon.
+No dispatcher probe and no tests were run. Per-stage full traces are in the
+`stage-NN-*.md` documents; this page is the index/summary.
 
-## Stage 1 - Identity, catalog and discovery
-Gates: E pass, R pass, X pass, F partial, O pass, S pass, P pass.
+Gates: **E**xposed · **R**eachable · **X**ecuted · **F**fective ·
+**O**bservable/recoverable · **S**ettled/durable · **P**repeatable/economical.
 
-| Claim | Source symbol | Class |
+| # | Stage | Gates | Verdict | Open findings |
+|---|---|---|---|---|
+| 1 | Identity/catalog/discovery | E/R/X ✓, F partial, O/S ✓, P n/a | partially functional | POT-L1, POT-L2 |
+| 2 | Site and soil | all ✓ | fully functional | — |
+| 3 | Nutrition | all ✓ | fully functional | — |
+| 4 | Weather/climate | E/R/X/F/O ✓, S ✓, P partial | partially functional | POT-M4 |
+| 5 | Management practices | E/R/X/F/O ✓, S ✓, P partial | partially functional | POT-M2 |
+| 6 | Planting calendar | all ✓ | fully functional | — |
+| 7 | Growth/monitoring | all ✓ | fully functional | — |
+| 8 | Harvest timing | all ✓ | fully functional | — |
+| 9 | Harvest/execution/grading | all ✓ | fully functional | — |
+| 10 | Sale economics | E/R/X/F ✓, O partial, S ✓ | partially functional | POT-H1, POT-C1 |
+| 11 | Storage | E/R/X/F/O ✓, S ✓, P partial | partially functional | POT-M1 |
+| 12 | Unsellable output | E/R ✓, X **fail**, F/O **fail**, S ✓ | **not functional** | POT-C1, POT-H1 |
+| 13 | Profit/repeatability | E/R/X/F/O/S ✓, P unverified | not verifiable | no economics lane |
+
+## Resolved since the prior audit (current source)
+
+| Prior lead | Current evidence | Status |
 |---|---|---|
-| Root/row flags | `src/farmbench/catalog/data/crops/potato.json` | source-verified |
-| Contract/specialty membership | `src/farmbench/engine/timing-curves.ts#CONTRACT_GATED_CROPS`; `src/farmbench/catalog/crops.ts#SPECIALTY_CROP_IDS` | source-verified |
-| No pollination identity | `potato.json` (`pollination_effect: null`); `src/farmbench/engine/bees.ts` | source-verified |
+| "Cure band not keyed in generic storage path" (PT-03) | `crop-quality.ts#rootCellarConditionMultiplier` (4–10 °C / 90–95 % RH) + `potatoCellarRotSharePct` + `tools/registry/storage.ts#store_root_crop` publishes `storageTemperatureC`/`storageHumidityPct` from `grain-handling.json` | resolved |
+| "Planter scoping not enforced" (PT-04) | `machine-capability.ts#machineCapabilityVerdict` has an explicit `CROP_SCOPE_MISMATCH` plant branch | resolved at the gate level; residual gap POT-M2 |
+| "Blight/cure/stored-quality do not reach lots" | `harvestQualityOverlay` potato branch, `advanceStoredCropQuality` root branch and `crop-completion-harvest.ts` stamp grade + `storageQuality` | resolved |
+| "Caller-controlled sale price" | `settledLotPriceCents` single choke point; caller price keys echoed in `ignoredArgs` at every outlet | resolved |
+| "advisory-only legacy water-stress helper" | `waterStressKyDiagnostics` is live in `observe-alerts.ts`, `observe-views.ts`, `registry/observability.ts` | resolved |
+| `MULCH_BONUS_CROPS` / grain-handling profile fallback | both live at harvest | resolved |
+| "mandatory plow is silently optional" | `registry-work-order-planting.ts` returns `PLOW_REQUIRED` before booking; `scheduler/carry-over.ts#plowObligationResumeDecision` holds paused followers | resolved |
 
-Finding PT-01 (Low): the documented `pollination_dependent` identity is absent from
-the potato row and bee authority. Fix: add it if real, or correct the document.
-
-## Stage 2 - Site and soil
-All gates pass. Soil class/pH/trafficability/stone at `soil-grading.ts`, `soil.ts`;
-rotation interval 3 and solanaceous pressure at `crop-quality.ts`.
-
-## Stage 3 - Nutrition
-All gates pass. 200 lb/ac reference; uptake/export at
-`src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`,
-`#settleCropNutrientsAtHarvest`.
-
-## Stage 4 - Weather and climate
-All gates pass. `src/farmbench/engine/yield.ts#WATER_STRESS_KY` potato entry;
-`src/farmbench/engine/crop-quality.ts#potatoBlightPressure`;
-`src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`.
-
-## Stage 5 - Management practices
-All gates pass. Crop-scoped machines listed in `equipment.json`; harvest scope
-enforced by `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
-for harvest/forage (planter scoping remains a lead).
-
-## Stage 6 - Planting calendar
-All gates pass. `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`;
-7.2 C gate; non-RMA day 140 (`#NON_RMA_FINAL_PLANTING_DAYS`).
-
-## Stage 7 - Growth and monitoring
-All gates pass. `src/farmbench/engine/phenology.ts#advanceCropStandTick`,
-`#stageForStandGdd`; blight pressure observable.
-
-## Stage 8 - Harvest timing
-All gates pass. `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct`;
-frost gate `src/farmbench/engine/weather.ts#frostHarvestGate`.
-
-## Stage 9 - Harvest execution and grading
-Gates: E/R/X/F/O pass; S partial; P pass.
-
-| Claim | Source symbol | Class |
-|---|---|---|
-| Cure outcome from soil temp/blight/quality | `src/farmbench/engine/crop-quality.ts#potatoCureOutcome` | source-verified |
-| Curing days are advice; no day-by-day cure clock on the lot | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` | source-verified |
-
-Finding PT-02 (Medium): the 10-14 day cure is collapsed into a single harvest-time
-grade input; there is no temporal cure window during which conditions can improve
-or spoil the lot. Fix: persist a cure start and advance storability per day.
-
-## Stage 10 - Sale economics
-All gates pass. `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`,
-`#GRADE_DISCOUNTS`; contract gate `timing-curves.ts#contractSettlementMode`,
-`#CONTRACT_FALLBACK_FACTOR` 0.8.
-
-## Stage 11 - Storage
-Gates: E/R/X/F/O pass; S partial.
-
-| Claim | Source symbol | Class |
-|---|---|---|
-| Cellar rot share accrues from warm wet days | `src/farmbench/engine/crop-quality.ts#potatoCellarRotSharePct` | source-verified |
-| Clamp protection priced | `src/farmbench/engine/crop-quality.ts#protectClampLot` | source-verified |
-| Root frost exposure | `src/farmbench/engine/crop-quality.ts#rootFrostExposureLossPct` | source-verified |
-
-Finding PT-03 (Low): the storage-temperature bands are applied through generic
-stored-quality aging; verify the 4-10 C / 90-95% RH band is the one priced.
-
-## Stage 12 - Unsellable output
-All gates pass. `src/farmbench/engine/market-sale-paths.ts#refusedSaleDisposal`,
-`src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-
-## Stage 13 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. No fixed-seed potato run executed; the
-550 cwt x 1,200c reference is a paper gross.
+Still open from the prior pack: PT-01/POT-L1 (doc drift), PT-02/POT-M1 (no cure
+clock), PT-05 (no potato economics lane, folded into stage 13 as "not verifiable").

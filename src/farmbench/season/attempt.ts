@@ -15,6 +15,7 @@ import {
 import { createRun, stateHash } from '../engine/facade.ts';
 import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
 import type { LedgerEntry } from '../engine/ledger.ts';
+import { resolveRunConfig } from '../engine/run-config.ts';
 import {
   type FarmOutcome,
   type FarmScoreBreakdown,
@@ -24,7 +25,7 @@ import {
   terminalSettlementPayout,
 } from '../engine/scoring.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
-import type { FarmState } from '../engine/state/types.ts';
+import type { FarmState, RunConfigState } from '../engine/state/types.ts';
 import { writeRunArchiveManifest } from '../persistence/archive.ts';
 import {
   createManagedRun,
@@ -69,9 +70,46 @@ import { attemptContentHash } from './manifests.ts';
 // @lat: [[scoring#Scoring and benchmark#Season orchestration]]
 import type {
   AttemptManifest,
+  AttemptRunConfigIdentity,
   OrchestrationOptions,
   SeasonModelPreflight,
 } from './orchestration.ts';
+
+/**
+ * Identity of the run configuration an attempt executes under, resolved from
+ * the same selection `executeAttempt` hands to `createRun`. Resume requires an
+ * exact match on every field. Unknown labels stay in the identity and are left
+ * for the attempt itself to reject.
+ */
+export function attemptRunConfigIdentity(
+  catalog: LoadedCatalogBundle,
+  options: OrchestrationOptions,
+  days: number,
+): AttemptRunConfigIdentity {
+  let config: RunConfigState | undefined;
+  try {
+    config = resolveRunConfig(catalog, {
+      ...(options.difficulty === undefined
+        ? {}
+        : { difficulty: options.difficulty }),
+      ...(options.observability === undefined ||
+      options.observability === 'missing'
+        ? {}
+        : { observability: options.observability }),
+    });
+  } catch {
+    config = undefined;
+  }
+  return {
+    horizonDays: days,
+    difficulty: options.difficulty ?? config?.difficulty ?? 'standard',
+    observability: options.observability ?? config?.observability ?? 'full',
+    perturbation: options.perturbation ?? config?.perturbationProfile ?? null,
+    rulesHash: canonicalHash(config ?? {}),
+    catalogHash: catalog.hash,
+    scoringHash: SCORING_POLICY_HASH,
+  };
+}
 
 // @lat: [[scoring#Scoring and benchmark#Failure attribution]]
 /** Maps a provider-day failure label onto the season failure taxonomy.
@@ -246,6 +284,11 @@ export async function recordHarnessFailure(
     noActionResponses: 0,
     malformedResponses: 0,
     harnessError: message,
+    runConfigIdentity: attemptRunConfigIdentity(
+      catalog,
+      options,
+      options.daysPerAttempt ?? 1,
+    ),
   };
   return { ...core, contentHash: attemptContentHash(core) };
 }
@@ -257,6 +300,7 @@ export function fallbackHarnessManifest(
   recoveryError: unknown,
   options: OrchestrationOptions,
   providerName?: string,
+  runConfigIdentity?: AttemptRunConfigIdentity,
 ): AttemptManifest {
   const nav: FarmScoreBreakdown['opening'] = {
     cash: 0,
@@ -313,6 +357,7 @@ export function fallbackHarnessManifest(
     noActionResponses: 0,
     malformedResponses: 0,
     harnessError: `${String(originalError)}; recovery failed: ${String(recoveryError)}`,
+    ...(runConfigIdentity === undefined ? {} : { runConfigIdentity }),
   };
   return { ...core, contentHash: attemptContentHash(core) };
 }
@@ -322,7 +367,7 @@ export function fallbackHarnessManifest(
 /** Builds sealed publication provenance for one persisted attempt. */
 function buildAttemptProvenance(input: {
   readonly runCatalogHash: string;
-  readonly runConfig: unknown;
+  readonly runConfig: RunConfigState | undefined;
   readonly adapterName: string;
   readonly attempt: SeasonModelAttempt;
   readonly options: OrchestrationOptions;
@@ -367,6 +412,15 @@ function buildAttemptProvenance(input: {
     ...(input.dayOptions.perturbation === undefined
       ? {}
       : { perturbation: input.dayOptions.perturbation }),
+    ...(input.runConfig?.rulesetId === undefined
+      ? {}
+      : { rulesetId: input.runConfig.rulesetId }),
+    ...(input.runConfig?.livestock?.detail === undefined
+      ? {}
+      : { livestockDetail: input.runConfig.livestock.detail }),
+    ...(input.runConfig?.spatial?.cellM === undefined
+      ? {}
+      : { spatialCellM: input.runConfig.spatial.cellM }),
   });
 }
 
@@ -658,6 +712,7 @@ async function executeAttemptInner(
             : ('explicit' as const),
         ...(sessionSpanDays === 1 ? {} : { sessionSpanDays }),
       },
+      runConfigIdentity: attemptRunConfigIdentity(catalog, options, days),
     };
     const resultEvidence: ManagedRunEvidence = {
       usage: normalizeRunUsage(core.usage),

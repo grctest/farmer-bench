@@ -10,8 +10,10 @@ import type { FarmState } from '../engine/state/types.ts';
 import { withDryRunEntries } from './dry-run.ts';
 import {
   ALL_TOOL_ARG_KEYS,
+  ENV_READINESS_HANDLER_ARG_KEYS,
   ENV_TOOL_NAME_ALIASES,
   fallbackArgKeysFor,
+  handlerArgSurfaceFor,
   TOOL_ARG_KEYS_BY_NAME,
   toolArgSchema,
 } from './input-schema-fallbacks.ts';
@@ -109,6 +111,7 @@ import type {
   ToolDefinition,
 } from './registry-types.ts';
 import {
+  isReadOnlyTool,
   isToolAvailableInPhase,
   PHASE_CODES,
   TOOL_ARG_ALIASES,
@@ -297,9 +300,12 @@ function canonicalArgKeys(keys: readonly string[]): string[] {
   return keys.filter((key) => !dropped.has(key));
 }
 
-const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
+/** Argument keys every generated read-tool schema may keep. */
+export const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
   'action',
+  'collectionDay',
   'cursor',
+  'days',
   'detail',
   'expired',
   'filter',
@@ -309,6 +315,9 @@ const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
   'limit',
   'offset',
   'query',
+  'reserve_price_cents',
+  'reservePriceCents',
+  'seed',
   'status',
   'to_day',
   'toDay',
@@ -325,6 +334,14 @@ function isReadTool(tool: ToolDefinition): boolean {
   );
 }
 
+/** Environmental arguments a handler records reading stay visible on reads. */
+const ENV_READINESS_ARG_KEYS: ReadonlySet<string> = new Set(
+  ENV_READINESS_HANDLER_ARG_KEYS,
+);
+
+/** Property budget for one generated read-tool schema. */
+const READ_ARG_LIMIT = 16;
+
 /** Keeps read-tool surfaces to identity, filtering, and paging arguments. */
 function readToolArgKeys(
   tool: ToolDefinition,
@@ -335,6 +352,7 @@ function readToolArgKeys(
       word.replace(/s$/, ''),
     ),
   );
+  const recorded = handlerArgSurfaceFor(tool.name, { strict: true });
   const kept: string[] = [];
   for (const key of keys) {
     if (key === 'dry_run') continue;
@@ -343,6 +361,10 @@ function readToolArgKeys(
       continue;
     }
     if (READ_ARG_ALLOWLIST.has(key)) {
+      kept.push(key);
+      continue;
+    }
+    if (ENV_READINESS_ARG_KEYS.has(key) && recorded.has(key)) {
       kept.push(key);
       continue;
     }
@@ -355,7 +377,15 @@ function readToolArgKeys(
       }
     }
   }
-  return kept;
+  if (kept.length <= READ_ARG_LIMIT) return kept;
+  return kept.filter((key) => {
+    if (READ_ARG_ALLOWLIST.has(key)) return true;
+    if (ENV_READINESS_ARG_KEYS.has(key) && recorded.has(key)) return true;
+    if (!/(Id|Ids|_id|_ids)$/.test(key)) return true;
+    const base = key.replace(/_ids?$/, '').replace(/Ids?$/, '');
+    const words = argWords(base).map((word) => word.replace(/s$/, ''));
+    return words.length === 0 || words.every((word) => described.has(word));
+  });
 }
 
 /** Keeps mutation-tool surfaces to described arguments plus the action verb. */
@@ -462,6 +492,7 @@ const REQUIRED_TOOL_ARGS: Readonly<
   Record<string, readonly (readonly string[])[]>
 > = {
   donate: [['neighbourId', 'neighbour_id', 'recipient']],
+  buy_livestock: [['speciesId', 'species']],
   plant_field: [
     ['field_id', 'fieldId'],
     ['crop', 'cropId', 'crop_id'],
@@ -705,9 +736,10 @@ function conditionalRequiredClauses(
 
 /** Adds closed required alternatives without duplicating property tables. */
 function withRequiredArgs(
-  name: string,
+  tool: ToolDefinition,
   schema: Record<string, unknown>,
 ): Record<string, unknown> {
+  const name = tool.name;
   const required = REQUIRED_TOOL_ARGS[name];
   const conditional = CONDITIONAL_REQUIRED_TOOL_ARGS[name];
   if (required === undefined && conditional === undefined) return schema;
@@ -718,15 +750,25 @@ function withRequiredArgs(
     // The action literal selects a branch; it is not itself an argument key.
     ...rule.actions.flatMap(() => ['action', 'verb']),
   ]);
+  const projected = [
+    ...new Set([
+      ...(required ?? []).flat(),
+      ...conditionalKeys,
+      ...knownKeys,
+      ...requiredArgExtrasFor(name),
+    ]),
+  ];
+  const keys = isReadTool(tool)
+    ? [
+        ...new Set([
+          ...readToolArgKeys(tool, projected),
+          ...(required ?? []).flat(),
+          ...conditionalKeys,
+        ]),
+      ]
+    : projected;
   const properties = Object.fromEntries(
-    [
-      ...new Set([
-        ...(required ?? []).flat(),
-        ...conditionalKeys,
-        ...knownKeys,
-        ...requiredArgExtrasFor(name),
-      ]),
-    ].map((key) => [key, perTool[key] ?? toolArgSchema(key)]),
+    keys.map((key) => [key, perTool[key] ?? toolArgSchema(key)]),
   );
   return {
     ...schema,
@@ -772,8 +814,16 @@ function withDeclaredRequiredArgs(
         .map((key) => [key, toolArgSchema(key)]),
     ),
   };
+  const coveredByGroups = new Set((groups ?? []).flat());
+  const baseRequired = Array.isArray(schema['required'])
+    ? schema['required'].filter(
+        (key): key is string =>
+          typeof key === 'string' && !coveredByGroups.has(key),
+      )
+    : undefined;
   return {
     ...schema,
+    ...(baseRequired === undefined ? {} : { required: baseRequired }),
     properties,
     allOf: [
       ...((schema['allOf'] ?? []) as readonly unknown[]),
@@ -808,7 +858,7 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
       | undefined;
     const baseSchema =
       declaredSchema === undefined
-        ? withRequiredArgs(wrapped.name, fallbackInputSchema(wrapped))
+        ? withRequiredArgs(wrapped, fallbackInputSchema(wrapped))
         : withDeclaredRequiredArgs(wrapped.name, declaredSchema);
     const inputSchema = canonicalizeProviderSchema({
       title: `${wrapped.name}Input`,
@@ -1071,7 +1121,7 @@ export function toolViewFor(tool: ToolDefinition): ToolView {
     ...(tool.outputSchema === undefined
       ? {}
       : { outputSchema: tool.outputSchema }),
-    readOnly: tool.readOnly === true || tool.name.startsWith('get_'),
+    readOnly: isReadOnlyTool(tool),
     agentSafe: tool.agentSafe !== false,
     placeholder: tool.placeholder === true,
   };
@@ -1126,8 +1176,6 @@ export function exportToolSchemas(): readonly {
     phase: tool.phase,
     schemaVersion: TOOL_SCHEMA_VERSION,
     inputSchema: {
-      title: `${tool.name}Input`,
-      description: tool.description,
       // Every non-placeholder tool now has a closed schema. Hand-written
       // schemas keep their required/typed fields; generated migration schemas
       // reject unknown properties while the typed migration continues.
@@ -1135,6 +1183,8 @@ export function exportToolSchemas(): readonly {
         type: 'object',
         additionalProperties: false,
       }),
+      title: `${tool.name}Input`,
+      description: tool.description,
       ...(DRY_RUN_DOMAINS.has(tool.domain)
         ? {
             properties: {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import {
   combineLossFromSettings,
@@ -432,7 +433,7 @@ describe('F-07b a pending repair cannot be claimed twice', () => {
     )?.readyTick;
     const elapsed = {
       ...first.state,
-      clock: { ...first.state.clock, ticks: (readyTick ?? 0) + 1 },
+      clock: clockAtTick((readyTick ?? 0) + 1),
     };
     const again = findTool('repair_machine')!.invoke(
       elapsed,

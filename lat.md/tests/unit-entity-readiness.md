@@ -34,7 +34,7 @@ Covers [[tests/unit/entity-readiness/animals-feedlot-cattle.test.ts]] with 19 te
 
 Verifies fish-pond entity readiness: FP-01 positive: a carefully managed grade-A year clears a positive NAV margin; FP-01 negative: an unattended, downgraded pond does not clear a positive margin; FP-02: persisted grade reaches cash for...
 
-Covers [[tests/unit/entity-readiness/animals-fish-pond.test.ts]] with 14 tests.
+Covers [[tests/unit/entity-readiness/animals-fish-pond.test.ts]] with 15 tests.
 
 ## animals-guardian-dog
 
@@ -64,7 +64,7 @@ Covers [[tests/unit/entity-readiness/animals-sheep.test.ts]] with 23 tests.
 
 Verifies swine readiness — SW-01 species capacity: positive: a full 100-head purchase succeeds and the next head is rejected; negative: naming a facility does not bypass the species cap; positive: a sow-role purchase persists a sow...
 
-Covers [[tests/unit/entity-readiness/animals-swine.test.ts]] with 30 tests.
+Covers [[tests/unit/entity-readiness/animals-swine.test.ts]] with 34 tests.
 
 ## contractors-accountant
 
@@ -88,7 +88,7 @@ Covers [[tests/unit/entity-readiness/contractors-certification-auditor.test.ts]]
 
 Verifies contractors/crop-consultant-agronomist entity-readiness fixes: AGRO-001 positive: a second opinion clears the conflict-verification spray hold; AGRO-001 negative: forged advice args and stale replies cannot clear a real hold;...
 
-Covers [[tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts]] with 20 tests.
+Covers [[tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts]] with 21 tests.
 
 ## contractors-custom-baling
 
@@ -160,7 +160,7 @@ Covers [[tests/unit/entity-readiness/contractors-field-verification-inspector.te
 
 Verifies FSL-01 residue-lab service: positive: a fixed-seed run buys one result, posts one fee, and the sale consumes it; negative: active withdrawal rejects the screen without a fee; negative: caller-supplied result and fee arguments...
 
-Covers [[tests/unit/entity-readiness/contractors-food-safety-residue-lab.test.ts]] with 24 tests.
+Covers [[tests/unit/entity-readiness/contractors-food-safety-residue-lab.test.ts]] with 28 tests.
 
 ## contractors-insurance-adjuster
 
@@ -202,7 +202,7 @@ Covers [[tests/unit/entity-readiness/contractors-union-representative.test.ts]] 
 
 Verifies contractors/veterinarian entity-readiness fixes: VET-01 positive: persisted standing prices the consult and rises on booking; VET-01 positive: reply settlement updates standing with bounded confidence; VET-01 negative:...
 
-Covers [[tests/unit/entity-readiness/contractors-veterinarian.test.ts]] with 14 tests.
+Covers [[tests/unit/entity-readiness/contractors-veterinarian.test.ts]] with 15 tests.
 
 ## crops-alfalfa
 
@@ -322,7 +322,7 @@ Covers [[tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts]] with 
 
 Verifies GH-01 disposal clears every protected-structure seam: selling a greenhouse removes cover, climate, NAV asset and energy; disable action clears the seams without a sale; in-use and unknown sales still fail without mutating the...
 
-Covers [[tests/unit/entity-readiness/equipment-greenhouse.test.ts]] with 23 tests.
+Covers [[tests/unit/entity-readiness/equipment-greenhouse.test.ts]] with 25 tests.
 
 ## equipment-milking-parlor
 

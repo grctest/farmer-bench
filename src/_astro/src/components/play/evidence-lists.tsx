@@ -14,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { toolLabel } from '@/game/tool-labels';
 import { money, titleCase } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Alert and Deadline Lists]]
@@ -147,7 +148,7 @@ function ToolChip({
       onClick={() => onUseTool?.(tool)}
       className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-secondary-foreground hover:bg-secondary/70"
     >
-      {tool}
+      {toolLabel(tool)}
     </button>
   );
 }

@@ -70,8 +70,8 @@ describe('season orchestration and reporting', () => {
       expect(result.manifests[0]).toMatchObject({
         provider: 'scripted',
         failureClass: null,
-        promptTemplateHash: expect.any(String),
       });
+      expect(typeof result.manifests[0]?.promptTemplateHash).toBe('string');
       expect(result.manifests[0]?.score.outcome).toBe('completed');
       expect(result.manifests[0]?.usage.totalTokens).toBeGreaterThan(0);
 
@@ -166,6 +166,27 @@ describe('season orchestration and reporting', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  }, 120_000);
+
+  test('report hashing projects non-plain manifest fields to plain JSON', async () => {
+    const planned = attempts(['model-plain']);
+    const result = await orchestrateSeason(planned, () => quietAdapter(), {
+      maxRoundsPerPhase: 1,
+    });
+    class NonPlainSettings {
+      readonly toolMode = 'session' as const;
+    }
+    const matcherLike = Object.assign(Object.create({ matcher: true }), {});
+    const manifests = result.manifests.map((manifest) => ({
+      ...manifest,
+      promptTemplateHash: matcherLike as unknown as string,
+      modelSettings: new NonPlainSettings(),
+    }));
+    const report = buildSeasonReport(manifests, {
+      generatedAt: '2026-01-02T00:00:00.000Z',
+    });
+    expect(report.totals.runCount).toBe(1);
+    expect(report.leaderboard?.entries).toHaveLength(1);
   }, 120_000);
 
   test('records provider failure once at stop-point NAV and never retries', async () => {

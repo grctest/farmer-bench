@@ -4,56 +4,42 @@
 
 ## Verdict
 
-Partially supported - the florist bench is an unusually complete flower card (grade mix, vase life, cooler readings, demand cap, sale gate, price ladder) and root lots carry clamp and prep facts, but there is no lifting planner with a scope verdict, bruise risk, holding-window or frost card, and no receipt, cull or sort flow on the root side.
+Partly supported - the flower side has grown into a real bench (grade mix, cull tray with prefilled actions, cooler readings, demand cap, per-lot sale gate, grade ladder) and the Crop desk now carries a stone/bruise planner and a harvest-readiness card, but there is still no specialty lifting planner (depth, expected cwt, holding window, frost), no root cure or sort card, and the server's new root-lot and clamp projections are not read by any dashboard component.
 
-<!-- test-run-evidence:start -->
-## Test run evidence
+## Since the last report
 
-> 2026-12-16 · `ux_playwright/specs/consequences/equipment/08-root-and-specialty-harvest.e2e.ts` · 8 expected · 5 unexpected · 0 flaky · 214 s · seed per test, Guided Farm, slot 1
+Static review only this pass: the 2026-12-16 Playwright evidence was not re-run (the user asked for no tests, builds or type-checks), so **Fixed** below means the current code shows the capability, not that its e2e test is green.
 
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| A wrong scope is refused before dispatch with the crop named | gap holds | gap: the harvest form has a plain machine picker with no scope chip, so a wrong machine is discovered only from the engine refusal, which does not name the crop in the UI (report; gate 1 proves the engine refuses with IMPLEMENT_INCOMPATIBLE and names the crop plus configure_machine) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Bruise risk, holding window and frost are visible before lifting | gap holds | gap: no lifting planner exists - the field card shows water and microclimate, but no bruise risk, holding-window countdown or frost forecast before a lift (report; gate 1 proves stone dockage and frost exposure are live engine-side, but F8: the holding alert fires only after the window is exceeded) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The cooler's temperature and capacity reach flower decay and buyer grade | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--52c3c-ower-decay-and-buyer-grade-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--52c3c-ower-decay-and-buyer-grade-/error-context.md) |
-| Florist demand caps are shown before the sale, not after | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--891db--before-the-sale-not-after-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--891db--before-the-sale-not-after-/error-context.md) |
-| Long parts leads are shown against the remaining window | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--9e460-ainst-the-remaining-window-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--9e460-ainst-the-remaining-window-/error-context.md) |
-| Lots, culls, repairs and sales reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--b9534-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--b9534-concile-once-in-the-ledger-/error-context.md) |
-| No raw lot id, scope code or JSON appears on a player surface; the crop is named in… | gap holds | gap: inventory rows lead with a raw mono lot id and no disclosure separates the id from the crop name [assertion: Error: expect(locator).toBeVisible() failed] |
-| Depth, bunch size and acres are bounded, unit-labelled and defaulted; an unpublished… | gap holds | gap: no depth, bunch-size or acres control exists for a specialty lift, so nothing is bounded, labelled or defaulted (report; gate 3 bounds the cure/storability curves 0.45-0.95 and the cumulative storage loss at 0.95) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The lift dialog shows the deal (expected cwt or bunches, bruise risk, holding days,… | gap holds | gap: there is no lift dialog with expected cwt or bunches, bruise risk, holding days, fuel or cash before -> after, and no in-dialog receipt (report; F1: store_root_crop accepts a caller-declared protected clamp for free) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The lift dialog is 360 px overflow-free and axe serious/critical clean, and scope,… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--1468f-demand-read-without-colour-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--1468f-demand-read-without-colour-/error-context.md) |
+- **Remains** - specialist tiles with depth and attachment settings: the machine dossier shows condition, hours, service, lease and resale (`equipment-desk.tsx:1429-1478`, `:1610-1644`) but no depth or attachment setting for a harvester.
+- **Partly fixed** - scope chip and refusal with the crop named: `cropScope` now reaches the dealer view (`protocol.ts:3388`) and the shop prints "Crops: ..." (`shop-dialog.tsx:180-182`), but the Harvest a field form still renders only a plain machine picker (`action-catalog.ts:264-272`, machine detail at `:1772-1781`) and the configure scope check only runs for a header preview with a crop argument (`machinery-configure.ts:325-339`).
+- **Partly fixed** - lifting planner with stones, moisture, frost, depth, bruise risk and holding window: the Crop desk now has a "Stone and weed pass planner" with a stone-load meter and bruise risk after pick (`crop-desk.tsx:2037-2050`, `field-pass-planner.tsx:87-104`, `field-ops-plan.ts:36-80`) and a Harvest readiness card with moisture bands (`crop-desk.tsx:2060-2152`). Still missing: depth, speed, expected cwt, holding-window countdown and a field frost forecast.
+- **Partly fixed** - holding-window card for the cellar: the storage desk now has a holding-risk table with held/window days and "window exceeded" (`storage-desk.tsx:811-881`), and root capacity is converted to weight (`:394-416`). The server also projects `rootLots`, `clampAlerts` and `rootHoldingAlerts` (`protocol.ts:1607-1615`, `observation.ts:1101-1146`) - but no frontend file reads them, and there is no frost forecast or clamp-protection card.
+- **Remains** - flower cut planner with a grade window: the florist bench shows vase life per lot (`florist-bench.tsx:243-260`, `:443-451`) but nothing at cutting time; `flower_cutter` exists only as a catalog row (`equipment.json:749-774`).
+- **Remains** - cooler card: holding °C/RH and a wilting warning render (`florist-bench.tsx:377-442`) and the decay rate is honestly named as unpublished (`:438-441`), but no capacity in bunches.
+- **Remains** - florist demand cap before the sale: cap and headroom print on the bench budget line (`florist-bench.tsx:191-194`; `FlowerEnterpriseView` at `protocol.ts:3580-3620`) but there is no cut planner to default bunch size from it.
+- **Remains** - flower sale gate: `flowerSaleGate` still sits inside a per-lot disclosure (`florist-bench.tsx:300-309`, `flower-plan.ts:28`).
+- **Partly fixed** - root cure guidance: lot guidance text exists (`lot-quality.ts:849-872`) and `manage_storage` now accepts `protect_clamp` and `hold_flowers` (`action-fields.ts:185-198`, `storage.ts:2391-2394`), but there is no cure card or days input on a lot.
+- **Partly fixed** - sort and cull: the florist bench now has a cull tray with lot-prefilled actions and a disposal-cost line (`florist-bench.tsx:315-376`, `flower-cull-tray.ts:121-156`). The curated `cull` action is livestock-only (`action-catalog.ts:1217-1221`), so root lots still have no cull/sort form.
+- **Remains** - long parts lead against the remaining window: repair quote and downtime are in the dossier (`equipment-desk.tsx:761-777`) and the delivery window covers ordered machines only (`:1578-1608`); the crop window is on another screen.
+- **Remains** - deal block and receipt for lift, cure, cool and sale: the shared deal section and receipt exist (`action-dialog.tsx:694-730`, `:883-981`) with no specialty-specific lines.
 
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The cooler's temperature and capacity reach flower decay and buyer grade` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms.
-- **New truth** - `Florist demand caps are shown before the sale, not after` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms.
-- **New truth** - `Long parts leads are shown against the remaining window` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms.
-- **New truth** - `Lots, culls, repairs and sales reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
-- **New truth** - `The lift dialog is 360 px overflow-free and axe serious/critical clean, and scope,…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms.
+Newly found this pass:
 
-
-
-### Notes
-
-- The `Florist bench` region does not exist on the office dialog (four tests fail on it, including the lift dialog axe test).
-- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
-<!-- test-run-evidence:end -->
+- **Newly found** - `rootLots`, `clampAlerts` and `rootHoldingAlerts` are projected into `StorageDeskView` (`protocol.ts:1607-1615`) and populated (`observation.ts:1101-1146`), yet grep finds no reader under `src/_astro/src`: the data is paid for and thrown away.
+- **Newly found** - the Florist bench is mounted on the Processing tab of the Farm office (`processing-desk.tsx:821`, tab at `office-dialog.tsx:151-153`), not on the equipment or storage desk where a grower would look for a harvest-holding decision; the previous test failures against "Farm office > Florist bench" were navigation mismatch, not a missing bench.
+- **Newly found** - the previous report treated `cull` as a generic lot action; it is `cull_livestock`, so the root side's only cull affordance was never real.
 
 ## What the prompt asks for
 
 - Specialist tiles for `potato_harvester_2row`, `beet_defoliator_lifter` and `flower_cutter`: condition, hours, service, depth and attachment settings, lead times.
 - The limits named: 150 hp at 2 ac/h, 200 hp at 2.5 ac/h, 55 hp at 2.5 ac/h, the `potato`, `sugar_beet`, `cut_flowers` and `sunflower_flowers` scopes, and the 35 / 42 / 7-day acquisition leads.
-- First effects: a scope refusal, a bruise dockage, a defoliation-timing penalty, a flower grade drop from heat.
-- Compounding: holding-window loss, frost exposure, cure and blight grade decline, flower decay, cellar rot, wear and downtime.
-- The spread: a bruised lot in the cellar, a hot truck against the florist demand cap, a long-lead breakdown into a missed window and unsellable inventory.
+- First effects: a scope refusal, a bruise dockage on the lot, a defoliation-timing penalty, a flower grade drop from heat.
+- Compounding: holding-window loss, frost exposure, cure and blight grade decline, flower decay, rot in the cellar, wear and downtime.
+- The spread: a bruised lot into the cellar, a hot truck into the florist demand cap, a long-lead breakdown into a missed window and unsellable inventory.
 - At the year boundary: lot grade, holding clocks, clamped roots, cooler state, cull history, repair debt.
-- First warnings: holding-window alert, frost forecast, bruise risk, cooler temperature, demand cap, breakdown - cause, ids, deadline, action.
-- Recovery at a real cost: re-cut, re-lift, cure, cool, sort and cull, repair with parts, hire - bounded and once-only.
+- First warnings (cause, ids, deadline, action) and recovery at a real cost: re-cut, re-lift, cure, cool, sort and cull, repair with parts, hire.
 - A buyer view: graded, capped and refused root lots and flower bunches; a damaged implement sells for less.
-- A lifting planner (field, depth, speed), a holding-window card for the root cellar, a flower cut planner with the grade window, a cooler card and a florist demand card.
+- A lifting planner (field, depth, speed), a holding-window card, a flower cut planner with the grade window, a cooler card and a florist demand card.
 - Bounded depth, bunch size and acres with unit-labelled defaults; a deal block before Confirm and an in-dialog receipt with "Do another".
 - Accessibility: keyboard path, icon-plus-text scope/frost/cooler/demand, cwt/bunches/%/°C/days, reduced motion, tooltips, 360 px fit and axe-clean lift dialog.
 
@@ -63,54 +49,53 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Specialist tiles with condition, hours, service and depth | partial | partial | no | Generic `MachineRow` condition and Down (`equipment-desk.tsx:239-282`); dossier hours, service and calibration (`equipment-desk.tsx:1423-1563`); no depth or attachment setting |
-| Scope chip and refusal with the crop named | partial | partial | partial | Catalog scopes (`equipment.json:749-773`, `:864-889`, `:891-915`); configure validates header crop scope (`machinery-configure.ts:207`); the harvest form has no scope chip (`action-catalog.ts:260-269`) |
-| Lifting planner: stones, soil moisture, frost, depth, bruise risk, holding window | no | no | no | No root planner; field conditions exist only in the machine dossier (`equipment-desk.tsx:1356-1389`) |
-| Holding-window card for the cellar | partial | partial | no | `clampCondition` shown as a field (`storage-desk.tsx:263`, `:290`); `holdingWindowDays` and `holdingWindowExceeded` in `StorageLotView` (`protocol.ts:1489-1493`); no dedicated card, no frost forecast |
-| Flower cut planner with the grade window | partial | partial | no | Florist bench grade and vase-life rows (`florist-bench.tsx:203-252`); flower cutter exists (`equipment.json:749-773`); no cut-window planner |
-| Cooler card with temperature, capacity and decay band | yes | yes | partial | Cooler lines and wilting warning (`florist-bench.tsx:318-378`); decay rate named not published (`:380-384`); `coldStore` structure flag (`protocol.ts:2166-2180`) |
-| Florist demand cap before the sale | yes | yes | partial | Settled of cap and headroom (`florist-bench.tsx:184-199`); `FlowerEnterpriseView.demandCapBunches` (`protocol.ts:3127-3157`); glossary `demand-cap` (`glossary.ts:878`) |
-| Flower sale gate | yes | yes | partial | `flowerSaleGate` (`flower-plan.ts:27-...`) inside a disclosure per lot (`florist-bench.tsx:257-266`) |
-| Root cure guidance | partial | partial | no | Potato cure and beet clamp text (`lot-quality.ts:858-861`); no cure action card or days input |
-| Sort and cull | partial | partial | no | `cull` action (`action-catalog.ts:1213-1221`); no lot-share cull form on the lot card |
-| Long parts lead against the window | partial | partial | no | Repair quote and downtime in the dossier (`equipment-desk.tsx:1565-1597`); window days are not shown beside it |
-| Deal block and receipt for lift, cure, cool, sale | partial | partial | partial | Shared deal section (`action-dialog.tsx:694-730`) and receipt (`:883-981`); no specialty-specific lines |
+| Specialist tiles with condition, hours, service and depth | partial | partial | no | Generic `MachineRow` condition and Down (`equipment-desk.tsx:247-290`); dossier hours, service, lease and resale (`:713-760`, `:1610-1644`); no depth |
+| Scope chip and refusal with the crop named | partial | partial | partial | Catalog scopes (`equipment.json:749-774`, `:864-916`); shop "Crops:" line (`shop-dialog.tsx:180-182`); harvest form has no scope chip (`action-catalog.ts:264-272`) |
+| Lifting planner: stones, moisture, frost, depth, bruise risk, holding window | partial | partial | no | Stone/bruise planner (`field-pass-planner.tsx:87-104`); harvest readiness (`crop-desk.tsx:2060-2152`); no depth, cwt, holding or field frost |
+| Holding-window card for the cellar | partial | partial | no | Holding-risk table (`storage-desk.tsx:811-881`); clamp fact (`:264`, `:291`); projections unread (`protocol.ts:1607-1615`) |
+| Flower cut planner with the grade window | partial | partial | no | Vase life and shelf by grade (`florist-bench.tsx:243-260`, `:443-451`); no cut-window planner |
+| Cooler card with temperature, capacity and decay band | partial | partial | partial | Holding °C/RH, wilting (`florist-bench.tsx:377-437`); decay `NotPublished` (`:438-441`); no bunch capacity |
+| Florist demand cap before the sale | yes | yes | partial | Cap and headroom (`florist-bench.tsx:191-194`); `FlowerEnterpriseView` (`protocol.ts:3580-3620`); glossary `demand-cap` (`glossary.ts:879-883`) |
+| Flower sale gate | yes | yes | partial | `flowerSaleGate` (`flower-plan.ts:28`) in a per-lot disclosure (`florist-bench.tsx:300-309`) |
+| Root cure guidance | partial | partial | no | Root guidance text (`lot-quality.ts:849-872`); `protect_clamp`/`hold_flowers` only via the generic storage form (`action-fields.ts:185-198`) |
+| Sort and cull | partial | partial | no | Flower cull tray (`florist-bench.tsx:315-376`); `cull` is livestock-only (`action-catalog.ts:1217-1221`) |
+| Long parts lead against the window | partial | partial | no | Repair quote and downtime (`equipment-desk.tsx:761-777`); window days elsewhere |
+| Deal block and receipt for lift, cure, cool, sale | partial | partial | partial | Shared deal (`action-dialog.tsx:694-730`) and receipt (`:883-981`); no specialty lines |
 
 ## Gaps
 
-- The root side is nearly absent. There is no lifting planner, no scope chip in the machine picker, no bruise risk, no holding-window card with a frost forecast and no cure action card; the only root-specific UI is the clamp field on the storage lot (`storage-desk.tsx:263`, `:290`) and generic guidance text (`lot-quality.ts:858-861`).
-- The specialist harvesters carry `crop_scope` in the catalog (`equipment.json:864-915`) but the harvest form shows a plain machine picker (`action-catalog.ts:260-269`), so a wrong machine is discovered only from the engine refusal.
-- Long acquisition leads (35 / 42 / 7 days) are catalog facts but no card compares a lead to the remaining window; the delivery window in the dossier covers ordered machines only (`equipment-desk.tsx:1391-1421`).
-- The holding window is a raw lot field, not a card: no days in window, no clamp status, no frost exposure forecast.
-- Flower demand is visible as a cap on the bench (`florist-bench.tsx:184-199`) but the cut planner cannot use it to decide bunch size before cutting.
-- The cooler card is good but reads only held lots; cooler capacity in bunches is not shown, so "full" is learned from a refusal (`COOLER_FULL`, `language.ts:96`).
-- Vase life is shown per lot (`florist-bench.tsx:230-249`) but the grade window at cutting is not; a flower cut outside the window cannot be regraded up, and nothing says that.
-- The cull and sort flow is a generic action (`action-catalog.ts:1213-1221`) with no share input or cull history on the lot card.
-- The repair quote and the remaining window live on different screens, so a 42-day parts lead cannot be weighed against a 10-day beet window in one place.
+- The lift itself has no planner: no depth in cm, no speed, no expected cwt or bunches, no bruise-risk band before the pass, no fuel or round cost. The stone planner explains a pick, not a lift.
+- The holding window is a table row and a clamp fact, not a card: no days-in-window countdown from the first lift, no clamp status, no frost exposure against the days left, even though the data now exists server-side (`observation.ts:1101-1146`).
+- The harvest machine picker cannot refuse a wrong-scope machine with the crop named; scope is only visible in the Shop (`shop-dialog.tsx:180-182`).
+- Long acquisition leads (35 / 42 / 7 days, `equipment.json:872`, `:914`, `:772`) are never compared with the remaining crop window.
+- The flower cut decision has no grade-window band and no bunch-size input; the bench only grades what already exists.
+- The cooler has no capacity in bunches, so "full" is learned from a refusal.
+- Flower demand is visible on the bench but not at the cut; root demand caps are not shown at all.
+- No frost forecast reaches the field or the cellar card, only the nursery frost gate (`nursery-card.tsx:193-214`).
+- The root year-boundary story (lot grade, holding clocks, clamped roots, cull history, repair debt) has no panel.
 
 ## Proposed UX
 
-- **Specialist card** on the Equipment desk for each machine: condition, hours, service chip, scope chip ("potato - in scope"), depth setting, lead-time note, and the next window deadline.
-- **Lifting planner** opened from the field or the card, three steps: Field -> Machine and depth -> Review.
-  1. Field facts as chips: crop, stones, soil moisture, frost forecast, acres.
-  2. Machine picker that disables an out-of-scope machine with the crop named ("this is a beet lifter; the field is potatoes"), depth bounded in cm with the crop default, and speed bounded.
-  3. Review: acres, expected cwt or bunches, bruise risk as a word band, holding days available, fuel, round cost and cash before -> after, each estimate labelled.
-- **Holding-window card** for root lots: cellar temperature and condition, days in window, clamp status, frost date against days left, and one action ("Protect the clamp" / "Sell now").
-- **Flower cut planner**: grade window band, bunch size bounded with a default, expected harvest grade, cooler space in bunches, and the demand cap with headroom before Confirm.
-- **Cooler card** on the bench already exists; add capacity in bunches and a disabled "Hold" action with the reason in text when full.
-- **Lot receipt** after lift, cure, cool and sale: settled grade, quantity, cellar or cooler delta, demand update and price, with "Do another".
-- **Primary flow**: notice the window card -> open the lifting planner -> pick the field and depth -> see the deal -> Confirm -> read the lot receipt -> sort or cure -> sell before frost.
-- **Progressive delivery**: the specialist card shows one chip row; the planner shows one step at a time; cure and cull are one-field dialogs on the lot card.
+- **Specialist card** on the Equipment desk per machine: condition, hours, service chip, scope chip ("potato - in scope"), depth setting, lead-time note and the next window deadline.
+- **Lifting planner** from the field or the card, three steps: Field -> Machine and depth -> Review.
+  1. Field chips: crop, stones (reusing the stone survey), soil moisture, frost forecast, acres.
+  2. Machine picker that disables an out-of-scope machine with the crop named, depth bounded in cm with the crop default, speed bounded.
+  3. Review: acres, expected cwt or bunches, bruise-risk word band, holding days available, fuel, round cost and cash before -> after, each estimate labelled.
+- **Holding-window card** for root lots, fed by `rootLots` / `clampAlerts` / `rootHoldingAlerts`: cellar temperature and condition, days in window, clamp status, frost date against days left, one action ("Protect the clamp" or "Sell now").
+- **Flower cut planner**: grade-window band, bunch size bounded with a default, expected harvest grade, cooler space in bunches, demand cap with headroom before Confirm.
+- **Cooler card**: keep the bench readings, add capacity in bunches and a disabled "Hold" action with the reason in text when full.
+- **Lot receipt** after lift, cure, cool and sale: settled grade, quantity, cellar/cooler delta, demand update and price, with "Do another".
+- **Primary flow**: notice the window card -> open the lifting planner -> pick field and depth -> see the deal -> Confirm -> read the receipt -> sort or cure -> sell before frost.
+- **Progressive delivery**: one chip row on the specialist card; one step at a time in the planner; cure and cull as one-field dialogs on the lot card.
 
 ## Data and server needs
 
-- Project the harvester's crop scope and required power into the harvest machine choice (catalog rows exist at `equipment.json:749-773`, `:864-915`; the configure tool already validates scope at `machinery-configure.ts:207`).
-- Add stones, soil moisture and the frost forecast to a lifting preview, or state "not published"; field conditions are currently assembled only in the dossier (`equipment-desk.tsx:1356-1389`).
-- Publish a bruise-risk estimate from the engine (stones, soil, depth) or mark it "not published"; no frontend formula should invent it.
-- Add `holdingWindowDays` already in `StorageLotView` (`protocol.ts:1489-1493`) to a typed holding card, with the frost date and clamp condition (`:1501`).
-- Surface cooler capacity in bunches and the per-grade settled price; the bench names both as unpublished (`florist-bench.tsx:380-384`, `:441-450`).
-- Tie the demand cap (`protocol.ts:3127-3157`) into the cut planner's default bunch size.
-- Carry a lift/cure/cool/sale receipt identity so the settled lines post once; the shared receipt shows cents fields only (`action-dialog.tsx:905-933`).
+- Project the harvester's `crop_scope` and required power into the Harvest machine choice (catalog rows exist at `equipment.json:749-774`, `:864-916`; `DealerMachineView.cropScope` already exists at `protocol.ts:3388`).
+- Feed the new root projections into the storage desk UI (`protocol.ts:1607-1615`, `observation.ts:1101-1146`) instead of adding another endpoint.
+- Publish a bruise-risk estimate for a lift (stones, soil, depth) or mark it "not published"; the stone risk fields already exist in the field observation (`field-ops-plan.ts:36-80`).
+- Publish a frost forecast for fields, or reuse the nursery's `frostWarnings` / `frostBasis` shape (`protocol.ts:2398-2416`) and label it as a forecast.
+- Surface cooler capacity in bunches and per-grade settled prices; the bench names both as unpublished (`florist-bench.tsx:438-441`, `:489-494`).
+- Carry a lift/cure/cool/sale receipt identity so settled lines post once; the shared receipt shows cents fields only (`action-dialog.tsx:905-933`).
 
 ## Accessibility
 
@@ -118,14 +103,14 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - Scope, frost, cooler and demand are icon plus text with numbers ("sugar beet - in scope", "frost in 8 days").
 - cwt, bunches, %, °C, days and money with tabular figures; depth in cm with a unit label.
 - Reduced motion: grade gauges settle instantly; a frost warning does not flash (`juice.ts:14-22`).
-- Tooltips for bruise, tare, cure, holding window, cold chain, clamp and demand cap (`glossary.ts:855-886` for vase life, bunch, cool chain and demand cap).
+- Tooltips for bruise, tare, cure, holding window, cold chain, clamp and demand cap (`glossary.ts:575`, `:860-883`).
 - The lifting planner and holding-window card fit 360 px with no horizontal overflow; depth steppers and Confirm are 44 px targets.
 - Scope, frost and demand are named in words in the accessible name, never by a coloured chip alone.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** some crops are harvested by specialists; roots and flowers keep changing after harvest; buyers grade and cap what they take.
-- **Likely misconception:** "harvest is the end of the risk." The lot card must show that cure, cellar and cooler are still active stages with their own losses.
+- **Likely misconception:** "harvest is the end of the risk." The lot card must show cure, cellar and cooler as still-active stages with their own losses.
 - **First success:** a clean potato lot that survives the cellar, or a flower bunch that sells at full grade.
 - **Teaching order:** scope and depth -> stones and bruise -> holding window and frost -> cure or cool -> demand cap -> long-lead repair.
 - **Safe practice:** practice mode; lots can be sorted or sold before they rot; the holding-window card previews the loss.
@@ -138,6 +123,7 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - **A long parts lead is underestimated** - prevention: the repair dialog shows lead days against the remaining window; recovery: hire a contractor.
 - **The cooler picker lists a full or warm cooler as selectable** - prevention: a full cooler is disabled with "full - 0 bunches free" in text and a warm one shows its temperature against decay risk; recovery: the refusal keeps the lot selected and offers sell-now or make-space.
 - **Holding-window days are read as guaranteed** - prevention: the window is labelled with the frost forecast beside it and the days are an estimate, not a promise; recovery: the lot card shows the settled loss when frost hits.
+- **A clamp row shows "protected" without saying who paid for it** - prevention: the clamp card shows the protection charge and its settlement day; recovery: the receipt names the protect_clamp posting.
 
 ## Emotional experience and pacing
 
@@ -173,9 +159,10 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - [ ] Depth, bunch size and acres are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
 - [ ] The lift dialog shows the deal (expected cwt or bunches, bruise risk, holding days, fuel, cash before -> after) before Confirm and ends in a receipt with "Do another".
 - [ ] The lift dialog is 360 px overflow-free and axe serious/critical clean, and scope, frost and demand read without colour.
+- [ ] The root-lot projections (`rootLots`, `clampAlerts`, `rootHoldingAlerts`) appear on a player surface, not only on the wire.
 
 ## Core dependencies (out of scope)
 
 - Bruise, cure, blight, frost, holding-window, flower decay and demand caps are engine models; the UI displays them.
-- Scope compatibility, sugar-beet grade bands, cooler gates and florist settlement are engine/catalog truth (`equipment.json:749-915`).
+- Scope compatibility, sugar-beet grade bands, cooler gates and florist settlement are engine/catalog truth (`equipment.json:749-916`).
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.

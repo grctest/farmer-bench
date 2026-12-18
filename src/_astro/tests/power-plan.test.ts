@@ -251,7 +251,7 @@ describe('power seam readout', () => {
     expect(readout?.pausedAutomationIds).toEqual([]);
   });
 
-  test('reports no nights left when reserve hours are not published', () => {
+  test('a published zero reserve is zero nights and low, not not-published', () => {
     const readout = powerSeamReadout({
       gridUp: true,
       outageDaysRemaining: 0,
@@ -259,9 +259,22 @@ describe('power seam readout', () => {
       installedAutomationLoadKw: 3,
       generatorReserveHours: 0,
     });
+    expect(readout?.generatorReserveHours).toBe(0);
+    expect(readout?.nightsLeft).toBe(0);
+    expect(readout?.lowReserve).toBe(true);
+    expect(readout?.pausedAutomation).toEqual([]);
+  });
+
+  test('keeps reserve hours absent when the seam does not publish them', () => {
+    const readout = powerSeamReadout({
+      gridUp: true,
+      outageDaysRemaining: 0,
+      generatorFuelL: 2,
+      installedAutomationLoadKw: 3,
+    });
+    expect(readout?.generatorReserveHours).toBeUndefined();
     expect(readout?.nightsLeft).toBeUndefined();
     expect(readout?.lowReserve).toBe(false);
-    expect(readout?.pausedAutomation).toEqual([]);
   });
 
   test('is undefined without grid truth instead of guessing an outage', () => {

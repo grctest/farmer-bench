@@ -1,6 +1,7 @@
 /** Acceptance regressions for the remaining manure/power/waste observation gaps. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import {
   haulManure,
@@ -28,7 +29,6 @@ function storageState(): FarmState {
   const state = buildStartingState(catalog);
   return {
     ...state,
-    finance: { ...state.finance, cashCents: 100_000_000 },
     extendedSystems: {
       ...state.extendedSystems,
       manureStorage: {
@@ -61,7 +61,7 @@ describe('midfixes-rest: haul allowance resets with the crop year', () => {
     expect(blocked.ok).toBe(false);
     expect(blocked.ok ? null : blocked.code).toBe('RECORD_CAP_EXCEEDED');
 
-    const nextYear = { ...state.clock, yearIndex: state.clock.yearIndex + 1 };
+    const nextYear = clockAtTick(state.clock.ticks + 365 * 4);
     const reopened = haulManure(state, 'F-SLURRY', 1, 0, nextYear, false, 1);
     expect(reopened.ok).toBe(true);
     expect(haulsForYear(reopened.state, nextYear.yearIndex)).toHaveLength(1);
@@ -133,7 +133,7 @@ describe('midfixes-rest: manure generation estimators are disclosed distinctly',
       ...session.run,
       state: {
         ...state,
-        clock: { ...state.clock, yearIndex: 1, day: 10 },
+        clock: clockAtTick((1 * 365 + 10 - 1) * 4),
         livestock: state.livestock.map((herd) => ({
           ...herd,
           manureKg: (herd.manureKg ?? 0) + 500,
@@ -274,9 +274,7 @@ describe('midfixes-rest: power and waste status expose settlement authorities', 
         },
       },
     });
-    const result = await invokeTool(withPickup, 'get_waste_status', {
-      collectionDay: 1,
-    });
+    const result = await invokeTool(withPickup, 'get_waste_status', {});
     expect(result.code).toBe('OK');
     const data = result.data as {
       collectionDay: number;
@@ -286,7 +284,9 @@ describe('midfixes-rest: power and waste status expose settlement authorities', 
         enablingTool: string;
       };
     };
-    expect(data.collectionDay).toBe(1);
+    expect(data.collectionDay).toBe(
+      collectedDay + WASTE_COLLECTION_INTERVAL_DAYS,
+    );
     expect(data.nightSweep.dueDay).toBe(
       collectedDay + WASTE_COLLECTION_INTERVAL_DAYS,
     );

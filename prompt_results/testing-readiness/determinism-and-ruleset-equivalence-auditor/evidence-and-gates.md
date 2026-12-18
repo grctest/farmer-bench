@@ -1,16 +1,70 @@
 # Evidence and gates
 
-Docs: `lat.md/validity.md`; `lat.md/validity-evidence.md#Coverage and methodology`; `lat.md/scoring.md#Rankability and validity gates`.
-Source: `src/farmbench/validity/metamorphic.ts`, `nightly-harness.ts`, `gates.ts`, `calibration.ts`, `engine/verification.ts`.
+Docs: `lat.md/validity.md`, `lat.md/validity-evidence.md`,
+`lat.md/scoring.md#Rankability and validity gates`.
+Source: `src/farmbench/validity/metamorphic.ts`,
+`src/farmbench/validity/nightly-harness.ts`,
+`src/farmbench/validity/gates.ts`,
+`src/farmbench/validity/calibration.ts`,
+`src/farmbench/engine/verification.ts`.
 
-## Observed (source-verified)
+Evidence class: source-verified (this session). The harnesses themselves were
+**not rerun** - the brief forbids test/benchmark suites, and a nightly harness
+is a benchmark-scale run.
 
-- `METAMORPHIC_RELATIONS` (metamorphic.ts:169) is the declarative relation list; `REQUIRED_METAMORPHIC_IDS` (424) enumerates required coverage; `assertMetamorphicCoverage` (541) fails closed on a missing or duplicated id; `runMetamorphicSuite` (234) executes them. The docs count twelve relations spanning warming-monotone GDD, planting optimum, feed-to-milk/gain monotonicity, non-positive round trips, drained-land relief, frost/lodging monotonicity, VPD ordering, wet-spring retention, shatter delay and overstocking penalties.
-- `NIGHTLY_EXAMPLE_COUNT = 20_000` (nightly-harness.ts:66) with `NIGHTLY_DRIVER_SAMPLES = 2`; seeds are deterministic `harness-*` ids derived from a master seed through canonical hash + mulberry32. `runNightlyHarness` folds randomized examples, driver determinism/bands, exploit margins, metamorphic failures and end-to-end create/advance/score checks; `blocked` covers zero samples, failure, non-determinism, out-of-band drivers and (with `requireMinimums`) below-minimum counts.
-- `buildNightlyArtifact` wraps the report in `schemaVersion: 1` with a canonical `reportHash`, not a pass/fail bit.
-- `evaluateValidityGates` (gates.ts:472) evaluates V1-V9 plus conditional V10-V12 and always-on V13; every evidence section is optional in the type and a missing one fails closed. Independent verifiers are required for V1 and V3, so evidence is recomputed rather than trusted.
-- Calibration bands are checked by `evaluateCalibrationBands` against `CALIBRATION_BANDS`, with fail-closed deviation reviews; the two `market-analyst-*` bands remain unobserved blockers and `waterlogging-onset` is an unreviewed deviation (documented blockers, not passes).
+## Metamorphic coverage
+
+`METAMORPHIC_RELATIONS` (`metamorphic.ts:169`) declares 12 relations and
+`REQUIRED_METAMORPHIC_IDS` (`metamorphic.ts:424`) enumerates exactly 12 required
+ids: gdd-warming, planting-optimum, feed-milk-monotone, feed-gain-monotone,
+roundtrip-nonpositive, drained-relief, frost-monotone, lodging-monotone,
+vpd-ordering, retention-ordering, shatter-delay, overstock-monotone.
+`assertMetamorphicCoverage` (`metamorphic.ts:541`) fails closed on a missing or
+duplicated id, and `runMetamorphicSuite` (`metamorphic.ts:234`) executes the
+same declarative list. Coverage is therefore structural, not a hand count.
+
+## Nightly harness
+
+`NIGHTLY_EXAMPLE_COUNT = 20_000` and `NIGHTLY_DRIVER_SAMPLES = 2`
+(`nightly-harness.ts:66-69`). `runNightlyHarness` folds randomized examples,
+driver determinism/bands, exploit margins, metamorphic failures and
+end-to-end create/advance/score checks; a report is `blocked` on zero samples,
+a failure, non-determinism, an out-of-band driver, or - with `requireMinimums` -
+a below-minimum count (`nightly-harness.ts:333-375`).
+`buildNightlyArtifact` wraps the report with `schemaVersion` and a canonical
+`reportHash` instead of a pass/fail bit, so the artifact is evidence rather than
+a verdict.
+
+## Publication gates
+
+`ValidityGateId` (`gates.ts:25`) is V1-V13. `MANDATORY_GATE_IDS`
+(`gates.ts:325`) is V1-V9 plus V13; `STRICT_RELEASE_GATE_IDS` (`gates.ts:340`)
+is all of V1-V13, so V10 (ranked sample sufficiency), V11 (nightly harness and
+baseline) and V12 (seed disclosure and prompt parity) are required only under
+the strict profile. `evaluateValidityGates` (`gates.ts:472`) fails closed when
+an evidence section is missing; V1 and V3 demand independent verifiers, so
+fairness and archive evidence are recomputed rather than trusted.
+
+## Calibration
+
+`CALIBRATION_ACCEPTANCE_BLOCKERS` (`calibration.ts:314`) lists three
+deliberately red acceptance blockers, each `needsOperatorData: true`:
+`market-analyst-accuracy` and `market-analyst-bias` (missing observation,
+information domain) and `waterlogging-onset` (unreviewed deviation, agronomy
+domain). `CALIBRATION_BANDS` (`calibration.ts:396`) holds the bands and
+`evaluateCalibrationBands` checks evidence against them with fail-closed
+deviation reviews. The blockers are published as red rather than waived, which
+is the honest state: V8 cannot pass on those bands without operator data.
+
+## Evidence artifact
+
+`docs/reference/scripted-year-baseline.json` is the committed reference artifact
+(the reference-year checker recomputes its lens deltas and profit prose). It was
+read as an artifact, not regenerated - regenerating it to hide a divergence is
+explicitly forbidden by the prompt.
 
 ## Verdict
 
-**Guarded**: the published evidence chain matches the gates described in the docs; the remaining calibration blockers are explicitly published as red, not waived.
+**Guarded**: the published evidence chain matches the gate definitions in
+source, and the remaining calibration blockers are explicitly published as red
+rather than silently passed.

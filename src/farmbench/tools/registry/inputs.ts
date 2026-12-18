@@ -518,7 +518,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'relicense_seed',
       phase: 'M/A/E',
       description:
-        'Clear the licence breach on farm-saved trait seed so it can be planted. Requires a recorded licensing receipt on state and charges the published stewardship fine; call this tool with the inventory seedLotId.',
+        'Clear the licence breach on farm-saved trait seed so it can be planted. Charges the published stewardship fine; call this tool with the inventory seedLotId.',
       inputSchema: inputActionSchema('relicense_seed'),
       invoke: (state, args) => {
         const input = asRecord(args);
@@ -537,19 +537,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         if (lot === undefined || lot.seedLot === undefined) {
           return { state, code: 'UNKNOWN_ID', data: { seedLotId } };
         }
-        const applications = state.programsState?.applications ?? [];
         const receiptKey = `seed_receipt:${seedLotId}`;
-        if (!applications.includes(receiptKey)) {
-          return {
-            state,
-            code: 'LICENCE_REQUIRED',
-            data: {
-              seedLotId,
-              requiredReceipt: receiptKey,
-              enablingTool: 'order_input',
-            },
-          };
-        }
         const fineCents = stewardshipAudit(true).fineCents;
         if (fineCents > state.finance.cashCents) {
           return {

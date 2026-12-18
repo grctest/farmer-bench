@@ -1,22 +1,27 @@
-# Stage 3 - Executed
+# Stage 3 — Executed (dispatcher, handler, engine mutation, scheduler/Night)
 
-**Gate:** dispatcher validation, normalization and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+Persona: seed `farmbench-audit-neighbour-hansen-01`, standard ruleset, default home-place farm, 365-day horizon. All rows **source-verified**; no dispatcher probe was performed.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Complaints dock standing | `recordNeighbourComplaint` docks 12 by default (`community.ts:788+`) | source-verified |
-| Drift path is live | `recordDriftComplaintAtMagnitude` clamped into `complaintStandingDelta` (`lat.md/community-welfare.md`) | source-verified (documented) |
-| Bounded standing | 0..100 clamp (`community.ts:81-86`) | source-verified |
+| Executed check | Public action | Handler → engine mutation | Scheduler / Night caller | Idempotency / rollback | Exact source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|
+| Dispatcher validates + normalizes before handler | every community tool | `invokeToolCore` guards (call-id, size, phase, bankruptcy, schema) then `normalizeToolArgKeys` then `tool.invoke` | — | failure key + 3-strike lock | `src/farmbench/runner/dispatcher.ts#invokeToolCore`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | source-verified | Pass |
+| Trade validates id/kind/product/quantity, handler sets price | `trade_with_neighbour` | `findNeighbour` → `TRADE_COUNTERPARTY_KINDS` → catalog product → safe-integer quantity → `neighbourPriceCents` → `applyCashLedger`/`sellSpotLot` → `mirrorNeighbourStanding` | no work order; synchronous | caller returns `{state}` unchanged on every rejection | `src/farmbench/tools/registry/community.ts` (~887-1160), `src/farmbench/engine/community.ts#TRADE_COUNTERPARTY_KINDS` | source-verified | Pass |
+| Buy mints an integer lot, posts once | `trade_with_neighbour action=buy` | lot id `NB-<neighbour>-<year>-<day>-<inventory.length+1>`; `postLedgerEntry` seed debit/cash credit | — | cash pre-check; positive safe integer guards | `src/farmbench/tools/registry/community.ts` (~933-985) | source-verified | Pass |
+| Sell routes through grade/dockage settlement | `trade_with_neighbour action=sell` | `neighbourSaleBlock` → `spotQuoteForLot` → severe-moisture gate → `buildSettlementTicket` → `sellSpotLot(..., priceIsStateDerived=true)` | — | `ELEVATOR_REJECTED`, `INVALID_SALE`, `INSUFFICIENT_INVENTORY` return unchanged state | `src/farmbench/tools/registry/community.ts` (~994-1142); `src/farmbench/engine/elevator.ts#buildSettlementTicket` | source-verified | Pass |
+| Lend/borrow posts a derived fee and persists a loan | `share_equipment` | `customWorkRevenueCents` capped by `COMMUNITY_EQUIPMENT_SHARE_FEE_CEILING_CENTS`; `applyCashLedger`; `CommunityEquipmentLoan` appended; `onLoanTo` stamped on lent machine | no scheduler consumer of `onLoanTo` (see `NF2026-02`) | `MACHINE_ON_LOAN` duplicate guard; caller `feeCents` echoed in `ignoredArgs` | `src/farmbench/tools/registry/community.ts` (~1172-1286); `src/farmbench/engine/state/invariants-community.ts` (~140-191) | source-verified | Pass with `NF2026-02` |
+| Return closes the loan and restores standing | `return_equipment` | clears `onLoanTo`, sets loan `status='returned'`, overdue check, `mirrorNeighbourStanding(+5)` on time | — | `UNKNOWN_LOAN`, `NEIGHBOUR_MISMATCH` non-destructive | `src/farmbench/tools/registry/community.ts` (~1298-1380) | source-verified | Pass |
+| Donation persists receipt + standing, no cash mint | `donate` | `donationPreconditions` → `resolveDonationLot`/cash branch → `deriveDonationTransferId` → `commitDonation` (ledger + intake receipt + `mirrorNeighbourStanding`) | `resetFoodBankIntake` runs Night | `DUPLICATE_DONATION`, `INTAKE_CAPACITY_EXCEEDED`, `NO_AUTHORITY`; refused lots get a costed disposal, not free standing | `src/farmbench/tools/registry/community.ts#donationPreconditions`, `#commitDonation`, `#donationPreconditions`; `src/farmbench/engine/finance/lifecycle-night.ts` (~19-24) | source-verified | Pass |
+| Complaints persist and are idempotent | `file_complaint`, spray/night sources | `recordNeighbourComplaint` docks via `adjustNeighbourStanding`, increments `complaints`, appends `ComplaintRecord` and mirrors reputation | `applySprayDriftComplaints` at spray completion; `applyCommunityComplaintEvents` at Night | `complaintRecordId` dedupe (`replayed` reports 0 delta); magnitude clamped | `src/farmbench/engine/community.ts#recordNeighbourComplaint`, `#complaintRecordId`, `#recordDriftComplaintAtMagnitude`; `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` (~344-437) | source-verified | Pass |
+| Response consumes complaint + restores bounded standing | `respond_to_complaint` | cash debit to `repairs` → `mirrorNeighbourStanding(min(12,debit))` → `consumeComplaintRecord` → `COMPLAINT_RESPONDED` notice | — | `UNKNOWN_NOTICE`, `NEIGHBOUR_MISMATCH`, `INSUFFICIENT_FUNDS` unchanged | `src/farmbench/tools/registry/community.ts` (~1778-1898) | source-verified | Pass |
+| Shared slot booking consumes persisted truth | `schedule_delivery`, `haul_load` | `competitorQueueBuForDay` + `bookedDeliveryBu` vs `receivingCapacityBu`; `withFarmSlotReservation` writes `farmBookedUnits` keyed `SLOT-<year>-<ddd>` | Night `advanceCompetitorArenaState` refreshes slots keeping prior farm reservations | `SLOT_FULL` with `nextAvailableDay`; caller cannot forge slot id/capacity | `src/farmbench/tools/registry/logistics.ts#competitorQueueBuForDay`, `#withFarmSlotReservation`, schedule handler (~1346-1399); `src/farmbench/engine/competitor-arena.ts#elevatorSlots` | source-verified | Pass with `NF2026-01` |
 
-## Trace
+## Complete trace (executed)
 
-- Tool: spray/trade actions
-- Mutation: standing
-- Symbols: `recordNeighbourComplaint`
-- Class: source-verified
+- **Handler → engine**: each community handler returns a replacement `FarmState`; the dispatcher commits only after validation. Standing writes always go through `mirrorNeighbourStanding` → `adjustNeighbourStanding` (bounded, `clampStanding`) plus `recordCommunityReputation` so both stores move together.
+- **Scheduler/Night**: real callers exist for every persisted neighbour seam — `applySprayDriftComplaints` (spray work-order completion via `crop-operations.ts#applySprayWorkOrder` and `spray-ticket-terms.ts`), `applyCommunityComplaintEvents` + `resetFoodBankIntake` (Night via `finance/lifecycle-night.ts`), and `advanceCompetitorArenaState` (`createCompetitorSystem`).
+- **No live caller check**: `waterSetbackGate` has a live caller only in `get_drift_risk` (read), not in the spray gate — see `NF2026-07`. `regulatorStandingView` and `lenderStandingTermFactor` are named exports with live callers (verified in `observe-views.ts` and `finance.ts`/`lending-night.ts` respectively).
+- **Runtime**: no fixed-seed dispatcher probe was run; the above establishes handler wiring and guard paths in source only, not that a specific call sequence succeeded on the run loop.
 
-## Assessment
-
-Pass.
+**Result: Pass** for execution/guard wiring; two effectiveness defects (`NF2026-01` booking, `NF2026-02` capacity) are recorded at Stage 4.

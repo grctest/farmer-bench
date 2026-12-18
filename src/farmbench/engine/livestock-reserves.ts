@@ -298,6 +298,14 @@ export function reserveQualityReport(input: {
   readonly waterReserveL: number;
   readonly tMinC: number;
   readonly heatedWater?: boolean;
+  readonly waterQualityScore?: number;
+  readonly troughSpaces?: number;
+  readonly flowLpm?: number;
+  readonly waterSizing?: {
+    readonly adequate: boolean;
+    readonly requiredSpaces: number;
+    readonly requiredFlowLpm: number;
+  } | null;
   readonly dailyFeedKg: number;
   readonly dailyWaterL: number;
   readonly head?: number;
@@ -320,7 +328,28 @@ export function reserveQualityReport(input: {
     input.tMinC,
     input.heatedWater,
   );
-  const waterQuality = 1 - frozenWaterFraction * 0.9;
+  const freezeShare = 1 - frozenWaterFraction;
+  const qualityShare = Number.isFinite(input.waterQualityScore)
+    ? Math.max(0, Math.min(1, input.waterQualityScore ?? 1))
+    : 1;
+  const sizingShare =
+    input.waterSizing === null ||
+    input.waterSizing === undefined ||
+    input.waterSizing.adequate
+      ? 1
+      : Math.max(
+          0,
+          Math.min(
+            (input.troughSpaces ?? 0) /
+              Math.max(1, input.waterSizing.requiredSpaces),
+            (input.flowLpm ?? 0) /
+              Math.max(0.1, input.waterSizing.requiredFlowLpm),
+          ),
+        );
+  const waterQuality = Math.max(
+    0,
+    Math.min(1, freezeShare * qualityShare * sizingShare),
+  );
   const usableFeedKg = usableReserve(input.feedReserveKg, feedQuality);
   const usableWaterL = usableReserve(input.waterReserveL, waterQuality);
   const head = input.head === undefined ? 1 : Math.max(0, input.head);
@@ -785,6 +814,15 @@ export function reserveAlerts(
       waterReserveL: herd.waterReserveL ?? 0,
       tMinC,
       heatedWater: options.heatedWater ?? herd.waterQuality?.heated === true,
+      ...(herd.waterQuality?.qualityScore === undefined
+        ? {}
+        : { waterQualityScore: herd.waterQuality.qualityScore }),
+      ...(herd.waterQuality?.troughSpaces === undefined
+        ? {}
+        : { troughSpaces: herd.waterQuality.troughSpaces }),
+      ...(herd.waterQuality?.flowLpm === undefined
+        ? {}
+        : { flowLpm: herd.waterQuality.flowLpm }),
       dailyFeedKg,
       dailyWaterL,
       head: herd.head,

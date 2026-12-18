@@ -1,4 +1,5 @@
 /** Neighbour, reputation-graph and duty-of-care invariant checks. */
+import { compareCodeUnits } from '../../core/canonical.ts';
 import { CARE_TASKS, MAX_CARE_TASK_RECORDS } from '../care.ts';
 import { PHASES } from '../clock.ts';
 import {
@@ -278,6 +279,21 @@ export function assertCareLedgers(state: FarmState): void {
   }
 }
 
+/** Element-wise equality of two source-id sets; duplicate records are invalid. */
+function sameCoveredSourceSet(
+  recorded: readonly string[],
+  catalog: readonly string[],
+): boolean {
+  if (recorded.some((source) => typeof source !== 'string')) return false;
+  if (new Set(recorded).size !== recorded.length) return false;
+  const left = [...recorded].sort(compareCodeUnits);
+  const right = [...catalog].sort(compareCodeUnits);
+  return (
+    left.length === right.length &&
+    left.every((source, index) => source === right[index])
+  );
+}
+
 /**
  * Validates retained information subscriptions.
  */
@@ -315,7 +331,7 @@ export function assertSubscriptions(state: FarmState): void {
       record.costCents !== offer.costCents ||
       record.noiseMultiplier !== offer.noiseMultiplier ||
       record.lagReductionDays !== offer.lagReductionDays ||
-      record.coveredSourceIds.join(',') !== offer.coveredSourceIds.join(',')
+      !sameCoveredSourceSet(record.coveredSourceIds, offer.coveredSourceIds)
     ) {
       throw new TypeError(
         `subscription ${record.subscriptionId} does not match the catalog`,

@@ -1,16 +1,38 @@
 # Stage 1 - Orientation
 
+Question: can the agent see the bloom calendar, crop bloom stage and the
+current nectar window before deciding anything?
+
 ## What works (source-verified)
 
-- `get_apiary_quality` reports bloom/forage state and the observation projects the full `APIARY_BLOOM_CALENDAR` as `bloomCalendar` rows (`observe-views.ts` line 4437), so the agent can see the windows.
-- Crop bloom stage is on the field stand (stage `flowering`/`grain_fill`), and `get_field_status` publishes it.
-- Alerts name out-of-bloom-window conditions ("Outside calibrated bloom windows: expect limited nectar flow", bees.ts line 860) and low water reserves.
+- `get_apiary_quality` (`tools/registry/foundation.ts#apiaryQuality`, 778-900)
+  reports per-colony grade, honey, forage index, water, siting hazard, drought
+  and split readiness with an enabling-tool hint.
+- `get_field_status` publishes each field's stand stage and a per-field
+  `nectarWindow` (`observe-views.ts#fieldNectarWindow`, 704-741; attached at
+  3908), plus cut-blackout state and enabling tool.
+- `get_observation`'s apiary block now shows the bloom calendar in **run days**
+  (`observe-views.ts` 4448-4462) - this was the previous H1 defect and is fixed.
+- `apiaryAlerts` (`bees.ts` 842-851) raises a bloom-window warning and water /
+  health alerts into the observation tail.
 
 ## Gaps for an agent
 
-- The bloom calendar rows are published in month/day form but not converted to actual run days, and the engine's conversion is wrong (stage 3), so the agent cannot reconcile the displayed window with the day the simulation uses (High, shared with stage 3).
-- No "nectar window today" summary with an enabling tool exists on the field readout (Low).
+- **`get_apiary_quality` cannot see the bloom link.** It has no nectar window,
+  no cut blackout, no calendar rows, and no field seam; `inBloom` is one global
+  boolean from the wildflower calendar (line 870) and `forageIndex` is computed
+  from that calendar while honey settlement uses a different bloom input (R-M2).
+- **The apiary block's nectar window is not per colony.** One window is computed
+  from the most recently cut field (or field 0) and copied onto every colony
+  (R-M4, `observe-views.ts` 4341-4345 and 4386).
+- **The calendar rows are anonymous.** They expose `{startDay,endDay,active}`
+  but not which forage window it is (R-L5; `observe.ts` 1692-1696).
+- `lat.md/livestock.md` line 55 says the projection carries siting/mite/winter
+  evidence to `get_apiary_quality`; in code it carries bloom/water/forage/grade
+  and only reaches `manage_bees inspect` (R-M2).
 
 ## Verdict
 
-**Exposed**; the calendar is visible but its mapping to days is not trustworthy.
+**Exposed with a misleading edge.** The agent can see calendar days and field
+bloom, but the named orientation tool omits the bloom/blackout state and the
+observation that has it attributes it to the wrong field.

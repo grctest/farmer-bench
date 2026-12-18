@@ -1,38 +1,42 @@
 # Path 4 - Upkeep debt
 
 Claim under test: `deferUpkeepItem` and `assetDebtHaircutPct` must haircut value
-while a job is outstanding
+while the job is outstanding
 (`lat.md/enterprise-economics.md#Upkeep, insurance, and lending`).
 
 ## Source evidence (source-verified)
 
-- `assetDebtHaircutPct(debtPoints)` (`src/farmbench/engine/upkeep.ts`) =
-  `min(0.3, debtPoints * ASSET_DEBT_HAIRCUT_PER_DEBT_POINT)`, rounded to four
-  decimals - a hard 30% ceiling.
-- `deferUpkeepItem` moves an item's window and records the deferral; debt accrues
-  at `UPKEEP_ACCRUAL_CENTS_PER_POINT_WEEK` time-weighted by how long each item
-  has been deferred (`upkeepTimeWeightedDebtPoints`), and
-  `applyUpkeepDeferredAccrual` posts it at Night (`repairs`/`cash`).
-- `dueWindowOpen(item, day)` is `dueStartDay <= day <= dueEndDay`; done items
-  and items inside their window accrue nothing.
-- `deferralTradeoff` prices postponement (field hours now versus materials and
-  debt later).
-- `get_upkeep` returns only the reserve proxy in `standard` (now always
-  `realism_v1` in this build), so debt is priced.
+- `src/farmbench/engine/upkeep.ts#assetDebtHaircutPct(debtPoints)` is
+  `min(0.3, debtPoints * 0.001)` rounded to four decimals - a hard 30% ceiling.
+  It has **no caller** anywhere in `src/farmbench` except the public barrels
+  `engine-finance.ts`/`engine.ts`. `scoring.ts` and its NAV helpers never mention
+  upkeep, so the documented haircut is not applied to any asset value.
+- `upkeepDebtByCategory` counts deferred items; `finance-upkeep.ts#applyUpkeepDeferredAccrual`
+  posts `round(points * 100 / 7)` cents each Night (capped per year) as
+  `repairs`/cash.
+- `upkeep.ts#postUpkeepTimeWeightedAccrual` adds the time-weighted top-up and is
+  called from `finance/obligations-night.ts:692`.
+- `deferUpkeepItem(item, day)` sets `deferredFromDay: day` unconditionally, and
+  `src/farmbench/tools/registry/finance.ts#defer_upkeep` re-invokes it on an
+  already-deferred item, so re-deferring resets the weighted clock.
+- `dueWindowOpen(item, day)` returns `dueStartDay <= day <= dueEndDay`; it also
+  has no caller outside the public barrels.
 
 ## Observed state changes
 
-Deferral: item window/deferral count and later debt points. Accrual: a Night
-cash posting. Asset values carry the haircut.
+Deferral: item status `deferred`, `deferredFromDay`, later debt points. Accrual:
+a Night cash posting. Asset values: unchanged (no haircut).
 
 ## Rejection codes
 
-`VALIDATION_ERROR` for a malformed item or day.
+`VALIDATION_ERROR` for a malformed item/day; `ALREADY_SETTLED` on completion.
 
 ## Score effect
 
-The haircut lowers asset NAV; the accrual lowers cash.
+Accrual lowers cash. The documented asset haircut has no NAV effect in the
+shipped code.
 
 ## Verdict
 
-PASS (source-verified).
+PARTIAL. Accrual is real; the haircut is unwired (F2) and the clock is resettable
+(F4).

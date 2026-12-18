@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import type { SeasonRank } from '@/game/cosmetics';
 import type {
+  EnterpriseRecap,
   RecapRow,
   SeasonRecap as SeasonRecapData,
 } from '@/game/season-recap';
@@ -10,6 +11,11 @@ import { useFocusTrap } from '@/hooks/use-focus-trap';
 // @lat: [[web-client#Web client#Components#Season recap dialog]]
 const SECTION_HEADING =
   'text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
+
+// The builder already bounds each enterprise, but the dialog re-applies the
+// caps so a hand-built recap can never turn the modal into an endless list.
+const MAX_ENTERPRISE_ROWS = 6;
+const MAX_ENTERPRISE_MONEY_ROWS = 8;
 
 function RecapRowView({ row }: { row: RecapRow }) {
   const reported = row.state !== 'not reported' && row.value !== undefined;
@@ -46,6 +52,52 @@ function Rows({ rows }: { rows: readonly RecapRow[] }) {
         <RecapRowView key={`${row.label}-${index}`} row={row} />
       ))}
     </dl>
+  );
+}
+
+function EnterpriseMoney({
+  label,
+  rows,
+}: {
+  label: 'Money · settled' | 'Money · estimated';
+  rows: readonly RecapRow[];
+}) {
+  return (
+    <div className="mt-2">
+      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <Rows rows={rows.slice(0, MAX_ENTERPRISE_MONEY_ROWS)} />
+    </div>
+  );
+}
+
+function EnterpriseCard({ enterprise }: { enterprise: EnterpriseRecap }) {
+  return (
+    <div className="mt-2 rounded-lg border p-3">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h4 className="text-sm font-semibold">{enterprise.label}</h4>
+        {enterprise.active === undefined ? null : (
+          <span className="rounded border px-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+            {enterprise.active ? 'engine active' : 'engine inactive'}
+          </span>
+        )}
+      </div>
+      {enterprise.rows.length === 0 ? null : (
+        <Rows rows={enterprise.rows.slice(0, MAX_ENTERPRISE_ROWS)} />
+      )}
+      <EnterpriseMoney
+        label="Money · settled"
+        rows={enterprise.money.settled}
+      />
+      <EnterpriseMoney
+        label="Money · estimated"
+        rows={enterprise.money.estimated}
+      />
+      <div className="mt-2">
+        <Rows rows={[enterprise.decisions]} />
+      </div>
+    </div>
   );
 }
 
@@ -156,6 +208,19 @@ export function SeasonRecap({
             Projections from the engine's year-end marks. They are not cash.
           </p>
           <Rows rows={recap.money.estimated} />
+        </section>
+
+        <section aria-labelledby="season-recap-enterprises" className="mt-4">
+          <h3 id="season-recap-enterprises" className={SECTION_HEADING}>
+            Enterprises
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            Bounded evidence per enterprise. Money is labelled settled or
+            estimated; a value the engine did not publish says not reported.
+          </p>
+          {recap.enterprises.map((enterprise) => (
+            <EnterpriseCard key={enterprise.id} enterprise={enterprise} />
+          ))}
         </section>
 
         <section aria-labelledby="season-recap-score" className="mt-4">

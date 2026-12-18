@@ -1,19 +1,30 @@
 # Stage 4 - Growing-crop block
 
-- Status: **works** (explicit rejection, by design).
-- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
-- Symbols inspected: `src/farmbench/tools/registry/leases.ts#standBlocksLandSale` (263), sale guard (1094-1121).
+- **Status: partial.** A whole-field growing stand is refused explicitly. An equivalent stand on a management zone is not seen: the sale succeeds and the crop is destroyed with the field.
+- Evidence: **source** + **probe** (`--seed 1`).
 
-## What works
+## Symbols and paths
 
-- The guard scans fields on the parcel and refuses with `PRECONDITION_FAILED`, `reason: 'a growing crop stand occupies the parcel'`, `rejectionCode: 'CROP_STAND_BLOCKS_SALE'`, `standStage`, `enablingTool: 'terminate_crop'` with `enablingArgs {fieldId, cropId}` and `alternativeEnablingTool: 'harvest_field'` (`leases.ts:1100-1121`). The refusal is explicit and leaves state untouched.
-- `standBlocksLandSale` returns false for a failed stand and for a perennial stand, so a dead annual crop or a perennial block does not wedge the parcel forever.
-- Non-blocking stands that are removed with the parcel are reported in `clearedStands` on the successful result.
+- `src/farmbench/tools/registry/leases.ts#standBlocksLandSale` (:259-264) - reads only `field.cropStand`; returns true unless `stage === 'failed'` or `valuation.kind === 'perennial'`.
+- `sell_land` clearing-stand check (:1090-1116) - `state.fields.find(field => field.parcelId === parcelId && field.cropStand !== undefined && standBlocksLandSale(field.cropStand))`.
+- `src/farmbench/engine/crop-zones.ts#plantZone` writes `zone.cropStand` (:581); zone stands are the realism path (`spatial-realism#Field zones`, `state/realism-contracts.ts#ZoneState`).
+- Rejection code: `CROP_STAND_BLOCKS_SALE` registered in `src/farmbench/tools/tool-codes.ts` (:202, :747); response is `PRECONDITION_FAILED` with `enablingTool: terminate_crop` and `alternativeEnablingTool: harvest_field` (both registered tools).
+
+## What works (probe)
+
+- Whole-field stand injected on `F-002`, then `sell_land`: `PRECONDITION_FAILED`, `reason: 'a growing crop stand occupies the parcel'`, `rejectionCode: 'CROP_STAND_BLOCKS_SALE'`, `enablingTool: 'terminate_crop'`, `alternativeEnablingTool: 'harvest_field'`, with the field id and crop id. Fields left: 2. This is an explicit refusal, not a silent skip.
+- A failed stand or a perennial valuation is deliberately allowed through (:263); the result then lists `clearedStands` for transparency (:1118-1127).
 
 ## What is broken
 
-No functional defect: the lens title ("land sales blocked under a growing crop") is the documented behaviour. A mature, harvest-ready stand still blocks until harvested or terminated, which is intended and has two named remedies.
+1. **Zoned stands bypass the block.** Probe, same seed, same parcel, same stand shape, placed on `zones[0].cropStand` instead of the field: `sell_land` returned `OK`, `netCashCents 6,297,480`, fields left 1, zone stands left 0. The parcel was sold and the growing crop vanished with the field. Since `plant_field` accepts `zoneId`/`zones[]` as a first-class scope (`crop-operations#Zone scope`), this is a normal agent action, not a contrived state.
+2. **Zone-level `cropId` without a stand is also missed.** Some zone records carry `cropId` without `cropStand` (`crop-zones.ts:255` reads `zone.cropStand?.cropId ?? zone.cropId`); the sale check reads neither.
+3. **The observation never discloses the block.** `assetSales.parcels` publishes a quote and `enablingTool: 'sell_land'` but no `blockedByCropStand`/`blockingCode` (observe-views.ts:1856-1879), so an agent sees a sale quote for a parcel that `sell_land` will refuse - and, per stage 1, the slice is usually pruned anyway.
+4. **Related sales under a stand are inconsistent.** `sell_land` ignores perennial stands (allowed), but removing the field removes the inline block while its structure stays; the block's supported exit is `remove_perennial_block`, which now cannot find the field.
 
 ## Fix
 
-None required; the block names both remedies.
+- Replace the field-only check with a helper over `field.cropStand` plus every `field.zones[].cropStand` (and zone `cropId`), returning the blocking field/zone and the same `CROP_STAND_BLOCKS_SALE` payload. For a zoned stand, name the per-zone termination/harvest path and the zone ids.
+- Include zoned and perennial stands in `clearedStands` with a `blocking` flag so the ticket reconciles.
+- Publish the block state beside the parcel quote in `buildSalesObservationSlices`, using the same helper.
+- For perennial stands, either refuse with `remove_perennial_block` or clear the block structure atomically when the land is sold.

@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the Processing desk already hosts a Florist bench with grade mix, vase-life countdowns, cooler readings and a per-lot sale gate, and the batch wizard previews yield, shelf life and an estimated gross on the bouquet, wreath and dried lines, but there is no workshop card, no recipe tile with labour and a price band, no packaging or disposal verb in the action catalog, finished goods are booked and priced per kilogram rather than per piece, and no suggestion, tutorial or cockpit view connects stems to finished goods.
+**Partially supported** - the Processing desk hosts a Florist bench with grade mix, vase-life countdowns, cooler readings, a per-lot sale gate and a packing-line compare strip, and the guided batch wizard now has a lot picker, a capped quantity field and an estimate preview. But there is no workshop card, no recipe tile with labour and a price band, the quantity the wizard collects is deliberately not sent to `process_value_added_batch`, finished goods are booked and priced per kilogram rather than per piece, packaging is a raw unlabelled argument, disposal has no catalog verb, and no suggestion, tutorial or cockpit view connects stems to finished goods.
 
 ## What the prompt asks for
 
@@ -24,37 +24,41 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Flower Workshop card with stems by grade, finished stock, next expiry | no | no | no | The Farmstead board renders only field, herd, building and apiary cards (`farm-board.tsx:477-580`); the flower surface is a sub-card of Office > Processing (`processing-desk.tsx:818`). |
-| Finishing bench with grade mix and shelf state | yes | yes | no | Florist bench section with grade mix bar and counts (`florist-bench.tsx:152-168`), per-lot vase life `x of y d left` (`:235-252`), shelf by grade (`:373-382`). |
-| Recipe tiles with labour, output count and price range | no | partial | no | No recipe tile exists. The lines are `bouquet`, `wreath`, `dried_flowers` with kg capacity, labour minutes per kg and a per-kg register (`value-added-processing.ts:158-199`); the bench strips them to a 100 kg gross estimate (`florist-bench.tsx:383-418`). |
-| Batch dialog with capped stem picker and estimate preview | partial | partial | no | Line, lot and quantity steps with the lot and remaining kg cap (`processing-batch-wizard.tsx:34-89`); the engine has no quantity argument, so the whole capacity-sized batch runs (`processing-batch-wizard.tsx:149-154`); preview is labelled estimate and says the engine settles yield, grade and value (`:241-286`). |
-| Finished-lot card with made-on day, inherited grade and countdown | partial | partial | no | Line card shows source lot, made day/year, age, shelf days, output kg and grade (`processing-desk.tsx:380-395`); the aging clock uses bouquet 3-day amber and 1-day red bands (`processing-plan.ts:233`; `processing-desk.tsx:164-182`). |
-| Package / hold in cooler / dispose as player verbs | no | partial | no | Packaging is a server-only `packaged` flag with a +7 day shelf bonus (`value-added-processing.ts:296-297, 991-993`) and no form field; `hold_flowers` is only a `manage_storage` option (`action-fields.ts:181-195`) behind the single `dry-grain` catalog entry (`action-catalog.ts:830-836`); `dispose_expired_finished_good` is registered (`tools/registry/value-added-processing.ts:309-311`) but absent from the catalog. |
-| Sale at the published price, not player-set | partial | partial | no | Sale panel prints the register price read-only (`processing-desk.tsx:236-245`); the sale board quotes finished goods at the register with a 0 grade rate (`observe-views.ts:1265-1279`) while settlement applies the unknown-grade haircut to `bouquet`/`wreath` labels (`market-sale-paths.ts:580-590, 398-406`). |
-| Warnings before and after commitment | partial | partial | no | Capacity and quantity warnings only (`processing-plan.ts:552-585`); no cull-stem, no-cooler or expiry-before-start warning; cooler absence is only stated after the fact (`florist-bench.tsx:335-342`). |
-| Failure recovery with a next action | partial | partial | no | Sale gate names cooler and vase-life blocks (`flower-plan.ts:33-110`); expired finished goods get salvage or dispose guidance only inside the line card (`processing-desk.tsx:255-295`); no grade-shortfall or crew-booked card. |
-| AI cockpit production versus waste | no | no | partial | The decision trace groups value-added calls by round with rejected calls (`decision-trace-panel.tsx:120-278`); no batches, stems, sold or wasted summary exists. |
-| Teaching empty state | no | partial | no | The bench returns `null` with no lots and no active enterprise (`florist-bench.tsx:64-66`); Processing falls back to "No processing records match." (`processing-desk.tsx:840-844`). |
+| Flower Workshop card with stems by grade, finished stock, next expiry | no | no | no | The farmstead board renders only field, herd, building and apiary cards (`farm-board.tsx:536-566`); the flower surface is a sub-card of Office > Processing (`processing-desk.tsx:821`) |
+| Finishing bench with grade mix and shelf state | yes | yes | no | Grade mix bar and counts (`florist-bench.tsx:160-176`), per-lot `vase x of y d left` (`:243-260`), shelf by grade (`:443-452`) |
+| Recipe tiles with labour, output count and price range | no | partial | no | No recipe tile. The lines are `bouquet`, `wreath`, `dried_flowers` with kg capacity, labour minutes per kg and a per-kg register (`value-added-processing.ts:157-195`); the bench reduces them to a 100 kg gross estimate (`florist-bench.tsx:453-488`) |
+| Batch dialog with capped stem picker and estimate preview | partial | partial | no | Line, lot and quantity steps with the lot and remaining kg cap (`processing-batch-wizard.tsx:287-315`); the engine takes no quantity argument (`:139-156`); the preview is labelled estimate and lists line, batch, shelf life and gross (`:240-285`) |
+| Finished-lot card with made-on day, inherited grade and countdown | partial | partial | no | Lot inspector shows source lot, made day/year, age, shelf days, output kg and grade (`processing-desk.tsx:372-386`); aging clock with bouquet 3-day amber / 1-day red (`processing-plan.ts:233`, `processing-desk.tsx:159-196`) |
+| Package / hold in cooler / dispose as player verbs | no | partial | no | `packaged` is a real tool arg (`value-added-processing.ts:131`, `input-schema-fallbacks.ts:237-242`) but has no curated field or label; `hold_flowers` is a `manage_storage` option (`action-fields.ts:194`) behind the single `dry-grain` entry (`action-catalog.ts:833-840`); `dispose_expired_finished_good` is registered (`value-added-processing.ts:309-321`) but absent from the catalog |
+| Sale at the published price, not player-set | partial | partial | no | Sale panel prints the register price read-only (`processing-desk.tsx:238-246`); the board quote is per kg while settlement applies grade haircuts (`market-channels.ts:1192-1244`) |
+| Warnings before and after commitment | partial | partial | no | Capacity and quantity warnings only (`processing-batch-wizard.tsx:240-285`, `processing-plan.ts:566-580`); no cull-stem, no-cooler or expiry-before-start warning; cooler absence is stated after the fact (`florist-bench.tsx:399-437`) |
+| Failure recovery with a next action | partial | partial | no | Sale gate names cooler and vase-life blocks (`flower-plan.ts:28-116`); expired finished goods get salvage or dispose guidance inside the line card (`processing-desk.tsx:247-281`); no grade-shortfall or crew-booked card |
+| AI cockpit production versus waste | no | no | no | `/ai` shows jobs and a timeline (`AIScreen.tsx:421-441`, `697`); the generic decision trace on run detail groups calls by round (`decision-trace-panel.tsx:190-232`, `RunDetail.tsx:668`) with no batches, stems, sold or wasted summary |
+| Teaching empty state | no | partial | no | The bench returns `null` with no lots and no active enterprise (`florist-bench.tsx:69-74`); Processing falls back to "No processing records match." (`processing-desk.tsx:844-848`) |
 
 Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic tool form, a flat fact or a raw slice; no = nothing in the dashboard.
 
 ## Gaps
 
-- The bench has no "Make" verb of its own: a bouquet is started from the generic Processing batch wizard (`processing-batch-wizard.tsx:20-371`), which never says "bouquet", shows no recipe, and cannot choose how many bouquets - the engine consumes a whole capacity-sized batch of the lot (`value-added-processing.ts:888-897`).
-- Finished goods are kilograms: the output lot is `unit: 'kg'` with `processed_<line>` product id (`value-added-processing.ts:1029-1045`), so the player never sees "24 bouquets" and the shelf-life clock is attached to a kg lot, not a piece.
-- The ageing ladder is the only expiry pressure: bouquet amber at 3 days and red at 1 (`processing-plan.ts:233`), but there is no pre-batch warning, no expiry warning on the workshop surface, and the hard `EXPIRED_PRODUCT` block appears only when the sale is attempted (`value-added-processing.ts:613-628`).
-- Inherited grade is shown once, in the line-card inspector (`processing-desk.tsx:389-394`), and the batch wizard's lot list prints the raw grade string without explaining that the finished good keeps it (`processing-batch-wizard.tsx:217-219`; inheritance at `value-added-processing.ts:1037-1043`).
-- Packaging is unreachable: `packaged` is read by the tool (`value-added-processing.ts` registry `:131`) but has no field in `action-fields.ts`, so the +7 day shelf-life bonus and packaging cost cannot be chosen.
-- Disposal is hidden: `dispose_expired_finished_good` exists with a disposal charge (`value-added-processing.ts:308-324`) but the catalog offers only `collect_waste` as "Dispose or compost waste" (`action-catalog.ts:823-828`).
-- No flower branch in suggestions (`suggestions.ts:100-462` covers harvest, herds, hives, ponds, storage heat, seed, market events and deadlines) and no flower objective in the tutorial (`tutorial.ts:97-172`), so the first bouquet is discovered by browsing desks.
-- The price ladder, packing strip and finished lot are three disconnected readings: haircuts at `florist-bench.tsx:425-456`, a hypothetical 100 kg gross at `:383-418`, and a register price per kg at `processing-desk.tsx:236-245`; none is attached to the lot being sold.
-- The AI cockpit can list `process_value_added_batch` calls but cannot say how much finished stock spoiled or what it cost, so the model's waste is invisible (`decision-trace-panel.tsx:120-278`).
+- The bench has no "Make" verb of its own: a bouquet is started from the generic Processing batch wizard (`processing-batch-wizard.tsx:21-371`), which never says "bouquet", shows no recipe, and cannot choose how many bouquets - the engine consumes a whole capacity-sized batch of the lot (`value-added-processing.ts:971`).
+- The wizard collects a quantity, previews it, and then drops it for this tool: `pick(/quantity|qty/i, quantity)` runs only when `action.toolName !== 'process_value_added_batch'` (`processing-batch-wizard.tsx:148-153`). The preview at `:89-95` therefore shows a batch size the engine will not honour.
+- The quantity field is a free number input (`type="number" step="any"`, `processing-batch-wizard.tsx:326-335`), not a whole-batch stepper; a fractional value passes `quantityValid` (`:84-88`) and is floored only inside the engine for flower lots (`value-added-processing.ts:975-980`).
+- For flower bunch lots the preview cannot compute output or gross at all: `lotKg` is only passed for kg lots (`processing-batch-wizard.tsx:89-95`), so it warns "the engine converts it to kg" instead (`processing-plan.ts:559-565`). The value jump is invisible exactly on the flower lines.
+- Finished goods are kilograms: the output lot is `unit: 'kg'` with product id `processed_<line>` (`value-added-processing.ts:1112-1131`), so the player never sees "24 bouquets" and the shelf-life clock is attached to a kg lot, not a piece.
+- The ageing ladder is the only expiry pressure (`processing-plan.ts:225-236`), but there is no pre-batch warning, no expiry warning on the workshop surface, and the hard `EXPIRED_PRODUCT` block appears only when the sale is attempted (`value-added-processing.ts:900-908`, `market-channels.ts:876-894`).
+- Inherited grade is shown once, in the line-card inspector (`processing-desk.tsx:380-383`), and the batch wizard's lot list prints the raw grade string without explaining that the finished good keeps it (`processing-batch-wizard.tsx:216-218`; inheritance at `value-added-processing.ts:1120-1128`).
+- Packaging is a raw argument: the tool reads `packaged` (`value-added-processing.ts:131`) and the engine applies a 3c/kg cost and +7 shelf days (`:295-296`, `1025-1027`, `1075-1080`), but no curated field, label or hint explains it, so it appears only under "More arguments".
+- Disposal is hidden: `dispose_expired_finished_good` exists with a disposal charge (`value-added-processing.ts:309-321`) but the catalog offers only `collect_waste` as "Dispose or compost waste" (`action-catalog.ts:825-832`), which is a container-return collection (`operations.ts:226-269`).
+- No flower branch in suggestions (`buildSuggestions`, `suggestions.ts:103`) and no flower objective in the tutorial (`tutorial.ts:106-169`), so the first bouquet is discovered by browsing desks.
+- The price ladder, packing strip and finished lot are three disconnected readings: haircuts at `florist-bench.tsx:489-526`, a hypothetical 100 kg gross at `:453-488`, and a register price per kg at `processing-desk.tsx:238-246`; none is attached to the lot being sold.
+- The sale panel's quote is per kg with no grade line, while settlement applies the lot grade and channel premium (`market-channels.ts:1192-1244`), so the displayed number can differ from the payout.
+- The AI cockpit cannot say how much finished stock spoiled or what it cost, so the model's waste is invisible (`decision-trace-panel.tsx:190-232`).
 
 ## Proposed UX
 
 - **Flower Workshop card** on the Farmstead board beside the field cards: one compact line - grade dots with counts, finished pieces, `next expiry 2 d`, today's bouquet price - that opens a dedicated Workshop panel instead of a Processing sub-card.
 - **Workshop header** with three tabs `Make`, `Finished`, `Sell`; the grade mix bar and cooler chip stay visible across all three so the shelf state is never a hidden tab.
-- **Recipe tiles** for `Bouquet`, `Wreath` and `Dried`, each text-described: `Takes A/B/C bunches`, `40 min labour per kg`, `10 d shelf`, `$42/kg register`, plus a per-piece estimate from the catalog net weight per bunch (`flower-contract.ts:47-52`). A tile with no accepted stems is disabled with `Needs flower bunches - you have none`.
+- **Recipe tiles** for `Bouquet`, `Wreath` and `Dried`, each text-described: `Takes A/B/C bunches`, `40 min labour per kg`, `10 d shelf`, `$42/kg register`, plus a per-piece estimate from the catalog net weight per bunch (`flower-contract.ts:57`, `94`). A tile with no accepted stems is disabled with `Needs flower bunches - you have none`.
 - **Batch dialog** in three calm steps: stem lot (grade, bunches, vase days, made-on day); how many bunches (stepper capped by the lot and the line's remaining kg, showing the kg it converts to); review with stems in, labour minutes, expected kg and pieces, shelf-life start, register estimate and cash before -> after. One batch never starts from a single click.
 - **Finished lot card** per batch: `Bouquet`, inherited grade badge with `from A stems`, `18 pieces`, `made day 182`, `5 of 10 days left` (amber at 3, red at 1), cooler condition, and the verbs `Package`, `Hold in cooler`, `Sell`, `Dispose` when expired.
 - **Sale dialog** keeps the ladder visible: base `$42/kg`, grade line with its percent, standing line, net, and a read-only price row with `The buyer sets the price; you cannot re-price this lot`. The receipt stays in-dialog with the net and the pieces left.
@@ -65,20 +69,21 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 
 ## Data and server needs
 
-- Project recipe rows beside `lineCatalog` in `ValueAddedDeskView` (`protocol.ts:2657-2672`): input product, kg per batch, labour minutes, shelf-life band, register price and net weight per bunch so a per-piece count is honest.
-- Add `madeOnDay`, `madeOnYearIndex`, `inheritedFromLotId`, `inheritedGrade` and `initialShelfLifeDays` to `ProcessingBatchView` (`protocol.ts:2601-2622`).
-- Return a typed batch receipt in the tool result: consumed bunches, consumed kg, labour cents, energy cents, output kg, shelf-life date and estimate cents, so the receipt stage can itemize instead of printing four arbitrary `*Cents` keys (`action-dialog.tsx:920-940`).
-- Add `package_finished_good` and `dispose_expired_finished_good` to `action-catalog.ts` with argument hints in `action-fields.ts`; expose `hold_flowers` as its own catalog entry instead of a hidden `manage_storage` option.
+- Project recipe rows beside `lineCatalog` in `ValueAddedDeskView` (`protocol.ts:3057-3084`): input product, kg per batch, labour minutes, shelf-life band, register price and net weight per bunch so a per-piece count is honest.
+- Add `inheritedFromLotId`, `inheritedGrade` and `initialShelfLifeDays` to `ProcessingBatchView` (`protocol.ts:3021-3040`); made-on day and output grade are already there.
+- Return a typed batch receipt in the tool result: consumed bunches, consumed kg, labour cents, energy cents, output kg, shelf-life date and estimate cents, so the receipt stage can itemize instead of printing arbitrary `*Cents` keys (`action-dialog.tsx:1043-1134`).
+- Add `package_finished_good` and `dispose_expired_finished_good` to `action-catalog.ts` with argument hints in `action-fields.ts`; expose `hold_flowers` as its own catalog entry instead of a hidden `manage_storage` option (`action-fields.ts:194`, `action-catalog.ts:833-840`).
+- Give `process_value_added_batch` a quantity argument, or remove the wizard's quantity step for it (`processing-batch-wizard.tsx:139-156`).
 - Publish the cooler capacity used and free, and the per-day decay, so "no cooler space" is a number rather than a mood.
 
 ## Accessibility
 
-- Keyboard path: Workshop card -> `Make` -> recipe tile -> stem lot -> bunch count -> review -> confirm, with focus trapped in the dialog and returned to the tile on close.
-- Grade and expiry always pair icon with word (`A`, `cull`, `expired`), never colour alone; the grade mix bar is duplicated by its text list (`florist-bench.tsx:164-166`).
-- The countdown is written in days and hours and mirrored as a sentence in an `aria-live="polite"` region when it crosses the two-day threshold.
-- Money, stems and pieces use tabular figures with units; the price range reads `$8-$10 per bunch` and estimates carry the word "(estimate)".
+- Keyboard path: Workshop card -> `Make` -> recipe tile -> stem lot -> bunch count -> review -> confirm, with focus trapped in the dialog and returned to the tile on close (`action-dialog.tsx:166`, `282-285`).
+- Grade and expiry always pair icon with word (`A`, `cull`, `expired`), never colour alone; the grade mix bar is duplicated by its text list (`florist-bench.tsx:172-174`).
+- The countdown is written in days and hours and mirrored as a sentence in an `aria-live="polite"` region when it crosses the two-day threshold; today it is whole days only (`processing-desk.tsx:575-577`).
+- Money, stems and pieces use tabular figures with units; the price range reads `$8-$10 per bunch` and estimates carry the word "(estimate)" (`processing-batch-wizard.tsx:252-256`).
 - Reduced motion turns the bouquet assembly into an instant card and countdown; no meaning depends on it.
-- At 360 px the recipe tiles stack in one column, the batch dialog becomes a bottom sheet with sticky actions, and the stepper, wrap picker and lot rows keep 44 px targets.
+- At 360 px the recipe tiles stack in one column, the batch dialog becomes a bottom sheet with sticky actions, and the stepper, wrap picker and lot rows keep 44 px targets (the shared `sm` button is 28 px, `button.tsx:25`).
 
 ## Player mental model and learnability
 
@@ -93,6 +98,7 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 - **Letting finished goods expire on the shelf** - prevention: countdown on the lot, the workshop card and an amber warning at three days; recovery: `Sell now` or `Dispose` with the charge shown first.
 - **Selling a cull-stem bouquet as premium** - prevention: the inherited grade badge and the haircut line in the sale ladder; recovery: the receipt prints the settled net with the grade line.
 - **Starting a batch with no accepted stems** - prevention: the recipe tile states the accepted grades and the picker caps at on-hand; recovery: `Pick another recipe` names the nearest feasible line.
+- **Trust risk: the batch preview showing a size the engine ignores** - prevention: the wizard's quantity must reach the tool or be removed; recovery: the receipt prints consumed kg and the source remainder (`value-added-processing.ts:1165-1188`).
 - **Trust risk: the board quote reading as the payout** - prevention: the board marks the finished-good quote an estimate and the sale dialog prints `settlement applies the grade haircut`; recovery: the receipt compares estimate and settled net.
 - **Packaging or disposal that cannot be found** - prevention: both are catalog verbs on the finished lot with their cost and shelf-life effect; recovery: the expired block links straight to disposal with its charge.
 
@@ -128,14 +134,14 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 - [ ] Every batch and sale appears in the journal/inbox and can be inspected.
 - [ ] A failed batch or sale leaves stems, cash and inventory unchanged.
 - [ ] No raw tool name, JSON or lot id appears on the bench; stem lots and finished lots are chosen by name, grade and quantity.
-- [ ] Every number is bounded and unit-labelled: batch size is whole and capped by stems and capacity, countdowns show days, and a price range is tagged "(estimate)".
+- [ ] Every number is bounded and unit-labelled: batch size is whole and capped by stems and capacity, countdowns show days and hours, and a price range is tagged "(estimate)".
 - [ ] Current state sits beside the choice: stems by grade on hand, cooler space and cash before -> after in the batch dialog.
 - [ ] The batch dialog ends in an in-dialog receipt (stems consumed, labour posted, output with shelf-life date) with "Do another" and "Done".
 - [ ] A 360 px render of the bench and both dialogs has no horizontal overflow and passes axe with no serious/critical findings.
 
 ## Core dependencies (out of scope)
 
-- Bouquet and wreath recipe definitions (yields, costs, published prices, shelf-life bands) are processing/catalog data; the UI renders them.
-- Shelf-life spoilage share, labour rate and the expiry block are engine rules; the UX shows the outcome.
-- Grade preservation from source stems is engine truth; the UI displays the inherited grade.
-- The finished-good market price and buyer availability come from the market systems.
+- Bouquet and wreath recipe definitions (yields, costs, published prices, shelf-life bands) are processing/catalog data (`value-added-processing.ts:157-195`); the UI renders them.
+- Shelf-life spoilage share, labour rate and the expiry block are engine rules (`value-added-processing.ts:288-299`); the UX shows the outcome.
+- Grade preservation from source stems is engine truth (`value-added-processing.ts:1120-1128`); the UI displays the inherited grade.
+- The finished-good market price and buyer availability come from the market systems (`market-channels.ts:1192-1244`).

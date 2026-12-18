@@ -1,139 +1,136 @@
 # Futures position - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/finance-05-futures-position.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/finance-05-futures-position.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the Market desk already shows each futures position with entry, mark, unrealized P&L, posted margin, maintenance floor, margin-call shortfall, cure deadline and two gauges, and the nightly call/liquidation lifecycle is real; but the call is buried inside the desk rather than pinned, there is no deposit preview or `Cure fully`, no hedge view, no per-day settlement history, and a loss past margin simply drives cash negative instead of becoming a named payable.
+**Partially supported, and stronger than the sibling option screen.** The server publishes a complete `FuturesPositionView` with mark, unrealized P&L, margin, maintenance floor, equity, call amount and cure day (`protocol.ts:1198-1220`), and `PositionBook` renders a pinned `role="alert"` margin-call banner with the exact shortfall, floor, equity and "cure by Y… day N", plus per-position rows with entry/mark, unrealized (basis `estimate` when at risk), two margin gauges and an expiry day (`market-depth.tsx:1525-1637`). Curated actions cover opening, closing, depositing margin and reading the curve (`action-catalog.ts:855-906`). Missing: a deposit sheet with a `Cure fully` shortcut and wallet before → after, a liquidation receipt with an "owed to broker" payable, a hedge view comparing the cash crop, a convergence clock and nightly carry line, and a reminder control. Position ids are raw and the trace has no dedicated risk-monitor domain.
 
 ## What the prompt asks for
 
-- Teach what a futures contract is: a delivery promise with margin as a good-faith deposit, not a price and not a fee.
-- Show daily P&L with a plain reason for the move, and a convergence clock that explains delivery approaching and nightly carry.
-- Make a margin call impossible to miss and possible to cure: exact shortfall, deadline, and at least two legal next actions.
-- Show the real downside: a loss can exceed the margin deposited, and a missed cure can liquidate the position.
-- Keep the hedge connected to the grain it protects with a side-by-side cash-crop and futures view.
-- Guided Farm: a Money desk `Futures` section, a pinned `Needs attention` call banner, a margin mini-gauge and row/dialog actions.
-- Manual: markets futures actions with an entity picker for open positions, a `Deposit margin` action and read-only settlement history.
-- AI cockpit: a `Risk monitor` panel with exposure, floor, cure deadline, the model's last decision and a replay of the settlement line.
-- Failure copy for not enough cash to cure, liquidation, a second settlement and a pledged asset, each keeping position, margin and cash untouched.
-- Accessibility: margin status as words + shape + colour, a gauge text label, a game-day deadline, units and signs, a real scenario table, reduced motion, 360 px stacking and axe-clean call banner and deposit sheet.
+- Teach what a futures contract is: a promise to deliver or take delivery, with margin as a deposit, not a price.
+- Make daily P&L visible with a plain explanation of why the number moved.
+- Make a margin call impossible to miss and possible to cure: amount, deadline, next action.
+- Show the convergence clock and nightly carry as delivery approaches.
+- Show the real downside: losses beyond margin become money owed; a missed cure can liquidate.
+- Keep the hedge connected to the grain it protects.
+- Guided Farm: Money desk futures rows, margin gauge, pinned "Needs attention" banner, row and action-dialog actions.
+- Manual: More tools → Markets, entity picker, deposit margin, read-only settlement history.
+- AI cockpit: Risk monitor with exposure, floor, cure deadline, last decision and settlement replay.
+- Whole-number contracts bounded by broker limit, deposit defaulting to the shortfall, in-dialog receipt and deal visible before commitment.
 
 ## Current UX support
 
+Legend: yes = end to end; partial = data or generic form present but the player step is incomplete; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Position row with crop, direction, size, entry, mark, unrealized and margin gauge | partial | partial | no | `PositionBook` futures list (`market-depth.tsx:1256-1325`); the row leads with the raw id (`:1261`), and `RiskBadge level="high"` (`:1265`) is the only status word |
-| Maintenance floor, equity, call amount and cure date | yes | yes | no | Margin-call alert box (`market-depth.tsx:1217-1255`); fields from `FuturesPositionView` (`protocol.ts:1127-1148`) |
-| Pinned `Needs attention` banner | no | no | no | The call renders inside the PositionBook card (`market-depth.tsx:1221-1255`); the HUD pin only reads engine deadlines (`deadline-pin.ts:96-115`), and a margin-call deadline is not one of them (`observe-alerts.ts:670-677`) |
-| Deposit margin with `Cure fully` and a preview | partial | partial | no | Catalog entry (`action-catalog.ts:888-894`) and tool (`markets.ts:1357-1395`); the dialog's amount field has no shortfall default and `depositFuturesMargin` accepts any positive amount (`market-system.ts:1265-1300`) |
-| Close / sell part of the position | partial | partial | no | `close_position` (`markets.ts:1270-1355`); catalog `action-catalog.ts:880-887`; no row button |
-| Scenario table and max loss before opening | no | no | no | `buy_futures` posts 8% initial margin (`markets.ts:1114-1120`) but the dialog shows the dry-run result, not a +/- price table |
-| Hedge comparison with the cash crop | no | no | no | Saleable lots and futures sit in different cards (`market-desk.tsx:1040-1105`) with no shared view |
-| Per-day settlement history | no | partial | no | Market records list raw position fields (`market-desk.tsx:1170-1230`); no daily mark table |
-| Margin call / liquidation notices | partial | partial | no | `MARGIN_CALL` and `MARGIN_LIQUIDATION` notices (`market-system.ts:1403-1412,1441-1450`); explained copy (`language.ts:135-138`); Inbox (`history-desk.tsx:200-236`) |
-| Loss past margin becomes a payable | no | no | no | Liquidation posts margin plus unrealized to the ledger (`market-system.ts:1419-1432`); a negative result drives cash down with no `Owed to broker` record |
-| AI risk monitor and replay | no | no | partial | Trace groups `buy_futures` into market (`decision-trace.ts:78`) but has no position, floor or cure; `deposit_futures_margin` and `close_position` are unmapped |
-| Empty state | partial | yes | yes | "No open futures or option positions" (`market-depth.tsx:1207-1215`); no explanation of margin |
-
-Legend: yes = the mode exposes the task end to end; partial = data or a generic form exists but the decision-critical piece is missing; no = absent from that mode.
+| Position row: crop, side, contracts, entry, current, unrealized | yes | yes | no | Futures rows in `PositionBook` (`market-depth.tsx:1564-1602`) |
+| Margin gauge with floor and cushion | yes | yes | no | "Margin cover" and "Equity vs maintenance floor" gauges (`market-depth.tsx:1603-1633`) |
+| Margin-call banner with shortfall, deadline, two choices | partial | partial | no | `role="alert"` call block with shortfall, floor, cure-by day and "add margin or reduce the position" (`market-depth.tsx:1529-1563`) |
+| Deposit margin action | partial | partial | no | Curated "Deposit futures margin" with `positionId`, `amountCents` (`action-catalog.ts:892-899`) |
+| Close / roll actions | partial | partial | no | "Close a futures position" curated (`action-catalog.ts:884-891`); no roll action |
+| Open position with margin required and max-loss preview | partial | partial | no | "Open a futures position" curated (`action-catalog.ts:855-861`); generic form |
+| Nightly mark / P&L history | partial | partial | no | Unrealized shown with `estimate` basis (`market-depth.tsx:1581-1587`); no per-day table |
+| Convergence clock and nightly carry | no | no | no | No convergence label; carry appears only in the store/sell curve (`market-desk.tsx:522-618`) |
+| Hedge view against the cash crop | no | no | no | No side-by-side cash/futures view on the position |
+| Liquidation receipt and "owed to broker" payable | no | partial | no | No liquidation surface; obligations rail is generic (`finance-desk.tsx:1679-1747`) |
+| Curves and store/sell advice | yes | yes | no | `StoreOrSellCard` with implied carry and "not a promise" (`market-desk.tsx:522-618`) |
+| Reminder before cure deadline | no | no | no | No bell/reminder control for positions |
+| No raw position id on player surfaces | no | no | no | `position.id` in `font-mono` (`market-depth.tsx:1538`, `:1569`) |
+| AI replay of marks, calls and cures | no | no | partial | `buy_futures`/`place_limit_order` → `market`; close/deposit fall to `other` (`decision-trace.ts:80-92`, `:94-103`) |
 
 ## Gaps
 
-- **The call is not pinned.** It is a box inside the Market desk (`market-depth.tsx:1221-1255`); the Guided Farm HUD pin (`GameScreen.tsx:272-273`) cannot see it because the cure deadline is not pushed as a deadline item (`observe-alerts.ts:670-677` pushes only expiry).
-- **No `Cure fully` and no deposit preview.** The generic amount field does not default to the shortfall, and the deposit tool has no dry-run breakdown of wallet before -> after or margin floor after (`markets.ts:1357-1395`).
-- **No scenario table or max-loss statement.** Nothing tells the player before opening that futures can lose more than the margin posted; the initial 8% margin is described only in the tool description (`markets.ts:1119`).
-- **No hedge view.** Cash grain value (saleable lots) and the futures P&L are never shown together, so the offset lesson is unteachable.
-- **No daily settlement history.** The row shows only the current mark (`market-depth.tsx:1268-1294`); there is no per-day mark, P&L delta or margin balance table.
-- **No convergence clock or carry line.** Expiry is a bare `day N` (`market-depth.tsx:1290-1293`), and the nightly carry cost is not explained anywhere.
-- **No roll action.** `roll_forward_contract` is forward-contract-only (`advanced-systems.ts:1387`); a futures month cannot be rolled from the UI.
-- **Liquidation has no receipt.** The notice is one sentence (`market-system.ts:1441-1450`) and the generic outcome banner is the only trace; there is no price used, realized loss or recovery path.
-- **Losses past margin are not a payable.** The ledger goes negative rather than creating an `Owed to broker` obligation, so NAV and the payable wall cannot show it.
-- **No tutorial or hint.** `tutorial.ts:120-173` has no marketing objective and `hints.ts:3-36` has no futures hint.
-- **Unrealized is shown as an estimate only when at risk.** `MoneyValue state={marginCallRisk ? 'estimate' : 'settled'}` (`market-depth.tsx:1275-1278`) implies a healthy unrealized number is settled cash, which it is not.
+- **The call banner states a risk, not a cure flow.** `market-depth.tsx:1529-1563` prints the shortfall, floor, equity and cure day and says "add margin or reduce the position before liquidation", but it offers no `Deposit margin` / `Sell position` buttons on the banner itself. The curated action exists elsewhere (`action-catalog.ts:892-899`).
+- **No deposit sheet.** The deposit action opens the generic wizard (`action-dialog.tsx:471-505`); there is no `Cure fully` shortcut, wallet before → after, or the warning that margin is a deposit that can be lost.
+- **No liquidation or payable.** Nothing in the tree names an "owed to broker" amount or links it to the obligations/NAV view; the obligations rail only lists published deadlines (`finance-desk.tsx:1679-1747`).
+- **No hedge view.** The position panel and the market lot rows (`market-depth.tsx:192-229`) are separate; a student cannot see cash grain value rising while futures fall.
+- **Convergence and carry are absent from the position.** "Expires day N" is shown (`market-depth.tsx:1598-1601`) but there is no `N days to delivery` or nightly carry line; carry is only in the `StoreOrSellCard` (`market-desk.tsx:551-609`).
+- **The gauge basis is opaque.** "Margin cover" divides `marginAssetCents / marginCents` while "Equity vs maintenance floor" divides equity by the floor (`market-depth.tsx:1603-1633`); neither is labelled with what it means in words.
+- **Raw ids and no AI domain.** Position ids are `font-mono` (`market-depth.tsx:1538`, `:1569`); `close_position` and `deposit_futures_margin` fall to `other` (`decision-trace.ts:94-103`).
 
 ## Proposed UX
 
-- **Money desk > Futures:** a compact section with one row per position - crop, `Long`/`Short`, contracts, entry, mark, `Unrealized +$X` in green or red, a margin mini-gauge and a worded status (`Healthy`, `Watch`, `Call`, `Cured`). The id moves to a secondary line.
-- **Pinned call banner:** a high-contrast strip above the chore groups that cannot be dismissed without `Remind me later`, printing `Margin call · $350 short · cure by day 18` and two buttons, `Deposit margin` and `Sell part of the position`.
-- **Deposit sheet:** amount defaulted to the exact shortfall with a `Cure fully` shortcut, wallet before -> after, margin after, floor, and the sentence "Margin is a deposit, not a fee - and it can be lost." Confirm restates all four numbers.
-- **Position detail:** tabs `Position`, `Margin`, `Settlement`, `Hedge view`. `Position` carries the convergence clock (`N days to delivery`) and one night's carry line; `Margin` carries the floor, equity and call history; `Settlement` is a per-day mark table; `Hedge view` puts cash crop value beside futures value with a plain basis-and-timing note.
-- **Open sheet:** a +/- price scenario table, margin required, maintenance floor and the maximum loss to cash, with a one-line "a futures loss can exceed the margin you post".
-- **Liquidation receipt:** what happened, the price used, the loss, any remaining amount owed, and a `What to do next` list rather than a dead end.
-- **Records > Futures:** filters plus a per-day P&L table with the journal line for each mark.
+- **Position row (reuse `PositionBook`):** crop, Long/Short word + icon, contracts, entry, current, signed unrealized P&L, margin gauge and status (`market-depth.tsx:1564-1637`). Replace the raw id with crop + month + direction; keep the gauge but add a one-line text label ("Cushion $X above the floor").
+- **Call banner (same panel):** pinned, high contrast, with the exact shortfall, deadline and two primary buttons, `Deposit margin` and `Sell part of the position`, plus `Remind me later`. It cannot be dismissed without a choice. This is a decision surface, so keep motion at level 1.
+- **Deposit sheet (reuse `ActionDialog`):** amount defaulting to the exact shortfall, a `Cure fully` shortcut, wallet before → after, "what remains at risk after the deposit", and a warning that margin is a good-faith deposit that can be lost. Confirm restates the amount and ends in a staying-open receipt with the new balance against the floor (`action-dialog.tsx:1043-1134`).
+- **Detail tabs:** `Position`, `Margin`, `Settlement`, `Hedge view`. Position shows the convergence clock (`N days to delivery`) and one-line nightly carry; Settlement is a per-day table of mark, P&L, margin and floor; Hedge view places cash grain value beside futures value with a note on basis/timing.
+- **Liquidation receipt:** what happened, price used, realized loss, any amount "Owed to broker" in the obligations view, and a `Review the settlement` next step. Preview it before the deadline where possible.
+- **Modes:** Guided Farm gets the banner and a level-2 cure celebration; Manual gets a dense settlement table; AI cockpit gets a Risk monitor timeline with mark/call/cure and `AI`/`Human` labels (`PlayScreen.tsx:485`).
+- **Never:** a typed margin figure (read-only from the engine), an unsigned loss, or a missing first mark shown as $0 ("awaiting first mark").
 
 ## Data and server needs
 
-- `FuturesPositionView` (`protocol.ts:1127-1148`) already carries most fields; add `marginAssetCents` context, `daysToExpiry`, `carryCentsToday`, `maxLossCents`, `hedgeValueCents` and `enablingTool` per row.
-- Push the margin-call cure deadline (`marginCallDeadlineDay`) into the deadline feed with an amount and the enabling tool (`observe-alerts.ts:670-677` only adds expiry today).
-- Expose a settlement history slice (day, mark, P&L delta, margin balance, floor, status) from the nightly mark, or a read-only route that returns it.
-- Make a loss past margin a structured payable so the obligations view and NAV can read `Owed to broker` (`market-system.ts:1419-1432`).
-- Return the liquidation outcome as structured data (price, realized loss, payable) so a receipt can be built without parsing a notice string.
-- Expose the hedge comparison inputs (cash lot value and expected basis) so the UI does not invent the offset.
+- `FuturesPositionView` already publishes mark, P&L, margin, floor, equity, call amount, cure day and expiry (`protocol.ts:1198-1220`) via `positionsView` (`observation.ts:544-558`). Add a "days to delivery" field and a nightly carry amount, and label the two gauge bases explicitly.
+- Publish a dry-run deposit envelope with shortfall, wallet before/after and resulting status; the current preview only reports changed sections (`action-dialog.tsx:530-549`).
+- Publish daily settlement rows and a structured liquidation outcome with an "owed to broker" payable that the obligations view can read (`finance-desk.tsx:1679-1747`).
+- Publish margin-call reminders to the Inbox and Deadline wall; add a `risk` domain to `domainOfTool` (`decision-trace.ts:94-103`) and a typed risk section to the run report.
+- Privacy: counterparties are game entities; no personal data. Turn context is bounded to 40 rows / 64 keys (`observation.ts:301-303`).
 
 ## Accessibility
 
-- Margin status is word (`Call`, `Cured`, `Healthy`) plus a shape/icon plus colour; the gauge's accessible name carries balance, floor and cushion.
-- The cure deadline is a game-day date, not a real-time countdown, so a student can plan a phase.
-- Keyboard path banner -> deposit sheet -> confirm; focus returns to the banner; Escape leaves the sheet.
-- Numbers keep signs, thousands separators and units (`$, bu, days`); losses are never ambiguous; the scenario table is a real table.
-- Reduced motion removes gauge animation but keeps the state change and the new numbers.
-- At 360 px the gauge and banner stack with 44 px buttons and no horizontal overflow; the settlement table becomes labelled rows.
+- Margin status is word + shape + colour; the gauge has a text label for screen readers (`market-depth.tsx:1603-1633` supplies values but not a text cushion).
+- Deadline advances with game days, not a real-time countdown, so a student can plan.
+- Keyboard path: banner → deposit sheet → confirm, focus returns to the banner. Numbers include signs, separators and units; losses are never ambiguous.
+- Scenario tables are real tables, not colour heat maps; reduced motion removes gauge animation but keeps the state change.
+- 360 px: gauge and banner stack with 44 px `Deposit margin` / `Sell position` buttons and no horizontal overflow; settlement table becomes labelled rows; axe serious/critical clean with the accessible name carrying balance, floor and cushion.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a forward price locks a sale and that a futures position is marked daily.
-- **Likely misconception:** margin is a fee or the maximum loss; the deposit sheet and scenario table must say a loss can exceed it before the first position.
-- **First success:** open one short hedge, read the gauge, and cure a small call before its deadline.
-- **Teaching order:** the position row, the margin gauge, the nightly mark, a call and its cure, the hedge view, then liquidation.
-- **Safe practice:** one contract on one crop with a cushion large enough that the first call is small.
+- **Prerequisites:** a forward price locks a sale and a futures position is marked daily.
+- **Likely misconception:** margin is a fee or a maximum loss. Margin is a deposit and losses can exceed it; the deposit sheet and a scenario table must say so before the first position.
+- **First success:** open one short hedge, read the gauge and cure a small margin call before its deadline.
+- **Teaching order:** position row → margin gauge → nightly mark → call and cure → hedge view → liquidation as the last lesson.
+- **Safe practice:** one contract on a single crop with a cushion large enough that the first call is small; the dry-run confirms before cash moves.
 
 ## Usability risks
 
-- **Treating the maintenance floor as a target** - prevention: the gauge marks the floor and prints the cushion in dollars; recovery: the banner states the exact shortfall and deadline.
-- **Ignoring a call until liquidation** - prevention: the pin, the high-contrast banner and `Remind me later`; recovery: a liquidation preview before the deadline and a receipt after.
-- **Reading unrealized P&L as cash** - prevention: the row separates unrealized from the margin balance and labels every mark; recovery: the settlement tab shows the daily marks.
-- **Expecting the hedge to cancel every loss** - prevention: the hedge view shows cash and futures side by side; recovery: the note explains basis and timing differences.
-- **A disabled `Deposit margin` with an invisible reason** - prevention: the shortfall versus the wallet prints beside it; recovery: `Sell part of the position` and the emergency micro-loan stay offered.
+- **Treating the maintenance floor as a target** - prevention: mark the floor and label the cushion in dollars; recovery: the banner states the exact shortfall and deadline.
+- **Ignoring a call until liquidation** - prevention: pinned high-contrast banner with two legal actions; recovery: liquidation preview before the deadline when possible.
+- **Trust risk: unrealized P&L read as cash** - prevention: separate unrealized P&L from margin balance (`market-depth.tsx:1581-1591` does this) and mark it `estimate` when at risk (`:1585`); recovery: the settlement history shows daily marks.
+- **Disabled option with an invisible reason** - prevention: `Deposit margin` prints the shortfall against the wallet beside it; recovery: `Sell part of the position` and the emergency microloan stay offered (`action-catalog.ts:1391` is a separate credit tool).
+- **Expecting the hedge to cancel every loss** - prevention: hedge view shows cash crop and futures side by side; recovery: explain basis and timing differences.
+- **A missing first mark read as $0** - prevention: "awaiting first mark" copy; recovery: the Settlement tab shows the mark with its day once it posts.
 
 ## Emotional experience and pacing
 
 - **Before:** confident curiosity about hedging.
 - **During:** nightly tension at the gauge, then focused relief while curing a call.
-- **After:** a lesson that feels earned: the farm was protected even when the position lost.
-- **Peak and ending:** the call-and-cure night is the peak; the hedge-view comparison is the ending.
+- **After:** a lesson that feels earned — the farm was protected even when the position lost.
+- **Peak and ending:** the call-and-cure night is the peak; the hedge view comparison is the ending.
 
 ## Juice and feedback moments
 
 - **Nightly mark** (level 1): one journal line with price move, P&L delta, margin and floor; reduced motion: same; sound: none.
-- **Call banner** (level 2): the gauge turns red and the banner pins with both buttons; reduced motion: static red with text; sound: none.
-- **Cure** (level 2): the gauge refills to its new level and the banner becomes `Cured - $350 deposited`; reduced motion: instant refill; sound: none.
-- **Liquidation** (level 3, rare): the receipt lays out price, loss and payable; reduced motion: final receipt; sound: none.
+- **Call banner** (level 2): gauge turns red and the banner pins with both buttons; reduced motion: static red with text; sound: none.
+- **Cure** (level 2): gauge refills and the banner becomes "Cured — $350 deposited"; reduced motion: instant refill; sound: none.
+- **Liquidation** (level 3): receipt lays out price, loss and payable; reduced motion: final receipt; sound: none.
 
 ## Open questions
 
 - Which scenario teaches "losses can exceed margin" best: a near-miss, a real liquidation, or the table?
-- Does the nightly mark feel like tension or like noise after a few days?
+- Does the nightly mark feel like tension or noise after a few days?
 - Should the first hedge be on a crop the player has already sold, to keep the lesson clean?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every irreversible or expensive action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] A student can explain maintenance margin and why a position can lose more than the margin deposited.
-- [ ] A margin call always shows the shortfall, the deadline and at least two legal next actions.
+- [ ] A student can complete the hedge cycle without JSON or a tool name.
+- [ ] A student can explain maintenance margin and why a position can lose more than margin.
+- [ ] A margin call shows the shortfall, deadline and at least two legal next actions.
 - [ ] Losses past margin appear in the payable wall and NAV, never silently vanish.
-- [ ] A missed call produces a liquidation receipt with a recovery path, not a crash or a dead end.
-- [ ] The hedge view makes the cash-crop and futures relationship understandable.
+- [ ] A missed call produces a liquidation receipt with a recovery path, not a crash.
+- [ ] The hedge view makes cash crop and futures understandable together.
+- [ ] No raw tool name, JSON or position id appears on the row, banner or receipt.
+- [ ] Contracts and deposit are bounded and unit-labelled; deposit defaults to the shortfall; margin figures are read-only.
+- [ ] The call banner and every deposit/close end in a staying-open receipt.
 - [ ] The AI cockpit can replay each mark, call and cure without changing the farm.
-- [ ] No raw tool name, JSON or position id leads the row, banner or receipt; the position is named by crop, month and direction.
-- [ ] A test names the liquidation receipt recovery path and the `Owed to broker` payable.
+- [ ] At 360 px no overflow, 44 px targets, axe serious/critical clean, status is word + shape + colour.
+- [ ] A test names the liquidation receipt recovery path and the "owed to broker" payable.
 
 ## Core dependencies (out of scope)
 
-- Margin rates, maintenance floor and standing uplift are engine-owned (`market-system.ts:1247-1262`); the frontend only displays and previews them.
-- The nightly mark and settlement must expose per-position P&L, margin balance and floor as structured data.
-- Margin-call and cure-deadline notices need to reach the Inbox and deadline list.
-- The payable treatment of losses beyond margin must be an engine rule readable in the obligations view.
-- Liquidation outcome and its recovery path must be exposed before the UI can promise a fair warning.
+- Margin rates, maintenance floor and standing uplift are engine-owned; the frontend only displays and previews them.
+- Nightly mark and settlement must expose per-position P&L, balance and floor as structured data (`protocol.ts:1198-1220` already does for the current mark).
+- Margin-call and cure notices must reach the Inbox and Deadline wall; the payable treatment of losses beyond margin must be readable in the obligations view.
+- Liquidation outcome and its recovery path must be exposed before the UI can promise a fair warning; a dry-run deposit is an engine dependency.

@@ -1,20 +1,25 @@
-# Snapshot identity and chain validity
+# 02 - Snapshot identity and chain validity
 
-## What the design promises
+Prompt requirements: a `(run_id, tick, state_hash)` row must be unique, and archives/manifests must stay verifiable after a deduplicated commit (`lat.md/persistence.md#Run store`, `lat.md/provenance-integrity.md#Snapshot integrity`).
 
-- `lat.md/persistence.md#Run store`: snapshots are content-hashed and tampered state fails verification on read; `(run_id, tick, state_hash)` dedupes reflection retries.
-- `lat.md/provenance-integrity.md#Snapshot integrity`: a stored hash is re-verified on every read; a mismatch raises `PersistedDataError`.
-- `lat.md/provenance-integrity.md#Manifest and result sealing`: `sealManifestContentHashes` sorts attempts by `runId` and hashes their content hashes.
+## Snapshot dedupe (source-verified + runtime-probed)
 
-## What the code does (source-verified)
+- `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (62-107) serializes once with uncached `canonicalStringify`, hashes with `sha256HexUtf8`, then selects `(run_id, tick, state_hash)` (77-82) and returns the existing id instead of inserting.
+- `src/farmbench/persistence/migrations.ts` (198) creates a unique index on `state_snapshot (run_id, tick, state_hash)`, so the dedupe is backed by the database, not only by the SELECT.
+- The comment at 69-71 states the reason: reflection resolution and retries can re-commit identical state at the same tick.
 
-- `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (62-107): serializes once with uncached `canonicalStringify`, hashes with `sha256HexUtf8`, `SELECT id ... WHERE run_id = ? AND tick = ? AND state_hash = ? ORDER BY id LIMIT 1`, and returns the existing id instead of inserting. So one logical state at one tick has one row.
-- `appendDayLogImpl` dedupes on `(run_id, day, phase, tick, payload_json)`; `appendTranscriptEntriesImpl` is called from the same `commitPhaseImpl` transaction (`run-store.ts` 1288-1306), so day-log, snapshot, transcript and grid rows commit atomically or not at all.
-- `parseSnapshotRow` re-verifies the hash and runs `assertStateInvariants` on read, wrapping failures in `PersistedDataError`.
-- `persistLedgerAndEvents` appends only rows newer than the watermark and refuses post-commit edits; rows are content-addressed with `DO NOTHING` on conflict plus a payload-equality guard, so a retried commit converges.
-- `src/farmbench/persistence/archive.ts#verifyRunArchive` (252-259) rebuilds the archive from the directory and compares `canonicalHash(rebuilt) === canonicalHash(archive)` - it never trusts the stored manifest. `exportRunBundle` refuses to write inside the run directory and to overwrite an existing destination.
-- `src/farmbench/season/manifests.ts#sealManifestContentHashes` sorts by `runId` and hashes `{runId, hash}` rows, so seal order is deterministic.
+Runtime probe (seed 1, one-day state, same tick committed twice): `sameStateReusesRow: true`; after an in-place mutation the third commit produced a new row (`mutatedStateGetsNewRow: true`), `snapshotRows: 2`, `distinctHashes: 2`.
 
-## Verdict
+## Day-log and ledger/event dedupe (source-verified)
 
-PASS. Re-committing identical state cannot duplicate snapshots or derived timeline ids, and archives/manifests remain verifiable because verification recomputes.
+- `src/farmbench/persistence/run-store.ts#appendDayLogImpl` (1310-1333) looks up `(run_id, day, phase, tick, payload_json)` and reuses the row; probe: `dayLogRows: 1`, `dayLogDeduped: true`.
+- `src/farmbench/persistence/snapshot-storage.ts#persistLedgerAndEvents` (142-180) inserts with `ON CONFLICT (run_id, posting_id) DO NOTHING` / `ON CONFLICT (run_id, event_id) DO NOTHING`, so a re-commit converges instead of duplicating.
+- Transcript slices are appended only from `persistedTranscriptLength` in `src/farmbench/runner/session-commit.ts#commitSessionPhase`, so a second phase end does not re-append the same entries.
+
+## Chain validity (source-verified)
+
+- `src/farmbench/persistence/archive.ts#verifyRunArchive` (252-259) rebuilds the archive tree with `buildRunArchive` and compares canonical hashes; it never trusts the stored manifest. `writeRunArchiveManifest` (214-225) writes after building.
+- `src/farmbench/season/manifests.ts#sealManifestContentHashes` (106-119) sorts attempts by `runId` before hashing, so insertion order cannot change the seal; `createSeasonManifestBundle` (122-157) omits the seal when any content hash is missing.
+- `src/farmbench/persistence/run-manifest.ts` (145) re-checks `manifest.stateHash === canonicalHash(state)` on read.
+
+No chain finding: the sampled verification paths re-derive from bytes. Archive verification was source-verified, not runtime re-probed (a full archive write/verify is outside the cheap-probe budget).

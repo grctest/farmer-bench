@@ -1,145 +1,138 @@
-# Crew development - gameplay UX analysis
+# Crew-development farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/55-crew-development-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/55-crew-development-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the People desk already carries crew cards with specialty, skill, fatigue, certifications, spend limit, exam attempts and retry day, blocked capabilities with alternatives, withheld pay and duties; a delegation board with four lanes; a certification ledger; coverage gaps; a payroll board and employer obligations; and a guided task wizard that refuses a worker below the task's minimum skill; but there are no performance scores with sample sizes, no hire market, no spend-authority control, no specialty assignment surface, no standing-duty round card and no season crew page.
+**Partially supported.** The People desk is a real people-development record: worker cards show role, skill, wage, specialty, fatigue band, overtime, no-show probability, morale, certifications, exam attempts/retry day and spend limit, with blocked capabilities and alternatives (`src/_astro/src/components/game/people-desk.tsx:291-483`, `src/_astro/src/game/crew-plan.ts:954-1061`); a crew hierarchy (Owner→Manager→Foreman→Specialist→Crew), a certification ledger, a payroll board with withheld pay, a delegation policy with a plain threshold meaning, and a delegation board with review lanes are all present (`:502-1421`, `src/_astro/src/game/crew-plan.ts:1084-1108`). The hire-market, train, certify and manage-workforce actions exist (`src/_astro/src/game/action-catalog.ts:671-690`, `:1513-1526`). Missing are the dedicated Worker record tabs, a spend-authority dollar slider with a worked example, three separate quality/reliability/review scores with sample sizes and "provisional", and a failed-exam result card with retry date. Skill factors, exam seeding, grading, wage/withholding and duty materialization are engine truth.
 
 ## What the prompt asks for
 
 - See each worker as a record: role, skill, certifications, specialty, spend limit, standing duties and three rolling scores with sample sizes.
 - Assign specialties from a closed list with skill floors and a clear rejection path when the floor is not met.
-- Train and certify: paid skill gain, seeded exams, and named safety certificates that gate dangerous work.
+- Train and certify: paid skill gain, seeded exam outcomes and named safety certificates that gate dangerous work.
 - Set spend authority in dollars that delegation checks, with an approval path above it.
-- Build rosters: standing duties, rounds and gaps that actually materialize on the farm.
-- Read the scores: quality, reliability and review discipline stay separate, and a failed review has a pay consequence.
+- Build rosters: standing duties, rounds and gaps that materialize on the farm.
+- Read scores: quality, reliability and review discipline separate, with a failed review carrying a pay consequence.
 - Reconcile the season: hiring, training, certification, wages, withholding, incidents and output to NAV.
-- Screens: People desk with Worker record, Training room, Roster board and Performance review; suggestion cards; journal and inbox.
-- Feedback: fee, expected gain, exam odds and what a change unlocks before commitment; the updated record, journal line, payroll accrual and withheld pay after.
-- Never hide a failed exam, a withheld payment, or a score that is provisional rather than settled.
+- Deal visible before commitment: fee, expected gain, exam odds, work unlocked, wage over season and approval consequences.
+- In-dialog receipt with skill/score delta, fee/withheld pay, work unlocked and next exam date, "Do another".
+- Accessibility: keyboard People→tabs→training→dialog, non-color scores/units, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = surface exists and is named for this feature; **partial** = reachable only through a generic tool form, a flat fact or a raw slice; **no** = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Worker record with role, skill, specialty, certs, limit | partial | partial | no | `WorkerCard`: specialty text, skill, wage, fatigue band, certifications, cert attempts and retry day, spend limit, blocked capabilities with alternatives, duties overdue, withheld pay (`people-desk.tsx:290-491`; `workerReadiness` at `crew-plan.ts:986-1058`) |
-| Three scores: quality, reliability, review discipline | no | no | no | No score card anywhere; only a per-task `workQuality` string in the delegation board (`people-desk.tsx:1356-1360`) |
-| Score sample size and "provisional" label | no | no | no | Nothing carries a sample size or a provisional state |
-| Specialty assignment with floor refusal and gap | partial | partial | no | The specialty is displayed with a note (`people-desk.tsx:326-328`, `:401-404`); assignment is the generic `manage_workforce` form (`action-catalog.ts:674-678`), not a closed picker with floors |
-| Train with fee and skill gain | partial | partial | no | `train-worker` verb (`action-catalog.ts:681-685`); Training & exams card (`people-desk.tsx:1892+`); `trainingProgress` reads certs, attempts, retry day and training days (`crew-plan.ts:854-898`) |
-| Certify with seeded exam, pass/fail and retry date | partial | partial | no | Cert attempts and retry day on the card (`people-desk.tsx:371-387`); certification ledger (`:1169-1208`; `crew-plan.ts:827-852`); no exam odds, no result card |
-| Spend authority in dollars with an approval path | partial | partial | no | Read-only spend limit text (`people-desk.tsx:383-387`) and foreman policies (`:559-678`; `crew-plan.ts:1091-1118`); no bounded control, no approval path in the UI |
-| Roster duties with last completion and next due | partial | partial | no | Delegation board lanes with due day and review state (`people-desk.tsx:1265-1424`); duties list (`:1740-1765`); no standing-duty round card with last/next |
-| Coverage gaps with reasons | yes | partial | no | `CoverageGapList` with injured, ill, time-off, fatigued and low-morale reasons and a response line (`people-desk.tsx:679-707`; `crew-plan.ts:629-696`) |
-| Hire market with candidate cards | partial | partial | no | `hire-worker` action (`action-catalog.ts:667-671`); the tool supports a seeded candidate index (`labor.ts:322`), but the UI is a generic form |
-| Payroll, withholding and obligations | yes | partial | no | Payroll board with deadline and hold (`people-desk.tsx:995-1168`; `crew-plan.ts:697-810`); Employer obligations card (`:898+`; `protocol.ts:1764-1776`) |
-| Season crew reconciliation to NAV | no | no | no | No crew section in `season-recap.ts` |
-| In-dialog receipt with skill delta, fee, unlocked work | partial | partial | no | The generic action receipt (`action-dialog.tsx:443-457`) has no crew-specific block |
-| Empty state | partial | partial | no | "No workers are employed yet." in the roster (`people-desk.tsx:1597-1601`); no teaching empty state or starter hand |
-
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+| Worker record (role, skill, certs, specialty, spend limit) | partial | partial | no | Worker card shows all as flat fields; no tabbed record (`src/_astro/src/components/game/people-desk.tsx:291-483`). |
+| Hire market with candidates | partial | yes | no | `hire_market` action; no candidate cards with skill/reliability/wage (`src/_astro/src/game/action-catalog.ts:1513-1518`). |
+| Specialty with skill floor + rejection/gap | partial | yes | no | `manage_workforce` action; blocked capabilities + alternatives shown, no floor/gap on assignment (`src/_astro/src/game/action-catalog.ts:678-683`, `src/_astro/src/components/game/people-desk.tsx:407-414`). |
+| Train + certify with exam result/retry | partial | yes | no | `train_worker` action; cert attempts and retry day on card, no fee/odds result card (`src/_astro/src/game/action-catalog.ts:685-690`, `src/_astro/src/components/game/people-desk.tsx:375-388`). |
+| Spend authority in dollars + worked example | partial | partial | no | Delegation policy shows spend limit; worker card shows spend limit; no dollar slider/example (`src/_astro/src/components/game/people-desk.tsx:606-611`, `:384-387`). |
+| Standing duties / rounds / gaps | yes | yes | no | Duty rows, delegation lanes, coverage gaps with next action (`src/_astro/src/components/game/people-desk.tsx:1208-1262`, `:486-705`). |
+| Three scores (quality/reliability/review) + sample size | no | no | no | No score projection exists; fatigue/morale/no-show are different fields. |
+| Failed review with withheld pay | partial | partial | no | Payroll board shows withheld pay; delegation board Approve/Reject opens verify action (`src/_astro/src/components/game/people-desk.tsx:994-1165`, `:1264-1421`). |
+| "Not published" honesty | yes | yes | no | Payroll caption and delegation lane "progress not published" (`src/_astro/src/components/game/people-desk.tsx:1066-1071`, `:1345-1348`). |
+| Season reconciliation to NAV | no | no | no | No season crew page; employer obligations show penalties only. |
+| Receipt in the dialog | yes | yes | no | Shared step/preview/receipt stages (`src/_astro/src/components/game/action-dialog.tsx:115`, `:492-506`). |
+| AI cockpit crew view | no | no | partial | Decision trace lists calls/score deltas/rejections (`src/_astro/src/components/game/decision-trace-panel.tsx:30-48`). |
 
 ## Gaps
 
-- No performance scores. Quality, reliability and review discipline are never shown separately, with no sample size and no provisional label (`people-desk.tsx:290-491` shows none).
-- No hire market. Hiring is a generic form (`action-catalog.ts:667-671`), even though the tool can draw a seeded candidate (`labor.ts:322`); there are no candidate cards with skill, reliability, wage and certifications.
-- No spend-authority control. The limit is a text badge (`people-desk.tsx:383-387`); there is no bounded dollar slider, no worked example and no approval path above it.
-- No specialty assignment surface. The specialty is text plus a note (`:326-328`), and assignment is buried in the generic workforce form; below-floor options are not listed with the gap and a training link.
-- No worker record tabs. The card is a long stack rather than Specialty, Certifications, Authority, Duties and Performance tabs, and there is no one enabling action per tab.
-- No exam result card with the fee spent and the retry date; the retry day only appears as a line on the card (`:371-387`).
-- No standing-duty round card with last completed and next due; the roster board in the prompt does not exist as a guided surface.
-- No season crew page: hiring, training, certification, wages, withholding, incidents and output are not reconciled to NAV.
-- No receipt that names the skill or score delta, the fee or withheld pay, the work unlocked and the next exam date.
+- **No tabbed Worker record.** Specialty, Authority, Duties, Performance are not separate tabs; all readiness is a flat list on one card (`src/_astro/src/components/game/people-desk.tsx:291-483`).
+- **No three rolling scores.** Quality, reliability and review discipline with sample sizes and "provisional" do not exist; fatigue/morale/no-show are the closest fields (`src/_astro/src/game/crew-plan.ts:954-1061`).
+- **No spend-authority dollar slider or worked example.** Delegation policy shows the amount but no bounded control with "authorizes work up to $X" and the approval path above it (`src/_astro/src/components/game/people-desk.tsx:606-611`).
+- **No failed-exam result card with fee/retry.** Cert attempts/retry day are shown as flat text, not a result card (`src/_astro/src/components/game/people-desk.tsx:375-388`).
+- **No specialty floor/gap on assignment.** Below-floor options are not listed disabled with "needs 3, has 2" and a training link.
+- **Raw ids on a player surface.** Worker cards, certification ledger and delegation board print `font-mono` ids (`src/_astro/src/components/game/people-desk.tsx:324`, `:1191-1192`, `:1331`).
+- **No season crew reconciliation page.**
 
 ## Proposed UX
 
-- **People desk** keeps its cards but gains a **Worker record** with five tabs - Specialty, Certifications, Authority, Duties, Performance - and a header: name, role, skill, specialty, certification count, spend limit, duties overdue.
-- **Specialty tab:** a closed picker grouped by skill floor; below-floor options stay listed and disabled with the gap written out ("needs 3, has 2") and a training link that opens the cheapest course. Confirm shows the fee and what the specialty unlocks.
-- **Authority tab:** a dollar slider from 0 to the owner's approval cap, defaulted to the current limit, with a worked sentence ("This authorizes work up to $1,200; above that, you approve") and the delegation consequence. Delegation checks the limit and qualification side by side before queueing.
-- **Certifications tab:** courses and certificates as cards with fee, skill gain, exam odds labelled published or unknown, and the certificates they can grant. A failed exam leaves a result card with the fee spent and the retry date.
-- **Duties tab:** standing duties with interval, assignee, last completed and next due; overdue rounds called out; a round can be run from the row and records completion once.
-- **Performance tab:** three separate scores - quality, reliability, review discipline - each with a value, a sample size, a trend word, and "provisional" when the sample is thin. A failed review shows the withheld pay and links to the payroll line.
-- **Training room, Roster board and Gap list** stay as their own sections: the gap list names every unfilled requirement with the worker and the cost to close it.
-- **Hire market:** candidate cards with skill, reliability, wage and certifications; hiring shows the onboarding ramp and the wage over the season.
-- **Receipt:** each training, certification, limit change and review ends on a receipt - skill or score delta, fee or withheld pay, work unlocked, next exam date - with "Do another".
-- **Primary flow:** read the record -> assign a specialty -> train -> certify -> set a limit -> set a duty -> review the work.
-- **Empty state:** "No workers yet. The hire market opens with one hand; a specialty comes after the first week of work."
+Reuse the People desk, shared `ActionDialog`, `Receipt`, `DayRingGauge`, `WorkspaceTabs`, plan queue and inbox — no new desk.
+
+- **Worker record** as a tabbed card (Header, Specialty, Certifications, Authority, Duties, Performance), using the shared tabs component with arrow-key/Home/End navigation; the header reuses the existing worker card fields (`src/_astro/src/components/game/people-desk.tsx:291-483`).
+- **Specialty tab**: a closed picker grouped by skill floor; below-floor options stay listed, disabled with "needs 3, has 2" written out and a link to the cheapest course that closes the gap.
+- **Training/Certifications tab**: course/certificate pickers with fee, skill gain, published-or-unknown exam odds and the work unlocked; a result card keeps pass/fail, fee spent and the retry date (`src/_astro/src/game/crew-plan.ts:849-899`).
+- **Authority tab**: a bounded dollar slider (0 to owner's approval cap) defaulting to the current limit, with a worked sentence ("This authorizes work up to $1,200; above that, you approve") and a delegation preview that names task cost and limit side by side.
+- **Roster/Duties tab**: reuses the duty rows, delegation lanes and coverage gaps with suggested responses (`src/_astro/src/components/game/people-desk.tsx:486-705`, `:1208-1421`).
+- **Performance tab**: three separate scores — quality, reliability, review discipline — each with a value, sample size, trend word and "provisional" when thin; a failed review's withheld pay appears on the payroll line (`src/_astro/src/components/game/people-desk.tsx:994-1165`).
+- **Receipt** stays in dialog with skill/score delta, fee/withheld pay, work unlocked and next exam date, "Do another" (`src/_astro/src/components/game/action-dialog.tsx:492-506`).
+- **AI cockpit strip**: `worker call · skill/score Δ · worker · rejected code` (`src/_astro/src/components/game/decision-trace-panel.tsx:30-48`).
+
+**Mode standard.** Guided Farm is mentorship with a readable scoreboard: level 2 for a specialty chip landing, level 3 for a certification sealing onto the record — earned, skippable and warm — while the training card and spend-authority slider stay at level 1 so fee, odds and limits are read without celebration. Manual is level 1: a manager hires, trains, certifies and reviews with focus, bounded dollar controls and no score count-up behind a decision. The AI cockpit is level 0–1: each worker call shows the skill or score delta and a rejected code as facts, with no "star employee" anthropomorphizing. In all three modes a score carries its sample size and "provisional" when thin, a failed exam keeps its fee and retry date, and a duty shows both last-completed and next-due so a roster entry never silently reads as done.
 
 ## Data and server needs
 
-- Publish per-worker performance scores with sample sizes and a provisional flag; today only per-task `workQuality` exists (`people-desk.tsx:1356-1360`).
-- Publish the specialty catalog as a closed list with skill floors, labels and the courses that close each gap; `workerReadiness` carries the current specialty and note only (`crew-plan.ts:996-1010`).
-- Publish exam odds or return "unknown", and the fee and retry date per attempt (`crew-plan.ts:854-898` already reads attempts and retry day).
-- Publish the spend limit and the owner approval cap as one pair so the slider can be bounded (`protocol.ts` readiness, `crew-plan.ts:1012`).
-- Publish standing-duty rows (duty, interval, assignee, last completed, next due) rather than only task records.
-- Publish hire-market candidates with their seeded attributes.
-- Add a season aggregation of hiring, training, certification, wages, withholding, incidents and output.
-- Any value the engine does not publish (exam odds, a score before a review) keeps an honest unavailable or provisional state.
+- Project a worker-development view with role, skill, certifications, specialty, spend limit, standing duties and the three rolling scores with sample sizes.
+- Publish specialty floors and the gap (needs/has) per worker, plus the cheapest closing course.
+- Publish training courses (fee, skill gain, certificates granted) and exam outcomes with fee and retry date; label published vs unknown odds honestly.
+- Publish the spend limit in dollars and the approval path above it; publish delegation checks (limit and qualification) before queueing.
+- Publish quality/reliability/review scores separately with sample size and a "provisional" flag; keep withheld pay tied to the failed review in the ledger.
+- Keep skill factors, specialty floors, exam seeding, spend-authority limits, duty materialization, reliability rolls, grading and wage/withholding settlement in the engine; the UI reads and labels them.
+- Redaction/privacy: worker ids are farm-internal; lead with names, ids only in disambiguators (`src/_astro/src/components/game/people-desk.tsx:324`).
 
 ## Accessibility
 
-- Score cards show a value, a sample size and a trend word, never a sparkline alone.
-- Money and hours carry units; spend authority is always in dollars with a worked example.
-- Tables are keyboard-navigable and sortable; worker tabs support arrow keys (the herd page's tab pattern at `animals-desk.tsx:1853-1885` is the model).
-- The slider is a real range input with a 44 px thumb and a numeric spinbox alternative.
-- Reduced motion removes score count-ups; final values are shown.
-- Plain 8th-grade copy; specialty, autonomy and withholding are explained on first use.
-- At 360 px the worker tabs, training cards and roster board stack without horizontal overflow; axe is clean with the training dialog open.
-- Each score's accessible name carries its value, sample size and trend word.
+- Keyboard path: People desk → worker tab → training card → dialog → confirm; focus trapped and restored (`src/_astro/src/components/game/action-dialog.tsx:264-271`); worker tabs support arrow keys.
+- Score cards show value + sample size + trend word, never a sparkline alone; `DayRingGauge` has an `aria-label` with hours and limit (`src/_astro/src/components/game/people-desk.tsx:184-258`).
+- Money/hours carry units; spend authority always in dollars with a worked example (`src/_astro/src/components/game/people-desk.tsx:606-611`).
+- Tables are keyboard-navigable and sortable; payroll table has a caption and headers (`:1066-1096`).
+- Reduced motion removes score count-ups; final values shown.
+- 8th-grade copy; specialty, autonomy and withholding explained on first use.
+- At 360 px record tabs/training cards/roster board stack with no horizontal overflow; slider/tab rows ≥44 px, accessible names match visible content ("Maria, skill 2, 1 skill point from herd specialty"), axe clean with training dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** skill is learned, people get tired, and authority can be delegated.
-- **Likely misconception:** that a specialty is just a label, or that more workers always means more output. Floors and gates must be visible, and rest and review must matter.
+- **Likely misconception:** a specialty is just a label, or more workers always means more output. Floors/gates are visible; rest and review matter.
 - **First success:** training a hand and watching them qualify for a task they could not take before.
-- **Teaching order:** specialty -> training -> certification -> spend limit -> roster -> review.
-- **Safe practice:** practice mode; reassignment is reversible and every paid action is previewed.
+- **Teaching order:** specialty → training → certification → spend limit → roster → review.
+- **Safe practice:** practice mode; reassignment reversible; every paid action previewed.
 
 ## Usability risks
 
-- **A worker is assigned beyond their skill** - prevention: the floor and the gap are shown on the assignment (the task wizard already refuses a shortfall, `worker-task-wizard.tsx:55-70`); recovery: train or pick another hand.
-- **Spend authority is in the wrong unit** - prevention: dollars plus what it buys; recovery: the delegation preview names both.
-- **A low score is read as final** - prevention: the sample size and "provisional" label; recovery: more reviews and the trend.
-- **A failed exam is hidden** - prevention: a result card with the retry date; recovery: the training tab.
-- **A duty looks done because the roster says so** - prevention: last-completed and next-due are both shown; recovery: run the round.
-- **A specialty option is disabled with no reason** - prevention: below-floor options stay listed with the gap and a training link; recovery: the cheapest course that closes it.
-- **The spend limit is read as a budget rather than an authority** - prevention: "authorizes work up to $1,200" plus the approval path; recovery: the delegation preview names both amounts.
+- **Worker assigned beyond skill** — prevention: floor and gap shown on assignment; recovery: train or pick another hand.
+- **Spend authority in wrong unit** — prevention: dollars plus what it buys and worked example; recovery: delegation preview names both.
+- **Low score read as final** — prevention: sample size and "provisional" beside value; recovery: more reviews and trend.
+- **Failed exam hidden** — prevention: result card with retry date; recovery: training tab.
+- **Trust risk — duty looks done because roster says so** — prevention: last-completed and next-due both shown; recovery: run the round.
+- **Disabled-option risk** — below-floor specialty stays listed with the gap and training link; recovery: cheapest closing course.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity about the people you hire.
-- **During:** the investment feeling - paying for training and waiting for it to pay off.
+- **During:** the investment feeling — paying for training and waiting for it to pay off.
 - **After:** pride when a hand you trained clears a task alone.
-- **Peak and ending:** the peak is the first fully certified crew; the ending is the season crew page. Remove the feeling of disposable labour: every worker has a record you can read.
+- **Peak and ending:** first fully certified crew is the peak; season crew page is the ending. Remove disposable-labour feel — every worker has a record you can read.
 
 ## Juice and feedback moments
 
-- **Specialty assigned** (level 2): the specialty chip lands and the eligible tasks light up; reduced motion: static chip; sound: one warm tone, opt-in.
-- **Certification passed** (level 3, milestone): the exam card flips to pass and the certificate seals onto the record; reduced motion: static seal; sound: a short celebratory chime, opt-in.
-- **Duty round completes** (level 2): the round row checks off and the next due date advances; reduced motion: static row; sound: none.
+- **Specialty assigned** (level 2): chip lands and eligible tasks light; reduced motion: static chip; sound: warm tone, opt-in.
+- **Certification passed** (level 3): exam card flips to pass and certificate seals onto record; reduced motion: static seal; sound: short celebratory chime, opt-in.
+- **Duty round completes** (level 2): round row checks off and next due advances; reduced motion: static row; sound: none.
 
 ## Open questions
 
 - How much worker personality is useful before it distracts from the management read?
 - Should scores be visible before the first review, or only after a sample?
 - How do we teach spend authority without turning it into an accounting lesson?
+- Should a failed exam show the seeded odds after the fact, to teach calibration?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] A specialty assignment is refused below the skill floor with the gap and the training link.
-- [ ] A failed exam is shown with its fee and retry date.
-- [ ] Spend authority is shown in dollars and checked at delegation with an approval path.
-- [ ] A standing duty shows its round, last completion and next due.
-- [ ] Quality, reliability and review discipline are shown separately with sample sizes.
-- [ ] Withheld pay from a failed review appears on the payroll line.
-- [ ] Workers, courses, specialties and duties are pickers; no raw id or tool name appears on the People desk.
-- [ ] Spend authority is a bounded dollar control with a worked example and a default from the current limit; delegation checks it and offers approval.
-- [ ] Scores show value, sample size and "provisional" when thin.
-- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the spend-limit approval path.
+- [ ] A student completes the core task without reading JSON or a tool name.
+- [ ] Expensive/irreversible actions have preview and confirmation (`src/_astro/src/components/game/action-dialog.tsx:194-219`).
+- [ ] Result is visible in journal/inbox and inspectable.
+- [ ] Specialty refused below floor with gap and training link; failed exam shows fee/retry.
+- [ ] Spend authority in dollars checked at delegation with approval path.
+- [ ] Standing duty shows round, last completion, next due.
+- [ ] Quality/reliability/review separate with sample sizes; withheld pay on payroll line.
+- [ ] Workers/courses/specialties/duties are pickers; no raw id or tool name on People desk.
+- [ ] Spend authority bounded with worked example and delegation check.
+- [ ] A test names the spend-limit approval path.
+- [ ] At 360 px no overflow, axe clean, focus trap/restore on training dialog.
 
 ## Core dependencies (out of scope)
 

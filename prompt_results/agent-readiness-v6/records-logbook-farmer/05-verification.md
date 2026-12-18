@@ -1,40 +1,26 @@
-# Stage 5 - Verification
+# Stage 5 — Verification
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
-
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `verify_field`, `record_chain_audit`, `get_chain_audit`, `get_records_status` |
-| Reachable | Pass |
-| Executed | Pass (source) - checks consume persisted work/log evidence |
-| Effective | Pass (source) - missing records are priced |
-| Observable/recoverable | Pass - audit readiness fields |
-| Settled/durable | Pass (source) - outcomes persist |
-| Repeatable/economical | Not established |
+**Stage verdict: fully functional technically (source-verified), with the M-38-1 consistency caveat.** `verify_field` consumes persisted work-order and log evidence, prices missing-record findings, validates chain duties against the published registry, and the clean-audit credit posts once to cash/NAV when every gate is clean. No dead helper found in this stage; `chainTimeCostMinutes` has two live callers.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Verification evaluates persisted evidence | `src/farmbench/engine/verification.ts#evaluateVerificationCheck`, `#verificationFieldsFor` | SV |
-| Missing-record findings are counted and priced | `src/farmbench/tools/registry/scheduler-verification.ts#missingRecordFindings`, `#priceMissingRecord` | SV |
-| Rework constants: 1,500 c/h, 2 h, 5,000 cap | `src/farmbench/engine/operations-log.ts#MISSING_RECORD_LABOUR_CENTS_PER_HOUR`, `#MISSING_RECORD_REWORK_HOURS`, `#MAX_MISSING_RECORD_COST_CENTS` | SV |
-| Clean audit credit capped 5,000 | `src/farmbench/engine/verification.ts#cleanAuditCreditCents`, `#CLEAN_AUDIT_CREDIT_CENTS` | SV |
-| Chain duties validate against the registry | `src/farmbench/engine/chain-audit.ts#recordChainAudit`; `src/farmbench/engine/lifecycle-chains.ts#allDuties` | SV |
+| Claim | Public tool / action + schema | Registration & availability | Handler / engine mutation | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|
+| Run a behind-the-machine check | `verify_field`, phase `M/A/E`, domain scheduler; `WORK_ORDER_ID_ANY_OF` + `checkKind`/`check_kind`/`check`, `zoneId`, `machineId`, `operatorId`, ignored caller readings | `scheduler.ts` order 16 → registry | `verificationEvidenceForState` → `evaluateVerificationCheck`; creates/completes a `-V` verify order; prices downstream finding; `withAutoRecordedWorkOrders` then `recordVerificationOutcome` | `extendedSystems.verification.outcomes` (≤200), `chainAudit.records`, work orders; `assertVerificationState` | result `finding`, `reasons`, `downstreamCode`, `extraCostCents`; notice `NOTICE-VERIFY-<id>` on ISSUE | rework/fines/spoilage postings via `priceMissingRecord` and branch handlers; clean-audit credit via `recordVerificationOutcome` | `tools/registry/scheduler.ts#verify_field`; `engine/verification.ts#evaluateVerificationCheck`, `#recordVerificationOutcome` | source-verified |
+| Missing record is priced, not silent | `verify_field` on prior order with no bound entry | same | `evaluateVerificationCheck` lines 300-311 pushes `missing_record:<action>` only when `state` present and workOrderId is not in `loggedWorkOrderIdsFor`; `missingRecordFindings` → `priceMissingRecord` | finding stored in outcome reasons | `MISSING_RECORD_REFILE` result code + notice | 2 h × 1,500c = 3,000c, capped 5,000c (`missingRecordCostCents`) | `engine/verification.ts#evaluateVerificationCheck`; `engine/operations-log.ts#missingRecordCostCents`; `tools/registry/scheduler.ts#scheduler-verification.ts#priceMissingRecord` | source-verified |
+| Caller cannot hand-type a record check | `verify_field` always passes `state` | same | `claimedRecorded = input.state === undefined && loggedActions.includes(requiredRecord)` is false when state present; handler-supplied `loggedActions` (filtered by field) is therefore inert | bound rows only | n/a | none | `engine/verification.ts#evaluateVerificationCheck` (306-308); `tools/registry/scheduler.ts:800-824` | source-verified |
+| Chain audit duty validation | `record_chain_audit`, phase? foundation read/writes available all phases; `get_chain_audit` phase `*` | `foundation.ts#foundationToolEntries` 138.5/134 → registry | validates `dutyId ∈ allDuties()`, chain/duty consistency, `evidenceTool ∈ duty.toolNames`; `recordChainAudit` sets `complete` only when `dutyEvidenceFor` finds a completed work order; `waived` needs a note | `chainAudit.records` ≤ `MAX_CHAIN_AUDIT_RECORDS`; `lastAuditYearIndex/Day` | `get_chain_audit` rows + `summary.traceable` | none directly; `traceable` gates clean-audit credit and residue NAV credit | `tools/registry/foundation.ts` (1158-1219); `engine/chain-audit.ts#recordChainAudit`, `#chainAuditReport`, `#dutyEvidenceFor` | source-verified |
+| Live duty-minute readout | `get_lifecycle_duties` (w3-read) + `lifecycleDutyReadout` | `w3-read-tools.ts#w3ReadToolEntries`, `foundation.ts#lifecycleDutyReadout` | `chainTimeCostMinutes(chain)` | none (pure) | row `totalMinutes` | none | `engine/lifecycle-chains.ts#chainTimeCostMinutes` (callers `foundation.ts:1298`, `w3-read-tools.ts:638`) | source-verified |
+| Clean-audit credit affects a real result | `get_verification_status.cleanAuditCreditCents`, `unmetPrerequisites` | `records.ts` 99.3 | `recordVerificationOutcome` posts 5,000c `cash`/`other_income` once when `cleanAuditCreditCents(next)===5000 && cleanAuditCreditCents(state)===0 && !settled`; sets `creditSettlementYearIndex` | `traceabilityCreditCents` and `creditSettlementYearIndex`; `assertVerificationState` checks agreement with gate | `unmetPrerequisites` lists `no_verification`, `outstanding_issues`, `missing_records`, `operations_log_coverage`, `chain_duties` | cash debit + other_income credit 5,000c; NAV bucket zeroed once settled to avoid double count | `engine/verification.ts#recordVerificationOutcome` (791-838), `#cleanAuditCreditCents`; `engine/scoring.ts#environmentalQualityBreakdown` (689-707) | source-verified |
 
-## Trace
+## Complete trace
 
-- Tools: verify/audit.
-- Availability: completed field work or chain duty.
-- Handler mutation: outcome rows, log pricing.
-- Night: verification hooks.
-- Persisted state: bounded outcomes.
-- Observation: audit readiness.
-- Ledger/NAV: rework cost; credit.
-- Rejection/recovery: fix records and re-run.
+- **Exposed / reachable:** `verify_field` and `record_chain_audit` are single entries with correct phase/domain; `get_chain_audit`, `get_verification_status` are phase `*`. No hidden state needed: `get_lifecycle_duties`/`lifecycleDutyReadout` publish duty ids, minutes, enabling tools and windows.
+- **Executed / effective:** evidence inputs are persisted (`state.workOrders`, `operationsLog`, `extendedSystems.verification`, `chainAudit`, inventory moisture, ration specs). Caller `rationComponentsFed`/`grainMoisturePct` are ignored by `verificationReadingsForOrder`. `auditReady` requires `outcomes.length>0`, no open issue, all PASS, coverage 100, and `chainAuditReport.traceable`.
+- **Observable / recoverable:** result codes `VERIFY_PASS`, `VERIFY_ISSUE`, `MISSING_RECORD_REFILE`, `VERIFY_RESEED`, `SPRAY_DRIFT_RECORD`, `FEED_RATION_CORRECTION`, `BIN_SPOILAGE_RESPONSE`, `CALIBRATION_FIX`; `ZONE_NOT_FOUND`, `UNKNOWN_WORK_ORDER`, `WORK_ORDER_NOT_COMPLETE`, `UNKNOWN_ID`, `NO_OPERATOR`, `OPERATOR_EXHAUSTED`, `MACHINE_OUT_OF_SERVICE`, `OVER_CAPACITY` are specific and non-destructive. `verificationOutcomeFor` returns a `duplicate: true` read instead of re-posting on the same day.
+- **Settled / durable:** credit is once-per-year via `creditSettlementYearIndex`; NAV counts the cash, not the book bucket, after settlement; `assertVerificationState` rejects disagreement between `traceabilityCreditCents` and the gate. Dispatcher idempotency covers repeated calls.
+- **Repeatable / economical:** a clean audit pays at most 5,000c/year; a failing audit fees/spoilage/rework are posted. No money-mint path found: the credit is bounded, once, and paired with a real ledger posting.
 
-## Notes
+## Cross-stage caveat
 
-A hand-typed action cannot clear a record check when state is available.
+M-38-1 means coverage can read 100% from unbound entries while verification still requires bound rows. The two authorities disagree by design of `allDueRecords`; the clean-audit credit follows verification's stricter path, so the misrepresentation is in the coverage readout, not in the credit.

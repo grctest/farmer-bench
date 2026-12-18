@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { ToolView, TurnContext } from '../src/api/types.ts';
+import type { ToolView, TurnContext, TurnResultView } from '../src/api/types.ts';
 
 // @lat: [[unit-dashboard-web#Web dashboard tests#action-dialog-interaction]]
 // Rendering uses this package's own React and React DOM pair; only the
@@ -216,13 +216,35 @@ describe('action dialog interaction', () => {
 
   test('confirming keeps the dialog open on a receipt, and Do another resets it', async () => {
     const entry = action();
-    const result = {
+    const result: TurnResultView = {
       turnId: 'turn-2',
       ok: true,
       code: 'OK',
       roundsUsed: 1,
       roundsLeft: 3,
-      results: [{ name: 'order_input', ok: true, code: 'OK' }],
+      results: [
+        {
+          name: 'order_input',
+          ok: true,
+          code: 'OK',
+          status: 'ok',
+          details: {
+            basePriceCents: 500,
+            handlingCents: 50,
+            netCents: 550,
+            cashBeforeCents: 10_000,
+            cashAfterCents: 9_450,
+          },
+        },
+        {
+          name: 'haul_load',
+          ok: false,
+          code: 'SOME_FAILURE',
+          status: 'error',
+          dedupeOutcome: 'cached',
+          rolledBack: true,
+        },
+      ],
     };
     function Harness() {
       const [choice, setChoice] = React.useState(defaultChoice(entry));
@@ -262,6 +284,15 @@ describe('action dialog interaction', () => {
       queryByRole(document.body, 'img', { name: 'Settled stamp' }),
     ).not.toBeNull();
     expect(queryByText(document.body, /That is done: Done\./)).not.toBeNull();
+    const receipt = document.body.textContent ?? '';
+    expect(receipt).toContain('Base price');
+    expect(receipt).toContain('Fees');
+    expect(receipt).toContain('$5.50');
+    expect(receipt).toContain('$100.00');
+    expect(receipt).toContain('$94.50');
+    expect(receipt).toContain('Error');
+    expect(receipt).toContain('cached replay');
+    expect(receipt).toContain('rolled back');
     await interact(() =>
       fireEvent.click(
         getByRole(document.body, 'button', { name: 'Do another' }),
@@ -290,5 +321,25 @@ describe('action dialog interaction', () => {
     );
     expect(queryByText(document.body, 'Discard your changes?')).toBeNull();
     expect(cancelled).toBe(true);
+  });
+
+  test('Ctrl+Enter confirms only from the preview stage', async () => {
+    let confirmed = 0;
+    await renderDialog({
+      onConfirm: () => {
+        confirmed += 1;
+      },
+    });
+    await interact(() =>
+      fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true }),
+    );
+    expect(confirmed).toBe(0);
+    await interact(() =>
+      fireEvent.click(getByRole(document.body, 'button', { name: 'Review' })),
+    );
+    await interact(() =>
+      fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true }),
+    );
+    expect(confirmed).toBe(1);
   });
 });

@@ -1,135 +1,140 @@
 # Grain bin and silo - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-33-grain-bin-and-silo.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-33-grain-bin-and-silo.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the storage desk is one of the richer desks (structure status, fill gauges, prep freshness, lot passports, risk tables, alerts), and the engine enforces prep, aeration, mixing and confined-space entry, but the player-facing fill, aerate and entry flows are still generic argument forms with no capacity bounds, mixing warning or safety checklist.
+**Partially supported, with strong plumbing.** The server's `StorageLotView` already publishes moisture, grain temperature, humidity, wet-holding hours and limit, heating risk, mycotoxin index, holding-window overrun and cure days (`protocol.ts:1550-1592`), and the Storage desk renders capacity, free space, weight equivalents, condition, storm damage, flood protection, prep freshness, status-with-reason, a fill gauge, lots with moisture and days held, and prep/protect/repair actions (`storage-desk.tsx:402-548`). Its honesty is exemplary: gate thresholds that are not published are labelled "threshold unavailable (not published)" (`storage-desk.tsx:297-321`). What is missing is the *decision* layer: no fill dialog with destination picker and mixing warning before grain moves, no safety checklist for bin entry (the engine tool's oxygen/harness/observer fields have no player-facing gate), no aerate/inspect/draw controls on the structure card, and no bin-entry safety checklist. A four-state status chip (Healthy / Watch / Heating / Failed) does exist, but it is derived client-side from flags (`storage-desk.tsx:87-149`). The AI trace has no storage-specific decision grouping.
 
 ## What the prompt asks for
 
-- Storage as a real decision: which bin, which lot, how wet, how long, aerated or not, with a destination picker that shows free bushels, moisture compatibility and prep days remaining.
-- Prep that pays for itself and expires: $25 + 2 owner hours, fresh for 180 days, with the spoilage multiplier visible ("spoilage x0.6").
-- Mixing, wet holding, heating and mycotoxin made visible before they ruin a lot, with nightly lines ("Night shrink -12 bu", "Wet holding day 3 of 5", "Silo heating: 21% moisture at 22 °C for 18 h").
-- An unmissable human-safety gate: no entry without oxygen, harness and a standby observer, each gate shown red/green with its fix.
-- A full lifecycle: acquire/build, prep, fill, hold, draw/sell, inspect, repair, dispose, plus storm/flood protection.
-- A bin detail with a vertical fill gauge, layered lots, moisture/temperature trend, prep badge, inspection due day and actions.
-- In-dialog receipts for fill, draw and entry, and a deal visible before commitment (free bushels after the load, moisture gap, mixing warning, spoilage multiplier).
-- An AI trace that can replay a storage year and show losses.
+- Make storage a real decision: which bin, which lot, how wet, how long, aerated or not.
+- Teach that prep pays for itself and expires after 180 days.
+- Make mixing, wet holding, heating and mycotoxin visible before they ruin a lot.
+- Keep the human-safety gate unmissable: oxygen, harness and a standby observer.
+- Support acquire/build, prep, fill, hold, draw/sell, inspect, repair and dispose.
+- Guided Farm: Holdings storage card, "Prep the bin" chore, storage choice at harvest, Inbox alerts, journal, heating suggestion.
+- Manual: fill, draw, prep, aerate, inspect, repair, bin entry form, structure details.
+- AI cockpit: trace storage choice, prep, aeration, entry refusals and final grade.
+- Bounded bushels clamped to free capacity with the shortfall shown; read-only temperature/moisture with `°C` and `%`; pickers by name with state.
 
 ## Current UX support
 
+Legend: yes = end to end; partial = data or generic form present but the player step is incomplete; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Structure overview with status chip and capacity | yes | yes | partial | `storage-desk.tsx:659-762` (Healthy/Watch/Heating/Failed from `structureStatus`, `96-150`) |
-| Bin detail: vertical gauge, lots, prep badge | partial | yes | no | Gauge `storage-desk.tsx:476-489`; lots `519-545`; prep `712-722`; no moisture/temp trend, no inspection due |
-| Destination picker with free bu and moisture | no | partial | no | `structureId` options are bare labels (`entity-options.ts:376-385`); free capacity only on the desk (`storage-desk.tsx:404-446`) |
-| Bushels bounded by free capacity, shortfall shown | no | partial | no | `store-grain` form is lot + structure (`action-fields.ts:377`); server rejects, no client bound |
-| Mixing warning before grain moves | no | partial | no | `binMixingDecision` (`engine/storage-logistics.ts:1174-1230`); `binMixingDockagePct` shown only at sale (`lot-quality.ts:134-137,261-263`; `haul-settle-wizard.tsx:55`) |
-| Prep cost, 180 days and spoilage multiplier | partial | partial | no | Prep badge `storage-desk.tsx:712-722`; constants `BIN_PREP_FRESH_DAYS = 180`, multipliers 0.6/0.45/1.0, $25 + 2 h (`engine/storage-logistics.ts:343-353`) are engine-only |
-| Aerate / dry / move actions | partial | yes | no | Quick actions `storage-desk.tsx:967-989`; `manage_storage` actions `storage.ts:2340-2395` |
-| Safe bin entry checklist with fixes | partial | partial | no | Engine resolves persisted O2 probe, harness and observer (`engine/bin-entry.ts:26-131`); UI is a generic `enter_bin` select (`action-fields.ts:187`) plus a refusal sentence |
-| Nightly shrink / wet holding / heating / mycotoxin lines | partial | partial | no | Risk table `storage-desk.tsx:814-885`; passport `lot-quality.ts:498-503,530-538`; no per-bin nightly narrative |
-| Failed structure raises spoilage | partial | partial | no | `Failed` chip `storage-desk.tsx:113-126`; store refusal `storage.ts:2434-2440`; no stated penalty on the card |
-| Storm/flood protection and repair | partial | yes | no | Flood-protected row `storage-desk.tsx:427-435,738-748`; protect/repair quick actions `623-625` |
-| Draw/sell at grade with receipt | partial | yes | partial | `grain-sale-wizard.tsx:99-286`; `SettlementTicket` `999-1007`; lot grade at `lot-quality.ts:441-447` |
-| AI trace of a storage year | no | no | partial | `DecisionTracePanel` only in `RunDetail.tsx:580`; tool rounds, no storage losses |
-| No raw bin or lot ids | no | no | no | Ids printed at `storage-desk.tsx:458,527,919`; `Copy id` at `941-947` |
-
-Legend: `yes` = the whole requirement is visible and operable; `partial` = some of it is visible or it is buried; `no` = absent. Paths are relative to `src/_astro/src/` unless they name another package.
+| Capacity, free space, weight equivalents per structure | yes | yes | no | `StructureDetail` rows and role="meter" fill gauge (`storage-desk.tsx:402-444`, `:473-496`) |
+| Condition, storm damage, flood protection, prep freshness | yes | yes | no | Same rows, with "Not published" for absent gates (`storage-desk.tsx:417-443`) |
+| Status chip with reason | yes | yes | no | `structureStatus` yields Healthy/Watch/Heating/Failed with a reason, rendered with "Status is read from published flags" (`storage-desk.tsx:87-149`, `:458-471`) |
+| Lots with moisture and days held | yes | yes | no | Lot list with quantity, moisture and `held Nd` (`storage-desk.tsx:517-544`) |
+| Prep / protect / repair actions | partial | partial | no | Buttons from available actions, disabled with reason in `title` (`storage-desk.tsx:445-516`) |
+| Empty and error states | yes | yes | no | "No lots stored", "No prep, protect or repair action available" (`storage-desk.tsx:497-522`) |
+| Wet holding, heating, mycotoxin flags | partial | partial | no | `StorageHints` flags with "threshold unavailable (not published)" (`storage-desk.tsx:295-321`) |
+| Curing/drying guidance by lot class | yes | yes | no | `storageGuidance` curing/drying/risks (`storage-desk.tsx:268-353`, `lot-quality.ts:807-839`) |
+| Fill dialog with destination picker and mixing warning | no | partial | no | No fill dialog symbol; "Store grain" curated action is a generic form (`action-catalog.ts:749-756`) |
+| Aerate / inspect / draw controls | no | partial | no | Enum labels exist in `storageAction` (`action-fields.ts:185-198`) but no dedicated structure controls |
+| Bin-entry safety checklist | no | partial | no | `bin_entry` engine tool fields exist; UI has only a tool label (`tool-labels.ts:34`) and generic form |
+| Storage alerts with an enabling action | partial | partial | no | `StorageAlertView` publishes `message` + `enablingTool` (`protocol.ts:1594-1599`); surfaces via alert list (`GameScreen.tsx:1030`) |
+| Dryer handoff | partial | partial | no | "Dry stored grain" curated action (`action-catalog.ts:833-840`) |
+| AI replay of a storage year | no | no | partial | Trace has no storage domain (`decision-trace.ts:5-20`, `:22-92`) |
+| In-dialog receipt and labelled numbers | partial | partial | no | Generic receipt stays open (`action-dialog.tsx:1043-1134`); units in structure rows (`storage-desk.tsx:402-443`) |
 
 ## Gaps
 
-- The fill decision is not a decision surface: `store-grain` is a lot select and a structure select with bare labels, no free capacity, no moisture compatibility and no mixing warning - even though the engine has `binMixingDecision` and the desk already knows free space.
-- The prep economics are half-shown: the badge says "prep fresh N d", but the multiplier (0.6 prepped, 0.45 baited, 1.0 unprepped) and the $25 + 2 h cost are not on the card, so the player cannot see that prep pays.
-- Confined-space entry is a safety gate that lives only in server state: the engine reads a persisted probe, harness and observer (`bin-entry.ts:26-131`), and `assign_bin_observer` exists, but the UI offers one raw select with no red/green gates or fixes.
-- Aeration is a quick-action button, not a bin control with air temperature, equilibrium moisture and fan cost; the engine already derives air from the weather (`storage.ts:1698-1740`).
-- There is no per-bin nightly story: shrink, wet holding, heating and mycotoxin are scattered between a risk table and the lot passport instead of a dated line on the bin.
-- Inspection due day, temperature trend and a layered lot stack are not projected, so the bin detail cannot look like a living pantry.
-- The failed-structure penalty is invisible until storing is refused (`storage.ts:2434-2440`).
+- **No fill decision surface.** There is no destination picker showing free bushels, moisture compatibility, prep days and a two-point mixing warning before grain moves. The closest entry point is the generic "Store grain" action (`action-catalog.ts:749-756`), and `receiptLinesFromDetails` only renders settlement-shaped keys (`settlement-preview.ts:37-49`), not a mixing reason.
+- **The safety gate is a form, not a gate.** `tool-labels.ts:34` names `bin_entry` "Record a bin entry"; the tool's oxygen, crust, harness and observer inputs are engine-side (input-schema fallbacks `bin_entry`), but the frontend has no per-gate red/green checklist paired with its fix. The house pattern for ordered gates is `SaleGateBanner` (`sale-gate-banner.tsx:48-141`) and it is not used for storage.
+- **Status is client-derived, not an engine verdict.** `structureStatus` computes Healthy/Watch/Heating/Failed from flags and condition (`storage-desk.tsx:87-149`), and the panel says so (`:470-471`). It gives no trend or per-gate detail, so a Heating chip cannot show which nightly reading caused it.
+- **Actions are hidden in a generic enum.** `action-fields.ts:185-198` has human labels for `prep_bin`, `assign_bin_observer`, `enter_bin`, `dry_batch`, `aerate`, `protect_clamp` and `move`, but the structure card offers only prep/protect/repair (`storage-desk.tsx:445-449`). Aerate and draw are not one click from the bin.
+- **Raw ids on player surfaces.** The structure header and each lot render `font-mono` ids (`storage-desk.tsx:456`, `:527`), and the card includes an `Enabling tool` row (`:443`) that prints a raw tool name. Journal entries also show `entry.tool` raw (`journal-panel.tsx:533`).
+- **Prep duration is data, not a teaching beat.** Prep freshness appears as days remaining (`storage-desk.tsx:435-442`) but the spoilage multiplier and the 180-day stamp are not rendered, so the prompt's "prep pays for itself" lesson is absent.
+- **No storage AI domain.** `domainOfTool` has no aerate/prep/entry mapping; those tools fall to `other` or a generic market prefix (`decision-trace.ts:94-103`).
 
 ## Proposed UX
 
-- **Storage board:** one card per structure with name, `used / total bu`, status chip, moisture and temperature of the hottest lot, days held, prep badge with days left, and a one-line "next action" ("aerate today", "prep expired", "inspect due"). Cards sort by risk, not by id.
-- **Bin detail:** vertical fill gauge with a layered lot stack (oldest at the bottom), a small moisture/temperature trend line with a text summary, prep badge, inspection due day, and four buttons: Fill, Aerate, Inspect, Enter.
-- **Fill dialog:** destination picker listing every bin with free bushels, moisture and prep days; a bushels field defaulted to the lot's full weight and soft-bounded to free capacity with the shortfall shown ("only 180 bu free - 32 bu will stay in the lot"); a moisture-gap line and the mixing warning before the load moves; a spoilage-multiplier line; the deal total; Confirm.
-- **Safety dialog:** a checklist of four named gates - oxygen reading (with the persisted probe or "safe-air default"), crusted grain, harness, standby observer - each green/red with a one-line fix ("assign an observer", "ventilate first"). Entry stays refused until all pass.
-- **Prep:** a `Prep bin · $25 + 2 h` button that shows "fresh for 180 days, spoilage x0.6 (x0.45 baited)" before and after.
-- **Nightly bin log:** dated lines on the bin card for shrink, wet holding, heating hours and mycotoxin risk, each with a one-click action.
-- **Receipt:** after fill, draw or entry, keep bin, bushels before/after, moisture, prep badge, grade, shrink and cash (if sold), with "Do another bin" and "Inspect".
+- **Storage overview (reuse `StorageDesk`):** one card per structure with name, capacity used/total, moisture, temperature, days held, prep badge, condition and the existing Healthy / Watch / Heating / Failed chip from `structureStatus`, with its reason always in text (`storage-desk.tsx:87-149`, `:458-471`).
+- **Bin detail (same desk):** keep the fill gauge (`role="meter"`, `storage-desk.tsx:473-496`), add the moisture/temperature trend as a table with a text summary, and put `Aerate`, `Inspect`, `Draw`, `Enter bin` and `Repair` beside the existing prep/protect actions.
+- **Fill dialog (reuse `ActionDialog`):** a destination picker listing each bin by name with free bushels, moisture and prep days; incompatible bins stay listed with a written reason ("full", "too wet", "mixing") rather than disappearing. Bushels default to the lot's full weight, clamp to free capacity with the shortfall shown (`NumberControl` already refuses to clamp behind the player's back, `action-inputs.tsx:759-769`), and the two-point mixing warning appears before the grain moves.
+- **Safety dialog (new dialog, reuse `SaleGateBanner` pattern):** four named gates — oxygen reading, crusted grain, harness, standby observer — each with a status word + icon and its fix. Entry stays refused until all pass. This reuses an existing component rather than adding a desk.
+- **Hold and alerts:** the journal/Inbox shows settled nightly lines ("Night shrink −12 bu", "Wet holding day 3 of 5", "Silo heating: 21% moisture at 22 °C for 18 h") with an `Aerate` action linked from the alert (`protocol.ts:1594-1599` already publishes `enablingTool`). `SuggestionsPanel` can carry "Your silo is heating — aerate today".
+- **Draw/sell:** a receive/payoff sheet that ends in the staying-open receipt (`action-dialog.tsx:1043-1134`) with bushels before/after, shrink, grade and cash, plus `Do another bin` and `Inspect`.
+- **Modes:** Guided Farm gets the chips, checklist and a level-2 prep stamp; Manual gets the same data in a dense table with keyboard-fast actions; AI cockpit gets a storage timeline with `AI`/`Human` autonomy badges (`PlayScreen.tsx:485`).
+- **Never:** a typed bin/lot id, a silent capacity trim, or a safety gate reduced to a single `Confirm`.
 
 ## Data and server needs
 
-- `StorageDeskView` already publishes structures, lots, alerts and a note (`protocol.ts:1523-1529`), and `StorageLotView` carries moisture, grade, temperature, RH, ventilation, holding days, wet-holding hours, mycotoxin index and grade suspicion (`protocol.ts:1474-1514`); the missing pieces are a prep multiplier, inspection due day and a short trend series.
-- The fill preview needs the engine's `binMixingDecision` result and the prep multiplier for the chosen bin, computed server-side so the client never re-derives them (`engine/storage-logistics.ts:1174-1230`).
-- The safety dialog needs `ResolvedBinEntrySafety` (oxygen, harness, observer and their sources) exposed before the call, not only in a refusal (`engine/bin-entry.ts:35-131`).
-- The aeration form needs weather-derived air temperature, equilibrium moisture and fan cost from `aerateStorage` (`storage.ts:1698-1740`).
-- Bushel bounds need the structure's free capacity in the option detail; `storageCapacityAvailable` is already the single authority (`storage.ts:151-160`).
+- Most fields already exist: `StorageLotView` (`protocol.ts:1550-1592`) and `StorageDeskView` (`protocol.ts:1601-1615`) publish moisture, temperature, humidity, heating, mycotoxin, cure days, wet-holding hours/limit, holding-window overrun, alerts and enabling tools. Reuse them; do not invent client-side spoilage math.
+- Publish the prep spoilage multiplier and the 180-day expiry explicitly so the badge can show both days remaining and its effect. Today only `prepFreshDaysRemaining` is typed (`protocol.ts:1546`).
+- Publish a structured bin-entry gate result (per-gate status + fix + refusal reason) so the safety dialog can mirror the engine rather than guess.
+- Publish the mixing gap and the destination's post-load free bushels in a dry-run envelope before the fill is confirmed; the current preview reports only changed sections (`action-dialog.tsx:530-549`).
+- Add a `storage` domain to `domainOfTool` (`decision-trace.ts:94-103`) and a typed storage decision to the run report.
+- Privacy: no personal data is involved; the turn context is bounded to 40 rows / 64 keys (`observation.ts:301-303`) and seed redaction is separate (`observation.ts:255-278`).
 
 ## Accessibility
 
-- Keyboard: fill range with arrow keys, and the safety checklist fully keyboard operable; the action dialog already traps and restores focus (`action-dialog.tsx:137,229-235`).
-- Temperature and moisture status use text plus icon, never colour alone; the status chip's reason is already written out (`storage-desk.tsx:471-473`).
-- Units: `bu`, `%`, `°C`, `days`, `$`; tabular figures in tables and receipts.
-- The fill gauge keeps `role="meter"` with `aria-valuetext` ("Silo 2: 640 of 1,000 bu"), as at `storage-desk.tsx:476-489`.
-- Charts need a text summary and a data table; reduced motion is global (`styles/global.css:216,263-274`).
-- At 360 px the fill dialog and safety checklist stack in one column; every gate keeps its red/green state as a word plus icon.
+- Keyboard: fill slider with arrow keys, safety checklist fully operable, every gate and action reachable; focus returns to the bin card after a dialog.
+- Temperature/moisture and gate status use icon + word, not colour alone (`sale-gate-banner.tsx:23-38` is the model).
+- Units: `bu`, `%`, `°C`, days, `$`. Numbers are tabular and right-aligned (`storage-desk.tsx:402-443`).
+- Charts get a text summary and data table; the fill gauge already has `aria-valuemin/max/now/text` (`storage-desk.tsx:475-480`).
+- Reduced motion on gauges; sound opt-in. 360 px: fill dialog and safety checklist stack in one column with 44 px controls and no horizontal overflow; axe serious/critical clean with the safety dialog open.
+- Accessible names match visible content, e.g. "Silo 2: 640 of 1,000 bu", not the raw id.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows grain comes off the field wet or dry and must be kept somewhere before sale.
-- **Likely misconception:** a bin is a passive container. Moisture, temperature and mixing keep changing the lot at night; the card must show heating, wet-holding and mycotoxin lines, not just bushels.
-- **First success:** prep a bin, fill it with a dry lot, see the prep badge and a healthy status chip, then draw and sell at the grade earned.
-- **Teaching order:** capacity and moisture compatibility -> prep freshness -> mixing -> aeration and inspection -> safe entry -> draw and sale.
-- **Safe practice:** a prepped starter bin with one dry lot lets the first fill and draw run with no spoilage risk, and a refused entry changes nothing.
+- **Prerequisites:** grain comes off the field wet or dry and must be held before sale.
+- **Likely misconception:** a bin is a passive container. The card must show heating, wet-holding and mycotoxin lines and the fact that lots change at night; `StorageHints` already says the engine owns the gates (`storage-desk.tsx:293-294`).
+- **First success:** prep a bin, fill it with a dry lot, see the fresh badge and a Healthy chip, then draw and sell at the grade earned.
+- **Teaching order:** capacity and moisture compatibility → prep freshness → mixing → aeration/inspection → safe entry → draw and sale.
+- **Safe practice:** a prepped starter bin with one dry lot run through fill and draw with no spoilage risk; `PlanTray` can stage the chores (`plan-tray.tsx:15-120`).
 
 ## Usability risks
 
-- **Filling a wet lot into a dry bin** - prevention: the mixing warning and moisture gap before the load moves; recovery: choose another bin or dry first, and the lot card keeps its history.
-- **Assuming a bin is safe because it is full** - prevention: the status chip reads Healthy/Watch/Heating/Failed with temperature and days held; recovery: aerate or move the grain and watch the nightly line change.
-- **Entering the bin to "check" it** - prevention: four separate red/green gates with fixes; recovery: the refusal names the failing gate and the fix.
-- **Trusting the heating temperature as measured** - prevention: label it an estimate, since the engine uses a provisional 25 °C warm-grain assumption (`engine/storage-logistics.ts:1143`); recovery: show the model value beside any assumed value.
-- **A bin disabled in the picker with no reason** - prevention: every bin stays listed with free bushels and a "full / too wet / mixing" reason; recovery: the dryer or another bin is one click away.
-- **Reading the prep badge as permanent** - prevention: days remaining and the spoilage multiplier on the badge; recovery: re-prep is offered from the same card with its cost.
+- **Filling a wet lot into a dry bin** - prevention: two-point mixing warning and moisture gap before the load moves; recovery: choose another bin or dry first, and the lot keeps its history.
+- **Assuming a full bin is a safe bin** - prevention: status chip with temperature and days held; recovery: aerate or move and watch the nightly line change.
+- **Trust risk: a heating threshold read as measured** - prevention: label the assumed 25 °C value as an estimate and print "threshold unavailable (not published)" when absent (`storage-desk.tsx:305`); recovery: show model value beside assumed value when they differ.
+- **Disabled option with an invisible reason** - prevention: every bin stays listed with free bushels and a "full / too wet / mixing" reason; recovery: dryer or another bin is one click away.
+- **"Enter bin" to check it** - prevention: four named red/green gates with fixes; recovery: the refusal names the failing gate and the fix.
+- **Prep badge read as permanent** - prevention: days remaining and spoilage multiplier on the badge; recovery: re-prep offered from the same card with its cost.
 
 ## Emotional experience and pacing
 
-- **Before:** stewardship and a little worry - "what is in the bins?"
+- **Before:** stewardship and a little worry ("what is in the bins?").
 - **During:** calm routine on healthy bins, rising attention when a chip turns amber.
-- **After:** relief when a heating event is caught in time; honesty when a lot loses grade.
-- **Peak and ending:** the night alert that turns a bin around is the peak; the sale ticket with its shrink and spoilage lines is the ending.
+- **After:** relief when a heating event is caught; honesty when a lot loses grade.
+- **Peak and ending:** the night alert that turns a bin around is the peak; the sale ticket with shrink and spoilage lines is the ending.
 
 ## Juice and feedback moments
 
-- **Prep complete** (level 2): the prep badge stamps "fresh for 180 days" with the multiplier; reduced motion: instant badge; sound: opt-in broom sweep (`lib/sfx.ts:43-48`).
-- **Heating alert** (level 1): the amber chip and the nightly line sit together with an `Aerate` action; reduced motion: same; sound: none.
-- **Draw and sale** (level 3): bushels count down, the grade chip settles and the check posts; reduced motion: final values with a highlight; sound: opt-in auger hum.
-- **Entry refusal** (level 1): each gate shows red or green with the reason; reduced motion: same; sound: none.
+- **Prep complete** (level 2): badge stamps "fresh for 180 days" with the multiplier; reduced motion: instant badge; sound: broom sweep, opt-in.
+- **Heating alert** (level 1): amber chip and nightly line with an `Aerate` action; reduced motion: same; sound: none.
+- **Draw and sale** (level 3): bushels count down, grade settles, check posts; reduced motion: final values with a highlight; sound: auger hum, opt-in.
+- **Entry refusal** (level 1): each gate shows word + icon + reason; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Does the 180-day prep clock read as a maintenance rhythm or as an arbitrary expiry?
-- Which spoilage cause - wet holding, mixing or failed structure - should the first season teach?
-- Is the 25 °C heating assumption visible enough that a student can explain the estimate?
+- Does the 180-day prep clock read as a maintenance rhythm or an arbitrary expiry?
+- Which spoilage cause should the first season teach: wet holding, mixing, or a failed structure?
+- Is the heating assumption visible enough that a student can explain the estimate?
 
 ## Acceptance criteria
 
-- [ ] A student can prep, fill, aerate and sell grain without JSON.
-- [ ] Capacity, moisture and mixing are checked before grain moves.
-- [ ] Prep freshness and its spoilage multipliers are visible.
+- [ ] A student can prep, fill, aerate and sell grain without JSON or a tool name.
+- [ ] Capacity, moisture and mixing are checked before grain moves, with the shortfall shown.
+- [ ] Prep freshness and its spoilage multiplier are visible.
 - [ ] Wet holding, shrink, heating and mycotoxin progress visibly over nights.
 - [ ] Unsafe bin entry is refused with each gate's status and a fix.
-- [ ] A failed structure raises spoilage on its contents.
-- [ ] Storm/flood damage and protection are reachable, and repair clears storm damage only at full condition.
-- [ ] Stored grade reaches the sale price.
-- [ ] The AI trace can replay a storage year and show losses.
-- [ ] No raw bin or lot id appears; destinations are picked by name with free bushels, moisture and prep state.
-- [ ] Bushels are bounded by free capacity and the shortfall is shown, not silently trimmed.
-- [ ] Every safety gate is a named red/green line with its fix, and entry stays refused until all pass.
+- [ ] A failed structure raises spoilage on its contents; repair clears storm damage only at full condition.
+- [ ] The fill and draw dialogs end in a receipt with bushels before/after, shrink and grade.
+- [ ] Destinations are picked by name with free bushels, moisture and prep state — no raw id.
+- [ ] Every safety gate is a named word + icon line with its fix.
+- [ ] The AI cockpit can replay a storage year and its losses.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px and axe is serious/critical clean.
+- [ ] A test asserts a wet lot into a dry bin raises the mixing warning before the load moves.
 
 ## Core dependencies (out of scope)
 
-- Spoilage, shrink, heating and mycotoxin math live in the engine (`engine/drying.ts`, `engine/storage-logistics.ts`).
-- Silo heating currently uses a fixed 25 °C assumption; the UI must show the value it receives and label it an estimate (`engine/storage-logistics.ts:1143`).
-- Published resale anchors may differ from cash realisation at actual condition; the UI must show both clearly.
-- Bin-entry safety enforcement is engine-side (persisted probe, harness, observer); the UI can present gates but cannot invent them (`engine/bin-entry.ts:26-131`).
+- Spoilage, shrink, heating and mycotoxin math live in the engine; the UI repeats published values (`storage-desk.tsx:293-294`).
+- Silo heating uses a fixed assumption; the UI must label whatever value it receives as an estimate.
+- Bin-entry safety enforcement is engine-side; the UI can present gates but cannot invent them.
+- Resale anchors may differ from cash realisation at actual condition; both must be shown when the engine publishes them.
+- A pre-commit dry-run that reports the mixing gap and post-load capacity is an engine dependency.

@@ -1,166 +1,140 @@
 # Barley - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/consequences/crops/11-barley.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/consequences/crops/11-barley.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the sale lot already shows protein, test weight and moisture, and the harvest gauge applies barley's 15% severe gate, but protein is shown with no malting band, germination and the wet-heading window are invisible, there is no N plan card, no malting-versus-feed gate and no straw panel, so the premium can be lost without the player seeing where.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/consequences/crops/11-barley.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 238 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The protein meter shows the malting band and flags a disagreement between source and… | gap holds | gap: BG-1 - protein is a bare lot value with no malting band drawn: the 9-12.5% band and the DON threshold live only in engine code, there is no source-versus-plan band comparison, and pre-plant N is never recorded for the protein program. [assertion: Error: expect(locator).toBeVisible() failed] |
-| Excess nitrogen visibly raises protein and lowers malting eligibility | gap holds | gap: BG-1 - the N planner shows soil N, MRTN and credits but never projects protein, and no malting-eligibility readout reacts to N; the planner footnote points at a barley field read that is never projected. [assertion: Error: expect(locator).toBeVisible() failed] |
-| DON and germination gates apply at every outlet | gap holds | gap: BG-3 - germination is not in the storage projection and DON has no "not tested" state, so neither gate can be shown at any outlet; stored germination decay is not enforced for malting/feed lots. [assertion: Error: expect(locator).toBeVisible() failed] |
-| A feed lot can never be paid at the malting price | gap holds | gap: Gate 8 (supported) enforces the malting/feed refusal matrix in the engine, but there is no malting-versus-feed outlet row, so the two prices are never compared in the desk. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The wet-bin and straw outcomes settle once each | gap holds | gap: the straw lot is unreachable in Guided Farm - the engine straw-fate action exists but the curated catalog has no straw entry, and no settlement is shown; BG-2 has the mulch-bonus advisory and settlement disagreeing on the gating crop. [assertion: Error: expect(locator).toBeVisible() failed] |
-| Split N is bounded to the plan's rate, labelled lb/ac and defaulted to the remaining… | gap holds | gap: BG-1 - there is no split-N control bounded to the plan's remaining rate with that rate as the default; the generic rate field is unbounded by any plan. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The malting outlet is disabled with the failing gate in text, and feed remains… | gap holds | gap: the engine gate is supported, but the sale gate has no malting row at all, so it can neither be disabled with a reason nor leave feed selectable. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The protein projection is labelled an estimate and replaced by the measured reading… | gap holds | gap: there is no protein projection and no test action (the tool registry has none), so no estimate can be labelled or replaced by a measured reading. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The sale receipt shows protein, moisture, germination and DON on one screen | gap holds | gap: no sale receipt on the desk carries protein, moisture, germination and DON together; the action receipt is cents-only. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The sale gate is 360 px overflow-free and axe serious/critical clean | gap holds | gap: there is no barley sale gate dialog on the Crops desk to open. [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-
-<!-- test-run-evidence:end -->
+Partially supported, leaning weak. The dashboard has the vocabulary — a glossary entry for protein and DON, a measured protein line on a tested lot, a malting-buyer refusal message and a generic sale gate — but the two numbers that decide this crop never reach a Guided Farm screen before the buyer does. A comment claims projected grain protein is "on the barley field read", yet no such surface exists in the current tree: that is the notable new finding. Nitrogen is shown as an MRTN/soil-N advisory with an explicit "advisory" disclaimer, not as a protein-band tradeoff, so the premium trapdoor is invisible until settlement.
 
 ## What the prompt asks for
 
-- Baseline: barley field id, stage/GDD, nitrogen applied, preceding cereal, malting contract, harvest and drying work orders, bins and opening NAV.
-- Trigger in the player's words: late planting, nitrogen overshoot, a skipped fungicide, shatter or lodging, wet harvest, a hot bin or a buyer rejection, with the public action that reaches it.
+- Baseline: barley field id, stage/GDD, nitrogen applied, preceding cereal, malting contract, harvest/drying work orders, bins and opening NAV.
+- Trigger in the player's words: late planting, nitrogen overshoot, a skipped fungicide, shatter or lodging, wet harvest, a hot bin or a buyer rejection.
 - Immediate damage: the first persisted stand, protein, disease-pressure, moisture, inventory, work-order or liability change.
-- Delayed degradation with bounds and integer bushels: heat and pod loss, protein drift outside the malting band, germination drop, shrink, DON and sample risk, grade dock.
+- Delayed degradation with bounds and integer bushels: heat/pod loss, protein drift outside the malting band, germination drop, shrink, DON, sample risk and grade dock.
 - Spread: Fusarium from a preceding cereal, wet lots damaging shared bins, rejected malting lots reaching feed buyers and cash.
-- Persistence across tick, phase and crop-year: failed stand, rotation pressure, stubble and straw residue, hot-bin state, malting-grade loss and receivables.
-- Observation before the premium is lost: heading date, projected protein, Fusarium risk, harvest moisture and bin heat.
-- Recovery priced once: re-drying, aeration, reconditioning, re-grading to feed, replant or contract fallback, with residual damage kept.
-- Refusal and valuation: protein, moisture, germination and DON at every outlet; a feed or DON lot is never paid the malting price.
+- Persistence: failed stand, rotation pressure, stubble/straw residue, hot-bin state, malting-grade loss and receivables across the year boundary.
+- Observation: heading date, projected protein, Fusarium risk, harvest moisture and bin heat before the premium is irreversibly lost.
+- Recovery priced once: re-dry, aerate, recondition, re-grade to feed, replant or contract fallback, with residual damage kept.
+- Refusal and valuation: protein, moisture, germination and DON consumed identically at every outlet — a feed or DON lot must never pay the malting price.
+- A protein meter that shows the source band and any plan-stated band side by side, labels the projection an estimate until a test, and keeps the malting outlet disabled with the failing gate written in text.
 - Settlement: inventory, shrink, drying, freight, cash, receivables, liabilities and NAV reconciled exactly once.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
+Legend: yes = named surface today; partial = generic gauge, advisory or record dump; no = absent. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field header: stage, GDD, heading date, stand, moisture | partial | partial | no | Stress chips `crop-plan.ts:71-174`; stage chip `crop-plan.ts:166-171`; heading date is not a chip; GDD only as a percent |
-| Protein meter against the 9-12.5% malting band, source vs plan band | partial | partial | no | `proteinPct` is on the sale lot `protocol.ts:1078` and printed as a bare value `lot-quality.ts:123-125`; the band constant is engine-side `crop-quality.ts:1908`; no band is drawn anywhere |
-| N plan card: applied/planned N, projected protein, overshoot risk | partial | partial | no | Nitrogen planner `crop-desk.tsx:1245-1374` shows soil N, MRTN and credits but no protein projection; the caveat says protein is on the barley field read `crop-desk.tsx:1362-1367`, yet no such field read is projected or rendered |
-| Heading card: Fusarium risk, wet-window warning, spray action | partial | partial | no | Fusarium degree-day limiter is computed `observe-views.ts:3264-3280` but `yieldLimiters` has no renderer; spray is a generic curated action `action-catalog.ts:231-235`; no heading-specific warning |
-| Germination card: count, storage decay, DON risk | no | no | no | Germination is not in the storage whitelist `observation.ts:447-485` or `StorageLotView` `protocol.ts:1441-1481`; decay is computed for the sale overlay `crop-quality.ts:2191-2213` and dropped `observation.ts:329-360` |
-| Sale gate: malting vs feed per outlet, each gate, no relabel | partial | partial | no | Generic gate `sale-estimate.ts:188-299`; programme terms `specialty-contracts.ts:722-732`; buyer comparison `market-depth.tsx:255-449`; no malting row |
-| Straw panel: bales, moisture, buyer quote, residue note | no | yes | no | Straw fate is a `harvest_logistics` action `harvest-logistics.ts:92-122`; the frontend catalog has no straw action (`action-catalog.ts`) |
-| Receipt: protein, moisture, germination, DON, price on one screen | no | partial | no | Receipt shows only cents details `action-dialog.tsx:902-934`; the settlement board is generic `market-depth.tsx:468-618` |
-| Estimates labelled, measured protein replaces the projection | partial | partial | no | Estimate tag `game-ui.tsx:136-196`; there is no protein projection and no test action in the tool registry |
-| Persistence and rotation memory across the year boundary | partial | partial | no | Rotation timeline `crop-desk.tsx:1917-2031`; rotation hint `crop-plan.ts:491-532`; no cereal predecessor or malting-grade carry line |
-| Settlement: inventory, shrink, drying, freight, cash, receivables, NAV | partial | partial | partial | Settlement board `market-depth.tsx:468-618`; NAV is a separate Finance view `finance-desk.tsx:984` |
+| Field header: id, stage/GDD, heading, stand, moisture | partial | partial | no | `fieldStress` chips `src/_astro/src/game/crop-plan.ts:73,117,168-172`; no heading date field on any card |
+| Protein meter against the malting band | no | partial | no | Measured protein only `src/_astro/src/game/lot-quality.ts:125-126`; comment promises a "barley field read" that does not exist `src/_astro/src/game/input-plan.ts:564-565`, `src/_astro/src/components/game/crop-desk.tsx:1369-1373` |
+| Nitrogen plan with a protein projection and overshoot risk | partial | partial | no | `nitrogenPlannerViews` shows soil N, MRTN and price `src/_astro/src/game/input-plan.ts:567`; advisory disclaimer `crop-desk.tsx:1369-1374`; no protein projection |
+| Split-N bounded input with live protein effect | no | partial | no | Split staging lives only in the fertilize work-order preview per the comment `input-plan.ts:563-565`; no protein line in the form |
+| Heading Fusarium card with the wet-window warning | no | partial | no | Glossary defines DON `src/_astro/src/game/glossary.ts:163`; `mycotoxinRiskIndex` renders only above zero `src/_astro/src/game/lot-quality.ts:151-156` |
+| Germination card with storage decay | no | partial | no | `germinationPct` exists in seed-lot projection only `src/_elysia/app/src/sessions/observation.ts:2908-2910`; no storage card reads it |
+| Sale gate: malting vs feed per outlet, gates shown | partial | partial | no | `grainSaleGate` `src/_astro/src/game/sale-estimate.ts:189`; malting refusal copy `src/_astro/src/game/language.ts:738`; engine docks protein/DON/germination `src/farmbench/engine/market-sale-paths.ts:434-443` |
+| Feed lot never paid at the malting price | partial | partial | partial | Engine owns grade gates (`market-sale-paths.ts:434`); UI has no row that distinguishes the two prices |
+| Bin heat, aerate and re-dry recovery | partial | yes | no | Storage passport `src/_astro/src/components/game/storage-desk.tsx:242-312`; `aerate` `src/_astro/src/game/action-fields.ts:193` |
+| Rotation pressure from a preceding cereal | no | no | no | `rotationHint` names only a generic previous crop `src/_astro/src/game/crop-plan.ts:516` |
+| Straw bales, moisture and buyer quote panel | no | no | no | No straw surface; byproduct accounting is engine-only |
+| Year-boundary persistence of grade loss and residue | partial | partial | no | Record field cap 14 `src/_elysia/app/src/sessions/records.ts:167,221`; no malting-loss carry line |
+| Estimates labelled vs settled | partial | partial | no | MRTN called an estimate `crop-desk.tsx:1366`; settled receipt details `src/_astro/src/components/game/action-dialog.tsx:984-1007` |
+| Settlement: shrink, freight, cash, NAV once | partial | partial | partial | Settlement desk `src/_astro/src/components/game/office-dialog.tsx:176`; NAV on Money desk `:134` |
 
 ## Gaps
 
-- Protein has no band. The lot detail prints "Protein 12.4%" (`lot-quality.ts:123-125`) while the malting band (9-12.5%) and the DON reject threshold exist only in engine code (`crop-quality.ts:1908-1910`), so the player cannot see how close the lot is to losing the premium.
-- The N planner never projects protein. Its own footnote points at "the barley field read" for protein (`crop-desk.tsx:1362-1367`), but no field observation publishes protein and no component renders it - the copy promises a surface that does not exist.
-- Fusarium risk is computed and discarded: the degree-day limiter for `fusarium_head_blight` on barley (`observe-views.ts:3264-3280`) lands in `explain.yieldLimiters`, which the frontend never reads.
-- Germination has no screen. The storage lot whitelist omits `germinationPct` (`observation.ts:447-485`), and the sale overlay's germination decay (`crop-quality.ts:2191-2213`, `observe-views.ts:1304-1350`) is cut at the wire (`observation.ts:329-360`), so a lot can silently fall below the 95% malting standard.
-- No malting gate: the sale gate covers moisture, PHI, traceability and sample grade (`sale-estimate.ts:188-299`) but not protein, germination or DON, and no disabled malting row explains itself while feed stays available.
-- The straw lot is unreachable in Guided Farm: the engine action exists (`harvest-logistics.ts:92-122`) but the curated catalog has no straw entry.
-- The harvest gauge treats barley as generic grain: it shows the 15% severe gate but not the 13.5% drying gate, the 12-13% safe band, or the malting moisture limit together (`crop-desk.tsx:2080-2119`).
-- There is no receipt that puts protein, moisture, germination, DON and price side by side; the action receipt is limited to cents fields (`action-dialog.tsx:902-934`).
+- There is no protein meter. Two separate comments assert projected protein is shown on "the barley field read" (`input-plan.ts:564-565`, `crop-desk.tsx:1369-1373`), but a search of the current frontend finds no barley-specific field card; only `lot-quality.ts:125-126` prints a measured protein on a lot. The promise and the surface have diverged — this is a stale-reference finding, not a real screen.
+- Nitrogen is advisory-only: `nitrogenPlannerViews` (`input-plan.ts:567`) shows soil N, MRTN and price per pound, and the crop-desk copy explicitly disclaims MRTN as advisory (`crop-desk.tsx:1369-1374`). Nothing connects an extra N pass to protein rising or the malting premium falling.
+- The protein band has no source-or-plan comparison. `glossary.ts:124-128` defines protein generically; no card shows 12–13% against a source specification, so the prompt's central "two bands" conflict cannot be represented.
+- DON is invisible before it is positive: `lot-quality.ts:151-156` renders the index only when above zero, and `observation.ts:2908-2910` publishes germination only for seed lots, not harvested grain. "Not tested" and "clean" are indistinguishable.
+- Germination decay in storage has no surface; `germinationPct` is a seed-lot field, not a storage-lot field in `STORAGE_LOT_KEYS` (`observation.ts:505-534`).
+- Fusarium/heading risk has no card; only a malting-buyer rejection line exists (`language.ts:738`).
+- The sale gate is generic moisture/sample/PHI (`sale-estimate.ts:189`) while the engine docks protein, DON and germination (`market-sale-paths.ts:434-443`); no outlet row carries the malting band or a disabled reason in text.
+- There is no straw panel or byproduct line anywhere in the dashboard, though the prompt requires one.
+- `saleFamily` would route a `lb`/`bu` barley lot by unit before crop (`grain-sale-wizard.tsx:21-40`); a `bu` lot is fine, but a byproduct lot in `lb` is not.
 
 ## Proposed UX
 
-- **Entry:** Crops desk -> Barley group -> field card -> a barley panel with Protein, N plan, Heading and Sale-readiness cards. The Crop guide keeps its catalog row for reference.
-- **Protein meter:** one horizontal meter with the 9-12.5% malting band shaded, the current lot protein as a marker, the source specification and any plan-stated band as two labelled rows (never averaged), and a plain line: "inside band - malting eligible" or "above band - feed price applies".
-- **N plan card:** applied and planned nitrogen in lb/ac, the marginal cost, and a protein projection that is explicitly labelled an estimate until a lot is tested. The split-N input is bounded to the plan's remaining rate with the full rate as the maximum.
-- **Heading card:** heading date, Fusarium degree-day share, the wet-window warning, and the fungicide action with cost and label window. It reuses the risk limiter the engine already computes.
-- **Germination card:** the count against 95%, decay per 30 days, DON risk, and the feed route with the premium loss stated. Missing values read "unavailable", never 0.
-- **Sale gate:** outlet rows for malting (`coop_contract`), spot (`spot_elevator`) and feed (`feed_mill`); the malting row shows its failing gate in text while disabled ("protein above band", "germination below 95%", "DON risk"), the feed row stays enabled at its price.
-- **Straw panel:** bales, moisture, buyer quote, and the residue note for next season with the straw-fate action.
-- **Receipt:** protein, moisture, germination, DON and the applied malting or feed price on one sheet, with "Do another".
-- **Primary flow:** plant -> split N with the protein projection -> head and spray -> harvest -> dry -> read the lot -> sell malting or accept feed.
+- **Entry:** Crops desk → Barley field → a barley panel with N-plan, Protein, Heading, Germination and Sale-gate cards; reuse the existing crop desk (`office-dialog.tsx:86,277`) and the nitrogen advisory rows (`crop-desk.tsx:1361-1374`) rather than adding a desk.
+- **Protein meter:** a banded meter showing measured protein (once tested) against the source band and any plan-stated band side by side, with a note "Source 12–13%, plan 12.5% — these differ, the buyer decides". Before a test it reads "projected, not measured" with an estimate underline. This finally implements the promise in `input-plan.ts:564-565`.
+- **N-plan card:** applied and planned nitrogen in lb/ac, the projected protein estimate against the band, and the malting premium at risk. A split-N control bounded to the plan rate, defaulted to the remaining plan, updates the projection live — calm, level 1, no animation while typing.
+- **Heading card:** Fusarium risk as a band with the source (preceding cereal, wet window), the spray action in-window, and the wet-heading warning in words.
+- **Germination card:** count, its decay in storage and the DON risk, with a Test action that replaces the estimate with the measured value.
+- **Sale gate:** outlet rows `coop_contract`, `spot_elevator`, `feed_mill`, each with its gates; a malting row disabled as "malting — protein above band" or "germination below 90%" in text, with the feed row still enabled at its price. No relabel control exists.
+- **Straw panel:** bales, moisture, buyer quote and the mulch/residue note for next season.
+- **Receipt:** protein reading, moisture, germination, DON and the malting-or-feed price on one screen with "Do another" (`action-dialog.tsx:1043,1129`).
 - **Empty state:** "No barley yet. Plant from the Crops desk; the malting premium starts with the N plan."
 
 ## Data and server needs
 
-- Add `germinationPct`, `heatDamageApplied` and the dryer ceiling to `STORAGE_LOT_KEYS` (`observation.ts:447-485`) and `StorageLotView` (`protocol.ts:1441-1481`).
-- Add `cropQualityOutlook` (germination decay, projected germination) to `SALEABLE_LOT_KEYS` (`observation.ts:329-360`) and `SaleableLotView` (`protocol.ts:1060-1092`).
-- Publish the malting protein band and DON threshold with the lot, or a derived `maltingEligibility` gate, so the UI never re-derives a catalog number.
-- Project a field protein estimate and heading/Fusarium block from `harvestExplainView` (`observe-views.ts:3264-3280`), and render `yieldLimiters` somewhere - today it is dropped entirely.
-- Add a straw-lot projection and curated action for the straw fate (`harvest-logistics.ts:92-122`).
-- Fix the N planner footnote (`crop-desk.tsx:1362-1367`) to point at a real surface, or remove it until one exists.
-- If a protein test action is wanted, the tool registry has none; that is an engine addition, not a UI label.
+- Publish `proteinPct` beyond a tested lot (`protocol.ts:1182`) and add a projected-protein estimate with its basis to the barley field observation, so the promised "field read" becomes real.
+- Publish germination for harvested/storage lots, not only seed lots (`observation.ts:2908-2910`), plus a DON test state of `not-tested | result`.
+- Publish the preceding cereal and a Fusarium pressure band on the field card, and the source/plan protein bands next to each other.
+- Keep the engine's per-outlet gates (`market-sale-paths.ts:434-443`) on the wire so the UI can name the failing gate rather than invent one.
+- Add straw byproduct fields to the lot projection; today they are engine-only.
+- Redaction/privacy: a coop contract rate is a counterparty term — show the player's own quote, not another grower's.
 
 ## Accessibility
 
-- Keyboard path: Crops desk -> barley field -> N plan -> heading spray -> harvest -> sale gate.
-- Protein, DON, germination and malting status are icon plus text, never colour alone.
-- Numbers in %, bu/ac, bu and ¢/bu, tabular; the protein meter's accessible name reads "Protein 12.4 percent, malting band 9 to 12.5" in words.
-- The split-N input is arrow-adjustable, unit-labelled (lb/ac) and a 44 px target; the band is drawn as a marker, not a colour fill alone.
+- Keyboard path: Crops desk → barley field → action → confirm; the N input and steppers are 44 px targets.
+- Protein, DON, germination and malting status are icon plus text, never colour alone (`global.css:216`).
+- Numbers in %, bu/ac, bu and ¢/bu with tabular figures; the meter's accessible name reads "Protein 12.4 percent, malting band 12 to 13" in words.
 - At 360 px the field page, protein meter and sale gate have no horizontal overflow.
-- Reduced motion freezes the heading and gauge animation; sound is opt-in; axe is serious/critical clean in the sale dialog.
+- Reduced motion freezes the heading/gauge animation; sound is opt-in (`ui-state.ts:85`); axe is serious/critical clean with the sale dialog open, and Escape returns focus to the barley card.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** malting barley needs protein inside a band, live germination and low DON; nitrogen raises protein.
-- **Likely misconception:** "more nitrogen means more money." The N card must show protein rising and the malting premium falling at the top of the band.
+- **Prerequisites:** malting barley needs protein in a band, live germination and low DON; nitrogen raises protein.
+- **Likely misconception:** "more nitrogen means more money." The N card must show protein rising and the premium falling at the top of the band.
 - **First success:** a protein reading inside the band at the malting buyer.
-- **Teaching order:** plant window -> N and protein -> heading disease -> harvest moisture -> germination in storage -> malting versus feed.
+- **Teaching order:** plant window → N and protein → heading disease → harvest moisture → germination in storage → malting versus feed.
 - **Safe practice:** Practice mode with two N rates side by side and a feed outlet that always accepts the downgrade.
 
 ## Usability risks
 
-- **The protein band is ambiguous** - prevention: source and plan bands sit side by side with a note when they differ; recovery: the buyer's actual decision shows its threshold.
-- **An N overshoot is invisible until sale** - prevention: the protein projection updates as N is planned; recovery: the feed price and the loss are itemised.
-- **DON is mistrusted** - prevention: the ticket names the test and the threshold; recovery: the history shows the wet heading window.
-- **Germination loss is discovered late** - prevention: the storage card shows the count decaying; recovery: the feed route and the premium loss are explicit.
-- **A malting outlet is disabled with no visible reason** - prevention: the row reads "malting - protein above band" or "germination below 95%"; recovery: feed stays enabled at its price.
-- **The protein projection is read as a lab result** - prevention: the N card labels it an estimate until the lot is tested; recovery: the settled lot protein replaces it.
+- **The protein band is ambiguous** - prevention: show the source specification and any plan-stated band side by side with a note that they differ; recovery: the buyer's actual decision names its threshold.
+- **An N overshoot is invisible until sale** - prevention: the projection updates as N is applied; recovery: the feed price and the loss are itemised on the ticket.
+- **The protein projection is read as a lab result** - prevention: label it "estimate" until the lot is tested; recovery: the test action replaces it with the measured value.
+- **A malting outlet is disabled with no visible reason** - prevention: the row reads "malting — protein above band" or "germination below 90%" in text; recovery: feed stays enabled at its price.
+- **DON is mistrusted** - prevention: the ticket names the test and threshold; recovery: the history shows the wet-heading window.
 
 ## Emotional experience and pacing
 
-- **Before:** ambition - this is the premium small grain.
+- **Before:** ambition — this is the premium small grain.
 - **During:** tension at heading and nitrogen, then a careful harvest and storage watch.
 - **After:** pride at a malting ticket, or the honest sting of a feed downgrade.
-- **Peak and ending:** the peak is the protein reading landing inside the band; the ending is the buyer's grade decision. Remove arrogance, keep the craft.
+- **Peak and ending:** the peak is the protein reading landing inside the band; the ending is the buyer's grade decision. Remove arrogance, keep the craft — a downgrade is a fact, not a punishment.
 
 ## Juice and feedback moments
 
 - **Protein settles** (level 2): the meter eases to the reading with the band shaded; reduced motion: final reading; sound: none.
-- **Malting accepted** (level 3): the buyer's stamp lands and the premium line appears; reduced motion: final stamp; sound: one warm chime, opt-in.
-- **Feed downgrade** (level 2): the ticket reprints at the feed price with a thud, not fanfare; reduced motion: final ticket; sound: one dull tone, opt-in.
+- **Malting accepted** (level 3, earned): the buyer's stamp lands and the premium line appears; reduced motion: final stamp; sound: one warm chime, opt-in (`ui-state.ts:85`).
+- **Feed downgrade** (level 2): the ticket reprints at the feed price with a thud, not fanfare; reduced motion: final ticket; sound: one dull tone, opt-in. Intensity policy `src/_astro/src/game/juice.ts:11`.
 
 ## Open questions
 
-- Which protein band should the game treat as canonical when the source and the plan disagree?
+- Which protein band is canonical when the source and the plan disagree, and does the player get to see the conflict or only the buyer's verdict?
 - Is the malting premium best taught by the N plan or by the first downgrade?
-- Should straw be a separate contract or folded into the malting ticket?
+- Should straw be a separate contract or folded into the malting ticket, given there is no straw surface today?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] A student can complete the core task without reading JSON, a tool name or an id.
+- [ ] Every expensive or irreversible action has a preview and a confirmation ending in a receipt.
+- [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The protein meter shows the malting band and flags a disagreement between source and plan bands.
 - [ ] Excess nitrogen visibly raises protein and lowers malting eligibility.
-- [ ] DON and germination gates apply at every outlet, and an untested DON reads "not tested".
-- [ ] A feed lot can never be paid at the malting price.
+- [ ] DON and germination gates apply at every outlet; a feed lot can never be paid the malting price.
 - [ ] The wet-bin and straw outcomes settle once each.
-- [ ] Split N is bounded to the plan's rate, labelled lb/ac and defaulted to the remaining plan.
+- [ ] Split N is bounded to the plan rate, labelled lb/ac and defaulted to the remaining plan.
 - [ ] The malting outlet is disabled with the failing gate in text, and feed remains selectable.
-- [ ] The protein projection is labelled an estimate and replaced by the measured reading after the test.
+- [ ] The protein projection is labelled an estimate and replaced by the measured reading after a test.
 - [ ] The sale receipt shows protein, moisture, germination and DON on one screen.
 - [ ] The sale gate is 360 px overflow-free and axe serious/critical clean.
 
 ## Core dependencies (out of scope)
 
-- Protein-from-nitrogen, germination decay and DON models are engine calibration.
+- Protein-from-nitrogen, germination-decay and DON/Fusarium models are engine calibration (`src/farmbench/engine/market-sale-paths.ts:434-443`); the UI only displays them.
 - Malting grade gates, test-weight bands and discounts are catalog and engine truth.
-- A protein test action does not exist in the tool registry; adding one is engine work.
-- Settlement and straw byproduct accounting are engine settlement; the UI reconciles the tickets.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- Settlement and straw byproduct accounting are engine settlement; the UI reconciles tickets, never recomputes.
+- Any value the engine does not publish (e.g. germination on a grain lot, DON before a test) keeps an honest unavailable state rather than a UI estimate.

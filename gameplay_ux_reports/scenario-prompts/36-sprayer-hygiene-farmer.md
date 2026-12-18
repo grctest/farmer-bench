@@ -1,140 +1,132 @@
-# Sprayer hygiene - gameplay UX analysis
+# Sprayer-hygiene farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/36-sprayer-hygiene-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/36-sprayer-hygiene-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. The Sprayer care card already reads tank residue, stored product with efficacy, pollinator notices, rinsate records with detection risk, contamination and boom spills, but there is no changeover wizard, no pass/advisory/block label sheet, no apiary-distance panel, and the illegal disposal path is offered as an equal choice.
+**Largely supported on the read side, partial on the workflow.** The Sprayer care card is one of the most honest surfaces in the tree: registered machines with tank residue by mode of action, a written changeover requirement, cleanout cost and labour, stored product with shelf life and efficacy, pollinator notices with days remaining and an explicit "Expired — notify again", a label pre-flight with crop stage, rate, buffer, plant-back and block reasons, and a rinsate drawer that names the legal cost and the illegal fine with detection probability — and even says "Not published" for litres on hand (`src/_astro/src/components/game/sprayer-hygiene-card.tsx:104-160`, `163-253`, `256-296`, `298-369`). The gaps are workflow-shaped: no step-by-step changeover wizard, no application ticket with per-line settled/estimate markers and "Spray another field", and no priced-advisory accept/decline inside a spray dialog. The player can see every risk; they cannot yet walk the cleanout-to-application ritual the prompt describes.
 
 ## What the prompt asks for
 
-- **Run a clean fleet:** register each sprayer, track what is loaded, know the residue left in the tank.
-- **Clean changeovers:** switch loads only after a complete cleanout, with the cost seen before it posts.
-- **Dispose of rinsate legally:** pay for proper disposal; never let an illegal dump happen quietly.
-- **Protect pollinators:** notify apiaries before bloom sprays and keep notices valid for their window.
-- **Stay inside the label:** rate, crop, stage, buffer, wind, re-entry and pre-harvest interval checked before the pass.
-- **Keep neighbours:** drift, complaints and standing make a clean application feel like a good deed.
-- A changeover wizard, rinsate drawer, pollinator panel, label-check sheet, application ticket, in-dialog receipt and deal preview.
+- Equipment desk with Sprayer care card, Changeover wizard, Rinsate drawer, Apiary panel, Label-check sheet, Application ticket and suggestion cards.
+- Register sprayers, track loaded product and tank residue by mode of action; clean changeovers before switching loads, with cost shown before the button enables.
+- Legal rinsate disposal as the default, illegal path visually distinct with detection risk and a second confirm; pending records kept until paid.
+- Pollinator notices valid for 30 days, with days remaining and no coverage after expiry.
+- Label checks (crop, stage, rate, buffer, wind, re-entry, PHI, plant-back, resistance) each pass/advisory/block with a plain reason; advisory cuts priced and accepted or declined.
+- Application ticket with field, product, rate, acres, cost, efficacy, residue after and standing, each line settled or estimate.
+- Neighbour standing: drift events, complaints and trend; no hidden fines.
+- Pickers with context; rate bounded by the label range with L/ac chip; in-dialog spray receipt with repeat; deal visible before commitment.
+- Keyboard focus trap through wizard and dialog, non-colour states, tabular units, text-mode label sheet, reduced motion, 360 px and axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = the surface exists and is named for this feature; **partial** = reachable only through a generic form, a flat fact or a raw slice; **no** = nothing in the dashboard; **n/a** = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Sprayer header with residue, stored product, notices, next legal action | partial | partial | no | Machines & residue `sprayer-hygiene-card.tsx:102`; notices `:270`; no REI/PHI or next legal action on the card |
-| Register a sprayer | yes | yes | no | Register button `sprayer-hygiene-card.tsx:47` |
-| Stored product with shelf life and efficacy | yes | yes | no | `sprayer-hygiene-card.tsx:228`; expiry badge `:244`; efficacy `:252` |
-| Changeover / cleanout | partial | yes | no | Clean button with cost `sprayer-hygiene-card.tsx:141`; no wizard |
-| Rinsate disposal, legal vs illegal | partial | yes | no | Drawer `sprayer-hygiene-card.tsx:321`; detection risk `:335`; illegal button `:384` |
-| Pollinator notice with validity | partial | yes | no | Notices `sprayer-hygiene-card.tsx:270`; expired badge `:289`; bloom alerts `:300` |
-| Apiary panel: bloom fields, apiaries near each field, distance | no | no | no | Bloom rows exist in `apiary-plan.ts:484`; the sprayer card does not use them |
-| Label-check sheet: pass / advisory / block per row | partial | partial | no | Read-only pre-flight `sprayer-hygiene-card.tsx:161`; reasons only `:220`; first field only `protocol.ts:3992` |
-| Wind, REI, PHI before the pass | partial | partial | no | Field spray stop at `field-desk.tsx:1303`; not joined to the spray dialog |
-| Spray a field with bounded rate | partial | yes | no | Spray action `action-catalog.ts:230`; rate hint `action-fields.ts:544` |
-| Application ticket with settled/estimate lines | partial | partial | no | Generic receipt `action-dialog.tsx:883`; no spray ticket |
-| Neighbour standing and drift events | partial | partial | no | Neighbours desk; the sprayer card shows no drift or complaint link |
-| Empty state | yes | no | no | `sprayer-hygiene-card.tsx:38` |
-
-Legend: **Guided Farm** = the `/game` Office desks and action dialogs; **Manual** = the `/play` tool browser; **AI cockpit** = the `/ai` run view and its linked transcripts. yes = present and specific; partial = a related surface exists but a prompt requirement is missing; no = absent in the current source.
+| Sprayer care card / register | yes | partial | no | Card with empty state and register verb `src/_astro/src/components/game/sprayer-hygiene-card.tsx:33-55`, `77-102`. |
+| Tank residue by mode of action | yes | partial | no | Residue badge, mode and last cleanout `src/_astro/src/components/game/sprayer-hygiene-card.tsx:110-157`. |
+| Changeover requirement + cleanout cost shown first | yes | partial | no | Changeover badge, cost/labour/water and "Clean · cost" button `src/_astro/src/components/game/sprayer-hygiene-card.tsx:131-155`. |
+| Step-by-step changeover wizard | no | no | no | No changeover wizard component; machine-care wizard covers care generally `src/_astro/src/components/game/machine-care-wizard.tsx:29-97`. |
+| Stored product: quantity, shelf life, efficacy | yes | partial | no | Storage section with L, expiry day, days-left and efficacy × `src/_astro/src/components/game/sprayer-hygiene-card.tsx:256-296`. |
+| Rinsate legal path / illegal consequence | yes | partial | no | Rinsate drawer with legal cost, fine, detection probability and "Not published" litres `src/_astro/src/components/game/sprayer-hygiene-card.tsx:349-369`. |
+| Pollinator notices + validity | yes | partial | no | Notices with days remaining, expired badge, notify button and bloom alerts `src/_astro/src/components/game/sprayer-hygiene-card.tsx:298-347`. |
+| Label-check sheet (stage, rate, buffer, plant-back, block) | yes | partial | no | Label pre-flight with reasons `src/_astro/src/components/game/sprayer-hygiene-card.tsx:163-253`. |
+| Every row pass/advisory/block with reason | partial | partial | no | Block reasons shown `248-252`; no per-row pass/advisory table or priced advisory accept/decline. |
+| Spray application + ticket | partial | partial | no | Generic spray action form; program wizard checklist `src/_astro/src/components/game/program-application-wizard.tsx:93-140`; no application ticket. |
+| Neighbour standing / drift / complaints | partial | partial | no | Bloom alerts on card `sprayer-hygiene-card.tsx:328-336`; neighbour complaint chains `src/_astro/src/game/chain-plan.ts:470-545`. |
+| Suggestion card ("residue incompatible — clean first") | partial | partial | no | Suggestions engine exists `src/_astro/src/game/suggestions.ts:217-222`; no sprayer-specific card. |
+| In-dialog spray receipt with "Spray another field" | partial | partial | no | Shared receipt and `Do another` `src/_astro/src/components/game/action-dialog.tsx:492-506`, `1129`. |
+| AI spray view (calls, residue/cash deltas, codes) | no | no | partial | Decision trace `src/_astro/src/components/game/decision-trace-panel.tsx:122-160`. |
+| Keyboard / non-colour / units / 360 px / reduced motion | partial | partial | n/a | Native buttons, worded badges, `tabular-nums`; reduced motion `src/_astro/src/styles/global.css:216`. |
 
 ## Gaps
 
-- **No changeover wizard.** The machine row offers one `Clean · $X` button (`sprayer-hygiene-card.tsx:141`); there is no previous-load → cleanout → next-load sequence, and no per-step cost line before the clean button enables.
-- **The label sheet is not a sheet.** The pre-flight (`sprayer-hygiene-card.tsx:161`) is a key/value list for one field only (`protocol.ts:3992`) with no pass/advisory/block rows, no crop row, no wind row, and no rate check against the label range.
-- **Timing checks are separated.** Wind, window and drift live on the field desk (`field-desk.tsx:1303`); REI and PHI live in the sprayer projection; the spray dialog joins neither before confirm.
-- **The apiary panel is missing.** Notices list `fieldId` and `apiaryId` (`sprayer-hygiene-card.tsx:284`) but never the apiary's distance, and bloom fields are only in the Apiary desk (`apiary-plan.ts:484`).
-- **Expired notices are not one tap from renotify.** The expired badge (`:289`) sits beside a generic `Notify an apiary` button (`:309`) that reopens the whole form.
-- **The illegal dump is an equal-weight choice.** `Record an illegal dump` is a destructive button beside the legal one (`:384`), with no second acknowledgement or consequence summary at the point of choice.
-- **No next legal action.** The card lists state but does not say what is legal now.
-- **Contamination is a dead end.** Contamination rows (`:403`) do not link to the application that caused them.
-- **Efficacy is not carried into the spray form.** Stored-product efficacy (`:252`) is not warned about when the product is selected for a pass.
-- **No application ticket.** The generic receipt repeats the choice and a few money lines, not field, product, rate, acres, cost, efficacy, residue after and standing note labelled settled or estimate.
-- **No standing trend.** Drift events and complaints are not shown with the sprayer.
+- **No changeover wizard.** The card states the requirement and price (`sprayer-hygiene-card.tsx:131-155`) but the actual "previous load → cleanout → next load" flow is a single button that opens a generic form; there are no one-screen-per-step states or a cost line that gates the clean button.
+- **No application ticket.** There is no settled/estimate-marked ticket with field, product, rate, acres, efficacy, residue after and standing; the spray ends in the shared receipt (`action-dialog.tsx:492-506`) with no hygiene-specific lines.
+- **No priced advisory accept/decline.** The card lists block reasons (`sprayer-hygiene-card.tsx:248-252`) but no advisory cut appears as a number the player accepts or declines inside the spray dialog.
+- **Rate unit differs.** The card renders rate in `lb/ac` (`sprayer-hygiene-card.tsx:178-182`) while the prompt specifies L/ac and a label range under the field; the generic form owns the real bounds.
+- **Illegal path is informational, not a confirmed choice.** The fine and detection probability are printed (`sprayer-hygiene-card.tsx:363-367`) but there is no second-confirm flow or pending-disposal list on the card.
+- **No standing trend panel.** Complaint chains exist in `chain-plan.ts:470-545` but not beside the sprayer card as "drift events, complaints, standing".
+- **IDs on the surface.** Machine, field and apiary ids render in `font-mono` (`sprayer-hygiene-card.tsx:115`, `267`, `312-313`).
 
 ## Proposed UX
 
-Keep the Sprayer care card as the hub, but make it a machine header plus one next action:
+Keep the Sprayer care card as the hub; promote it to a compact Equipment-desk tab with the four prompt surfaces as sections/drawers — no new desk.
 
-1. **Sprayer header:** machine name, residue chips by mode of action, stored product count, notice badges, field REI/PHI, and `Next legal action: Clean before load` (or `Spray Field 4`, `Renotify apiary`).
-2. **Three primary verbs:** `Clean`, `Dispose rinsate`, `Notify apiary`, each 44 px and each opening its own panel.
-3. **Changeover wizard:** three steps - previous load (read-only), cleanout (cost, crew hours, water, and what clears), next load (product picker). One screen per step; the clean button enables only after the cost line appears.
-4. **Label-check sheet inside the spray dialog:** one row per check - crop, stage, rate against the label range, buffer, wind, REI, PHI, plant-back, resistance - each `Pass`, `Advisory` or `Block` with the reason in words and an icon. A blocked row names itself under the disabled spray button. Priced advisory cuts are a number the player accepts or declines.
-5. **Pollinator panel:** fields in bloom with their apiaries and distance, notice validity with days remaining, expired notices greyed with a one-tap `Notify again`.
-6. **Rinsate drawer:** legal paid path as the default; the illegal option is visually distinct, states fine and detection risk, and needs a second confirm. A record that cannot be paid shows `pending`, never `disposed`.
-7. **Application ticket:** receipt stage with field, product, rate, acres, cost, efficacy note, residue after and standing note, each labelled settled or estimate, and `Spray another field`.
-
-This is already a dense card; do not add a fifth open panel - move stored product and boom spills behind `<details>` once the wizard exists.
+- **Sprayer header:** machine name (not id), residue chips by mode of action, stored product, notice badges, field REI/PHI and the next legal action — already largely present (`sprayer-hygiene-card.tsx:77-102`).
+- **Changeover wizard:** reuse the existing `ChoreWizard` step model (`machine-care-wizard.tsx:57-97`) for previous load → cleanout → next load, with the cleanout cost appearing before the clean button is enabled and focus trapped/restored. The card's existing cost line feeds the wizard preview.
+- **Label-check sheet:** turn the pre-flight `dl` (`sprayer-hygiene-card.tsx:163-253`) into a table with pass/advisory/block and a plain reason per row; priced advisories appear as a number with Accept/Decline, a block names the rule and suggests the nearest legal alternative. Keep a text-only mode and copyable ticket.
+- **Rinsate drawer:** keep the legal-paid default and the printed illegal consequence; make the illegal option a visually distinct control requiring a second confirm that restates the contamination, and add a "pending" list for records that cannot yet be paid.
+- **Apiary panel:** keep days remaining and "Expired — notify again" (`sprayer-hygiene-card.tsx:298-347`); add a one-tap renotify with today's date capped at bloom.
+- **Application ticket:** reuse the shared receipt (`action-dialog.tsx:492-506`, `1129`) with hygiene lines labelled settled/estimate and "Spray another field".
+- **Standing:** surface complaint-chain causes (`chain-plan.ts:470-545`) beside the card as a short trend line; no celebration for a neutral standing.
+- **Suggestion:** add a "Tank residue incompatible with next product — clean first" card using the suggestion pattern (`suggestions.ts:217-222`).
+- **Mode fit:** Guided Farm at juice 2 (a clean bloom spray at 3); Manual at level 1 with the same table; AI cockpit at 0–1 with tool, residue/cash delta and rejection code.
 
 ## Data and server needs
 
-- Extend `SprayerHygieneView` (`protocol.ts:3985`) with a label check per field rather than only the first (`:3992`), and with wind, REI and PHI so one sheet can show every row.
-- Join the field `sprayStop` (`field-desk.tsx:1057`) into the spray dialog prefill.
-- Expose apiary distance per field from the drift geometry already read in `apiary-plan.ts:195`.
-- Add the contamination source application id to the contamination rows.
-- Carry stored-product efficacy into the product picker's option label.
-- Post the application ticket lines in the result details so the receipt can repeat them settled or estimate.
-- Rinsate litres on hand stays `Not published` with the engine reason (the card already does this at `:328`); do not invent a volume.
+- Publish per-row label verdicts with plain reasons and priced advisories; expose the label range for rate so the field can show min/max/default inline.
+- Publish litres on hand if the engine has it; otherwise keep the current "Not published — the engine records disposal records, not a tank volume" copy.
+- Publish notice coverage days and an explicit expired marker; publish standby contamination after an unclean override.
+- Publish application-ticket lines as settled/estimate and the standing trend from complaint records.
+- `redactSeeds` (`src/_elysia/app/src/sessions/observation.ts:269`) protects seeds; product, notice and standing facts are safe to display.
 
 ## Accessibility
 
-- Keyboard path: map → Equipment desk → sprayer card → wizard step → dialog → confirm, with the label rows focusable in order, focus trapped in the wizard and dialog, and Escape returning focus to the sprayer card.
-- No colour-only states: residue, expiry, buffer and REI each carry an icon and a word.
-- Units everywhere: L/ac, L, ppm, days, mph, $ - tabular figures for money and quantities.
-- The label sheet is a table with a text-only mode; the ticket can be copied as plain text.
-- Reduced motion disables the tank-drain animation; the count is final.
-- At 360 px the wizard, label sheet and rinsate drawer stack in one column with no horizontal overflow; buttons are 44 px; axe is clean on the wizard and spray dialog; label-row accessible names match their visible text ("Buffer: pass - 30 ft from water, 50 ft required").
+Full keyboard path: map → Equipment desk → sprayer card → wizard step → dialog → confirm, focus trapped and restored (`action-dialog.tsx:166`). No colour-only states: residue, expiry, buffer and REI each carry an icon and a word (the card already does this at `sprayer-hygiene-card.tsx:87-100`, `317-323`). Units L/ac, L, ppm, days, mph, $ with tabular figures. The label sheet is a table with a text-only mode; the ticket copies as plain text. Reduced motion disables the tank-drain animation; the count is final (`global.css:216`). At 360 px wizard, sheet and drawer stack with no overflow, buttons are 44 px targets, and label rows are named by their visible text ("Buffer: pass — 30 ft from water, 50 ft required"). Axe-clean on the wizard and spray dialog.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** sprayers carry product; some products do not mix; labels set limits; neighbours notice drift.
-- **Likely misconception:** a clean-looking tank is a clean tank. The card must show residue by product, not just `empty`, and the wizard must show cleaning as a paid, timed step.
+- **Likely misconception:** a clean-looking tank is a clean tank. Show residue by product, not just "empty", and make cleaning a paid, timed step.
 - **First success:** spraying one field with every label row green and reading the ticket.
-- **Teaching order:** label sheet, changeover, rinsate, pollinator notice, resistance.
-- **Safe practice:** practice mode with a benign product; a spray can be previewed and cancelled; the illegal rinsate consequence is rehearsed only in a labelled trial, not posted.
+- **Teaching order:** label sheet → changeover → rinsate → pollinator notice → resistance.
+- **Safe practice:** practice mode with a benign product; a spray previewed and cancellable; an illegal rinsate choice rehearsed only in a labelled trial where the consequence is shown, not posted.
 
 ## Usability risks
 
-- **The unclean override is taken by accident** - prevention: it is never a default, names the contamination it will cause, and needs a second confirm; recovery: the contamination appears on the sprayer card with the application that caused it.
-- **An expired pollinator notice is trusted** - prevention: notices show days remaining and cannot cover a bloom spray after expiry; recovery: a renotify button on the same panel.
-- **A label block is read as a bug** - prevention: each block row states the rule in plain words and the product or stage involved; recovery: the sheet suggests the nearest legal alternative.
-- **A storage quantity is trusted as real inventory** - prevention: stored product is labelled as storage records with its source; recovery: purchasing is the only way to add stock.
-- **The illegal rinsate path is taken by default** - prevention: the legal paid path is the default, and the illegal option is distinct, states its detection risk and needs a second confirm; recovery: the legal record stays pending and can be paid later.
-- **A blocked spray hides which row blocked it** - prevention: the spray button is disabled with the blocking row named under it; recovery: the sheet suggests the nearest legal alternative or the next window.
-- **A pending disposal is read as done** - prevention: an unpaid rinsate record is `pending`, never `disposed`; recovery: the pending list keeps it until payment posts.
+- **Unclean override taken by accident** - prevention: never a default, names the contamination, second confirm; recovery: contamination appears on the card with its causing application.
+- **Expired notice trusted** - prevention: days remaining and no coverage after expiry; recovery: renotify on the same panel.
+- **Label block read as a bug** - prevention: each row states the rule in plain words; recovery: sheet suggests the nearest legal alternative.
+- **Stored quantity trusted as real inventory** - prevention: label it a storage record and show source; recovery: purchasing is the only way to add stock.
+- **Illegal rinsate taken by default** - prevention: legal paid path is default, illegal option distinct with detection risk and second confirm; recovery: legal record stays pending.
+- **Blocked spray hides which row blocked it** - prevention: button disabled with the blocking row named under it; recovery: fix path linked.
+- **Pending disposal read as done** - prevention: show "pending", never "disposed"; recovery: pending list keeps it until payment posts.
 
 ## Emotional experience and pacing
 
-- **Before:** careful responsibility - the season starts with a machine and a jug.
-- **During:** steady, methodical satisfaction - clean, check, apply, log.
+- **Before:** careful responsibility — a machine and a jug.
+- **During:** steady, methodical satisfaction — clean, check, apply, log.
 - **After:** relief and quiet pride when standing stays neutral and no fines post.
-- **Peak and ending:** the peak is a bloom spray with the notice valid, the buffer met and the ticket clean; the ending is the season compliance summary. Remove dread of hidden penalties: every risk is visible before it can happen.
+- **Peak and ending:** a bloom spray with valid notice, met buffer and clean ticket is the peak; season compliance summary is the ending. Remove dread of hidden penalties: every risk is visible before it can happen.
 
 ## Juice and feedback moments
 
-- **Changeover completes** (level 2): residue chips clear one by one and the tank reads `clean to load`; reduced motion: chips switch instantly; sound: a short rinse sound, opt-in.
+- **Changeover completes** (level 2): residue chips clear one by one, tank reads "clean to load"; reduced motion: chips switch instantly; sound: short rinse, opt-in.
 - **Label sheet goes green** (level 1): each row ticks with its rule name, no colour alone; reduced motion: static ticks; sound: none.
-- **Application ticket settles** (level 2): cost and efficacy lines settle in order; reduced motion: final lines; sound: one soft atomizer puff, opt-in.
-- **Neighbour standing holds** (level 3): at season end the standing card shows a stable line with the count of clean applications; reduced motion: static card; sound: none.
+- **Application ticket settles** (level 2): cost and efficacy lines settle in order; reduced motion: final lines; sound: soft atomizer puff, opt-in.
+- **Neighbour standing holds** (level 3): season-end card shows a stable line and clean-application count; reduced motion: static card; sound: none.
 
 ## Open questions
 
-- Is the illegal rinsate option educational when shown, or does it invite the wrong choice?
-- Should pollinator notices be automatic for known apiaries, with the player only confirming?
-- How much of the mode-of-action rotation should be taught here versus in the weed program?
+- Is the illegal rinsate option educational when shown, or does it invite the wrong choice — and does the current printed fine already answer that?
+- Should pollinator notices be automatic for known apiaries with the player only confirming?
+- How much mode-of-action rotation belongs here versus the weed program, given both surfaces already show mode-of-action data?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every label check row shows pass, advisory or block with a plain-language reason before spraying.
+- [ ] A student completes the core task without JSON or a tool name.
+- [ ] Expensive actions have preview and confirmation; result in journal/inbox.
+- [ ] Every label row shows pass/advisory/block with a plain reason before spraying.
 - [ ] The unclean override is never a default and states the contamination consequence.
 - [ ] Pollinator notices show validity and cannot cover a bloom spray after expiry.
-- [ ] Rinsate disposal separates the legal paid path from the illegal one and keeps pending records.
-- [ ] Stored product shows quantity, shelf life and efficacy, and never pretends to be purchased inventory.
-- [ ] No raw tool name, engine id or JSON appears on the sprayer card, wizard or ticket; the sprayer, field, product and apiary are named as the player knows them.
-- [ ] Rate and litres are bounded by the label range and stock on hand, unit-labelled and defaulted; an out-of-range entry explains itself at the field.
-- [ ] Tank residue, notice validity and REI/PHI sit beside each choice, and an estimated efficacy is visibly distinct from a settled ticket line.
-- [ ] A spray ends in an in-dialog receipt, and a test names it: a spray with incompatible residue cannot reach confirm until the cleanout is paid.
+- [ ] Rinsate disposal separates legal from illegal and keeps pending records.
+- [ ] Stored product shows quantity, shelf life and efficacy, never pretending to be purchased stock.
+- [ ] No raw tool name, engine id or JSON on card/wizard/ticket; entities are named.
+- [ ] Rate and litres fields are bounded, unit-labelled and defaulted; out-of-range errors at the field.
+- [ ] Residue, notice validity and REI/PHI sit beside each choice; estimate efficacy distinct from settled ticket.
+- [ ] A spray ends in an in-dialog receipt; a test names it: incompatible residue cannot reach confirm until cleanout is paid.
 
 ## Core dependencies (out of scope)
 

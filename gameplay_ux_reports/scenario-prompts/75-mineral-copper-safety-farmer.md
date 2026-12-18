@@ -1,145 +1,150 @@
-# Mineral and copper safety - gameplay UX analysis
+# Mineral-and-copper-safety - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/75-mineral-copper-safety-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/75-mineral-copper-safety-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the herd page's Mineral safety panel is a real engine projection with the copper band, dose, toxic threshold, margin, inventory kg, daily need, withdrawal chip and the sale-gate code (`animals-desk.tsx:704-860`), and copper assessment is a catalogued read-only verb (`action-catalog.ts:529-537`), but there is no dose sheet, no mineral lot picker, no cost preview, no flag source or age, and the mineral-dosing verb itself is unreachable from Guided Farm.
+Partially supported, with an unusually honest read surface. The Animals desk already shows a "Mineral safety" panel built from `mineralReadout`: copper band, copper dose, deficiency flags, mineral inventory kg, a withdrawal clock with cause, and a plain statement "Read-only engine projection: the copper limit, withdrawal and sale gate are settled by the engine; no mineral lot is consumed here" (`src/_astro/src/components/game/animals-desk.tsx:806-957`, `:1258-1325`). Two guided verbs exist — "Run a herd diagnostic" and "Assess copper risk" (`src/_astro/src/game/action-catalog.ts:524-538`) — and `assess_mineral_status` exists in the engine (`src/farmbench/tools/registry/w3-read-tools.ts:494-496`). Missing: a dose sheet with a species-filtered lot picker and bounded kg field, a read-only copper-risk *confirmation* step, a Night result line naming which flags cleared, a lot-balance "not published" state, and any disclosure of the 100-head attribution cap (MN-01). There is no mineral-dosing verb in the curated catalog at all — only generic `manage_livestock action=minerals` in the all-tools index.
 
 ## What the prompt asks for
 
-- **Read the mineral picture:** inventory, daily need, days of cover, deficiency flags, condition trend and copper band, without implying a diagnosis the engine cannot make.
-- **Balance honestly:** dose `mineral-mix` or `sheep-mineral` from a real lot in kg, debit the lot, clear only truly corrected flags, and see the Night consume reserves.
-- **Keep deficiency evidence honest:** flags come from persisted state; a player cannot invent a flag that creates a health or economic effect.
-- **Respect copper:** assess read-only, then commit; a toxic dose books health and head loss, a vet cost, individual stamps or group treatment, and a 28-day withdrawal.
-- **Live with withdrawal:** it blocks every live-animal and product outlet through the sale gate, with the release day visible.
-- **Watch hazard interplay:** mycotoxin, abrupt feed switches, species cross-use and copper mismatch reach condition, mortality and observations without bypassing the safeguards.
-- **Judge cost:** mineral purchases, inventory consumed, vet bills, condition, survival and terminal herd NAV through a second dosing cycle.
-- Screens: Minerals card, copper-risk card, withdrawal chip on the sale ticket, condition trend, season summary, empty state.
-- Lot picker filtered by species, each row naming product, kg left and expiry; an incompatible lot disabled with its reason.
-- Dose is a bounded kg field (minimum and step from the lot, default the daily need) with the unit, remaining kg and cost beside it.
+- **Mineral picture:** inventory, daily need, days of cover, deficiency flags, condition trend and copper band without implying a diagnosis.
+- **Balance honestly:** dose mineral-mix/sheep-mineral from a real lot in kg, debit it, clear truly corrected flags and show the Night consume.
+- **Evidence honest:** flags come from persisted state; a player cannot invent a flag that creates a health/economic effect.
+- **Respect copper:** assess read-only, then commit; toxic dose books head loss, vet cost, stamps or group treatment and a 28-day withdrawal.
+- **Withdrawal:** blocks every live-animal and product outlet with a release day visible.
+- **Hazard interplay:** mycotoxin, abrupt switches, cross-use and copper mismatch reach condition/mortality without bypassing safeguards.
+- **Judge cost:** purchases, inventory, vet, condition and survival, and terminal NAV through a second cycle.
+- **Deal on one screen:** lot, kg, cost, flags expected to clear, copper band and possible withdrawal; Back keeps the selection.
+- **Receipt:** seal, lot, kg, cost, flags cleared/still low, copper outcome and withdrawal end day.
+- **No invented values:** missing lot balance reads "balance not published", never 0 kg; the attribution cap is disclosed with its sale-gate consequence (MN-01).
+- **Bounded kg:** min/step from the lot's unit, default the daily need, remaining kg and cost beside it.
+- **Accessibility:** keyboard, no colour-only risk, kg/head/days/cents tabular, 360 px sheets, axe-clean.
 
 ## Current UX support
 
+Legend: yes = a named current surface fully covers it; partial = a named piece covers part of it; no = nothing in the dashboard covers it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Minerals card with flags, inventory, need, copper band | partial | partial | partial | `MineralsPanel` `animals-desk.tsx:704-860`; band `:708-717`; inventory `:744-749`; need `:750-752`; flags `:770-778` |
-| Copper band with reason, text first | partial | partial | partial | Band string with a tone regex `animals-desk.tsx:708-717`; sheep header `herd-plan.ts:1912-1916`; the only reason sentence is `copper.note` `animals-desk.tsx:852-854` |
-| Toxic threshold and margin | yes | yes | partial | `animals-desk.tsx:725-743`; engine constants `livestock-nutrition.ts:85-111` |
-| Assess copper read-only | partial | partial | partial | Catalog verb `action-catalog.ts:529-537` over `assess_copper_risk`; product + kg fields from the schema; no band preview in the dialog summary (`action-summary.ts:470-484`) |
-| Dose minerals from a lot | no | no | no | `manage_livestock action=minerals` exists (`livestock.ts:97`); no catalog verb and `manage_livestock` is covered (`action-catalog.ts:2664-2700`) |
-| Lot picker filtered by species | no | no | no | Inventory lot options exist (`entity-options.ts:341-371`), but no dose form exists to use them |
-| Bounded kg with unit, remaining, cost | no | no | no | No dose sheet; `supplementMinerals` takes kg (`livestock-nutrition.ts:244-262`) |
-| Flag source and age | no | no | no | Explicitly `Not published` (`animals-desk.tsx:856-861`) |
-| Withdrawal chip and release day | partial | partial | partial | `animals-desk.tsx:780-836` (days left, until Day); sale gate withdrawal row `herd-plan.ts:870-882` |
-| Withdrawal blocks every outlet | partial | partial | partial | Gate banner on animals, dairy and florist sell surfaces (`animals-desk.tsx:2010`, `dairy-desk.tsx:147`, `florist-bench.tsx:308`) |
-| Condition trend | partial | partial | no | Condition gauge band (`animals-desk.tsx:565-593`); no trend sparkline for herds (only market closes, `market-desk.tsx:299`) |
-| Attribution cap stated | partial | partial | partial | Badge when `gate.attributionCapped` is true (`animals-desk.tsx:837-843`; parse `herd-plan.ts:1384, :1419-1422`); engine cap `livestock-nutrition.ts:111` |
-| Season cost summary | no | no | no | Generic `SeasonRecap` rows (`season-recap.tsx:51-120`); no mineral/vet/NAV lines |
-| First-use explanations | partial | partial | n/a | `withdrawal`, `tmr`, `mycotoxin` in glossary (`glossary.ts:173-230`, `:158-163`); no copper or trace-mineral entry |
-| In-dialog receipt | partial | yes | n/a | Shared stages `action-dialog.tsx:86-90`, `:883-981` |
-
-Legend: yes = a named dashboard surface fully covers it; partial = a named piece covers part of it; no = nothing in the dashboard covers it.
+| Mineral flags, inventory, copper band readout | yes | partial | partial | `animals-desk.tsx:806-957`, `:1258-1325` from `mineralReadout` (`herd-plan.ts`) |
+| Read-only engine-projection disclosure | yes | partial | no | `animals-desk.tsx:956-957` says no lot is consumed here |
+| Withdrawal chip with cause and release day | yes | partial | no | `animals-desk.tsx:910-926`, `TreatmentClock` at `herd-plan.ts:1693-1699` |
+| "Assess copper risk" and herd diagnostic verbs | yes | yes | no | `action-catalog.ts:524-538` |
+| `assess_mineral_status` tool exists | no | yes | partial | `w3-read-tools.ts:494-496`; no guided verb |
+| Guided mineral-dose verb with lot/kg | no | partial | no | No `minerals` verb in `action-catalog.ts`; generic `manage_livestock action=minerals` in `livestock.ts:97` |
+| Species-filtered lot picker | no | partial | no | No lot alias in `entity-options.ts:159-169` |
+| Bounded kg field with default and cost | no | partial | no | `action-fields.ts:846-856` has no kg rule for minerals |
+| Night result naming flags cleared | no | partial | partial | No result panel; engine owns the Night pass |
+| Read-only copper confirm before commit | no | partial | no | `assess-copper` is a verb but no desk confirm restates withdrawal |
+| Missing balance "not published" | partial | partial | no | Pattern in `dairy-plan.ts:434-441`, not applied to mineral lots |
+| 100-head attribution cap disclosure (MN-01) | no | no | no | No `attributionCapped` state in the UI; prompt flags it as an engine gap |
+| Season cost summary | no | no | no | `season-recap.ts:210-213` has NAV/herd value only |
+| In-dialog receipt | yes | yes | no | `ReceiptStage` (`action-dialog.tsx:1043-1112`) |
 
 ## Gaps
 
-- **No dose sheet.** The minerals action is only in the raw `manage_livestock` schema (`livestock.ts:97`), and because that tool is already covered by the catalog no specialist entry is built (`action-catalog.ts:2664-2700`), so a student can read minerals but never dose them.
-- **No lot picker.** Inventory lots exist in the option builder (`entity-options.ts:341-371`) but are never offered for minerals; the panel shows one aggregate "Mineral on hand" kg (`animals-desk.tsx:744-749`), not lots with product, kg and expiry.
-- **No dose preview.** There is no cost, expected flag change or reserve-after line anywhere; the panel is explicitly read-only (`animals-desk.tsx:862-866`).
-- **The copper read is not a card.** The catalog verb accepts `productId` and `quantityKg` (`action-catalog.ts:529-537`), but the dialog has no copper-band preview and the summary switch has no case for it (`action-summary.ts:470-484`), so a student assesses blind and reads the answer in the receipt.
-- **Flag provenance is missing.** The panel prints flags but says source and age are not published (`animals-desk.tsx:856-861`); the Night clears at most the oldest flag (`livestock-nutrition.ts:285-320`), and nothing on screen explains that "cleared" is a Night result.
-- **Attribution cap is words, not a gate.** The UI shows the cap only if the gate publishes it (`animals-desk.tsx:837-843`), which per MN-01 it does not yet; the panel does not state the 100-head cap in words as a fallback.
-- **Withdrawal is not on every ticket.** The chip is on the herd health and sell tabs, and the gate banner covers several sale surfaces, but the Market desk herd chips (`market-desk.tsx:704-711`) carry no withdrawal state.
-- **No condition trend.** `ConditionGauge` shows one band (`animals-desk.tsx:565-593`); no herd sparkline or copper band marked on a line.
-- **No cost view.** Vet cost, mineral purchases and NAV effects are not grouped in the season recap.
-- **Copper glossary is missing.** "Withdrawal" and "TMR" are explained (`glossary.ts:173-230`) but "copper band", "trace mineral" and "attribution cap" are not.
+- **No dose sheet.** The guided catalog has no mineral-dose verb; only the generic `manage_livestock action=minerals` (`src/farmbench/tools/livestock/livestock.ts:97`) exists in the all-tools index, with no lot/kg field hints.
+- **No lot picker.** `entity-options.ts:159-169` has no lot or inventory-lot alias, so a player cannot choose a real lot with product, kg left and expiry from labelled rows.
+- **No bounded kg field.** `action-fields.ts:846-856` defines generic `head` but no kg min/step/default driven by the lot, so "dose kg is bounded, unit-labelled and defaulted" is unmet.
+- **No Night result line.** The desk says the limit/withdrawal are engine-settled (`animals-desk.tsx:956-957`) but never shows "iron cleared; selenium still low" with a timestamp.
+- **Copper assess is not a confirm step.** `assess-copper` is a standalone verb (`action-catalog.ts:533-538`); no sheet restates a possible 28-day withdrawal before a toxic dose is committed.
+- **Attribution cap invisible.** The prompt's MN-01 notes the gate has no `attributionCapped` field; the UI publishes no statement about individually stamped vs group-treated head above 100.
+- **Missing balance reads as empty lot.** No "balance not published" state is applied to mineral lots, unlike the pattern in `dairy-plan.ts:434-441`.
+- **No seasonal cost comparison.** `season-recap.ts:210-213` has no mineral purchase, vet or inventory-consumed lines.
 
 ## Proposed UX
 
-- **Keep one card, split it into three earned rows** on the herd Health tab: "Deficiencies" (flags with age when published), "Reserve" (lots, daily need, cover days), "Copper" (band, margin, toxic line, species sensitivity badge). No new panel for each.
-- **Dose sheet (bottom sheet on the card):** lot picker rows "Cattle mineral-mix · 12 kg left · expires day 240" with a species-incompatible row disabled and its reason inline; a kg field bounded by lot, minimum 0.5, step 0.5, default the daily need; "after this dose: reserve 10.5 kg, cost $18.00" beside it; expected flags to clear, labelled "estimate".
-- **Review stage:** lot, kg, cost, flags expected to clear, copper band and a possible withdrawal on one screen; Back keeps the lot and kg; confirmation restates the 28-day withdrawal when the band is high.
-- **Copper card:** species and product pickers, a kg field, and a live read-only band with its reason ("Caution: sheep dosed with cattle mineral") before the commit button; the band comes from the engine assessment (`livestock-nutrition.ts:685-710`), never computed in the client.
-- **Withdrawal chip:** one component on the herd header, every sale ticket and the Market herd chips: days left, product, release day, link to the health board.
-- **Condition trend:** a small sparkline with a text summary and the copper band marked, or an honest "history not published" line until the engine stores it.
-- **Night result receipt:** "Iron cleared; selenium still low. Reserve -1.5 kg. Condition -2. Vet $42.00. Withdrawal until day 240." - in the dialog until dismissed.
-- **Primary flow:** Animals -> herd -> Health -> Minerals card -> Dose -> lot -> kg -> Review -> Confirm -> receipt -> withdrawal chip -> sale ticket re-check.
+Reuse the Animals desk (`office-dialog.tsx:269`), the existing Mineral safety panel (`animals-desk.tsx:806-957`), `mineralReadout`, the action dialog/receipt (`action-dialog.tsx:1043-1112`) and the alias layer (`entity-options.ts:159-169`); add no new desk.
+
+- **Minerals card** (evolve the existing panel): flag list with source and age, inventory lots with product name and kg, daily need and cover days, copper band and a Dose button. Keep the read-only disclosure (`animals-desk.tsx:956-957`) unless a real dose action is wired.
+- **Dose sheet:** lot picker filtered by species (add an inventory-lot alias), each row naming product, kg left and expiry; an incompatible lot is disabled with its reason. Bounded kg field (min/step from the lot's unit, default the daily need), remaining kg and cost beside it.
+- **Copper card:** species and product selectors, dose, a risk band with the reason, and a confirm that restates the 28-day withdrawal if toxicity occurs. Assessment stays read-only until the player commits.
+- **Withdrawal chip:** on the herd header and every sale ticket: days left, product, release date and a link to the health board, using the existing `TreatmentClock` pattern (`herd-plan.ts:1693-1699`).
+- **Condition trend:** a sparkline with a text summary and the copper band marked on it.
+- **Attribution note:** where the 100-head cap applies, state how many head are stamped individually and how many are group-treated, and how that affects sale blocks. Until the engine publishes `attributionCapped` (MN-01), say the cap in words and do not simulate a gate outcome.
+- **Review stage:** lot, kg, cost, flags expected to clear, copper band and a possible withdrawal on one screen; Back keeps the selection.
+- **Receipt:** seal, lot, kg, cost, flags cleared or still low, copper outcome and any withdrawal end day; dismissed by the player.
+- **Season summary:** mineral purchases, inventory consumed, vet bills, condition and survival, terminal NAV; extend `season-recap.ts:210-213`.
+- **Empty state:** "No mineral flags. The herd's flags appear here when the engine reports a deficiency."
 
 ## Data and server needs
 
-- Project per-lot mineral inventory with product, kg and expiry from the inventory lots already in `TurnContext`; the aggregate kg (`animals-desk.tsx:744-749`) is not enough for a lot picker.
-- Add a catalog verb over `manage_livestock action=minerals` with curated fields (product, lot, kg, clear flags) so the dose form is not a raw schema.
-- Project the copper assessment result (`assessCopperRisk`, `livestock-nutrition.ts:685-710`) into the assess-copper preview so the band and reason show before commit.
-- Project per-flag source and age from `HerdMineralState` (`lastSupplementedYearIndex/Day`, `livestock-nutrition.ts:228-236`) or keep the honest not-published line.
-- Expose `attributionCapped` on the sale gate (MN-01) and keep the UI's existing conditional badge (`animals-desk.tsx:837-843`) honest until it lands.
-- Add mineral, vet and withdrawal lines to the season recap aggregates.
-- Keep the toxicity draw and per-head stamp internals out of the UI; show only the settled head loss, vet cost and withdrawal window.
+- Publish mineral lots with product, species fit, kg balance, expiry and unit rule; a missing balance stays absent so the card can say "balance not published" (pattern in `dairy-plan.ts:434-441`).
+- Publish daily need and cover days per herd, and deficiency flags with source and an engine timestamp; only the Night result may clear a flag.
+- Publish a read-only copper risk band with its reason and a possible withdrawal length; keep `assess_mineral_status` and `assess_copper_risk` engine-owned (`w3-read-tools.ts:494-496`, `action-catalog.ts:533-538`).
+- Publish an `attributionCapped` state (MN-01) with stamped/group-treated head counts when the engine has it; until then the UI states the cap in words and shows an honest unavailable state for the gate outcome.
+- Extend `PreviewResult.details` with lot, kg, cost, flags-to-clear, copper band and possible withdrawal; `preview-details.ts:4-8` caps keys/depth and strips `seed`.
+- Keep mineral balancing, deficiency validation, copper assessment and consequences, withdrawal days and sale-gate authority engine-owned (`src/farmbench/engine/livestock-husbandry.ts`); the UI displays outputs and never computes a deficiency it cannot read.
+- Redaction: no seed/model/operator token in previews (`preview-details.ts:8`, `:30`); lot IDs name-first.
 
 ## Accessibility
 
-- Keyboard: Minerals card -> Dose -> lot row -> kg field -> Review -> Confirm -> receipt; focus trapped and returned to the card (`action-dialog.tsx:215-228`).
-- Copper band and withdrawal carry an icon and a word; the band's accessible name states the band word, not only its colour.
-- Units always: kg, mg/head, mg/kg, head, days and cents with tabular figures.
-- The kg field has a text input beside the stepper, with min, max and the lot remaining in its hint.
-- At 360 px the sheet is one column with 44 px lot rows and steppers, and a sticky Confirm.
-- Reduced motion removes the band pulse; the band text remains. Sound is opt-in.
+- Keyboard: card -> lot picker -> quantity -> confirm; focus trapped (`action-dialog.tsx:166`), dirty Escape (`:262-271`), field focus on the step (`:282-285`).
+- No colour-only risk: copper band and withdrawal carry an icon and a word; the panel's tone logic at `animals-desk.tsx:813-815` is not the only carrier.
+- Units: kg, head, days, cents in tabular figures.
+- The copper band is text first ("Caution: sheep dose of cattle mineral"), not a colour.
+- Reduced motion removes gauge pulse; sound is opt-in (`juice.ts:5-15`).
+- 8th-grade copy; trace minerals, copper toxicity, withdrawal and attribution explained on first use.
+- At 360 px dose sheet and copper card fit one column with 44 px lot rows/kg field/steppers, no horizontal overflow.
+- Axe serious/critical clean; the copper band's accessible name states the band word, not only its colour.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** animals need small amounts of minerals; too much copper hurts sheep; a treated animal's products may need time before sale.
-- **Likely misconception:** "More minerals is always better." Copper has a narrow safe band and sheep are far more sensitive; the band must appear before the dose, and the first toxicity must be explained, not just penalized.
-- **First success:** clearing one deficiency flag with one honest dose and seeing the Night result.
-- **Teaching order:** flags and lots, then a dose, then the Night result, then copper assessment, then a toxic outcome, then withdrawal.
+- **Likely misconception:** "More minerals is always better." Copper has a narrow safe band and sheep are far more sensitive than cattle. The copper card shows the band before the dose, and the first toxicity is explained, not just penalized.
+- **First success:** clearing a deficiency flag with one honest dose.
+- **Teaching order:** flags and lots -> a dose -> the Night result -> copper assessment -> a toxic outcome -> withdrawal.
 - **Safe practice:** practice herd; copper assessment is read-only; a dose is previewed; the withdrawal is visible before any sale.
 
 ## Usability risks
 
-- **A mineral dose is given to the wrong species** - prevention: lots filter by species and the copper band appears before Confirm; recovery: the outcome card explains toxicity and the withdrawal.
-- **A flag is assumed cleared when it is not** - prevention: only the Night result clears a flag, with a timestamp; recovery: the flag history shows the dose and the result.
-- **Withdrawal is discovered at sale** - prevention: the chip is on the header, the Market herd chips and every ticket; recovery: the release day and blocked outlets.
-- **Trust risk: the attribution cap silently changes the gate** - prevention: when the cap applies, the card says how many head are stamped and how many are group-treated; until the engine exposes it, the card states the cap in words; recovery: the gate code explains the block.
-- **A missing lot balance reads as an empty lot** - prevention: an unpublished balance shows "balance not published", never 0 kg; recovery: the inventory panel lists the lot's last known count.
-- **The copper confirm is disabled with no visible reason** - prevention: the confirm names the failing input; recovery: the band reason is one line and the kg field is focused.
+- **Wrong-species dose** - prevention: lots filter by species and copper band appears before confirm; recovery: outcome card explains toxicity and withdrawal.
+- **Flag assumed cleared when it is not** - prevention: only the Night result clears a flag, with a timestamp; recovery: flag history shows dose and result.
+- **Withdrawal discovered at sale** - prevention: chip on header and every ticket; recovery: release date and blocked outlets.
+- **Trust risk: attribution cap silently changes the gate (MN-01)** - prevention: when the cap applies, card says how many head are stamped vs group-treated and how that affects blocks; do not pretend an `attributionCapped` gate state exists before the engine does; recovery: honest unavailable state.
+- **Missing lot balance reads as empty lot** - prevention: "balance not published", never 0 kg; recovery: inventory panel lists last known count.
+- **Copper confirm disabled with no reason** - prevention: confirm names the failing input (unknown product, dose out of band); recovery: reason one line and dose field focused.
 
 ## Emotional experience and pacing
 
 - **Before:** careful attention, like reading a chart.
-- **During:** a precise, slightly tense dose decision, sharper at the copper card.
-- **After:** quiet satisfaction at a cleared flag; real alarm and responsibility after a toxicity.
-- **Peak and ending:** the first fully balanced herd is the peak; the season cost summary is the ending. Remove the feeling of random loss: every flag and every death has a named cause.
+- **During:** a precise, slightly tense dose decision, sharper at the copper card; decision surface at level 1 (`juice.ts:11-15`).
+- **After:** quiet satisfaction at a cleared flag; real alarm and responsibility after toxicity.
+- **Peak and ending:** the first fully balanced herd is the peak; the season cost summary is the ending. Remove random loss: every flag and death has a named cause.
 
 ## Juice and feedback moments
 
-- **Flag cleared** (level 2): the flag fades with a "cleared on day N" note; reduced motion: static text swap; sound: none.
-- **Copper caution band** (level 1): the band appears with its reason as the kg changes; reduced motion: static band; sound: none.
-- **Toxicity booked** (level 2): the outcome card settles on head lost, vet cost and withdrawal; reduced motion: static card; sound: one low tone, opt-in.
-- **Withdrawal released** (level 3): the chip turns to "released" and the sale re-enables; reduced motion: static; sound: one warm tone, opt-in.
+- **Flag cleared** (level 2): flag fades with "cleared on day N"; reduced motion: static text swap; sound: none.
+- **Copper caution band** (level 1): band appears with reason as dose changes; reduced motion: static band; sound: none.
+- **Toxicity booked** (level 2): outcome card settles on head lost, vet cost and withdrawal; reduced motion: static card; sound: one low tone, opt-in.
+- **Withdrawal released** (level 3, earned): chip turns to "released" on the release day and sale re-enables; reduced motion: static; sound: one warm tone, opt-in.
 
 ## Open questions
 
-- Should copper risk be shown as a band, a number, or a story warning?
-- How should the attribution cap be explained so a student sees why a group treatment blocks more than expected?
-- Is a mineral deficiency best taught by a visual animal cue or by a lab-style report?
+- Should copper risk be a band, a number or a story warning?
+- How should the attribution cap be explained so a student sees why group treatment blocks more than expected?
+- Is a mineral deficiency best taught by a visual animal cue or a lab-style report?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
+- [ ] A student can assess and dose minerals without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Deficiency flags show their source and age, or an honest not-published line, and change only with an engine timestamp.
-- [ ] A mineral dose shows lot, kg and cost, and the Night result says which flags cleared.
-- [ ] Copper risk is shown read-only before any dose, with the reason.
-- [ ] A toxic dose shows head lost, vet cost and the 28-day withdrawal, and the withdrawal blocks every outlet.
-- [ ] A species/product mismatch is prevented or explained before it is committed.
-- [ ] The 100-head attribution cap is stated where it applies, with its sale-gate consequence.
+- [ ] The result appears in the journal/inbox and can be inspected.
+- [ ] Deficiency flags show source/age and change only with an engine timestamp.
+- [ ] A dose shows lot, kg and cost, and the Night result says which flags cleared.
+- [ ] Copper risk is read-only before any dose, with the reason (`animals-desk.tsx:956-957`).
+- [ ] A toxic dose shows head lost, vet cost and the 28-day withdrawal, blocking every outlet.
+- [ ] A species/product mismatch is prevented or explained before commit.
+- [ ] The 100-head attribution cap is stated where it applies, with its sale-gate consequence (MN-01).
 - [ ] The season summary separates technical support from economic viability.
-- [ ] No raw tool name, JSON or product id appears on the dose sheet or copper card; lots are chosen from labelled rows.
-- [ ] Dose kg is bounded by the lot and species rule, unit-labelled and defaulted, with the remaining kg and the cost beside it.
-- [ ] An incompatible lot is disabled with its reason, and a missing balance reads "not published", never 0 kg.
-- [ ] The review shows lot, kg, cost, flags, the copper band and any possible withdrawal before commitment, and ends in an in-dialog receipt.
-- [ ] At 360 px both cards have no horizontal overflow and 44 px targets, axe is serious/critical clean, and Escape closes with focus returned to the Minerals card.
+- [ ] No raw tool name, JSON or product id appears on the sheet; lots are labelled rows.
+- [ ] Dose kg is bounded by lot/species rule, unit-labelled and defaulted, with remaining kg and cost beside it.
+- [ ] An incompatible lot is disabled with its reason; a missing balance reads "not published", never 0 kg.
+- [ ] The review shows lot, kg, cost, flags, copper band and possible withdrawal before commitment, ending in an in-dialog receipt.
+- [ ] At 360 px both cards have no horizontal overflow and 44 px targets; Escape restores focus; axe clean.
 
 ## Core dependencies (out of scope)
 
-- Mineral balancing, deficiency validation, copper assessment and consequences, withdrawal days and sale-gate authority are engine-owned (`livestock-nutrition.ts`, `livestock-sale-gate.ts`); the UI displays their results.
-- The gate not having an `attributionCapped` field (MN-01) is an engine gap; until it exists the UI states the cap in words and does not simulate a gate outcome.
+- Mineral balancing, deficiency validation, copper assessment and consequences, withdrawal days and sale-gate authority are engine-owned (`src/farmbench/engine/livestock-husbandry.ts`); the UI displays their results.
+- The gate not having an `attributionCapped` field (MN-01) is an engine gap; until it exists the UI states the cap in words and does not simulate a gate outcome. No engine, scoring or catalog change is proposed.

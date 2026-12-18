@@ -1,3 +1,4 @@
+import { Clock, PublishedValue } from '@/components/common/game-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -199,14 +200,40 @@ export function SprayerHygieneCard({
               </div>
               <div className="flex justify-between gap-2 tabular-nums">
                 <dt className={MUTED}>Hours since application</dt>
-                <dd>{sprayer.labelCheck.hoursSinceApplication ?? '-'}</dd>
+                <dd>
+                  <PublishedValue
+                    value={sprayer.labelCheck.hoursSinceApplication}
+                    unit="h"
+                  />
+                </dd>
               </div>
               <div className="flex justify-between gap-2 tabular-nums">
                 <dt className={MUTED}>Plant-back</dt>
                 <dd>
-                  {sprayer.labelCheck.plantBackElapsedDays === undefined
-                    ? 'Not published'
-                    : `${sprayer.labelCheck.plantBackElapsedDays} of ${sprayer.labelCheck.plantBackRequiredDays ?? '?'} days`}
+                  <Clock
+                    kind="plant-back"
+                    remaining={
+                      sprayer.labelCheck.plantBackElapsedDays === undefined ||
+                      sprayer.labelCheck.plantBackRequiredDays === undefined
+                        ? undefined
+                        : Math.max(
+                            0,
+                            sprayer.labelCheck.plantBackRequiredDays -
+                              sprayer.labelCheck.plantBackElapsedDays,
+                          )
+                    }
+                    {...(sprayer.labelCheck.plantBackRequiredDays === undefined
+                      ? {}
+                      : {
+                          interval:
+                            sprayer.labelCheck.plantBackRequiredDays,
+                        })}
+                    {...(sprayer.labelCheck.plantBackElapsedDays === undefined
+                      ? {}
+                      : {
+                          detail: `${sprayer.labelCheck.plantBackElapsedDays} of ${sprayer.labelCheck.plantBackRequiredDays ?? '?'} days elapsed`,
+                        })}
+                  />
                 </dd>
               </div>
               <div className="flex justify-between gap-2">

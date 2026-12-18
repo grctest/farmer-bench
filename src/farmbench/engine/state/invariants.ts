@@ -7,6 +7,7 @@ import grainHandlingCatalog from '../../catalog/data/grain-handling.json' with {
   type: 'json',
 };
 import { runDayFromCalendarDate } from '../../core/calendar.ts';
+import { CANONICAL_UNITS } from '../../core/units.ts';
 import { fieldMoaResistance } from '../agronomy.ts';
 import { assertBinEntryState } from '../bin-entry.ts';
 import { clockAtTick, PHASES } from '../clock.ts';
@@ -14,6 +15,12 @@ import {
   LEGACY_NMP_FILING_FEE_CENTS,
   SYNTHETIC_NMP_FILING_FEE_CENTS,
 } from '../compliance-constants.ts';
+import {
+  COOP_CALL_DEFAULT_PREFIX,
+  COOP_CALL_PAYABLE_CENTS_PREFIX,
+  COOP_CALL_PAYABLE_PREFIX,
+  coopCallDebtKey,
+} from '../coop-system.ts';
 import { assertDryingBatchState } from '../drying.ts';
 import {
   isFertilizerProductId,
@@ -63,11 +70,15 @@ import {
   assertDelegationState,
   assertDiversifiedState,
   assertDrainageState,
+  assertDryerAssetState,
   assertExpansionState,
+  assertExtendedSubSeams,
   assertFarmPlanState,
   assertForageState,
   assertGreenhouseState,
+  assertGridQualityState,
   assertHarvestLogisticsState,
+  assertHarvestLogState,
   assertHerdWorkState,
   assertHistoryAndGradedLots,
   assertImageryState,
@@ -85,6 +96,7 @@ import {
   assertSprayerHygieneState,
   assertStandingDutiesState,
   assertTillageState,
+  assertUpkeepLedgerState,
   assertValueAddedState,
   assertVerificationState,
   assertWaterOpsState,
@@ -198,9 +210,32 @@ export function assertStateInvariants(state: FarmState): void {
   assertSensingMarketingWaterState(state);
   assertFoundationSeams(state);
   assertAdvancedSystemsState(state);
+  // Extended-systems sub-seams without a dedicated domain validator are all
+  // covered by assertExtendedSubSeams: ancillary, autoResume, calibration,
+  // customJobMarket, disposalCompoundedMovementIds, dryingBin,
+  // elevatorGrading, enableDisposalCompounding, equipmentAcquisition,
+  // flowerCutLabour, flowerDemand, fsa, inputMarket,
+  // inputMarketSeedConsumption, labourManagement, lastAutomationNight,
+  // livestockEvasionFines, manureVariances, mixingPadSpillHighWater,
+  // mixingPadSpills, nonCropInsurance, pollutionRider,
+  // processorDeliveryUsage, processorSlotLedger, resumeTelemetry,
+  // signedSpecialtyContracts, specialtyContracts, storageLogistics, tax,
+  // trailerBeds, transactionFriction, wellbeing, marketSalePaths, workWindow
+  // and supportedDeductionCeiling. Explicit exemptions are limited to length
+  // caps: append-only id lists and per-day maps (customJobMarket,
+  // flowerCutLabour, flowerDemand, livestockEvasionFines,
+  // inputMarketSeedConsumption, processorSlotLedger, processorDeliveryUsage)
+  // are validated entry-by-entry because their writers keep history instead
+  // of trimming it. The grid quality seam is the last top-level seam and is
+  // checked by assertGridQualityState.
+  assertGridQualityState(state);
+  assertExtendedSubSeams(state);
   assertInfrastructureState(state);
   assertBinEntryState(state);
   assertDryingBatchState(state);
+  assertDryerAssetState(state);
+  assertHarvestLogState(state);
+  assertUpkeepLedgerState(state);
   assertCoopState(state);
 }
 
@@ -283,6 +318,52 @@ function assertCoopState(state: FarmState): void {
     );
     if (settlements.length > 1) {
       throw new TypeError('coop patronage settled more than once in a year');
+    }
+  }
+  const applications = state.programsState?.applications ?? [];
+  const funds = state.programsState?.funds ?? {};
+  const debtKey = coopCallDebtKey();
+  for (const [key, value] of Object.entries(funds)) {
+    if (
+      (key === debtKey || key.startsWith(`${debtKey}:`)) &&
+      (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
+    ) {
+      throw new TypeError('coop call default debt must be non-negative');
+    }
+  }
+  const payableIds = new Set<string>();
+  for (const entry of applications) {
+    if (entry.startsWith(COOP_CALL_DEFAULT_PREFIX)) {
+      const rest = entry.slice(COOP_CALL_DEFAULT_PREFIX.length);
+      const separator = rest.indexOf(':');
+      const markerYear = Number(
+        separator < 0 ? rest : rest.slice(0, separator),
+      );
+      if (
+        !Number.isSafeInteger(markerYear) ||
+        markerYear < 0 ||
+        markerYear > state.clock.yearIndex
+      ) {
+        throw new TypeError('coop call default marker has an invalid year');
+      }
+      continue;
+    }
+    if (!entry.startsWith(COOP_CALL_PAYABLE_PREFIX)) continue;
+    const id = entry.slice(COOP_CALL_PAYABLE_PREFIX.length);
+    if (id.length === 0 || payableIds.has(id)) {
+      throw new TypeError('coop call payable marker is invalid or duplicated');
+    }
+    payableIds.add(id);
+    const cents = funds[`${COOP_CALL_PAYABLE_CENTS_PREFIX}${id}`];
+    if (typeof cents !== 'number' || !Number.isFinite(cents) || cents < 0) {
+      throw new TypeError(`coop call payable ${id} has no recorded balance`);
+    }
+  }
+  for (const key of Object.keys(funds)) {
+    if (!key.startsWith(COOP_CALL_PAYABLE_CENTS_PREFIX)) continue;
+    const id = key.slice(COOP_CALL_PAYABLE_CENTS_PREFIX.length);
+    if (!payableIds.has(id)) {
+      throw new TypeError(`coop call payable balance ${id} has no marker`);
     }
   }
 }
@@ -1430,6 +1511,15 @@ function assertUnique(values: string[], label: string): void {
   }
 }
 
+/** Units whose inventory quantities are legally fractional. */
+function isFractionalInventoryUnit(unit: string): boolean {
+  return (
+    (CANONICAL_UNITS.mass as readonly string[]).includes(unit) ||
+    (CANONICAL_UNITS.volume as readonly string[]).includes(unit) ||
+    unit === 't'
+  );
+}
+
 /** Rejects quantities that must not fall below zero. */
 function assertNonNegative(state: FarmState): void {
   const fractionalLabels = new Set<string>();
@@ -1465,10 +1555,16 @@ function assertNonNegative(state: FarmState): void {
       label: 'finance.insolventDays',
       value: state.finance.insolventDays ?? 0,
     },
-    ...state.inventory.flatMap((lot) => [
-      { label: `inventory.${lot.id}.valueCents`, value: lot.valueCents },
-      { label: `inventory.${lot.id}.quantity`, value: lot.quantity },
-    ]),
+    ...state.inventory.flatMap((lot) => {
+      const quantityLabel = `inventory.${lot.id}.quantity`;
+      if (isFractionalInventoryUnit(lot.unit)) {
+        fractionalLabels.add(quantityLabel);
+      }
+      return [
+        { label: `inventory.${lot.id}.valueCents`, value: lot.valueCents },
+        { label: quantityLabel, value: lot.quantity },
+      ];
+    }),
     ...state.machinery.machines.flatMap((machine) => [
       {
         label: `machinery.${machine.machineId}.resaleValueCents`,

@@ -1,10 +1,10 @@
 # Certification auditor - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-19-certification-auditor.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-19-certification-auditor.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported: the engine already seeds unannounced audits, tracks multi-year transitions, suspends on failure and prices reinstatement, and the Certification desk compares all six programs with premium, fee, audit chance and transition years, but there is no audit notice, no suspension or reinstatement surface, no grouped records binder with a readiness score and no certified-premium badge at the outlet, so the "records survive an inspection" story is never played.
+Partially supported. The engine already seeds unannounced audits, tracks multi-year transitions, suspends on failure and prices reinstatement, and the Certification desk compares all six programs with premium, fee, audit chance and transition years, but there is still no audit notice, no suspension banner with a reason and fix dialog, no grouped records binder with a readiness score and no certified-premium badge at the outlet, so the "records survive an inspection" story is never played. No previously reported gap has been fully fixed this run; what moved is that a suspended application now appears as a `certification_reinstatement` deadline carrying the `reinstate_certification` enabling tool (`src/farmbench/engine/observe-alerts.ts:759-781`), which is a reminder row rather than the prompt's recovery flow, and the programs table now labels every missing cell "not published" instead of leaving it blank (`src/_astro/src/components/game/certification-desk.tsx:961-995`). The audit itself remains a Night-pass draw (`src/farmbench/engine/certifications.ts:630-649,790-831`) that can suspend a program (`certifications.ts:815-819`) without any banner in `_astro`.
 
 ## What the prompt asks for
 
@@ -23,31 +23,33 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Compare six programs | partial | partial | partial | Programs table with premium, fee, records, audit chance and transition (`certification-desk.tsx:900-1000`); welfare and grass-fed cards (`certification-desk.tsx:294-345,564-680`). |
-| Enroll and post the per-acre cost | partial | partial | partial | Guided application (`certification-desk.tsx:881-889`; `program-application-wizard.tsx:88-137`); `apply_certification` (`action-catalog.ts:1125-1130`; `certification.ts:82`); program picker and acres (`action-fields.ts:847-859`). |
-| Transition timeline | partial | no | no | A "N yr transition" badge and a "Carryover only" note (`certification-desk.tsx:321-334,610-628`); days remaining exists in `certifications.ts:146-158`; no year markers or "Year 2 of 3". |
-| Records binder with readiness | partial | partial | partial | Spot-check and audit sections on a selected record (`programs-desk.tsx:217-375,429-450`); grass-fed record list (`certification-desk.tsx:660-695`); `certificationRecordsComplete` (`certifications.ts:598`). |
-| Audit notice (unannounced) | no | no | no | Audits fire in the Night pass (`certifications.ts:752-830`) and suspend on failure (`certifications.ts:819`); no banner in `_astro`. |
-| Audit result card | partial | no | no | Status hints (`certification-desk.tsx:45-52`); `AuditSection` (`programs-desk.tsx:275-375`); no dedicated result with the failed record. |
-| Suspension and reinstatement | no | no | no | `suspendCertification` (`certifications.ts:933`); `reinstate_certification` (`compliance.ts:1036-1041`); not curated in `action-catalog.ts`, no reason display or dialog. |
-| Certified sale badge at outlets | no | no | no | Premium resolved in the sale (`market-channels.ts:1354-1360`); the receipt carries `certificationPremiumPct`, `certificationFraudCaught` and `premiumWithheldReason`, but no outlet renders base price and premium separately. |
-| Explains that audits cannot be booked | partial | partial | no | Engine copy in the tool description (`certification.ts:82-91`); no UI sentence. |
-| Duplicate enrollment handled | partial | partial | no | Engine returns the existing application id (`certification.ts:122-133`); `language.ts:119-122` covers unknown certification only. |
-| AI decision line on transition and audit risk | no | no | partial | Generic trace rows (`decision-trace-panel.tsx:44-60`). |
+| Compare six programs | partial | partial | partial | Programs table with premium, fee, records, audit chance and transition (`src/_astro/src/components/game/certification-desk.tsx:921-1001`); welfare card (`certification-desk.tsx:295-380`); grass-fed card (`certification-desk.tsx:565-700`). |
+| Enroll and post the per-acre cost | partial | partial | partial | Guided application (`certification-desk.tsx:898-913`; `src/_astro/src/components/game/program-application-wizard.tsx:89-137`); `apply_certification` (`src/_astro/src/game/action-catalog.ts:1128-1134`; `src/farmbench/tools/registry/certification.ts:83-88`); program picker and acres (`src/_astro/src/game/action-fields.ts:883-895`). |
+| Transition timeline | partial | no | no | A "N yr transition" badge and a "Carryover only" note (`certification-desk.tsx:321-337,611-631`); days remaining exists in the engine (`src/farmbench/engine/certifications.ts:142-155`); no year markers or "Year 2 of 3". |
+| Records binder with readiness | partial | partial | partial | Spot-check and audit sections on a selected record (`src/_astro/src/components/game/programs-desk.tsx:212-370,423-450`); grass-fed record list (`certification-desk.tsx:659-699`); completeness from `src/farmbench/engine/certifications.ts:594`. |
+| Audit notice (unannounced) | no | no | no | Audits fire in the Night pass (`src/farmbench/engine/certifications.ts:630-649,790-831`) and suspend on failure (`certifications.ts:815-819`); no banner in `_astro`. |
+| Audit result card | partial | no | no | Status hints (`certification-desk.tsx:44-55`); `AuditSection` (`programs-desk.tsx:270-370`); no dedicated result with the failed record. |
+| Suspension and reinstatement | no | partial | no | `suspendCertification` (`src/farmbench/engine/certifications.ts:928-952`); `reinstate_certification` (`src/farmbench/tools/registry/compliance.ts:1039-1109`); a deadline row names the tool (`src/farmbench/engine/observe-alerts.ts:759-781`), but there is no curated action, reason display or dialog (`src/_astro/src/game/action-catalog.ts` has no entry). |
+| Certified sale badge at outlets | no | no | no | Premium resolved in the sale (`src/farmbench/tools/registry/market-channels.ts:1353`); receipts carry `certificationPremiumPct` (`markets.ts:894,1971`; `markets-tool-sell-spot.ts:921-922`), but no outlet renders base price and premium separately. |
+| Explains that audits cannot be booked | partial | partial | no | Engine copy in the tool description (`src/farmbench/tools/registry/certification.ts:88,399`); no UI sentence. |
+| Duplicate enrollment handled | partial | partial | no | Engine returns the existing application id (`src/farmbench/tools/registry/certification.ts:122-136`); no program link in the UI. |
+| AI decision line on transition and audit risk | no | no | partial | Generic trace rows (`src/_astro/src/components/game/decision-trace-panel.tsx:48-57`). |
 
 ## Gaps
 
-- No audit notice: an audit fires in the Night pass (`certifications.ts:752-830`) and can suspend a program (`certifications.ts:819`), but the dashboard never says "an audit may occur this year" or "audit today", so the event arrives as a changed status field.
-- No suspension banner or reinstatement flow: `reinstate_certification` exists with a published fee (`compliance.ts:1036-1041`), but it is a specialist tool with no curated action, no reason display and no fix-and-explain dialog.
-- No certified-premium badge: the receipt fields for premium, fraud and withheld reason (`market-channels.ts:1354-1360`) are never rendered, so a certified sale and a withheld premium look the same.
-- Records readiness is fragmented: counts appear per record in `AuditSection` (`programs-desk.tsx:275-375`) and in the grass-fed list, but there is no grouped binder (production, input, sales, habitat), no missing-row list and no readiness score before an audit can fail.
-- The transition is a badge, not a timeline: "N yr transition" and "Carryover only" (`certification-desk.tsx:321-334`) without "Year 2 of 3" markers or a persistent multi-year strip.
+- No audit notice: an audit fires in the Night pass (`src/farmbench/engine/certifications.ts:630-649,790-831`) and can suspend a program (`certifications.ts:815-819`), but the dashboard never says "an audit may occur this year" or "audit today", so the event arrives as a changed status field.
+- No suspension banner or reinstatement flow: `reinstate_certification` exists with a published fee (`src/farmbench/tools/registry/compliance.ts:1042-1047`), and a deadline row now points at it (`src/farmbench/engine/observe-alerts.ts:772-781`), but it is still a specialist tool with no curated action, no reason display and no fix-and-explain dialog.
+- No certified-premium badge: the receipt fields for premium, fraud and withheld reason (`src/farmbench/tools/registry/market-channels.ts:1353`; `markets.ts:894,1971`) are never rendered, so a certified sale and a withheld premium look the same.
+- Records readiness is fragmented: counts appear per record in `AuditSection` (`src/_astro/src/components/game/programs-desk.tsx:270-370`) and in the grass-fed list, but there is no grouped binder (production, input, sales, habitat), no missing-row list and no readiness score before an audit can fail.
+- The transition is a badge, not a timeline: "N yr transition" and "Carryover only" (`src/_astro/src/components/game/certification-desk.tsx:321-337`) without "Year 2 of 3" markers or a persistent multi-year strip.
 - The comparison table lists premium, fee, records, audit chance and transition but not the trade-off sentence explaining why Organic takes three years while Local CSA takes none.
 - The office never says audits are random, so a student may hunt for an inspector button that does not exist.
-- Duplicate enrollment has no program link, and `get_certifications` is not a curated action, so the published `auditProbabilityPct` and annual record requirement are hard to reach before enrolling.
-- Welfare and grass-fed records live in the Certification desk while audit and spot-check sections live in the Programs desk (`programs-desk.tsx:217-450`), splitting one mental model across two screens.
-- The selected-record panel shows raw field labels and a `Copy id` button (`certification-desk.tsx:1075-1130`), which is developer-flavoured for a player surface.
-- `AIScreen`: the trace shows `apply_certification` as a tool name with no transition math or audit-risk line.
+- Duplicate enrollment has no program link, and `get_certifications` is not a curated action (`src/farmbench/tools/registry/certification.ts:399-420`), so the published `auditProbabilityPct` and annual record requirement are hard to reach before enrolling.
+- Welfare and grass-fed records live in the Certification desk while audit and spot-check sections live in the Programs desk (`src/_astro/src/components/game/programs-desk.tsx:212-450`), splitting one mental model across two screens.
+- The selected-record panel shows raw field labels and a `Copy id` button (`src/_astro/src/components/game/certification-desk.tsx:1076-1129`), which is developer-flavoured for a player surface.
+- The AI trace shows `apply_certification` as a tool name with no transition math or audit-risk line.
+- (new) The programs table prints the per-acre fee as raw cents (`${row.feeCentsPerAcre}¢`, `src/_astro/src/components/game/certification-desk.tsx:972-976`) while the welfare card prints dollars per acre (`certification-desk.tsx:309-312`), so the same money appears in two units on one screen.
+- (new) The reinstatement deadline is pushed with `day` as both the due day and the current day (`src/farmbench/engine/observe-alerts.ts:772-781`), so it cannot count down; it only says a reinstatement exists.
 
 ## Proposed UX
 
@@ -64,17 +66,17 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 ## Data and server needs
 
-- Add a `certification` desk projection: per program definition and application, the status, transition years completed and remaining, grouped record readiness (expected, filed, missing by group), audit probability, last audit result and reason, suspension reason and reinstatement fee, premium and fee per acre - sourced from `certifications.ts` and the catalog, not the browser.
-- Route the Night audit outcome into a notice or alert with a typed code so the banner can appear before the status silently changes (`certifications.ts:752-830`).
-- Project the sale receipt's certification fields (`certificationPremiumPct`, `certificationFraudCaught`, `premiumWithheldReason`) into the outlet ticket view (`market-channels.ts:1354-1360`).
-- Curate `get_certifications` and `reinstate_certification` as actions with prefilled application ids, and add application ids to `entity-options.ts`.
+- Add a `certification` desk projection: per program definition and application, the status, transition years completed and remaining, grouped record readiness (expected, filed, missing by group), audit probability, last audit result and reason, suspension reason and reinstatement fee, premium and fee per acre - sourced from `src/farmbench/engine/certifications.ts` and the catalog, not the browser.
+- Route the Night audit outcome into a notice or alert with a typed code so the banner can appear before the status silently changes (`src/farmbench/engine/certifications.ts:790-831`).
+- Project the sale receipt's certification fields (`certificationPremiumPct`, `certificationFraudCaught`, `premiumWithheldReason`) into the outlet ticket view (`src/farmbench/tools/registry/market-channels.ts:1353`).
+- Curate `get_certifications` (`src/farmbench/tools/registry/certification.ts:399`) and `reinstate_certification` as actions with prefilled application ids, and add application ids to `entity-options.ts`.
 - Map `CONFIRM_REQUIRED`, duplicate enrollment, suspension and `INSUFFICIENT_FUNDS` to player copy with the next action.
 - Publish the audit probability and record requirement from the catalog rather than hard-coding a percentage in the card.
 
 ## Accessibility
 
 - Program comparison is a real table with row and column headers, sortable by keyboard.
-- Premium and cost are shown in dollars; percentages are labelled "premium" or "audit chance".
+- Premium and cost are shown in dollars; percentages are labelled "premium" or "audit chance", and one unit is used per value across the desk.
 - Transition years use text ("Year 2 of 3") beside markers.
 - Audit and suspension banners are announced; the reinstatement confirmation is a focus-trapped dialog.
 - Reduced motion removes badge sparkle; the certified stamp remains as text.
@@ -138,7 +140,7 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 ## Core dependencies (out of scope)
 
-- Audit randomness, premium market depth and the certification state machine are engine-owned (`certifications.ts:634-830`); the UX surfaces their results.
+- Audit randomness, premium market depth and the certification state machine are engine-owned (`src/farmbench/engine/certifications.ts:630-1040`); the UX surfaces their results.
 - A bookable inspector interaction would require core/registry work; this prompt deliberately presents seeded audits instead.
 - Whether the Local CSA program needs an outlet flag is a core/market question; the UI reflects the configured outlets.
 - Detailed certification standards and record schemas are compliance content; the binder reads what exists.

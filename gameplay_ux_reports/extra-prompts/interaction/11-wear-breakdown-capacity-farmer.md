@@ -1,143 +1,145 @@
-# Machines age, slots follow - gameplay UX analysis
+# Wear breakdown capacity - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/interaction/11-wear-breakdown-capacity-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/interaction/11-wear-breakdown-capacity-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Equipment desk already shows condition, out-of-service state, an aggregated repair quote, a resume plan and a capacity board, but it never binds a machine's slots to its condition, never names the grounded exclusion in the Capacity card, and never links wear, lay-up or repair to a ledger line.
+Partially supported. The fleet is real and richly projected: each machine carries condition, engine hours, service-due, out-of-service, repair days, vendor, parts status and lay-up flags (`src/_elysia/app/src/protocol.ts:3450-3504`), and the Equipment desk renders condition bars, Laid up / Repair Nd badges, fleet averages, a service marker and a repair quote with parts, labour, total and downtime (`src/_astro/src/components/game/equipment-desk.tsx:112-119, 256-284, 326-338, 761-775, 1404-1478, 1610-1646`). What the prompt asks for is the consequence story: no per-phase wear delta on the machine row, no dispatch slots derived from condition or shown in the Capacity card, no paused-orders list on the repair card, no lay-up-applicability word for a standard season, no ledger links for wear/breakdown/repair and no receipt naming the return day and resumed orders. A player can see a machine is worn; they cannot see the day tighten and then relax.
 
 ## What the prompt asks for
 
-- **Capacity follows condition:** a machine's usable slots fall with wear and disappear when it is grounded, not just a status flag.
+- **Capacity follows condition:** usable slots fall with wear and disappear when grounded.
 - **Breakdowns are real:** a breakdown removes a slot, pauses its orders and shows what resumes on repair.
-- **Lay-up is checked:** seasonal lay-up notices and costs appear where they apply, or the UI says they do not apply this season.
-- **Repair costs and delays matter:** the quote posts to the ledger and the parts delay binds the slot for the modelled downtime.
-- **Finance is traceable:** wear, breakdown, lay-up and repair each link to a ledger line.
-- **Fleet overview first:** condition, hours, service state and derived slots in one place before any purchase.
-- **Repair preview:** quote, downtime, slots lost and affected orders before confirm.
-- **In-dialog receipt:** quote posted, downtime days, the day the slot returns, and the orders that resume.
-- **Capacity cross-link:** the Capacity card marks grounded machines and explains why they contribute nothing.
-- **Machine picker:** the repair target comes from the fleet list with condition and service state; no typed id.
-- **Never hide:** a machine counts zero slots while grounded, or that a part is on backorder.
-- **Accessibility:** condition is a percent plus a bar plus a word, hours and money carry units, and the repair dialog announces the quote first.
+- **Lay-up is checked:** seasonal notices and costs appear where applicable, or the UI says they do not apply.
+- **Repair costs and delays matter:** the quote posts to the ledger and the parts delay binds the slot for the downtime.
+- **Finance traceable:** wear, breakdown, lay-up and repair each link to a ledger line.
+- **Fleet overview first:** condition, hours, service state and derived slots in one place.
+- **Surfaces:** Fleet card, repair card, Capacity cross-link, ledger strip, journal, in-dialog receipt.
+- **Feedback:** repair preview names quote, downtime, slots lost and paused orders; receipt names the return day.
+- **Accessibility:** condition as percent + bar + word, tabular hours/money/slots, 360 px stacked repair card, 44 px confirm.
+- **Progression:** one machine -> breakdown -> repair -> preventive service -> fleet-wide planning.
 
 ## Current UX support
 
+Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw data exists; **no** = absent. "AI cockpit" = what the agent can call or read through tools and `TurnContext`.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Fleet overview with condition and service | partial | partial | partial | Fleet card (`equipment-desk.tsx:1082-1130`), summary chips (`768-780`), condition gauge (`MachineRow`, `239-283`), service marker (`1423-1465`) |
-| Slots shown per machine | no | no | no | `MachineView` has condition and out-of-service but no slot count (`protocol.ts:2941-2991`); `CapacityView` is aggregate only (`protocol.ts:3839-3846`) |
-| Capacity card names grounded exclusions | partial | partial | partial | `CapacityBoard` shows crew/machine slots and a "not published" note (`work-orders-desk.tsx:152-206`); the engine excludes grounded, laid-up and undelivered machines (`scheduler/capacity.ts:391-400, 960-990`) |
-| Grounded machine = zero slots, explained | partial | partial | partial | "Out of service" badge in the dossier (`equipment-desk.tsx:1278-1281`) and "Down" chip in the fleet row (`249-266`); no capacity attribution |
-| Breakdown pauses orders and shows resume | partial | partial | partial | Resume plan per machine with next step (`machine-dossier.ts:599-630`) rendered at `equipment-desk.tsx:1565-1600`; not tied to the repair confirm |
-| Lay-up checked with cost | partial | partial | partial | Winter banner with due count, deadline, freeze risk and burst estimate (`equipment-desk.tsx:1037-1078`); laid-up chip/count (`266, 329-331, 770`) |
-| Repair quote and downtime | partial | partial | partial | Quote aggregation and downtime (`machine-dossier.ts:277-308`) shown at `equipment-desk.tsx:720-735, 1568-1577`; repair time at `1286-1290` |
-| Repair preview before confirm | partial | partial | partial | Generic action preview (`action-dialog.tsx:428-470`); the dossier quote and paused orders are not carried into it |
-| In-dialog receipt | partial | partial | partial | Generic receipt with money lines (`action-dialog.tsx:86, 443, 901-960`) |
-| Ledger link for wear, breakdown, lay-up, repair | no | no | no | No component links a maintenance amount to a ledger posting id |
-| Machine picker with condition and service | partial | partial | partial | Machine care wizard lists machines with percent and out-of-service (`machine-care-wizard.tsx:98-130`); no service word |
-| Condition as percent + bar + word | partial | partial | partial | `MetricGauge` prints percent plus bar only (`game-ui.tsx:136-206`); no Good/Worn/Critical/Grounded word |
-| 360 px, 44 px targets, axe | partial | partial | partial | Cards are responsive, but row action chips and wizard rows are small (`equipment-desk.tsx:239-283`) |
-
-Legend: **yes** = the surface carries the requirement; **partial** = a fragment or raw data exists; **no** = absent.
+| Per-machine condition, hours, service state | yes | partial | partial | Machine records and detail section (`src/_elysia/app/src/protocol.ts:3450-3474`; `src/_astro/src/components/game/equipment-desk.tsx:1404-1478`); service marker (`:1610-1646`) |
+| Condition as percent + bar + word | partial | no | no | `conditionTone` maps value to success/warning/danger colours and the bar prints a percent (`src/_astro/src/components/game/equipment-desk.tsx:119, 256-284`); no Good/Worn/Critical/Grounded word |
+| Slots derived from condition | no | no | no | `CapacityView` has machine slots only (`src/_elysia/app/src/protocol.ts:4348-4355`); the desk's "slots" block is not tied to condition (`src/_astro/src/components/game/equipment-desk.tsx:2063-2079`) |
+| Grounded machine gives zero slots in Capacity card | no | no | no | Capacity pips are anonymous (`src/_astro/src/components/game/work-orders-desk.tsx:184-196`); grounded machines are not listed as exclusions |
+| Per-phase wear delta on machine row | no | no | no | No delta is published; the desk shows one condition value (`src/_astro/src/components/game/equipment-desk.tsx:279-284`) |
+| Repair quote with parts, labour, total and downtime | yes | partial | partial | `repairQuote` feeds a FieldList with all four amounts (`src/_astro/src/components/game/equipment-desk.tsx:40, 559-565, 761-775`) |
+| Paused orders listed on the repair card | no | no | no | The repair card is a detail panel, not a dialog with a paused list (`src/_astro/src/components/game/equipment-desk.tsx:1752-1757`) |
+| Lay-up notice and cost / explicit not-applicable | partial | no | no | Laid-up count and winter burst estimate are shown (`src/_astro/src/components/game/equipment-desk.tsx:1104-1112, 1186`), but no "does not apply this season" line |
+| Backorder / parts status shown in words | partial | no | partial | `partsStatus` is published (`src/_elysia/app/src/protocol.ts:3483`), not rendered beside the quote |
+| Ledger line for wear, breakdown, lay-up, repair | no | no | no | No maintenance ledger link in the desk; ledger strip concept is absent |
+| In-dialog receipt with return day and resume | no | no | no | Generic ToolReceipt stage (`src/_astro/src/components/game/action-dialog.tsx:1043-1090`); machine wizard opens a form rather than a receipt (`src/_astro/src/components/game/machine-care-wizard.tsx:61-81`) |
+| Machine picker with condition and no typed id | yes | partial | partial | `machineChoices` renders name and condition (`src/_astro/src/components/game/machine-care-wizard.tsx:30-41, 102-124`) |
+| Bounded purchase quantity / cost fields | partial | partial | no | Generic `head`/`headCount` and `condition` bounds exist (`src/_astro/src/game/action-fields.ts:847-849, 617`); no repair-cost bound |
+| 360 px stacked repair card and 44 px confirm | no | no | no | Repair detail uses a wide FieldList (`equipment-desk.tsx:1752-1757`); confirm is generic |
 
 ## Gaps
 
-- The Capacity card publishes one aggregate machine-slot number and its note names only the crew-hour bar, the overhead reserve and trucks as unpublished (`work-orders-desk.tsx:200-205`); it never says that grounded, laid-up or undelivered machines are excluded, although the scheduler does exactly that (`scheduler/capacity.ts:391-400`).
-- No per-machine slot count or contributor list exists; `MachineView` carries `condition`, `outOfService`, `laidUp`, `partsStatus` and `repairTimeDays` (`protocol.ts:2941-2991`) but no slots, and `CapacityView` has only the totals (`protocol.ts:3839-3846`).
-- Repair and resume information lives in a dossier section (`equipment-desk.tsx:1565-1600`), not in the repair confirmation; quote, downtime, return day, slots lost and paused orders never appear in one block.
-- No ledger traceability: wear, breakdown, lay-up and repair amounts are not tied to a posting id anywhere in the dashboard.
-- Condition has no qualitative word beside the percent (`game-ui.tsx:136-206`; `equipment-desk.tsx:271-279`), and the machine care wizard shows a bare percent (`machine-care-wizard.tsx:120-124`).
-- The winter lay-up banner gives a due count and a burst estimate (`equipment-desk.tsx:1037-1078`) but no per-machine lay-up cost and no explicit "lay-up does not apply in this season" state.
-- The "Capacity calendar" in the Equipment desk is a booking-due calendar (`machine-dossier.ts:956-1002`; `equipment-desk.tsx:535`), not a slot calendar, so it can be mistaken for the capacity story.
-- A machine with a backordered part carries `partsStatus` (`protocol.ts:2975`), but the UI never prints it beside the return date, so a slipping return date is silent.
-- The machine care preview names condition and repair time only (`machine-plan.ts:42-112`), with no quote, no paused orders and no slot delta.
+- **[Critical] Condition does not drive visible capacity.** `ConditionView`/`MachineView` publishes condition and out-of-service (`protocol.ts:3462, 3472`), but `CapacityView` publishes only aggregate slot counts (`protocol.ts:4348-4355`) and the pips are anonymous (`work-orders-desk.tsx:184-196`). A grounded machine cannot be seen as "zero slots - in repair until day N".
+- **[Critical] No repair receipt with return day.** The quote is visible (`equipment-desk.tsx:761-775`) but the wizard opens a form with "Review the engine cost preview before confirming" (`machine-care-wizard.tsx:73-81`) and the receipt is generic (`action-dialog.tsx:1043-1090`). Nothing persists quote, downtime, return day and resumed orders.
+- **[High] No paused-orders list.** The repair detail says "No repair quote reported for this machine" or shows a FieldList (`equipment-desk.tsx:1752-1757`); no list of orders that pause and resume exists.
+- **[High] No per-phase wear delta.** Condition is a single value (`equipment-desk.tsx:279-284`). The prompt needs a small delta on each row per phase, with no silent drop.
+- **[High] No ledger links.** Wear, breakdown, lay-up and repair each require a ledger line; none is projected for maintenance.
+- **[Medium] Lay-up applicability is ambiguous.** Laid-up machines are counted (`equipment-desk.tsx:1104-1112`), but a standard season is not explicitly told "Lay-up does not apply in this season".
+- **[Medium] Condition lacks a word.** `conditionTone` returns only a colour tone (`equipment-desk.tsx:119`), so a colour-blind or low-vision player cannot read Good/Worn/Critical/Grounded.
+- **[Medium] Backorder is a field, not a story.** `partsStatus` exists (`protocol.ts:3483`) but is not printed with the return day or an alternative-machine suggestion.
 
 ## Proposed UX
 
-- **Fleet card first:** one row per machine with name, a condition bar plus percent plus word (Good, Worn, Critical, Grounded), engine hours, a service badge (OK, Service soon, Grounded), "slots 1" or "0 - in repair until day 52", and a next-action chip. The row is the machine's whole state; the purchase buttons sit below it.
-- **Capacity card contributor list:** each serviceable machine with its slot, then grounded machines greyed with "0 slots - in repair until day 52" linking to the repair card, then laid-up ones with "seasonal lay-up". The list reconciles to the engine's `machineSlots`, so the total is never a mystery number.
-- **Repair flow, step by step:**
-  1. Pick the machine from the fleet list (condition and service state shown, target preselected from the row).
-  2. One review block: condition now, quote, downtime days, return day, slots lost until then, and the paused orders listed with their next step.
-  3. Confirm -> a receipt: "Repair started: $2,400 quoted, slot back on day 52", the orders that will resume and a "View paused orders" action.
-- **Service receipt:** condition before -> after and the cost line, with the same ledger link.
-- **Ledger strip:** each wear, breakdown, lay-up and repair event with its amount and a link to the ledger entry, so every maintenance dollar is traceable.
-- **Winter lay-up:** per-machine status with cost, or "Lay-up does not apply in this season" in a standard season instead of hiding the panel.
-- **Backorder:** the part delay and the return day printed together with the word "backorder", an alternative machine suggestion, and a re-quote when the part arrives.
-- **Capacity calendar renamed** to "Booking calendar" so it is not read as dispatch slots.
+- **Fleet card with condition-linked slots.** Keep the machine rows (`equipment-desk.tsx:256-284`) and add a word beside the bar (Good, Worn, Critical, Grounded), the engine hours and the slots the unit currently provides. A grounded row reads "0 slots - out of service until day 52". No slot is recomputed locally.
+- **Capacity cross-link.** In the Capacity card's contributor area, list grounded and laid-up machines greyed with the reason and a link to the repair card. Reuse the machine reasons already in the view (`protocol.ts:3472-3484`).
+- **Repair dialog with review and receipt.** Replace the thin machine wizard flow (`machine-care-wizard.tsx:61-81`) with a repair dialog: machine picker with condition preselected, then a review block showing condition now, quote, downtime days, return day, slots lost until then and the paused orders list. The receipt stage (`action-dialog.tsx:1043-1090`) repeats it and offers "View paused orders".
+- **Per-phase wear line.** Add a small delta and hours value to each machine row after a phase, from engine values, with a link to the ledger line.
+- **Lay-up applicability.** In a freezing season show the notice and cost; otherwise print "Lay-up does not apply in this season" rather than hiding it.
+- **Backorder story.** Print the part delay and return day together with the word "backorder", plus an alternative machine suggestion when one is available.
+- **Ledger strip.** One line per wear/breakdown/lay-up/repair event with amount and a link to the ledger entry; the season recap can reuse it for the fleet summary.
+- **Empty state and copy.** "No machines yet. Buy or lease equipment to see wear and capacity."; "grounded" is explained as "out of service until repaired".
 
 ## Data and server needs
 
-- A per-machine slot contribution (or the exclusion reason) is needed; the scheduler computes it from the serviceable filter (`scheduler/capacity.ts:391-400`) but the observation publishes only `machineSlots` (`observe-views.ts:5347`, `protocol.ts:3839-3846`).
-- A repair quote with return day and posted ledger id: `MachineView` has `repairTimeDays`, `repairVendor`, `partsStatus` and `workshopJobId` (`protocol.ts:2964-2977`), but not the posted amount or its ledger line.
-- Ledger links for wear, breakdown, lay-up and repair need a posting id per maintenance event in the projection; the ledger desk already lists postings (`protocol.ts:1652-1676`).
-- The paused-order list already exists in the work-order projection; the repair dialog needs it keyed by machine rather than only the resume plan (`machine-dossier.ts:599-630`).
-- A lay-up applicability field (`layUpApplies`, cost per machine) is needed so the UI can say "does not apply" instead of hiding.
+- Keep `MachineView` (`protocol.ts:3450-3504`) as the authoritative source; add `slotsProvidedNow`, `wearDeltaLastPhase`, `conditionWord`, `resumeDay` and `pausedOrderIds[]`.
+- The repair preview needs `quoteCents`, `partsCents`, `labourCents`, `downtimeDays`, `returnDay`, `partsStatus` and `pausedOrderIds[]` on `PreviewResult`; the quote fields already exist in the desk (`equipment-desk.tsx:761-775`) but not in the dialog contract.
+- The receipt needs the same fields plus `ledgerLineId` in settled details; `receiptLinesFromDetails` currently reads only top-level primitives (`action-dialog.tsx:984-1012`).
+- Lay-up applicability is seasonal and engine-owned; the UI must not guess a season from the calendar.
+- A `ConditionWord` should be derived from engine-published bands, not from a client colour tone (`equipment-desk.tsx:119`).
+- Redaction: machine and ledger ids are internal; show machine name, condition word and a short copyable reference.
 
 ## Accessibility
 
-- Condition is a percent plus a bar plus a word, never colour alone; the gauge's accessible name is "82% condition, Worn", matching the visible text.
-- Hours and money carry units and tabular figures; slot counts are integers in text.
-- Fleet rows are a list with one action menu each; the repair dialog focuses the quote summary first, Escape closes with a discard guard when nothing is committed, and focus returns to the machine's row.
-- At 360 px the repair card stacks quote, downtime and paused orders with no horizontal overflow; row action chips and confirm buttons are 44 px.
-- Axe reports no serious or critical issues with the repair dialog open.
-- Reduced motion: the condition bar snaps, with no shake on breakdown.
+- Condition is a percent + bar + word, never colour alone; today `conditionTone` is colour-only (`equipment-desk.tsx:119, 283-284`).
+- Hours, money and slots carry units and `tabular-nums`; the desk already uses tabular figures (`equipment-desk.tsx:326-338`).
+- Keyboard: fleet rows are a list with one action menu each; the repair dialog focuses the quote summary first, Escape closes with a discard guard when nothing is committed, and focus returns to the machine row. The machine wizard currently picks the first machine and opens a form (`machine-care-wizard.tsx:30-32, 61-81`).
+- Reduced motion: the condition bar snaps, no shake on breakdown; juice stays at level 1-2 in Guided Farm and below (`src/_astro/src/game/juice.ts:6-16`).
+- Plain copy: "grounded" is explained as "out of service until repaired"; "rebind" never appears.
+- At 360 px the repair card stacks quote, downtime and paused orders with no horizontal overflow; row chips and confirm are 44 px targets. Axe cleanliness with the repair dialog open is `unverified static` until run.
+- The condition bar's accessible name repeats its visible text: "82% condition, Worn".
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the player knows machines do work and need upkeep.
-- **Likely misconception:** buying a machine means permanent extra capacity. The Fleet card must show condition-linked slots from the start.
-- **First success:** a breakdown that visibly tightens the day, then a repair that restores it.
+- **Prerequisites:** the student knows machines do work and need upkeep; the condition bar teaches the first idea (`equipment-desk.tsx:279-284`).
+- **Likely misconception:** buying a machine means permanent extra capacity. The Fleet card showing condition-linked slots from the start is the correction; today slots are anonymous (`work-orders-desk.tsx:184-196`).
+- **First success:** a breakdown that visibly tightens the day, then a repair that restores it - currently not observable as a slot change.
 - **Teaching order:** condition bar -> slots follow condition -> breakdown -> repair quote and delay -> preventive service.
-- **Safe practice:** Practice mode with a cheap machine and a seeded breakdown, so the cost is a lesson.
+- **Safe practice:** the practice flag at session start (`src/_astro/src/islands/PlayScreen.tsx:501-507`) can host a cheap machine and a seeded breakdown.
 
 ## Usability risks
 
-- **Purchase count is mistaken for capacity** - prevention: the Capacity card counts serviceable machines only and names the exclusions; recovery: the contributor list.
-- **A breakdown looks like a display glitch** - prevention: the Fleet row says Grounded and the paused orders are listed; recovery: the repair action.
-- **Repair delay is invisible** - prevention: downtime days and the return date are on the receipt; recovery: the Capacity card shows the pending slot.
-- **Trust risk: the repair quote differs from the ledger** - prevention: the receipt cites the same quote and ledger line; recovery: open the ledger entry.
-- **A grounded machine is still counted in the Capacity card** - prevention: slots come only from serviceable machines and the contributor list names exclusions; recovery: the grounded row links to the repair card.
-- **A backordered part shows a return date that slips silently** - prevention: the part delay and return day are printed together with the word "backorder"; recovery: an alternative machine suggestion and a re-quote when the part arrives.
+- **Purchase count mistaken for capacity** - prevention: count only serviceable machines and name exclusions; recovery: contributor list. Today capacity is an anonymous count (`work-orders-desk.tsx:184-196`).
+- **A breakdown looks like a display glitch** - prevention: Grounded word and paused orders listed; recovery: repair action. Today the row is a colour-toned bar (`equipment-desk.tsx:283-284`).
+- **Repair delay is invisible** - prevention: downtime days and return date on the receipt; recovery: capacity shows a pending slot. Today the quote has downtime (`equipment-desk.tsx:774-775`) but the receipt does not.
+- **Trust risk: the repair quote differs from the ledger** - prevention: receipt cites the same quote and ledger line; recovery: open the ledger entry. No ledger link exists.
+- **A backordered part slips silently** - prevention: print part delay and return day together with "backorder"; recovery: alternative machine suggestion. `partsStatus` is published but not shown (`protocol.ts:3483`).
+- **Lay-up assumed to apply every season** - prevention: explicit not-applicable line; recovery: a link to the season's rules.
 
 ## Emotional experience and pacing
 
-- **Before:** confidence in a new fleet, with a little attachment to each machine.
-- **During:** the friction of a breakdown and the problem-solving of the repair.
+- **Before:** confidence in a new fleet, with attachment to each machine; the Fleet card makes condition visible.
+- **During:** the friction of a breakdown and the problem-solving of repair; the review step stays at level 1 (`juice.ts:6-16`).
 - **After:** relief and a better plan - service before failure next time.
-- **Peak and ending:** the peak is the machine returning to work and its orders resuming; the ending is a fleet summary with condition, spend and uptime. Remove the feeling that machines are cosmetic.
+- **Peak and ending:** the peak is the machine returning to work and its orders resuming; the ending is a fleet recap with condition, spend and uptime. Remove the feeling that machines are cosmetic.
+- **Today:** the one satisfying beat available is the repair quote's presence; the slot return is not shown.
 
 ## Juice and feedback moments
 
 - **Wear tick** (level 1): the condition bar drops a notch with the hours delta beside it; reduced motion: instant; sound: none.
-- **Breakdown** (level 2): the machine row turns Grounded with a paused-order count and a repair chip; reduced motion: static; sound: one low note, opt-in.
-- **Repair complete** (level 2): the slot returns to the Capacity card and the paused orders resume one by one; reduced motion: instant resume list; sound: engine start, opt-in.
-- **Season fleet recap** (level 3): condition, spend and uptime stamped side by side; reduced motion: static; sound: quiet chime, opt-in.
+- **Breakdown** (level 2): the row turns to Grounded with a paused-orders count and a repair chip; reduced motion: static; sound: one low note, opt-in.
+- **Repair complete** (level 2): the slot returns to the Capacity card and paused orders resume one by one; reduced motion: instant resume list; sound: engine start, opt-in.
+- **Season fleet recap** (level 3): condition, spend and uptime stamped side by side; reduced motion: static; sound: quiet chime, opt-in. Manual/AI cap this at 1-0 (`juice.ts:6-16`).
 
 ## Open questions
 
-- Should breakdowns be fully random, or should the player's maintenance history change the odds visibly?
-- Is preventive service worth teaching before the first breakdown, or is the breakdown the better teacher?
-- How much of the parts-delay model should be shown - days only, or a backorder story?
+- Should breakdowns be fully random, or should maintenance history change the odds visibly? The engine owns hazard (`protocol.ts:3463-3465` publishes hours and service due, not odds).
+- Is preventive service worth teaching before the first breakdown, or is the breakdown the better teacher? The service marker exists (`equipment-desk.tsx:1610-1646`).
+- How much of the parts-delay model should be shown - days only or a backorder story (`protocol.ts:3483`)?
+- Does a condition word improve comprehension enough to justify another badge beside the bar (`equipment-desk.tsx:283-284`)?
 
 ## Acceptance criteria
 
-- [ ] A student can repair a machine without reading JSON or a tool name.
-- [ ] A grounded machine provides zero dispatch slots, and the Capacity card explains why.
-- [ ] Condition loss from real work is visible per machine per phase, not only in a total.
-- [ ] A repair posts its quoted cost and withholds the slot for the modelled downtime; both are shown before confirm.
-- [ ] Lay-up notice and cost either appear when applicable or are explicitly marked as not applying to this season.
-- [ ] The Capacity card's slot count matches what the scheduler dispatches in the same phase, and its contributor list reconciles to it.
-- [ ] Every wear, breakdown, lay-up and repair event links to a ledger line.
-- [ ] The repair review shows quote, downtime, return day, slots lost and paused orders before confirm, and ends in an in-dialog receipt.
-- [ ] Condition is a percent plus word plus bar; hours, money and slots carry units and tabular figures; no value is missing-as-zero.
-- [ ] At 360 px the repair card stacks without overflow, targets are 44 px, and axe is clean for serious/critical issues with the dialog open.
-- [ ] A test names the capacity binding: a grounded machine yields zero dispatch slots and the Capacity card explains it, and a repair withholds the slot until the return day.
+- [ ] A student can complete the core task without reading JSON or a tool name. **Partial** - machine names are shown, ids appear in detail rows.
+- [ ] Every expensive or irreversible action has a preview and confirmation. **Partial** - the quote is visible (`equipment-desk.tsx:761-775`), the wizard opens a generic form (`machine-care-wizard.tsx:61-81`).
+- [ ] The result is visible in the journal/inbox and inspectable. **Unmet** - no maintenance receipt or journal line.
+- [ ] A grounded machine provides zero slots and the Capacity card explains why. **Unmet** - capacity is anonymous (`work-orders-desk.tsx:184-196`).
+- [ ] Condition loss per machine per phase is visible. **Unmet** - one condition value only (`equipment-desk.tsx:279-284`).
+- [ ] A repair posts its quoted cost and withholds the slot for the downtime, both shown before confirm. **Unmet on the surface** - quote exists, slot and return day do not.
+- [ ] Lay-up applies or is explicitly marked not applying. **Unmet** - only laid-up count and winter burst (`equipment-desk.tsx:1104-1112`).
+- [ ] The Capacity card's slots match what the scheduler dispatches. **Unmet on the surface** - no reconciliation.
+- [ ] Every wear, breakdown, lay-up and repair event links to a ledger line. **Unmet** - no ledger links.
+- [ ] The repair review shows quote, downtime, return day, slots lost and paused orders, and ends in an in-dialog receipt. **Unmet** - generic receipt (`action-dialog.tsx:1043-1090`).
+- [ ] Condition is percent + word + bar; hours, money and slots carry units. **Unmet** - colour-only tone (`equipment-desk.tsx:119`).
+- [ ] At 360 px the repair card stacks without overflow and targets are 44 px. **Unmet** - wide FieldList (`equipment-desk.tsx:1752-1757`).
+- [ ] A test would fail if a grounded machine yielded dispatch slots. **Unmet on the client** - no joined view to assert against.
 
 ## Core dependencies (out of scope)
 
-- Wear curves, breakdown hazard, grounding thresholds, repair quotes and parts delay are engine-owned; the UI displays them.
-- Capacity counting of the serviceable fleet is engine-owned (`scheduler/capacity.ts:391-400`); the UI never recomputes slots.
-- Ledger posting for maintenance is the engine's authority; receipts mirror it.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- Wear curves, breakdown hazard, grounding thresholds, repair quotes and parts delay are engine-owned; the UI displays them (`protocol.ts:3450-3504`).
+- Capacity counting of the serviceable fleet is engine-owned; the UI never recomputes slots (`protocol.ts:4348-4355`).
+- Ledger posting for maintenance is engine authority; receipts mirror it.
+- `slotsProvidedNow`, `wearDeltaLastPhase`, `pausedOrderIds` and `returnDay` must be published before the Fleet card and repair receipt can be honest.
+- Any value the engine does not publish keeps an honest "not published" state instead of a UI estimate.

@@ -94,13 +94,13 @@ export function settleApiaryWinterAndStorage(input: {
   if (smokeIndex >= smokeTaintOnsetIndex) {
     smokeTaintPct = Math.min(
       100,
-      smokeTaintPct + smokeHoneyTaintRisk(smokeIndex, 1),
+      smokeTaintPct + smokeHoneyTaintRisk(smokeIndex, 1 / 4),
     );
     colony = {
       ...colony,
       healthPct: Math.max(
         0,
-        colony.healthPct - (smokeIndex - smokeTaintOnsetIndex) * 0.01,
+        colony.healthPct - ((smokeIndex - smokeTaintOnsetIndex) * 0.01) / 4,
       ),
     };
   }
@@ -112,6 +112,7 @@ export function settleApiaryWinterAndStorage(input: {
     ambientHumidityPct: ambientHumidity,
     ambientTempC: wx.tMaxC,
     day,
+    advanceDay: night,
   });
   const { tempC: storageTempC, humidityPct: storageHumidityPct } = storage;
   const storageDays = storage.days;

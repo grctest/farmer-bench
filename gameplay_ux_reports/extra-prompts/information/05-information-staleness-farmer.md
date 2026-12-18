@@ -1,172 +1,179 @@
 # Information-staleness farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/information/05-information-staleness-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/information/05-information-staleness-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Static analysis only; no Playwright run.
 
 ## Verdict
 
-Partially supported. Advice, sensors and subscriptions show expiry and days left, and pre-expiry advice alerts fire in the journal's Alerts tab, but there is no expiring shelf, no status filter, no inline refresh action, and imagery has no player surface at all.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/05-information-staleness-farmer.e2e.ts` · 8 expected · 4 unexpected · 0 flaky · 117 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Every advice and imagery record shows its made date and expiry date | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Advice inbox' }).first().getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Advice inbox'… (artifact: ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--422e8--made-date-and-expiry-date-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--422e8--made-date-and-expiry-date-/error-context.md) |
-| A pre-expiry warning names the refresh action, and the action works | gap holds | gap: the 2-day advice alert lives only in the global Alerts tab as text naming the raw tool get_advice; the advice row itself carries no refresh action and the alert offers none - and ST-01 shows the imagery alert can name order_imagery while the 12-order cap makes it permanently un-callable [assertion: Error: expect(locator).toBeVisible() failed] |
-| Using an expired record is warned about or blocked, never silent | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--9c88c-ut-or-blocked-never-silent-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--9c88c-ut-or-blocked-never-silent-/error-context.md) |
-| A record without an expiry or refresh tool shows an honest state | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--917fe-tool-shows-an-honest-state-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--917fe-tool-shows-an-honest-state-/error-context.md) |
-| No record id, tool name or raw timestamp appears on the shelf or in the drawer; records… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Information records') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Information records') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--93574--made-day-9-expires-day-20-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--93574--made-day-9-expires-day-20-/error-context.md) |
-| The planned-refresh day is bounded and defaulted, the cost is unit-labelled, and the… | gap holds | gap: there is no "Plan a refresh" control, so no bounded day picker, no refresh cost and no replaced/kept preview [assertion: Error: expect(locator).toBeVisible() failed] |
-| The refresh receipt shows made and expiry before -> after, and the status chip returns… | gap holds | gap: no refresh can be run, so there is no before -> after receipt and no Fresh status chip to return to [assertion: Error: expect(locator).toBeVisible() failed] |
-| An expired record still offers a refresh and warns before use, and history keeps the… | gap holds | gap: an expired record has no refresh offer and no history of replaced copies; the advice row only carries a destructive age badge [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px the shelf and drawer have no horizontal overflow, targets are 44 px, and axe… | gap holds | gap: Farm office buttons are 26-32 px tall, below the 44 px target, and no record detail drawer opens from the shelf [assertion: Error: every target is at least 44 px tall] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `Every advice and imagery record shows its made date and expiry date` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Advice inbox' }).first().getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Advice inbox'….
-- **New truth** - `Using an expired record is warned about or blocked, never silent` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements:.
-- **New truth** - `A record without an expiry or refresh tool shows an honest state` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements:.
-- **New truth** - `No record id, tool name or raw timestamp appears on the shelf or in the drawer; records…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Information records') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Information records') resolved to 2 elements:.
-
-
-
-### Notes
-
-- Strict-mode ambiguity on `getByText('Advice reads')` in 3 tests: `Using an expired record is warned about or blocked, never silent` and `A record without an expiry or refresh tool shows an honest state` each resolve to 3 elements in the Farm office dialog (heading, "No active advice reads. Ask a source for advice t…" empty state, flags note mentioning "advice reads"), while `Every advice and imagery record shows its made date and expiry date` resolves to 2 elements inside the "Advice inbox" card (heading and empty state).
-- Strict-mode ambiguity in `No record id, tool name or raw timestamp…`: `getByRole('dialog', { name: 'Farm office' }).getByText('Information records')` resolved to 2 elements - the "Information records" card title and the "No information records match." empty state.
-<!-- test-run-evidence:end -->
+Partially supported, and only on the reading half. The advice row shows an expiry day and an age badge, the Evidence drawer shows Made, Age and Expires, sensors show days left with an expired -> "Replace the expired sensor" path, subscriptions get a 14-day banner and a shelf, and consult replies already pair a `Stale on` date with an `Act on this` button. But no advice record has a pre-expiry status, a days-left number or a refresh control; an expired advice read is filtered out of the desk before it can be opened or refreshed; and a refresh neither clears the old warning nor links the new read to the old one. Imagery alerts do reach the global alert feed, but they carry no record data, and imagery has no field-card banner, no dates and no rows in the Info desk. The paid refresh has no preview, no fee in the form and no before -> after receipt. The loop "notice -> open -> decide -> refresh -> confirm -> check" cannot be completed in the Guided Farm today.
 
 ## What the prompt asks for
 
-- Every advice and imagery record shows when it was made and when it expires.
-- A record moves from fresh to aging to expiring before it becomes unusable, with a visible countdown.
-- Each warning names the action that refreshes or replaces the item.
-- Acting on an expired record is prevented or clearly warned, never silent.
-- After a refresh the record's date resets and the warning clears.
-- A record with no expiry or no refresh tool says so instead of pretending.
-- An expiring shelf with a Fresh/Aging/Expiring/Expired filter, a record drawer with a plain sentence, an imagery alert on the field card, and a refresh preview with cost and history.
+- Every advice and imagery record shows its made date, expiry date and days left, moving through fresh -> aging -> expiring -> expired before it becomes unusable.
+- An expiring shelf with one row per record, a status chip and a segmented Fresh / Aging / Expiring / Expired filter with counts.
+- A record drawer with the content, the date pair, the plain sentence "this map is 9 days old and expires in 2" and a refresh button that carries the record.
+- Each warning names the action that refreshes the item; the refresh preview names the record, the cost, the fact the old copy is kept in history and the expected new date, labelled expected.
+- Acting on an expired record is warned about or blocked, never silent; after a refresh the date resets, the warning clears and a journal line records it.
+- A record with no expiry or no refresh tool says so honestly instead of pretending.
+- An imagery alert on the field card, an in-dialog receipt with made/expiry before -> after and a "Keep browsing" exit.
+- A planned refresh is a dated chip bounded to the record's expiry window, defaults to the day before expiry and carries the record's name and expiry into the chip.
+- Accessibility: status as word + icon + colour, dates spoken as "made day 9, expires day 20", keyboard path with focus return, reduced motion, 44 px targets, no overflow at 360 px and axe clean with the drawer open.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Made and expiry dates on advice records | partial | partial | no | Age and expiry on advice rows `info-desk.tsx:1845-1858`, `1878-1882` |
-| Made and expiry dates on imagery records | no | no | no | No imagery projection in `src/_astro` or `_elysia` |
-| Fresh / aging / expiring states with countdown | partial | no | no | Days left for sensors/subscriptions `info-desk.tsx:1484-1492`, `1661-1668`; advice only turns red after expiry |
-| Pre-expiry warning that names the refresh action | partial | no | no | `adviceAlerts` at 2 days (`info-state.ts:255, 268-297`) appears in the Alerts tab with `get_advice` named |
-| Refresh action inline and working | partial | partial | no | `get_advice` is a quick action; no inline refresh from the record |
-| Expired record warned or blocked before use | yes | yes | partial | Held codes `STALE_ADVICE`, `ADVICE_EXPIRED` (`outcome-banner.tsx:30-70`; `language.ts:47, 171`) |
-| Refresh closes the loop (date resets, warning clears) | partial | partial | no | A new read appears; nothing marks the old one refreshed |
-| Honest "no expiry" / "no refresh tool" state | partial | partial | no | "Expiry not published" (`info-desk.tsx:1880-1881`; `field-desk.tsx:1632-1633`) |
-| Expiring shelf with status filter | no | no | no | No shelf or filter exists |
-| Record drawer with "made day 9, expires day 20" | partial | no | no | Generic record fields only (`info-desk.tsx:1341-1416`) |
-| Imagery alert on the field card | no | no | no | Engine `imagery.ts` is not projected |
-| Refresh preview (replaced, kept, cost) | partial | partial | no | The generic action preview shows raw receipt rows (`outcome-banner.tsx:595-608`) |
+| Made and expiry dates on advice records | partial | partial | partial | Row expiry `info-desk.tsx:1879-1883`; made day only inside "Published detail" `info-desk.tsx:1889-1899`; drawer shows Made, Age and Expires `info-desk.tsx:2291-2311`. Manual prints expiry as `due day` `evidence-lists.tsx:178-180` and the receipt drops `expiresAt` `manager.ts:337-351`. AI shows raw tool JSON in the log panel `components/ai/log-panel.tsx`. |
+| Made and expiry dates on imagery records | no | partial | partial | `get_imagery_status` returns `expiresAt`, `daysToExpiry` and `fresh` per order `farmbench/tools/registry/imagery.ts:72-107`; no imagery projection in `_elysia` `observation.ts:3782-3796` and no imagery UI in `_astro` (only a sensor-kind regex `water-plan.ts:843`). Manual can run the read-only tool and read the raw payload in the Inbox `inbox-card.tsx:142-149`; the details table drops the orders array `manager.ts:337-351`. |
+| Fresh / aging / expiring / expired states with countdown | partial | no | no | Sensors `info-desk.tsx:1485-1493`; subscriptions `info-desk.tsx:1156-1158,1628-1682`; consult replies `info-desk.tsx:288-298,333-338`. Advice has only the 2-day engine alert `info-state.ts:263-305` and no status at all. |
+| Pre-expiry warning that names the refresh action | partial | partial | partial | Advice alert `observe-alerts.ts:3056-3079`; Journal cap `journal-panel.tsx:739,758`. Manual's alert chip says `Check advice` and the row prints `due day` `evidence-lists.tsx:137-186`. AI is the raw log only. |
+| One-step refresh from the record | no | partial | no | The tool button opens `get_advice` with no arguments `GameScreen.tsx:504-507`; the advice row has only Evidence `info-desk.tsx:1863-1869`. The curated Request advice form surfaces only the required `topic`; `source` exists only as a hint `action-fields.ts:776-783`, and `adviceReadId` (in the schema `info-advice.ts:247-270`) has no curated field, record picker or prefill - at best the generic `tool:get_advice` entry renders it as an optional text box. |
+| Expired record warned about or blocked before use | partial | partial | partial | `get_advice` returns `STALE_ADVICE` for an expired `adviceReadId` `info-advice.ts:213-231,291-301`; `buy_machine` checks a recommendation `machinery.ts:999-1030`; the harvest frost gate only reads unexpired reads `registry-work-orders.ts:1080-1092`. The read itself is removed from the desk `observe.ts:4167-4169` and the action dialog shows no warning. |
+| Refresh closes the loop (date resets, warning clears, history) | no | no | no | `recordAdviceRead` appends by day-stamped id and keeps 16 `info-state.ts:206,228-245`; alerts keep firing for the old read `info-state.ts:276-305`; no `replacedBy` link or history UI. Imagery orders are never pruned `imagery.ts:153-156,236-239`. |
+| Honest "no expiry" / "no refresh tool" state | partial | partial | partial | `Expiry not published` `info-desk.tsx:1880-1882`; `term unpublished` / `expiry not published` `info-desk.tsx:1658-1682`; `expiry not published` `field-desk.tsx:1633`. The good pattern is the plain `no expiry date` label `info-desk.tsx:1054-1056`. No "no refresh tool" state exists. |
+| Expiring shelf with status filter | no | no | no | No shelf or status filter anywhere; Info tabs are bare `info-desk.tsx:1223-1230`; the only filter is the AlertList Actionable/All `evidence-lists.tsx:217-329`. |
+| Record drawer with "made day 9, expires day 20" | partial | no | no | The Evidence drawer has rows only `info-desk.tsx:2206-2386`; no plain sentence, no refresh, and the subtitle prints `sourceId · id` `info-desk.tsx:2216-2220`. |
+| Imagery alert on the field card | no | no | no | The field card has sensor expiry and a wildlife stale chip only `field-desk.tsx:1622-1669`; imagery alerts exist only in the global feed `observe-views.ts:5055,5107`. |
+| Refresh preview (what is replaced, cost, kept copy, expected date) | no | no | no | `observe` is not dry-runnable `tools/registry.ts:235-247`; no advice case in `action-summary.ts:445-485`; the deal section is skipped entirely `action-dialog.tsx:752-785`; no `expiresAt` in the receipt `manager.ts:337-351`. |
+| Plan a refresh (bounded day, default day before expiry) | no | no | no | The plan tray batches current-round calls only `plan-tray.tsx:36-127`, `action-dialog.tsx:430-433`; no day picker, no dated chip. |
+| Refresh receipt with made/expiry before -> after and Keep browsing | no | no | no | Receipt stage `action-dialog.tsx:1043-1131`; detail rows `outcome-banner.tsx:596-609`; settlement lines `settlement-preview.ts:37-50`; it exits with `Do another` `action-dialog.tsx:1127-1131`. |
+| 44 px targets; no 360 px overflow; axe clean with drawer open | no | no | no | Shared buttons are 24-32 px `button.tsx:21-31`; the shelf does not exist; axe was not run (static analysis only). |
 
 Legend: yes = a designed surface exists; partial = raw or partial data is shown, or the path is incomplete; no = nothing in the frontend.
 
 ## Gaps
 
-- There is no expiring shelf and no Fresh/Aging/Expiring/Expired filter anywhere. Expiry is scattered: advice chips (`info-desk.tsx:1845-1858`), sensor life left (`info-desk.tsx:1484-1492`; `field-desk.tsx:1621-1635`), subscription days left (`info-desk.tsx:1661-1684`).
-- The advice row only changes colour once already expired (`info-desk.tsx:1845-1858`); the pre-expiry warning lives in the global Alerts tab, not on the tip. The alert text names `sourceId/topic` and the raw tool `get_advice` (`observe-alerts.ts:3046-3078`), and `ADVICE_FRESHNESS_WARNING_DAYS` is 2 (`info-state.ts:255`).
-- The warning names a tool but offers no inline refresh chip; the player must find the Request advice quick action and re-enter the source and topic (`action-fields.ts:740-747`).
-- Imagery has no player surface: the engine defines products, cost, noise, validity and prescriptions (`imagery.ts:29-56`), but nothing in `src/_astro` or `src/_elysia` projects orders or alerts. The only frontend mention is a regex (`water-plan.ts:841`).
-- No refresh preview exists beyond the generic dry run: the player cannot see what will be replaced, that the old copy stays in history, or the expected new date before committing.
-- The record detail is a generic key/value list (`info-desk.tsx:1341-1416`) plus regex hints (`info-desk.tsx:99-115`); it never says "this map is 9 days old and expires in 2".
-- There is no plan-a-refresh chip: the plan tray queues tool calls (`plan-tray.tsx`), not dated record reminders.
-- Nothing marks a record as refreshed: a new read simply appears beside the old one, and there is no history affordance for the old copy.
-- The wildlife reading is the only place with an explicit stale chip (`field-desk.tsx:1530-1560`; `crop-plan.ts:327-333`), and a suggestion already fires for it (`suggestions.ts:265-274`) - a good pattern the other records do not share.
-- The no-expiry state is a plain "expiry not published" string, not a distinct labelled state; it can be confused with a missing value (`field-desk.tsx:1628-1634`).
-- There is no "refresh is a paid action" label on the record; the fee is only visible inside the action preview.
+Resolved since the last run: none newly. Nothing under `src/_astro`, `src/_elysia` or `src/farmbench` is newer than the previous report, and every finding below reproduces at the cited lines. The two fixes that report already recorded still stand: the Alerts tab renders the enabling tool as a button (`src/_astro/src/components/common/game-ui.tsx:108-115`) and the advice Evidence drawer publishes Made, Age and Expires (`src/_astro/src/components/game/info-desk.tsx:2291-2311`). One prior claim is corrected: imagery alerts are projected into the global alert feed (`src/farmbench/engine/observe-views.ts:5055,5107`), not absent from the dashboard, though they still have no field-card or record surface.
+
+- **[High] An expired advice read disappears from the desk, and the "expired" age chip is dead code.** `activeAdviceReads` filters every read past its expiry before the desk projection (`src/farmbench/engine/info-state.ts:247-261`, `src/farmbench/engine/observe.ts:4167-4169`), so the destructive age-chip branch, which needs `currentDay > row.expiresDay` (`info-desk.tsx:1846-1859`), can never fire in play. There is no Expired row, no way back to the record and no refresh offer. The only trace is the global alert: `staleAdvice` picks one expired read (`src/farmbench/engine/observe-alerts.ts:3034-3055`), up to eight `adviceAlerts` rows are appended (`observe-alerts.ts:3056-3079`), and the Journal shows ten (`journal-panel.tsx:739,758`) ordered critical-first (`alert-order.ts:11-16`). A student's stale map can vanish before they ever see it.
+
+- **[High] An advice read has no pre-expiry state and no refresh control.** The row has one badge, `Nd old`, and one button, `Evidence` (`info-desk.tsx:1846-1869`). There is no amber Expiring chip, no days-left number and no Refresh. The two-day warning exists only as an engine alert (`info-state.ts:263,276-305`), and at two days it is `medium` severity (`observe-alerts.ts:3066`), behind every critical/high alert. A player looking at the desk sees an ordinary record until the day it disappears.
+
+- **[High] The warning is not a one-step refresh.** `useToolByName` resolves a tool name and opens the action with no arguments (`src/_astro/src/islands/GameScreen.tsx:504-507`, `src/_astro/src/islands/PlayScreen.tsx:355-358`). The advice alert carries `adviceReadId`, `sourceId`, `topic`, `expiresAt` and `daysToExpiry` in its `data` (`observe-alerts.ts:3070-3077`), but the Journal row passes only the tool name and message (`journal-panel.tsx:771-784`). `get_advice` accepts `adviceReadId`/`read_id` and source/topic (`src/farmbench/tools/registry/info-advice.ts:247-270`), yet the curated Request advice form surfaces only the required `topic`; `source` is a hint, not a field (`action-fields.ts:776-783`), `adviceReadId` has no curated field, and `prefillFor` knows `advice_id`/`adviceId` but never `adviceReadId` (`info-desk.tsx:68-77`). The generic `tool:get_advice` entry in More tools does render the optional schema arguments, but as generic text boxes with no record picker.
+
+- **[High] A refresh does not close the loop: the old read and its warning stay.** `recordAdviceRead` appends a new read and only de-duplicates by id (`info-state.ts:238-245`); the id includes the day (`info-state.ts:228-235`), so a refresh on a later day leaves the old read active beside the new one, and `adviceAlerts` keeps warning about the old read until it expires (`info-state.ts:276-305`). Once it expires, `staleAdvice` keeps an alert for it until sixteen newer reads evict it (`observe-alerts.ts:3034-3055`). Nothing is projected as `replacedBy`/`refreshedFrom`, there is no history UI, and no journal line names the refreshed record. Imagery is worse: orders are append-only and never pruned (`src/farmbench/engine/imagery.ts:153-156,236-239`), so ordering a new image cannot clear the old alert, and at twelve retained orders `order_imagery` returns `RECORD_CAP_EXCEEDED` with no in-game way back (`imagery.ts:52,154-156`).
+
+- **[High] A paid refresh has no preview, no fee in the form and no before -> after receipt.** `get_advice` is in `observe`, which is not a dry-run domain (`src/farmbench/tools/registry.ts:235-247`), so Review says there is no preview (`action-dialog.tsx:516-521`). `actionSummaryLines` has no advice case (`src/_astro/src/game/action-summary.ts:445-485`), so "The deal" is not rendered at all (`action-dialog.tsx:752-785`): no visit fee, subscription waiver, owner hours, cash after, or expected new expiry. The result's `expiresAt` is an object and `primitiveDetails` keeps only top-level scalars (`src/_elysia/app/src/sessions/manager.ts:337-351`), so the banner prints bare rows like `Cost cents <number>` / `Published cost cents <number>` and never the new expiry (`outcome-banner.tsx:596-609`); the receipt's settlement lines format cents as money but still cannot show `expiresAt` (`settlement-preview.ts:37-50,143-164`). The receipt ends with `Do another`, not `Keep browsing` (`action-dialog.tsx:1127-1131`).
+
+- **[High] Imagery has no record surface; the alert is a sentence with no data.** `imageryAlerts` is merged into the global alert feed (`observe-views.ts:5055,5107`), so a stale image produces one Journal row naming `order_imagery` (`imagery.ts:364-381`), but the alert carries no order id, field id, dates or status - only a message and `daysToExpiry` (`imagery.ts:349-356`). Any record link on that row is inferred from the message text (`journal-panel.tsx:778-781`, `office-links.ts:95-111`). The Info desk projects `information` from the observation's `info` record plus flags and rumours (`observation.ts:3782-3796`), and nothing in `_astro` reads imagery except a sensor-kind regex (`water-plan.ts:843`). There is no field-card banner (`field-desk.tsx:1622-1669` covers sensors and wildlife only), no made/expiry date, no imagery record in Records, and no way to see which order is stale before opening the tool. `get_imagery_status` publishes all of it (`registry/imagery.ts:72-107`), but its `orders` array is dropped from the receipt details (`manager.ts:337-351`) and is readable only through Manual's Inbox raw payload (`inbox-card.tsx:142-149`).
+
+- **[Medium] There is no shared status vocabulary, shelf or filter, and three different windows.** Advice warns at 2 days (`info-state.ts:263`), imagery at 2 days (`imagery.ts:84`), and subscriptions at 14 days computed in the UI (`info-desk.tsx:1156-1158`). Each desk invents its own words: `expired - replace it` (`field-desk.tsx:1629-1635`), `Stale on day X` (`info-desk.tsx:333-338`), `Expiring within 7 days` (`pest-desk.tsx:705-715`), the processing AgingClock (`processing-desk.tsx:159-167`), `closes in N day(s)` (`work-window.ts:129-133`). No Fresh / Aging / Expiring / Expired chip, count or filter exists, and the Info tabs carry no counts (`info-desk.tsx:1223-1230`). The house style already exists on the town board, though: reliability is dots + word + percent and a stale rumour gets the badge `older than the phase it describes` plus an aria-label, all from engine-published `stale` (`info-desk.tsx:797-832`) - the advice and imagery rows should copy that, not invent a parallel language.
+
+- **[Medium] The one existing subscription countdown discards the year index and is wrong across a year boundary.** `subscriptionStatus` computes `daysLeft = expiresDay - currentDay` (`src/_astro/src/game/sensor-plan.ts:320-322`), so an annual plan bought on day 200 (expiring on day 199 next year) reads as expired for the rest of the year: the banner says `X expired`, the badge says `expired`, and `active` is false (`info-desk.tsx:1628-1682`). The sensor countdown does carry the year index (`sensor-plan.ts:121-143`). The advice age-chip comparison also discards the year index the engine publishes in `expiresAt` (`info-desk.tsx:414-415,1849-1851`).
+
+- **[Medium] The expiring-subscription banner tells the player to renew, but the shelf disables Subscribe while the plan is active.** The banner says "Renew before covered reads lose the fee waiver ... Renew from the subscription shelf" (`info-desk.tsx:1646-1647`), while the Subscribe button is disabled whenever the plan is owned (`info-desk.tsx:1559-1561,1591-1600`) and `subscribe` returns `ALREADY_ACTIVE` for a second active plan (`src/farmbench/tools/registry/info-economy.ts:515-527`). The `get_advice` result even publishes `inactiveOfferId` for expired plans (`info-advice.ts:408-431`), but the frontend never reads it.
+
+- **[Medium] Dates and countdowns are inconsistent per record kind.** Advice shows an age and an expiry day but no days left, with made day only one layer down (`info-desk.tsx:1846-1859,1889-1899`); sensors show days left and last read but no made day (`info-desk.tsx:1485-1493`); subscriptions show a term and a possibly wrong days-left (`info-desk.tsx:1658-1682`); consult replies show a `Stale on` day with no countdown (`info-desk.tsx:333-338`). The prompt's one read-only whole-number days-left field and the `made day X, expires day Y` pair do not exist in shared form.
+
+- **[Medium] Planning a refresh and browsing history are not possible.** The plan tray only batches exact calls for the current round (`plan-tray.tsx:36-127`; the dialog copy at `action-dialog.tsx:430-433` says so). There is no dated chip, no day picker bounded to the expiry window, and no default of the day before expiry. `MAX_ADVICE_READS` keeps sixteen (`info-state.ts:206`) and the desk hides expired ones (`observe.ts:4167-4169`), so any retained old copy is invisible.
+
+- **[Medium] "No expiry" and "no refresh tool" are not honest, distinct states.** `Expiry not published` (`info-desk.tsx:1880-1882`), `term unpublished` / `expiry not published` (`info-desk.tsx:1658-1682`) and `expiry not published` (`field-desk.tsx:1633`) read like missing values and never say what happens next; no surface says a record has no refresh tool. The knowledge-flag shelf's plain `no expiry date` (`info-desk.tsx:1054-1056`) is the honest pattern the rest should copy, with a sentence added about what happens next.
+
+- **[Medium] Raw ids and tool names remain on player surfaces.** The Journal alert row prints `kind:id` and `Open get_advice` (`src/_astro/src/components/common/game-ui.tsx:92-115`), the engine message itself says `re-buy with get_advice` (`observe-alerts.ts:3050,3067`), the outcome banner prints `Open get_advice` (`outcome-banner.tsx:552-561`), the drawer subtitle is `sourceId · id` and lists copyable ids (`info-desk.tsx:2216-2220,2373-2385`), the Records dialog is id-first with Copy id (`records-dialog.tsx:33-54`), and the Info settings list leads with `record.id` (`info-desk.tsx:1292-1298,1322-1335`). The AlertList's `toolLabel` chip is better (`evidence-lists.tsx:137-154`, `tool-labels.ts:51-68`), but it is a different surface.
+
+- **[Medium] Interactive controls are below the 44 px target.** Shared button sizes are 32 px default, 28 px `sm`, 24 px `xs` and 36 px `lg` (`src/_astro/src/components/ui/button.tsx:21-31`). The advice Evidence button is `sm` (`info-desk.tsx:1863-1869`), the alert tool chip is a small inline button (`game-ui.tsx:108-115`) and the drawer Copy buttons are `sm` (`evidence-drawer.tsx:139-148,184-193`). No Refresh or Plan control exists, let alone at 44 px.
+
+- **[Low] Consult replies are the best dated-advice pattern today, but stop short.** `ConsultReplyCard` shows the specialist, a reply-state badge, the fee, confidence, `Stale on day X` and an `Act on this` button that prefills arguments parsed from `enablingTool` (`info-desk.tsx:257-367`, `consultAction` 237-254). But it has no pre-expiry band or days left, the expired state is a destructive badge only (`info-desk.tsx:288-298`), the verb is `Act on this` rather than `Refresh`, and when the action is unavailable it prints the raw tool name (`info-desk.tsx:348-353`). It is also absent from any shelf/status proposal.
+
+- **[Low] No regression test covers any staleness surface.** `src/_astro/tests/info-desk.test.ts` asserts only that age and confidence text render and that tabs keep their shelves (`78-114,196-203`); nothing covers a status chip, a filter, a refresh prefill, an expired row, an imagery alert or the honest no-expiry state.
+
+- **[Low] No suggestion, tab badge or glossary entry teaches staleness.** No suggestion fires for expiring advice or subscriptions, while stale wildlife and an expired sprayer notice already have named suggestions (`suggestions.ts:268-277,339-346`); the Info tabs carry no counts (`info-desk.tsx:1223-1230`); and the glossary explains wildlife staleness but has no `expires` entry for the prompt's one-time tooltip (`glossary.ts:297-320,944`).
+
+- **[Low] The expiry day is relabelled "due day" in the Manual alert list.** The advice alert sets `deadlineDay: alert.expiresAt.day` (`observe-alerts.ts:3069`) and the Manual alert row renders `due day X` (`evidence-lists.tsx:178-180`) - a task-deadline word for an expiry, which invites the reading that the record is due to be used rather than due to lapse.
 
 ## Proposed UX
 
-- **Expiring shelf** at the top of the Info desk Inbox tab: one row per dated record (advice, sensor, subscription, and later imagery) with a status chip (Fresh, Aging, Expiring, Expired), a days-left count and the named refresh verb. A segmented filter with counts (Fresh / Aging / Expiring / Expired) narrows it.
-- **Status rules:** Fresh beyond the warning window; Aging inside it; Expiring at one day; Expired after the date. The chip is a word plus an icon plus a colour, and the countdown is text ("expires in 2 days").
-- **Record drawer:** the content, made day, expiry day, the plain sentence "this read is 9 days old and expires in 2", the refresh button with its cost in the label when known, and "history" for the replaced copy.
-- **Refresh advice:** reopen the Request advice dialog prefilled with the record's source and topic; the deal block shows the fee or waiver, owner hours and the expected new expiry (labelled expected). For a sensor, open the Replace sensor dialog; for a subscription, the renew dialog.
-- **Imagery alert (once projected):** a field-card banner "This image is about to expire - refresh to keep the crop check accurate" with the refresh action inline.
-- **No-tool state:** "This record has no refresh tool. It stays until you replace it" with the nearest valid action; **no-expiry state:** its own word, "no expiry", never a red Expired chip or a 0-day countdown.
-- **After refresh:** the status chip returns to Fresh, the old record moves to history, and a journal line reads "Refreshed field 4 imagery on day 18; the previous image is in history".
-- **Primary flow:** notice the aging badge → open the record → read made/expiry/days left → refresh (preview) → confirm → watch the date reset and the warning clear.
+- **Expiring shelf** at the top of the Info desk Inbox tab, above "Advice inbox" (`info-desk.tsx:1793-2005`): one row per dated record - advice read, imagery order, sensor, subscription and consult reply - with the record's name first (advisor + topic, image product + field, sensor kind + field, plan name, specialist + topic), a status chip (word + icon + tone), `expires day 20 · 2 days left`, the made day, and one named verb (`Refresh advice`, `Order new image`, `Replace sensor`, `Renew plan`). Use the existing `ToggleGroup` (`components/ui/toggle-group.tsx`) as the segmented Fresh / Aging / Expiring / Expired filter with counts; the empty state is "Nothing is expiring. Records appear here as soon as they are old enough to matter."
+- **One shared status rule**, fed by engine windows rather than invented ones: Expired below 0 days, Expiring at 0-1, Aging inside the record's published warning window, Fresh otherwise. The chip always carries the word, an icon and a colour; the countdown is text and never the only cue.
+- **Advice row** (`info-desk.tsx:1821-1974`): keep the estimate tag, confidence chip and conflict note; replace the age-only badge with the status chip and a second line `made day 9 · expires day 20 · 2 days left`. Name the source from the catalog instead of the mono id. Replace `Evidence` with `Open` and `Refresh`; `Refresh` opens `get_advice` prefilled with this read's `adviceReadId`, `source` and `topic`.
+- **Record drawer** (extend the existing EvidenceDrawer, `info-desk.tsx:2206-2386`): add a Freshness section with made day, expiry day, days left and the plain sentence "this read is 9 days old and expires in 2 days"; name the source in words; footer actions `Refresh advice`, `Plan refresh` and `History`. `History` lists replaced copies with their dates and which one is current.
+- **Refresh dialog:** reuse `action-dialog.tsx`. The form should show fee, waiver, owner hours and cash after; the Review step should show "Fee $150.00 (waived by your subscription) · 1 owner hour · new read expected day 14 (expected) · replaces the 3-day-old read made day 9; the old copy stays in History". Because `observe` is not dry-runnable (`tools/registry.ts:235-247`), this block must be authored in `action-summary.ts` rather than left to an empty Review. The receipt must show made/expiry before -> after and a `Keep browsing` exit.
+- **Plan refresh:** a day picker bounded to `[current day, expires day]`, defaulting to the day before expiry, producing a plan-queue chip that carries the record's name, expiry date and assigned worker when one is published - not a bare tool call (`plan-tray.tsx:36-127`). The chip opens the prefilled dialog on that day.
+- **Imagery alert on the field card** (`field-desk.tsx`): a banner "This image is about to expire - refresh to keep the crop check accurate" with the made day, expiry day, days left and an inline `Order new image` action; `order_imagery` is `field_work`, so it is dry-runnable and already has a preview path (`registry/imagery.ts:22-52`, `tools/registry.ts:235-247`).
+- **Imagery record** in the Info desk and/or field card: product label, field, made day, expiry day, days left, status, confidence and an `Apply prescription` action when fresh, with the stale reason when not. If the engine ever assigns a hand or a drone to the order, show the assignee and expected day; today `order_imagery` settles immediately (`imagery.ts:142-242`), so the panel must not invent an assignment.
+- **Honest states:** "No expiry date - this record stays until you replace it" (the pattern at `info-desk.tsx:1054-1056`), "No refresh tool for this record - next best: open the source catalog", and never a red Expired chip or a 0-day countdown for an unknown date.
+- **Alert rows** (`game-ui.tsx:64-136`, `evidence-lists.tsx:156-186`): render a structured line from the alert's data ("Crop Consultant frost advice expires in 2 days, day 20") instead of the engine message that contains `get_advice`; keep the button but label it `Refresh advice` and prefill the record.
+- **Subscription banner:** either offer renewal while active (only if the engine gains that path) or change the copy to "renews day X; renew when it lapses" so the instruction matches the disabled button.
 
 ## Data and server needs
 
-- Project imagery orders and alerts (`imagery.ts` has products, validity and prescriptions) into the session observation and a desk slice; add imagery tools to the action list.
-- Project `adviceAlerts` into `desks.information` with the read id, days to expiry and a refresh verb, so the shelf can be built without parsing global alert text.
-- Publish a `refreshedFrom` or history link on a new read so the drawer can show the old copy.
-- Publish a distinct `noExpiry` state rather than an absent field, or keep the UI's explicit "no expiry" copy tied to an absent date.
-- The refresh day picker, if kept, needs the record's expiry window from the projection.
-- No new Elysia route is needed if `desks.information` grows; otherwise a read-only `GET /sessions/:id/information/expiring`.
+- Project advice reads into `desks.information` with `expiresAt` (year and day), engine-computed `daysToExpiry`, a status word, the source display name, and the refresh tool id. The info view already publishes `expiresAt` and `ageDays` per read (`observe.ts:4127-4134,4184-4203`) and the alert already carries `daysToExpiry` (`observe-alerts.ts:3056-3078`); the desk view is loosely typed (`_elysia/app/src/protocol.ts:2788`) so no new route is needed.
+- An `expiredAdviceReads` slice with the retained dates, so an expired record can be shown, warned about and refreshed. The engine currently filters those reads out before the server sees them (`observe.ts:4167-4169`, `info-state.ts:247-261`), which is listed under Core dependencies; the server can only project what it is given.
+- Project imagery orders into the observation (Info desk and/or field desk): order id, field id and name, product label, ordered day, expiry day, days to expiry, freshness, confidence and `enablingTool`. The data exists in `get_imagery_status` (`registry/imagery.ts:72-107`) but not in the observation (`observation.ts:3782-3796`).
+- Join each imagery alert id to its order in the server projection and publish `orderId`, `fieldId`, `expiresAt`, `daysToExpiry` and `enablingTool` beside it; today the alert itself has only a message and a day count (`imagery.ts:349-356`), and the observation carries no imagery at all.
+- Flatten nested result date objects in the server's `primitiveDetails` (for example `expiresAt.day` -> `expiresDay`) so the receipt can show before -> after; the alternative, an engine-published scalar next to `expiresAt`, is a Core dependency (`info-advice.ts:763-764`, `manager.ts:337-351`).
+- The fee, waiver and owner hours are already in the source catalog and the tool result (`info-desk.tsx:1690-1787`, `info-advice.ts:730-762`); the frontend needs an `action-summary` case and the session cash (`action-summary.ts:445-485`, `context.finance.cashCents`) to show "cash after" before commitment.
+- Fix the subscription countdown to use `expiresYearIndex` (or better, project the engine's own days-left) instead of `expiresDay - currentDay` (`sensor-plan.ts:320-322`), and reconcile the renew copy with the disabled button (`info-desk.tsx:1591-1600,1646-1647`).
+- A distinct no-expiry/no-refresh field or reason rather than an absent value, so the card can say what happens next.
 
 ## Accessibility
 
-- Status is a word plus an icon plus a colour, never colour alone; the days-left count is text.
-- Dates read as "made day 9, expires day 20", never a raw timestamp.
-- The shelf and drawer are keyboard navigable, with focus returning to the row after a refresh.
-- Reduced motion: the countdown does not tick; it updates once per day.
-- The refresh button states its cost in the label when the cost is known.
-- "Expires" is explained once as "after this day the record may be wrong and the game will warn you".
-- At 360 px shelf rows wrap (status chip, days left, Refresh) with no horizontal overflow; Refresh and Plan are 44 px targets; axe must be clean with the drawer open.
+- Status is a word plus an icon plus a colour, never colour alone; the days-left count is text. Today the sensor's expired state is red text (`field-desk.tsx:1622-1635`) and the advice age chip is the only cue, with no status at all (`info-desk.tsx:1846-1859`).
+- Dates read as "made day 9, expires day 20", never a raw timestamp; the row's screen-reader line should be "Crop Consultant, frost advice, expires in 2 days, made day 9".
+- The shelf, filter and drawer are keyboard navigable: shelf -> record row -> drawer -> Refresh -> confirm, with Escape closing the drawer and focus returning to the row. The EvidenceDrawer is a Base UI Sheet (`evidence-drawer.tsx:242-260`), which traps and restores focus, but no test covers the path: `src/_astro/tests/info-desk.test.ts:78-114` renders static markup.
+- Reduced motion: the countdown does not tick; it updates once per day, and any status-chip transition collapses to its final frame.
+- The refresh button states its cost in the label when the cost is known ("Refresh advice · $150"), and the cost is never a bare number.
+- "Expires" is explained once as "after this day the record may be wrong and the game will warn you", via the glossary or a tooltip; no such entry exists today (`glossary.ts:297-320,944`).
+- At 360 px the shelf row wraps status chip, days left and action with no horizontal overflow; the Info tab strip is already long (`info-desk.tsx:1223-1230`), so the filter must wrap too. Refresh and Plan must be 44 px targets - today the shared buttons are 24-32 px (`button.tsx:21-31`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows information gets old and that an old map can mislead.
-- **Likely misconception:** "If it is still on my desk, it is still true." The record card pairs every item with its date and status.
-- **First success:** refreshing one expiring record and seeing the warning vanish.
-- **Teaching order:** what a record is → when it was made → when it expires → what the warning looks like → how to refresh.
-- **Safe practice:** Practice mode where records age faster and refreshes are free, so the whole cycle fits in one session.
+- **Prerequisites:** the student knows information gets old and that an old map can mislead, and knows a record's date is part of its trustworthiness.
+- **Likely misconception:** "If it is still on my desk, it is still true." The record card must pair every item with its made date, expiry date and status, and an expired read must not silently disappear - disappearing confirms the misconception instead of correcting it.
+- **First success:** refreshing one expiring record and watching the warning clear and the field card look current again.
+- **Teaching order:** what a record is -> when it was made -> when it expires -> what the warning looks like -> how to refresh -> what the receipt and history mean. A new run opens with no sensors, subscriptions or advice (`info-desk.tsx:1822-1826` empty state), so the first dated record should arrive with a one-line explanation rather than an empty shelf.
+- **Safe practice:** Practice (unranked) exists as a session flag (`islands/PlayScreen.tsx:435-438`) but does not change ageing or refresh cost; a practice loop where records age faster and refreshes are free would let the whole cycle fit in one session.
 
 ## Usability risks
 
-- **The warning arrives only after expiry** - prevention: the shelf shows Aging and Expiring states with a countdown; recovery: an expired record still offers a refresh and a warning before use.
-- **The alert names no usable action** - prevention: every alert carries its refresh button or says why none exists; recovery: the record drawer links to the nearest valid tool.
-- **A refresh is mistaken for a free undo** - prevention: the cost is in the button and the preview; recovery: history keeps the old record.
-- **Trust risk: a fresh-looking image is assumed to be new** - prevention: the made date is always beside the image; recovery: the detail drawer shows the full date history.
-- **Refresh is disabled with no reason** - prevention: an unaffordable or tool-less refresh stays on the card with "no cash" or "no refresh tool" and the next best action; recovery: the drawer links to the nearest valid tool.
+- **The warning arrives only after expiry** - prevention: Aging and Expiring states on the record with a countdown; recovery: an expired record stays on the shelf with a refresh offer and a warning before use. Today the read is filtered out (`observe.ts:4167`).
+- **The alert names no usable action** - prevention: every alert carries its refresh button or says why none exists; recovery: the drawer links to the nearest valid tool. Today the button opens the tool with defaults and the source must be retyped (`GameScreen.tsx:504-507`, `action-fields.ts:776-783`).
+- **A refresh is mistaken for a free undo** - prevention: the fee in the button and the preview, plus "the old copy stays in History"; recovery: the receipt and History show the old read. Today none of the three exists, and the old read stays in the active list rather than being replaced (`info-state.ts:238-245`).
+- **Trust risk: a fresh-looking image is assumed to be new** - prevention: the made date always beside the image; recovery: the detail drawer shows the full date history. Today no image or date is shown at all.
+- **Refresh is disabled with no reason** - prevention: an unaffordable or tool-less refresh stays on the card with "no cash" / "no refresh tool" and the next best action; recovery: the drawer links to the nearest valid tool. The subscription Subscribe button does show a `title` reason (`info-desk.tsx:1591-1613`); the advice path does not.
 - **A missing expiry date is read as expired** - prevention: "no expiry" is its own word, never a red Expired chip or a 0-day countdown; recovery: the card explains it stays until replaced.
 
 ## Emotional experience and pacing
 
-- **Before:** mild housekeeping pressure, the feeling of a desk that needs tidying.
-- **During:** a quick, competent decision - refresh now or plan it.
-- **After:** relief when the warning clears and the field card looks current again.
-- **Peak and ending:** the peak is catching an expiring map the day before a big decision; the ending is a shelf with no surprises. Remove the anxiety of not knowing which record is stale.
+- **Before:** mild housekeeping pressure, the feeling of a desk that needs tidying - but only if the shelf exists; today the player has no overview to feel it about.
+- **During:** a quick, competent decision - refresh now or plan it for the day before expiry - with the cost and the consequence visible in one place.
+- **After:** relief when the warning clears, the status flips to Fresh and the field card looks current again.
+- **Peak and ending:** the peak is catching an expiring map the day before a big decision; the ending is a shelf with no surprises. Remove both the anxiety of not knowing which record is stale and the opposite anxiety of a record that vanishes without explanation.
 
 ## Juice and feedback moments
 
-- **Record goes expiring** (level 1): the status chip turns amber with the days-left number; reduced motion: same; sound: none.
-- **Refresh completes** (level 2): the record flips to Fresh and the date resets with a small stamp; reduced motion: static stamp; sound: a soft paper turn, opt-in.
+- **Record goes expiring** (level 1): the status chip turns amber with the days-left number; reduced motion: the same static chip; sound: none.
+- **Refresh completes** (level 2): the record flips to Fresh and the date resets with a small stamp (the Journal already stamps a receipt with `fb-stamp` at `journal-panel.tsx:345`, and the dialog rises in with `fb-rise` at `action-dialog.tsx:1065`); reduced motion: static stamp; sound: a soft paper turn, opt-in.
 - **Imagery alert cleared** (level 2): the field banner folds away; reduced motion: it disappears; sound: none.
 
 ## Open questions
 
-- How much lead time before expiry is helpful rather than nagging?
-- Should an expired record block an action or only warn?
-- Do students read a countdown better than a date pair?
+- How much lead time before expiry is helpful rather than nagging - and should the 2-day advice/imagery window and the 14-day subscription window really differ?
+- Should an expired record block an action or only warn, and which decisions actually consume an advice read besides `get_advice` and an equipment purchase?
+- Do students read a countdown ("2 days left") better than a date pair ("made day 9, expires day 20"), or do they need both?
+- Is a vanished expired record less confusing than a greyed-out Expired row with a refresh button - and should a refresh replace the row or append a history entry?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every advice and imagery record shows its made date and expiry date - or an honest "no expiry".
-- [ ] A pre-expiry warning names the refresh action, and the action works.
-- [ ] Using an expired record is warned about or blocked, never silent.
-- [ ] A record without an expiry or refresh tool shows an honest state.
-- [ ] No record id, tool name or raw timestamp appears on the shelf or in the drawer; records open by name and dates read as "made day 9, expires day 20".
-- [ ] The planned-refresh day is bounded and defaulted, the cost is unit-labelled, and the preview shows what is replaced and kept before commitment.
-- [ ] The refresh receipt shows made and expiry before → after, and the status chip returns to Fresh.
-- [ ] An expired record still offers a refresh and warns before use, and history keeps the old copy.
-- [ ] At 360 px the shelf and drawer have no horizontal overflow, targets are 44 px, and axe is clean with the drawer open.
+- [ ] A student can complete the core task without reading JSON or a tool name. (Unmet: the warning contains `get_advice` (`observe-alerts.ts:3067`), the Journal button says `Open get_advice` (`game-ui.tsx:108-115`), and the advice row shows a mono source id (`info-desk.tsx:1835-1837`) with no refresh control.)
+- [ ] Every expensive or irreversible action has a preview and a confirmation. (Unmet: `get_advice` is not dry-runnable (`tools/registry.ts:235-247`), has no deal summary (`action-summary.ts:445-485`) and Review says no preview exists (`action-dialog.tsx:516-521`); the confirmation step itself exists (`action-dialog.tsx:470-505`).)
+- [x] The result is visible in the journal/inbox and can be inspected. (Met in part: the new read appears in the Advice inbox and its Evidence drawer (`info-desk.tsx:1820-2001,2206-2386`) and the turn receipt exists (`action-dialog.tsx:1043-1133`); the receipt cannot show the new expiry because `expiresAt` is dropped (`manager.ts:337-351`).)
+- [ ] Every advice and imagery record shows its made date and expiry date - or an honest "no expiry". (Unmet: advice made day sits inside "Published detail" (`info-desk.tsx:1889-1899`) and imagery is not projected (`observation.ts:3782-3796`); the no-expiry string is not a distinct honest state (`info-desk.tsx:1880-1882`).)
+- [ ] A pre-expiry warning names the refresh action, and the action works. (Unmet: the alert fires at 2 days (`info-state.ts:263-305`) and its button opens `get_advice` (`game-ui.tsx:108-115`), but it carries no record, source or topic into the form, and there is no refresh from the record.)
+- [ ] Using an expired record is warned about or blocked, never silent. (Unmet: `STALE_ADVICE` is explained (`language.ts:52`) and checked for a read id (`info-advice.ts:213-231,291-301`) and an equipment recommendation (`machinery.ts:1016-1030`), but the expired read is removed from the desk (`observe.ts:4167`) and the warning lives only in the alert feed.)
+- [ ] A record without an expiry or refresh tool shows an honest state. (Unmet: plain `Expiry not published` / `term unpublished` / `expiry not published` strings (`info-desk.tsx:1658-1682,1880-1882`, `field-desk.tsx:1633`); no "no refresh tool" state exists.)
+- [ ] No record id, tool name or raw timestamp appears on the shelf or in the drawer; records open by name and dates read as "made day 9, expires day 20". (Unmet: the drawer subtitle is `sourceId · id` (`info-desk.tsx:2216-2220`), the row names a mono source id (`info-desk.tsx:1835-1837`), ids are listed for copying (`info-desk.tsx:2373-2385`), the Journal shows `kind:id` and `Open get_advice` (`game-ui.tsx:92-115`), and dates are separate "day X" rows, not the sentence.)
+- [ ] The planned-refresh day is bounded and defaulted, the cost is unit-labelled, and the preview shows what is replaced and kept before commitment. (Unmet: no plan-refresh control (`plan-tray.tsx:36-127`), no cost in the form (`action-summary.ts:445-485`), no preview (`tools/registry.ts:235-247`).)
+- [ ] The refresh receipt shows made and expiry before -> after, and the status chip returns to Fresh. (Unmet: no before -> after receipt (`action-dialog.tsx:1043-1133`), no status chip (`info-desk.tsx:1846-1859`); the generic receipt rows print `String(value)` (`outcome-banner.tsx:596-609`) and `expiresAt` never reaches them (`manager.ts:337-351`).)
+- [ ] An expired record still offers a refresh and warns before use, and history keeps the old copy. (Unmet: expired reads are filtered out of the desk (`observe.ts:4167`), there is no refresh offer and no history UI; the copy survives only in engine state (`info-state.ts:206,239-245`), and the old alert persists after a refresh.)
+- [ ] At 360 px the shelf and drawer have no horizontal overflow, targets are 44 px, and axe is clean with the drawer open. (Unmet/unverified static: the shelf does not exist; shared buttons are 24-32 px (`button.tsx:21-31`); axe has not been run - static analysis only.)
 
 ## Core dependencies (out of scope)
 
-- Expiry arithmetic and the refresh tools are engine-owned; the UI displays the dates the engine publishes and never computes its own expiry.
-- Imagery alerts come from the engine's imagery system; the UI presents them and links to the refresh action it is given.
-- Any record the engine does not date keeps an honest "no expiry" state instead of a UI guess.
-- Imagery orders, validity, prescriptions and their tools are not exposed to the dashboard yet; the imagery half of this prompt needs that projection before any UI can be honest.
+- Expiry arithmetic, warning windows and refresh tools are engine-owned (`info-state.ts:263,337-345`, `imagery.ts:84-109`, `info-advice.ts:73`); the UI displays the dates the engine publishes and must never compute its own expiry.
+- Imagery alerts and orders come from the imagery system (`imagery.ts:153-156,236-239,349-381`); the dashboard presents them and links to the refresh action it is given.
+- Advice retention and history are engine state: `MAX_ADVICE_READS` and `recordAdviceRead` (`info-state.ts:206,238-245`); a `refreshedFrom`/`replacedBy` link and longer retention must be published there before the UI can show History or clear an old warning.
+- The imagery order cap with no expiry pruning (`MAX_IMAGERY_ORDERS`, `imagery.ts:52,154-156`) can make `order_imagery` permanently un-callable; the cap and pruning are engine decisions, and the UI can only show the published reason.
+- The `get_advice` alert message containing `get_advice` is engine-owned (`observe-alerts.ts:3050,3067`); the UI can reword what it renders but the underlying alert contract is the engine's.
+- The nested `expiresAt` object in results (`info-advice.ts:763-764`) and the primitive-only detail projection (`manager.ts:337-351`) are a server/engine contract; the UI cannot print a date it never receives.
+- Subscription plan terms, renewal policy and sensor lifetimes are catalog/engine data (`info-economy.ts:515-527`, `info-desk.tsx:1551-1688`, `sensor-plan.ts:287-342`); an active-plan renewal needs an engine path, not just a button.
+- Advice fees, waivers and owner hours are catalog/engine data (`info-advice.ts:730-762`); the UI only displays them.

@@ -1,141 +1,142 @@
 # Biological seed treatments and inoculants - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/input-06-biologicals.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/input-06-biologicals.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the engine already prices both biologicals, tracks their 60/120-day windows, caps their stacking and raises a 30-day expiry alert, and the Amendments drawer lists them with duration bars, but the seed-treatment purchase path is an unexposed engine seam, there is no `Treat seed` planting step, no product-purpose cards and no reapplication flow, so the "quiet edge at planting" never reaches the player.
+**Partially supported — weakest of the amendment family.** The dashboard has a generic amendment system: the engine publishes per-field `amendmentProfile` records with `amendmentId`, effects, `durationDays`, `elapsedDays`, `remainingDays`, an active flag and an over-application penalty (`src/_astro/src/game/input-plan.ts:716-932`), and the Crop desk renders them with a day bar, active/expired badge and `Renew` (`src/_astro/src/components/game/crop-desk.tsx:463-592`). But there is **no distinction between a seed treatment and a mycorrhizal inoculant**: both would be opaque `amendmentId` rows, with no product cards, no 60-day vs 120-day timing, no purpose text, no `Treat seed` step in the planting wizard (the planting action only offers an optional `seedLotId`, `src/_astro/src/game/action-fields.ts:540-548`), and no reapplication suggestion. The two products are not even named in the current tree — a search finds no `mycorrhiz`, `inoculant` or `seed treatment` product surface. The strongest grounded support is the duration/expiry record model; the product-identity layer the prompt centres on is absent.
 
 ## What the prompt asks for
 
-- Present seed treatment and mycorrhizal inoculant as two distinct products with distinct purpose, duration ($15/ac - 60 d; $26/ac - 120 d) and timing (at planting versus around establishment).
-- Let the player apply them at the right moment, see the boost as temporary, and plan reapplication instead of expecting a permanent fix.
-- Make stacking honest: active amendments, slots left and uptake factor against its cap before applying.
+- Present biologicals as two distinct products with distinct purposes, durations and prices.
+- Let the player apply them at the right moment - at planting for seed treatment, around establishment for inoculant - and see the effect as a temporary boost.
+- Make stacking honest: active amendments, slots left and uptake factor against its cap.
+- Teach that biologicals expire: plan reapplication rather than expecting a permanent fix.
 - Connect the boost to observable crop health and the harvest report.
-- Guided Farm: a `Treat seed` step in the planting wizard, a `Biologicals` row in the field Amendments section, a `Root boost active` chip, and a `Plan reapplication` suggestion when the window runs out.
-- Manual: `Apply soil amendment` with a product picker naming both products, plus a stacking panel.
-- AI cockpit: an amendment timeline with the model's timing choice and the headroom it expected.
-- Feedback: a pre-commit deal block with cost, duration, uptake now and after, slots after and planting-date fit; a receipt; an `Expired` state; a harvest comparison against the field's own history.
-- Honesty: the uptake factor is an estimate of the boost, not a yield promise; the cap warning explains that extra slots stop helping.
-- Failure states: no slots, cap reached, no inventory, seed treatment after submission - each specific and non-destructive.
+- Guided Farm: a `Treat seed` step in the planting wizard; a `Biologicals` row in the field Amendments section; a `Root boost active` chip; a `Plan reapplication` suggestion.
+- Manual: `More tools` -> `Nutrients` -> `Apply soil amendment`; product picker with the two named products; stacking panel.
+- AI cockpit: an amendment timeline with timing choice and headroom.
+- Product picker showing name, price, duration and purpose (never an id); bounded quantity stepper; reapplication date picker bounded to the season.
+- Product cards with price/acre, duration, purpose; stacking meter; active boosts list; planting step with price in the order summary and an irreversible note; expiry suggestion; history.
+- Before-commit cost/duration/uptake now and after/slots/planting-date fit; on-apply inventory and journal; expiry chip; harvest comparison; in-dialog receipt.
+- Tutorials, later layers (cover-crop pairing, weather timing, `Root health` badge), specific failures, crew/automation and AI reasoning.
+- Accessibility: named/purpose text products, days plus bar, keyboard planting step, reduced motion, 360 px stacking and clean axe.
 
 ## Current UX support
 
+Legend: yes = working surface today; partial = reachable but missing the decision-critical piece; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Two distinct product profiles | yes | yes | no | `mycorrhizal_inoculant` 120 d / 1.12 uptake and `seed_treatment` 60 d / 1.05 in `AMENDMENT_PROFILES` (`soil-amendments.ts:47-64`), both in the catalog (`soil_amendment.json:42-61`) |
-| Product cards with purpose text | no | no | no | The drawer prints numbers only - uptake, water, N, lasts, $/ac (`crop-desk.tsx:592-686`); purpose lives in the prompt, not the UI |
-| `Treat seed` step in the planting wizard | no | no | no | The crop season wizard has only `Field` and `Operation` steps (`crop-season-wizard.tsx:64-172`); plant's curated extras are variety, seed lot, population factor and depth (`action-fields.ts:317, 528-551`) |
-| Seed treatment consumed at planting | partial | partial | no | The engine stamps a prepaid `seed_treatment` amendment when the planted seed lot carries `seedTreatment` (`crop-completion.ts:1245-1254`); no tool or screen ever sets that flag (only the type at `crop-completion.ts:105` and a unit test at `tests/unit/final-pest-inputs.test.ts:181`) |
-| Apply inoculant from the field | yes | yes | no | `apply_soil_amendment` prefilled from the drawer (`crop-desk.tsx:501-504`, `action-catalog.ts:344-353`); amendment chosen from a product list (`entity-options.ts:299-324`) |
-| Stacking meter (slots, uptake cap) | yes | no | no | `used of cap slots - uptake X of Y` (`crop-desk.tsx:512-524`) from the engine slice (`observe-alerts.ts:3702-3708`) |
-| Active boosts list with duration | yes | no | no | Progress bar and `Day X of Y - N left` per record (`crop-desk.tsx:551-562`); `active`/`expired` badges (`crop-desk.tsx:544-546`) |
-| `Root boost active` chip on the crop card | partial | no | no | Only the generic `Amended N active` field chip with "slow-release effects persist through the season" (`crop-plan.ts:353-364`) |
-| Plan reapplication suggestion | no | no | no | `buildSuggestions` contains no amendment or expiry rule (`suggestions.ts:100-462`) |
-| Expiry notice | partial | no | no | The engine emits a 30-day expiry alert (`soil-amendments.ts:379-430`), wired at `observe-views.ts:5102`, but it renders as a plain Journal row with no reapply action (`journal-panel.tsx:488-540`) |
-| Harvest comparison against the field's own history | partial | no | no | Season recap shows amendment factors and an average yield, and says the causal share is not published (`season-recap.ts:465-509`) |
-| Uptake factor labelled an estimate | no | no | no | The drawer shows `uptake 1.08 of 1.2` as a bare ratio (`crop-desk.tsx:516-522`); no estimate wording |
-| AI timing choice and headroom | no | no | partial | The cockpit is a job runner (`AIScreen.tsx:895`) and the trace names tool calls only (`decision-trace-panel.tsx:40-160`) |
-
-Legend: yes = the flow exists end to end in that mode; partial = some evidence or a generic form exists but the flow is incomplete; no = not present.
+| Two distinct named products | no | no | no | No `mycorrhiz`/`inoculant`/`seed treatment` surface; amendment rows use `name ?? titleCase(amendmentId)` (`crop-desk.tsx:540-545`) |
+| Purpose / price / duration card | partial | partial | no | Catalogue has cost/acre, effects, persistence and `bestFor` (`input-plan.ts:732-795`, `:862-928`) but no product card |
+| Apply via amendment tool | yes | yes | partial | `apply_soil_amendment` with `amendmentId` (`action-catalog.ts:347-356`); drawer opens it (`crop-desk.tsx:503-506`); AI groups under `crops` (`decision-trace.ts:74`) |
+| `Treat seed` in planting wizard | no | no | no | `plant_field` optional inputs are `variety`, `seedLotId`, `populationFactor`, `planterDepthIn` (`action-fields.ts:540-548`) |
+| Effect as temporary boost | partial | partial | no | Active flag, day bar, remaining days (`crop-desk.tsx:546-563`; `input-plan.ts:825-856`) |
+| Stacking meter / uptake cap | yes | partial | no | `amendmentSlots` used/cap (`input-plan.ts:657-714`); drawer `N of M slots · uptake X of Y` (`crop-desk.tsx:515-524`) |
+| Expiry / reapplication suggestion | partial | partial | no | `Renew` button (`crop-desk.tsx:572-582`); "no lapse action is offered" (`:584-587`); no suggestion wired (`suggestions-panel.tsx:16`) |
+| Effect rows / health | partial | partial | partial | `amendmentProfileLine` uptake/water/N (`crop-desk.tsx:463-478`); season recap evidence (`season-recap.ts:503-538`) |
+| Harvest comparison | partial | partial | partial | Season recap lists amendment evidence, no treated-vs-history comparison (`season-recap.ts:503-538`) |
+| Over-application warning | yes | partial | no | Waste penalty line (`crop-desk.tsx:565-571`) |
+| Empty state | yes | partial | no | `Not published - no field reports an amendment profile` (`crop-desk.tsx:493-501`) |
+| Product picker no ids | partial | partial | no | Amendment picker label appends `(${id})` (`entity-options.ts:301-324`); drawer id fallback (`crop-desk.tsx:544`) |
+| In-dialog receipt | partial | partial | no | Generic `ReceiptStage` (`action-dialog.tsx:1043`) |
+| Seed-lot identity at planting | partial | partial | partial | `seedLotId` optional on `plant_field` (`action-fields.ts:546-548`) and picker lists `${productId} (${lotId})` (`entity-options.ts:331-339`) |
 
 ## Gaps
 
-- The seed-treatment loop is closed only in the engine: `recordPrepaidAmendment` consumes a `seedTreatment` flag on a seed lot (`crop-completion.ts:1245-1254`), but nothing in the catalog, tools or dashboard can buy or set a treated lot, so a player can never trigger it.
-- The planting wizard is a field/operation chooser, not the prompt's step wizard; there is no optional `Treat seed` checkbox, no price added to the order summary and no "treated seed cannot be untreated" notice (`crop-season-wizard.tsx:64-172`).
-- The two products appear as anonymous rows in a seven-column table; nothing separates the 60-day early-season treatment from the 120-day root partner by timing or purpose (`crop-desk.tsx:592-686`).
-- No `Root boost active` chip: the field chip aggregates every amendment into `Amended N active`, so a seed treatment and an inoculant look the same (`crop-plan.ts:353-364`).
-- No reapplication suggestion or one-action reorder; the expiry alert names the amendment id and expiry days but offers no `Plan reapplication` (`soil-amendments.ts:418-426`, `suggestions.ts:100-462`).
-- The apply form has no cost, duration, uptake-before/after, slots-after or planting-date fit; the generic dry run lists changed sections only (`action-dialog.tsx:457-510`).
-- The uptake factor is not labelled an estimate, and the cap warning only appears after the fact as an over-application penalty (`crop-desk.tsx:563-568`).
-- The product picker prints `${name} (${id})` (`entity-options.ts:299-324`), exposing ids such as `mycorrhizal_inoculant` on a player surface.
-- There is no `Expired` state on the field card and no last-product/expired-day memory, so an empty active list can read as "no boost applied" (`herd-plan.ts`-style history is absent for amendments).
-- No tutorial covers biologicals; objectives stop at plant/tend/harvest/sell (`tutorial.ts:100-172`).
+- **The two products do not exist as distinct surfaces.** A full-tree search finds no named seed-treatment or inoculant product card; both collapse into generic `amendmentId` rows (`input-plan.ts:820-856`, `crop-desk.tsx:544`).
+- **No `Treat seed` wizard step.** `plant_field` exposes only four optional keys, none a treatment (`action-fields.ts:540-548`); the prompt's "irreversible, noted in the order summary" behaviour cannot be shown.
+- **No timing distinction.** The engine publishes `appliedDay` and `appliedYearIndex` (`input-plan.ts:723-724`) but the drawer never separates "at planting" from "around establishment".
+- **No reapplication planner.** There is no date picker or suggestion that prefills a renewal; `Renew` opens the generic apply form (`crop-desk.tsx:572-582`), and `SuggestionsPanel` shows only four generic tips (`suggestions-panel.tsx:14`, `:50-51`).
+- **No uptake-factor "before -> after" preview.** `uptakeFactor`/`uptakeCap` are displayed as a static line (`crop-desk.tsx:520-524`), not projected for a new application.
+- **No price card or quantity stepper.** Catalogue cost/acre is parsed (`input-plan.ts:735`) but not shown; `apply_soil_amendment` has no amount input (`action-fields.ts:347-356`).
+- **Ids on the surface.** Amendment picker `${name} (${id})` (`entity-options.ts:301-324`) and seed-lot picker `${productId} (${lotId})` (`:331-339`).
+- **AI trace cannot show timing/headroom.** `decision-trace.ts:74` gives only a tool group.
 
 ## Proposed UX
 
-- Add a third planting-wizard step, `Treat seed`, shown only when a seed lot with treatment stock is selected: a checkbox `Treat this seed lot - $15/ac`, the line added to the order summary, and the irreversible notice. Skipping stays one click.
-- If the engine cannot yet sell treated lots, keep the step hidden and show `Seed treatment is not sold yet` in the drawer rather than a dead checkbox - do not fake the flow.
-- Replace the anonymous product rows with two compact cards above the table: name, purpose sentence, `$X/ac`, `Lasts N days`, uptake, and a `Choose` button. The table stays below for comparison.
-- Chip per product on the field card: `Inoculant - 90 d left` / `Seed treatment - expired 4 d ago`, with the aggregate `Amended N active` kept as a secondary count (`crop-plan.ts:353-364`).
-- Turn the expiry Journal row into an actionable card using the existing enabling tool: `Inoculant on Field 2 expires in 10 days - reapply before the dry spell?` with `Reapply` (prefilled) and `Dismiss`.
-- In the apply dialog, show the deal block before Review: cost (acres x $/ac), duration, uptake now -> after against 1.20, slots after, and `Planting window: open - fits` or `late`. Label the uptake line `estimated boost, not a yield promise`.
-- Add an `Expired` record state to the drawer row with the last product and expiry day, so an empty list is never ambiguous (`crop-desk.tsx:538-588`).
-- Add a `Healthy roots` objective and a two-step tutorial: read the cards, treat or inoculate, watch the bar, reapply.
-- In the AI cockpit, extend the trace row with the product, day and uptake headroom from the tool arguments.
+- **Product cards (Guided Farm + Manual):** render two named cards - `Mycorrhizal inoculant - $X/acre - 120 d - root uptake boost` and `Seed treatment - $Y/acre - 60 d - early-season protect and boost` - sourced from the catalogue (`input-plan.ts:862-928`), each with a one-line purpose and a `Compare` toggle capped at three with `Compare (3 of 3)` text.
+- **`Treat seed` step in the planting wizard:** add a checkbox to the `plant_field` form (`action-fields.ts:540-548`) whose price is added to the seed cost summary and which states `Treated seed cannot be untreated later`; the whole order remains cancellable before it runs (shared `ActionDialog`, `action-dialog.tsx:115`).
+- **Apply flow (one shell):** `More tools` -> `Nutrients` -> `Apply soil amendment` with a product picker by name/purpose (`entity-options.ts:301-324`), a bounded amount stepper defaulted to the acres' need, and a deal block: cost, duration, uptake factor now -> after, slots after and planting-date fit, with the uptake factor labelled an `estimate`, not a yield promise.
+- **Stacking meter:** reuse `N of M slots · uptake X of Y` (`crop-desk.tsx:515-524`); when the cap is reached, disable Apply with `Slots are added but uptake is capped`.
+- **Active boosts list:** keep the badge, day bar and `Day N of M` (`crop-desk.tsx:546-563`); add a `Expiring before tasseling` note from `remainingDays`.
+- **Expiry suggestion:** a `Plan reapplication` row in `SuggestionsPanel` (`suggestions-panel.tsx:16`) that opens a pre-filled order bounded to the season; a `none applied` vs `expired` distinction in the crop card, backed by history (`season-recap.ts:503-538`).
+- **Receipt:** product, cost, slots after, uptake before -> after and expiry day via `ReceiptStage` (`action-dialog.tsx:1043`), with `Treat another field` beside `Done`.
+- **Modes:** Guided Farm gets product cards and the wizard step; Manual gets the schema form (`schema-form.tsx`) and stacking panel; AI cockpit gets a timeline with timing choice and expected headroom (`decision-trace-panel.tsx`).
 
 ## Data and server needs
 
-- A purchase or ordering path that sets `seedTreatment` on a seed lot (catalog seed product field or an input-market option); today only the engine type exists (`crop-completion.ts:105`).
-- The plant tool must accept the treatment choice or read it from the lot; the wizard needs the lot's treatment flag in the seed desk slice (`input-plan.ts:1039-1120`).
-- `amendmentProfile` already publishes records, slots, caps, uptake, water and N (`observe-alerts.ts:3664-3726`); the cards add only names and purposes from the same catalog rows.
-- A preview for `apply_soil_amendment` returning cost, slots after and uptake after before commit (`action-dialog.tsx:457-510` today).
-- A planting-window fit field (open/closed, days left) from the crop calendar for the deal block.
-- Per-product expiry alerts already exist generically (`soil-amendments.ts:379-430`); an action link needs the enabling tool surfaced as a button in the Journal.
+- Publish the two biological products as distinct catalogue entries with name, price, purpose, duration and timing from the engine observation desk (`src/_elysia/app/src/sessions/observation.ts:5353-5370`); today the UI only has generic amendment rows (`input-plan.ts:862-928`).
+- Publish a `treatSeed` argument on the planting tool and a projected price line; if the engine does not charge it separately, show the same number it charges.
+- Publish `uptakeFactor` now and after a permitted application, plus `uptakeCap`, for the deal block (`input-plan.ts:749-750`).
+- Publish an expiry day per record for the reapplication suggestion (`input-plan.ts:725-727`).
+- Publish harvest attribution if the boost is to be tied to crop health (`season-recap.ts:503-538`).
+- Keep player seed/amendment state visible; only RNG-seed keys are redacted (`src/_elysia/app/src/sessions/observation.ts:255-278`).
 
 ## Accessibility
 
-- Product cards are distinguished by name and purpose text, never colour or icon; the table keeps `<th scope>` headers (`crop-desk.tsx:598-640`).
-- Durations are days plus a bar; the uptake meter carries `1.08 of 1.20` as its accessible value (`crop-desk.tsx:516-522`).
-- The planting step is keyboard-reachable, included in the order summary, and the checkbox's irreversible notice is programmatically associated, not a tooltip.
-- The long active list is sortable by expiry and announces the sort change.
-- Reduced motion: bars are static per tick.
-- At 360 px the cards, stacking meter and wizard step stack in one column with no horizontal overflow; the quantity stepper keeps 44 px targets; axe is clean with the dialog open.
+- Products are distinguished by name and purpose text, not colour or icon (`crop-desk.tsx:544-551`).
+- Durations are days plus a bar with an `aria-label` (`crop-desk.tsx:554-563`); the meter has a numeric value and cap label (`:520-524`).
+- The planting step is keyboard-reachable and included in the order summary (`action-dialog.tsx:115`, `:284`).
+- Reduced motion keeps bars static (`hooks/use-reduced-motion.ts`).
+- Long amendment lists are sortable by expiry; table headers via `components/ui/table.tsx`.
+- At 360 px product cards, meter and wizard step stack in one column; quantity stepper keeps 44 px targets.
+- Axe clean with the dialog open; uptake bar announced `X of Y` and each product card's purpose sentence is its accessible description.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student is at the planting step and knows amendments cost money and last a while.
-- **Likely misconception:** the two products are interchangeable. The cards must separate "with the seed, early season, 60 days" from "around the roots, 120 days" by timing and purpose, not by price alone.
-- **First success:** treat one seed lot at planting and see `Seed treatment - 60 d` on the field card the same day.
-- **Teaching order:** read both cards, check headroom, treat seed, watch the bar shrink, reapply from the expiry card.
-- **Safe practice:** the planting step is optional and skippable, and the drawer's comparison changes nothing until Apply is confirmed.
+- **Prerequisites:** the student is at the planting step and knows amendments have durations and costs (`input-plan.ts:716-730`).
+- **Likely misconception:** the two products are interchangeable. Cards must separate the 60-day early-season seed treatment from the 120-day root inoculant by timing and purpose.
+- **First success:** treat one seed lot at planting and see the boost on the crop card with remaining days.
+- **Teaching order:** read both product cards, check headroom, treat seed, watch duration, reapply from the expiry suggestion.
+- **Safe practice:** the optional wizard step can be skipped; the comparison table prices both products before spending.
 
 ## Usability risks
 
-- **Treating seed after the order is submitted** - prevention: the treatment is a wizard step before submission; recovery: the error returns to that step with the lot intact.
-- **Not noticing the uptake cap** - prevention: the deal block shows the factor after applying against 1.20; recovery: the warning explains that slots are added but uptake is not.
-- **Expiry slipping past a stress period** - prevention: the expiry card names the field and the coming dry spell; recovery: `Reapply` prefills the order.
-- **The treatment checkbox read as reversible** - prevention: the step says treated seed cannot be untreated and the summary adds the price; recovery: the planting order can be cancelled whole before it runs.
-- **An empty boost list read as "nothing applied"** - prevention: `none applied` is distinct from `expired`, with the last product and day; recovery: the drawer history shows what was applied and when it lapsed.
-- **Trust risk: uptake read as yield** - prevention: the estimate label and the harvest comparison; recovery: the recap explains the gap instead of promising a boost.
+- **Treating seed after the order is submitted** - prevention: treatment is a pre-submission wizard step with an irreversible note; recovery: the error returns to that step with the lot intact (`action-fields.ts:540-548`).
+- **Not noticing the uptake cap** - prevention: meter marks the cap and preview shows factor after (`crop-desk.tsx:520-524`); recovery: warning says slots are added but uptake is not.
+- **Expiry slipping past a stress period** - prevention: expiry suggestion names the field and coming dry spell; recovery: `Plan reapplication` prefills the order in one action.
+- **Seed-treatment checkbox read as reversible** - prevention: step says treated seed cannot be untreated and adds the price before submission; recovery: the planting order can be cancelled whole before it runs.
+- **Empty boost list read as "none applied"** - prevention: crop card distinguishes `none applied` from `expired` with last product and day (`crop-desk.tsx:584-587`); recovery: history shows what was applied (`season-recap.ts:503-538`).
 
 ## Emotional experience and pacing
 
-- **Before:** a small, hopeful choice before planting - the seed is in hand.
-- **During:** quick comparison, one checkbox, and the summary price.
-- **After:** reassurance as the bar stays visible on the field.
-- **Peak and ending:** the emerged stand is the peak; the harvest comparison against the field's own history is the ending.
-- **Feeling to remove:** the fear that the boost quietly vanished.
+- **Before:** a small, hopeful choice before planting.
+- **During:** quick comparison and a one-click treatment.
+- **After:** reassurance as the boost stays visible on the crop card.
+- **Peak and ending:** the harvest comparison with the field's history is the ending; watching the first stand emerge is the peak.
+- **Feeling to remove:** the confusion of two unnamed, interchangeable buckets.
 
 ## Juice and feedback moments
 
-- **Seed treated** (level 2): the chip appears and the planting summary adds the price; reduced motion: instant chip and number; sound: none.
-- **Boost expires** (level 1): the chip turns `Expired` and the Journal card appears; reduced motion: same; sound: none.
-- **Reapplied** (level 2): the duration bar refills and the uptake value updates; reduced motion: instant bar; sound: none.
+- **Seed treated** (level 2): the chip appears on the crop card and the planting summary adds the price; reduced motion: instant chip; sound: none.
+- **Boost expires** (level 1): the chip turns `Expired` and the suggestion appears; reduced motion: same; sound: none.
+- **Reapplied** (level 2): the duration bar refills and the factor updates; reduced motion: instant bar; sound: none.
 
 ## Open questions
 
-- Should seed treatment be shown in the seed cost or as its own line in the planting summary?
-- Do students understand "uptake factor" better as a percentage or as a yield hint?
+- Should seed treatment be a separate line in the planting summary or folded into seed cost (`action-fields.ts:540-548`)?
+- Do students understand "uptake factor" better as a percentage or as a yield hint (`crop-desk.tsx:520-524`)?
 - Which product should the wizard recommend first, and should it recommend at all?
 
 ## Acceptance criteria
 
 - [ ] A student can explain the difference between the seed treatment and the inoculant.
-- [ ] The stacking meter shows slots and the uptake cap before applying.
-- [ ] Active boosts are visible on the field and expire with a notice.
-- [ ] Reapplication is one action from the expiry notice.
+- [ ] The stacking meter shows slots and the uptake cap before applying (`crop-desk.tsx:515-524`).
+- [ ] Active boosts are visible on the field and expire with a notice (`crop-desk.tsx:546-563`).
+- [ ] Reapplication is one action from the expiry suggestion.
 - [ ] Cash and inventory move exactly once.
-- [ ] Rejections are specific and non-destructive, and the form keeps its values.
-- [ ] No raw product id appears on the biologicals surface; products are chosen by name with price, duration and purpose.
-- [ ] Quantity is bounded, unit-labelled and defaulted, and the uptake factor is labelled an estimate, not a yield promise.
-- [ ] The deal block shows cost, duration, uptake now and after, slots after and planting-date fit together, and applying ends in a receipt.
-- [ ] The seed-treatment step states it is irreversible and the price appears in the order summary before submission; a test names that.
-- [ ] At 360 px the dialog has no horizontal overflow, targets are 44 px, and axe is clean with it open.
+- [ ] Rejections are specific and non-destructive.
+- [ ] No raw tool name, JSON or product id appears; products are chosen by name with price, duration and purpose.
+- [ ] Quantity is bounded, unit-labelled and defaulted, and the uptake factor is labelled an estimate.
+- [ ] The preview shows cost, duration, uptake now and after, slots after and planting-date fit together, and applying ends in a receipt (`action-dialog.tsx:1043`).
+- [ ] The seed-treatment step states it is irreversible and the price appears in the order summary before submission.
+- [ ] At 360 px the dialog has no horizontal overflow and axe is clean with it open.
 
 ## Core dependencies (out of scope)
 
-- The amendment profiles, effect sizes, durations, stacking caps and uptake maths are engine-owned (`soil-amendments.ts`).
-- Selling treated seed lots and stamping `seedTreatment` at purchase is an engine/catalog seam that does not exist yet (`crop-completion.ts:105,1245-1254`).
-- Whether seed treatment is priced in the seed order or as its own ledger line is an engine decision; the UI must show the number the engine charges.
-- The 60- and 120-day durations and their persistence across the year boundary are engine state.
+- Amendment profiles, effect sizes, durations, stacking caps and uptake-factor maths are engine-owned.
+- Whether seed treatment is priced with the seed order or as its own ledger line is an engine decision; the UI must show the number the engine charges.
+- The 120-day and 60-day durations and their persistence are engine state.
+- Whether the engine permits a seed-treatment argument at all is a tool/catalog decision; if not, the wizard step cannot be designed around it silently.

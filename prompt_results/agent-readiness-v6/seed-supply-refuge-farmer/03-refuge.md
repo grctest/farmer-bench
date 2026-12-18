@@ -1,0 +1,43 @@
+# Stage 3 — Refuge (order-time gate + planting-side gate)
+
+**Run context:** source-only re-audit; seed/rulesetId/opening scenario = N/A (no run), horizon = 365 days. Runtime behavior **not re-probed**. All claims **source-verified** unless labelled otherwise.
+
+**Stage verdict: Not functional.** Both halves of the advertised refuge mechanic are inert in current source. `programmeRequiresRefuge` cannot be satisfied by any shipped programme document, so `refugeOrderGate` always returns `OK/required:false` and no order is gated (M-64-2). The planting-side check is gated on that same unsatisfiable requirement, and even its `'strict'` fallback delegates to the same inert gate, so no plant order can be refused for refuge shortfall (M-64-3). A caller-supplied refuge attestation is still validated, persisted and advisory-noticed, but it cannot enforce compliance. Docs overstate the gate (SS-09).
+
+## Evidence matrix
+
+| Claim | Class | Source evidence | Gate |
+|---|---|---|---|
+| `refugeOrderGate` exported, called on order path twice | source-verified | `input-market.ts#refugeOrderGate` (`:1253-1333`); called from `tools/registry/inputs.ts:328-344` and `placeInputOrder` (`:636-654`) | Exposed / Executed |
+| Requirement comes only from signed specialty programme documents mentioning "refuge" | source-verified | `input-market.ts#programmeRequiresRefuge` (`:1162-1164`, `/refuge/i.test(document)`), `#refugeRequirementForSeedProduct` (`:1167-1206`) reads `state.extendedSystems.signedSpecialtyContracts.contracts` and `SPECIALTY_PROGRAMME_TERMS` | Executed |
+| **Gap:** no programme document carries a "refuge" token | source-verified | `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (`:667-1029`) — every `documents` list uses ids like `approved_seed_sku`, `isolation_record`, `cleanout_log`, `off_type_sample`, `malting_spec`, `oil_spec`, `grade_certificate`, `cool_holding_log`, `variety_record`, `delivery_slot`, etc. None contains "refuge". `sign_specialty_contract` initialises `documents: []` (`markets-specialty.ts:504`); `file_specialty_document` only accepts `document` when `terms.documents.includes(document)` (`:579-601`) — M-64-2 | **Fails** |
+| Therefore `refugeRequirementForSeedProduct` always returns `undefined` and the gate returns OK | source-verified | `input-market.ts:1186-1205` (continue when neither contract nor terms documents match) and `:1264-1267` (`if (requirement === undefined) return {code:'OK', data:{productId, required:false}}`) | **Fails** |
+| Caller refuge acres are validated, persisted on lot/schedule/inventory | source-verified | `inputs.ts:291-326` (band check), `placeInputOrder:867-877` (`specialtyIdentity`), scheduled row `:919`, `deliverDueInputOrders:1110-1112`; `persistedRefugeAcres` reads lot/scheduled/field identity (`:1208-1246`) | Effective (advisory only) |
+| Planting-side check is wired but unreachable | source-verified | `registry-work-order-planting.ts#createPlantingWorkOrder` (`:1618-1660`): `if (refugePolicy === 'strict' \|\| signedRefugeRequirement)` then `seedOrderRefugeCheck({policy:'strict', state, productId, refugeAcres, refugeTotalAcres})`; first term always false (M-64-2), second term routes to the inert `refugeOrderGate` — M-64-3 | **Fails** |
+| `seedOrderRefugeCheck` strict branch delegates to the same gate | source-verified | `input-market.ts#seedOrderRefugeCheck` (`:329-389`): when `policy==='strict' && state && productId`, calls `refugeOrderGate` and maps its code; when no acres/total, returns `{checked:false}`; non-strict branch computes `refugeComplianceMet` from caller acres only (`:377-388`) | Executed |
+| `REFUGE_REQUIRED_PCT` / `REFUGE_REQUIRED_PCT` agree at 20% | source-verified | `input-market.ts:1158` and `specialty-contracts.ts:408`, both `0.2`; `refugeComplianceMet` (`:411-426`) uses `refugeAc/totalAc >= requiredPct` | Effective |
+| Shortfall notice fires from caller attestation but does not block | source-verified | `placeInputOrder:934-966` — `seedOrderRefugeCheck` non-strict → `SEED_REFUGE_SHORTFALL` notice when `compliant === false`; still schedules the lot and posts cash (`:921-976`) | Observable — advisory |
+| Planted-refuge acres have no persisted seam | source-verified / committed-artifact | grep: `refugeAcres` appears on seed identity only (`input-market.ts`, `markets-specialty.ts`, `observe.ts` session projection); no field/plant-effect stamp. `CHANGELOG.md:153` records "planted-refuge acres still have no persisted seam" as a product decision | Gap |
+| Docs describe a fail-closed gate | source-verified | `lat.md/tools.md:53` ("fail-closed... checks the persisted refuge seam... 20%"); `lat.md/marketing-channels.md:123-125` ("published obligation the agent must honour when ordering") | Doc parity — **overstated** (SS-09) |
+
+## Complete trace
+
+- **Public tool/action + exact schema.** `order_input` accepts `refugeAcres`/`refuge_acres`/`refuge` and `refugeTotalAcres`/`refuge_total_acres`/`totalAcres`/`total_acres` in its closed schema (`input-schema-fallbacks.json tools.order_input`). `plant_field` accepts `refugePolicy` (via `strictPolicyFromInput`, `registry-work-order-planting.ts:1618`) plus `refugeAcres`/`refugeTotalAcres` aliases in its schema. `sign_specialty_contract` / `file_specialty_document` populate the contract document seam (`markets-specialty.ts:368-501, 561-613`).
+- **Registration/availability.** All are single-registered, non-placeholder, phase M/A/E (`order_input`, planting) or `*`/appropriate (`get_programs`). No hidden prerequisite prevents an agent from signing a programme, but no programme exposes a refuge document to file.
+- **Handler.** `inputs.ts:327-344` calls `refugeOrderGate` before `placeInputOrder`; `placeInputOrder:635-654` repeats it. `createPlantingWorkOrder:1618-1660` evaluates the planting check before `maybeActivateCropWorkOrder` (`:1661`) and seed consumption (`:1673`).
+- **Engine mutation.** None from the refuge gate itself. It only reads `state.extendedSystems.signedSpecialtyContracts`, inventory/scheduled/field `specialtyIdentity`, and returns a code. `seedOrderRefugeCheck` is pure. Caller attestation is persisted on the seed lot identity but is not a settlement authority for a planted refuge.
+- **Scheduler/Night caller.** No scheduler/Night path evaluates refuge. `sample_lot`/`settle_specialty_contract` (`markets-specialty.ts:301-354, 1241-1252`) call `refugeComplianceMet` on the *seed-lot* attestation (and waive the gate when no refuge stamp exists), never on a persisted planted-refuge record. There is no planted-refuge seam for Night to consume.
+- **Persisted state/invariants.** `state.extendedSystems.signedSpecialtyContracts.contracts[].documents` is the only requirement source; contract documents are bounded to `SPECIALTY_PROGRAMME_TERMS[].documents`. `advanced-systems` invariants check supply shocks/other seams but not a refuge seam (`state/invariants-advanced-systems.ts:320`) — consistent with the absent seam.
+- **Observation/alert.** `SEED_REFUGE_SHORTFALL` notice from `placeInputOrder:956-966`; `refugeTerms` in `get_input_market` (`market-input-read.ts:44-47`). Neither elevation is backed by an enforceable gate. Rejections `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` are defined in `tool-codes.ts:373-374, 798` but unreachable in current source.
+- **Ledger/NAV settlement.** No refuge-specific ledger posting. The 50,000c stewardship fine is a different seam (stage 6). No premium is conditioned on a reachable refuge gate because no programme requires it.
+- **Exact source symbols.** `input-market.ts#programmeRequiresRefuge`, `#refugeRequirementForSeedProduct`, `#persistedRefugeAcres`, `#refugeOrderGate`, `#seedOrderRefugeCheck`, `#REQUIRED_REFUGE_PCT`, `#REFUGE_ENABLING_TOOL`; `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`, `#REFUGE_REQUIRED_PCT`, `#refugeComplianceMet`; `markets-specialty.ts#sign_specialty_contract`, `#file_specialty_document`; `registry-work-order-planting.ts#createPlantingWorkOrder`.
+
+## Guard paths and recovery
+
+- Bad refuge bounds → `VALIDATION_ERROR` with `acceptedBand` (`inputs.ts:302-325`) — works, but only for the advisory attestation.
+- With a *hypothetical* refuge-requiring programme and persisted identity, `refugeOrderGate` returns `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` with `enablingTool: 'order_input'` (`:1299-1332`) — the recovery shape exists, the activation condition does not.
+- `refugePolicy: 'strict'` cannot manufacture a block or a pass: it only selects the inert strict branch; when no signed requirement exists, `seedOrderRefugeCheck`→`refugeOrderGate` returns OK (source-verified).
+
+## Finding pointers
+
+M-64-2 (Medium), M-64-3 (Medium), SS-09 (Low) — see [findings-and-fixes.md](findings-and-fixes.md).

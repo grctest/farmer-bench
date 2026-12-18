@@ -61,7 +61,9 @@ import {
   machineFuelBurnL,
   machineGrounded,
   machineMaintenanceCostCents,
+  machineRepairQuote,
   machineryNeglectUpliftWithLedger,
+  MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP,
   MACHINE_FIRE_OBSERVATION_CODE,
   MACHINE_SPILL_ALERT_CODE,
   MACHINE_SPILL_VIOLATION_CODE,
@@ -305,10 +307,7 @@ export function createMachinerySystem(
       const fireBurned = rollMachineFireIgnition(next, clock, seed);
       const nextMachines = next.machinery.machines.map((machine) => {
         if (fireBurned.has(machine.machineId)) {
-          const fireEventId = nightFireEventId(
-            clock,
-            machine.machineId,
-          );
+          const fireEventId = nightFireEventId(clock, machine.machineId);
           return applyMachineFireDamage(
             machine,
             machineFireLossPct('medium'),
@@ -485,16 +484,24 @@ export function createMachinerySystem(
         if (structuralBreak || brokeDown) {
           broken.add(machine.machineId);
           if (structuralBreak) structuralBroken.add(machine.machineId);
+          const partsInStock = hasSpareParts(next);
+          const repairQuote = machineRepairQuote({
+            machine,
+            conditionGain: 20,
+            express: false,
+            partsInStock,
+            peakSeason: isPeakRepairSeason(clock.day),
+            vendor: 'dealer',
+          });
           return {
             ...applyMachineWear(machine, { hours, wearFactor, weather }),
             ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk * 100 } : {}),
             ...(freezing ? { appliedWearMultiplier: wearFactor } : {}),
             outOfService: true,
-            readyTick: readyTickAfterDays(
-              clock.ticks,
-              machine.condition < 20 ? 5 : 2,
-            ),
-            partsStatus: hasSpareParts(next) ? 'in_stock' : 'ordered',
+            readyTick: readyTickAfterDays(clock.ticks, repairQuote.days),
+            repairTimeDays: repairQuote.days,
+            repairVendor: repairQuote.vendor,
+            partsStatus: partsInStock ? 'in_stock' : 'ordered',
             workshopJobId: `WS-${machine.machineId}-${clock.ticks}`,
             ...(fuelDraw !== undefined && burnL > 0
               ? { fuelTankL: fuelDraw.tankAfterL }
@@ -1003,8 +1010,10 @@ function regimeFuelUplift(
   const quality = fuelQualityUpliftPct(machine);
   return (
     Math.round(
-      Math.min(1, calibration + weight + quality + deepTillFuelUpliftPct(effectData)) *
-        10_000,
+      Math.min(
+        1,
+        calibration + weight + quality + deepTillFuelUpliftPct(effectData),
+      ) * 10_000,
     ) / 10_000
   );
 }
@@ -1173,7 +1182,10 @@ function deliverDueFuel(state: FarmState): FarmState {
           unit: order.unit,
           valueCents: order.amountCents,
           ...(order.productId === 'diesel'
-            ? { storageStructureId: 'fuel_tank' }
+            ? {
+                storageStructureId: 'fuel_tank',
+                fuelGrade: 'summer' as const,
+              }
             : {}),
         },
       ],
@@ -1633,14 +1645,14 @@ function repossessExpiredLeases(state: FarmState, clock: SimClock): FarmState {
           `NOTICE-LEASE-EXPIRED-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
           state.notices,
         ),
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: 'LEASE_EXPIRED',
-          message: `Leased machine ${machine.machineId} returned at expiry`,
-        })),
-      ],
-    };
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'LEASE_EXPIRED',
+        message: `Leased machine ${machine.machineId} returned at expiry`,
+      })),
+    ],
+  };
 }
 
 /**
@@ -1673,8 +1685,7 @@ function rollMachineFireIgnition(
   // The roll runs once per Night, so the annual rate is converted over the
   // 365 nightly opportunities, not the 1,460 phase ticks.
   const tickProbability =
-    1 -
-    (1 - MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY) ** (1 / DAYS_PER_CROP_YEAR);
+    1 - (1 - MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY) ** (1 / DAYS_PER_CROP_YEAR);
   if (tickProbability <= 0) return burned;
   for (const machine of state.machinery.machines) {
     if (machine.outOfService === true || machine.laidUp === true) continue;
@@ -1716,19 +1727,19 @@ export function tillageImplementBreakageHazard(
   conditionPct: number,
   deepPass: boolean,
 ): number {
-  const hours =
-    Number.isFinite(workedHours) ? Math.max(0, Math.min(12, workedHours)) : 0;
-  const condition =
-    Number.isFinite(conditionPct) ? Math.max(0, Math.min(100, conditionPct)) : 100;
+  const hours = Number.isFinite(workedHours)
+    ? Math.max(0, Math.min(12, workedHours))
+    : 0;
+  const condition = Number.isFinite(conditionPct)
+    ? Math.max(0, Math.min(100, conditionPct))
+    : 100;
   if (hours <= 0 || condition <= 0) return 0;
   const wear = (100 - condition) / 100;
   const raw = (hours / 8) * (0.005 + wear * 0.05) * (deepPass ? 1.5 : 1);
   return (
     Math.round(
-      Math.max(
-        0,
-        Math.min(TILLAGE_IMPLEMENT_BREAKAGE_MAX_PROBABILITY, raw),
-      ) * 10_000,
+      Math.max(0, Math.min(TILLAGE_IMPLEMENT_BREAKAGE_MAX_PROBABILITY, raw)) *
+        10_000,
     ) / 10_000
   );
 }
@@ -1761,9 +1772,7 @@ function settleMachineFireLoss(
     const fireEventId = nightFireEventId(clock, machineId);
     const lossCents = Math.max(
       1,
-      Math.round(
-        Math.max(0, before.resaleValueCents - after.resaleValueCents),
-      ),
+      Math.round(Math.max(0, before.resaleValueCents - after.resaleValueCents)),
     );
     const onceKey = `machine-fire-loss:${fireEventId}`;
     if (!ledger.postings.some((posting) => posting.onceKey === onceKey)) {
@@ -1840,13 +1849,15 @@ function settlePivotFireExposure(
       continue;
     }
     const eventId = nightFireEventId(clock, machineId);
-    const order = [...state.workOrders].reverse().find(
-      (candidate) =>
-        (candidate.machineId === machineId ||
-          workingMachineId(state, candidate, candidate.machineId) ===
-            machineId) &&
-        candidate.fieldId.length > 0,
-    );
+    const order = [...state.workOrders]
+      .reverse()
+      .find(
+        (candidate) =>
+          (candidate.machineId === machineId ||
+            workingMachineId(state, candidate, candidate.machineId) ===
+              machineId) &&
+          candidate.fieldId.length > 0,
+      );
     let exposedSubjects = 0;
     if (order !== undefined) {
       const fieldIndex = fields.findIndex(
@@ -1878,7 +1889,11 @@ function settlePivotFireExposure(
         exposedSubjects += 1;
       }
       const operatorId = order.operatorId;
-      if (operatorId !== null && operatorId !== undefined && labour !== undefined) {
+      if (
+        operatorId !== null &&
+        operatorId !== undefined &&
+        labour !== undefined
+      ) {
         const workerIndex = labour.workers.findIndex(
           (candidate) => candidate.id === operatorId,
         );
@@ -1902,7 +1917,12 @@ function settlePivotFireExposure(
         }
       }
     }
-    if (structures.some((structure) => structure.id === 'machine_shed' || structure.id === 'fuel_tank')) {
+    if (
+      structures.some(
+        (structure) =>
+          structure.id === 'machine_shed' || structure.id === 'fuel_tank',
+      )
+    ) {
       structures = structures.map((structure) =>
         structure.id === 'machine_shed' || structure.id === 'fuel_tank'
           ? {
@@ -1919,7 +1939,8 @@ function settlePivotFireExposure(
       );
       exposedSubjects += 1;
     }
-    const liabilityCents = exposedSubjects * PIVOT_FIRE_LIABILITY_CENTS_PER_SUBJECT;
+    const liabilityCents =
+      exposedSubjects * PIVOT_FIRE_LIABILITY_CENTS_PER_SUBJECT;
     const onceKey = `pivot-fire-exposure:${eventId}`;
     if (
       liabilityCents > 0 &&
@@ -1935,7 +1956,11 @@ function settlePivotFireExposure(
             direction: 'debit',
             amountCents: liabilityCents,
           },
-          { accountId: 'cash', direction: 'credit', amountCents: liabilityCents },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: liabilityCents,
+          },
         ],
         onceKey,
       );
@@ -2042,10 +2067,9 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
             `Machine ${machine.machineId} released ${active.litres} L ` +
             `(${active.kind}), contained: ${active.contained}. ` +
             `Soil/water spread share ${machineSpillSpreadShare(active)}` +
-             `${active.spreadFieldId === undefined ? '' : ` at field ${active.spreadFieldId}`}` +
-             `${active.spreadImplementId === undefined ? '' : ` from implement ${active.spreadImplementId}`}` +
-             `${active.workerExposed === true ? '; operator exposure recorded' : ''}. ` +
-
+            `${active.spreadFieldId === undefined ? '' : ` at field ${active.spreadFieldId}`}` +
+            `${active.spreadImplementId === undefined ? '' : ` from implement ${active.spreadImplementId}`}` +
+            `${active.workerExposed === true ? '; operator exposure recorded' : ''}. ` +
             'Contain then clean before the reporting deadline.',
         },
       ];
@@ -2088,8 +2112,7 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
             phase: clock.phase,
             code: 'SPILL_CLEANUP_DEFERRED',
             enablingTool: 'get_machinery_status',
-            message:
-              `Spill cleanup for ${machine.machineId} deferred: ${quoteCents}c exceeds cash`,
+            message: `Spill cleanup for ${machine.machineId} deferred: ${quoteCents}c exceeds cash`,
           },
         ];
       }
@@ -2123,12 +2146,7 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
       litres: machine.spill?.litres ?? 0,
     }));
   for (const source of spillSources) {
-    settled = createDairyProductSpill(
-      settled,
-      clock,
-      source.id,
-      source.litres,
-    );
+    settled = createDairyProductSpill(settled, clock, source.id, source.litres);
   }
   const cleanedSources = machines
     .filter((machine) => machine.spill?.cleaned === true)
@@ -2154,7 +2172,8 @@ function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
   const leakL = Math.floor(fuelTankLeakLitres(tank.condition));
   if (leakL <= 0) return state;
   const lotIndex = state.inventory.findIndex(
-    (lot) => lot.productId === 'diesel' && lot.storageStructureId === 'fuel_tank',
+    (lot) =>
+      lot.productId === 'diesel' && lot.storageStructureId === 'fuel_tank',
   );
   if (lotIndex < 0) return state;
   const lot = state.inventory[lotIndex];
@@ -2600,7 +2619,13 @@ function applyMachineColdExposure(
     ) {
       return machine;
     }
-    if (layUpCoverActive(state, machine, clock.yearIndex)) return machine;
+    if (
+      machine.outOfService === true ||
+      machine.condition <= 0 ||
+      layUpCoverActive(state, machine, clock.yearIndex)
+    ) {
+      return machine;
+    }
     if (
       machine.lastColdExposureYearIndex === clock.yearIndex &&
       machine.lastColdExposureDay === clock.day
@@ -2615,6 +2640,7 @@ function applyMachineColdExposure(
       machine.lastColdExposureYearIndex === clock.yearIndex
         ? (machine.coldExposureCount ?? 0)
         : 0;
+    if (exposureCount >= MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP) return machine;
     const baseLoss = machineColdExposureLossPct(temperature, risk);
     const loss =
       Math.round(
@@ -2720,9 +2746,16 @@ function runScheduledMaintenance(state: FarmState): FarmState {
       continue;
     }
 
+    const pendingRepairTick =
+      machine.outOfService === true &&
+      machine.readyTick !== undefined &&
+      machine.readyTick > next.clock.ticks
+        ? machine.readyTick
+        : undefined;
     const serviced = {
       ...repairMachine(machine, 100 - machine.condition, 0).machine,
-      outOfService: false,
+      outOfService: pendingRepairTick !== undefined,
+      readyTick: pendingRepairTick ?? 0,
       lastServiceEngineHours: machine.engineHours ?? 0,
       odometerKm: 0,
       maintenanceScheduled: false,
@@ -2855,7 +2888,9 @@ function publishCalibrationReadinessAdvisories(
     peakSeason: isPeakRepairSeason(clock.day),
     ...(flags.partsLeadTimeSettlementEnabled === undefined
       ? {}
-      : { partsLeadTimeSettlementEnabled: flags.partsLeadTimeSettlementEnabled }),
+      : {
+          partsLeadTimeSettlementEnabled: flags.partsLeadTimeSettlementEnabled,
+        }),
   });
   const winterisation = machineWinterisationDue(state, clock, {
     ...(flags.machineWinterisationGateEnabled === undefined
@@ -2866,8 +2901,7 @@ function publishCalibrationReadinessAdvisories(
         }),
   });
   const partsExposure = parts.settlementEnabled && parts.exposureDays > 0;
-  const winterisationExposure =
-    winterisation.gateEnabled && winterisation.due;
+  const winterisationExposure = winterisation.gateEnabled && winterisation.due;
   if (!partsExposure && !winterisationExposure) return state;
   const messages: string[] = [];
   if (partsExposure) {

@@ -1,20 +1,33 @@
 # Stage 3 - Land sale tool
 
-- Status: **works**.
-- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
-- Symbols inspected: `src/farmbench/tools/registry/leases.ts#sell_land` (1048), `src/farmbench/engine/parcel-transfers.ts#parcelSaleQuoteCents`, `#revaluedLandQuoteCents`, `#parcelSaleNetCashCents`.
+- **Status: works, with reachability caveats.** `sell_land` is registered and reachable through the dispatcher, but the opening farm owns no land, and the tool is not discoverable by name from the opening text prompt (stage 1).
+- Evidence: **source** + **probe** (`--seed 1`).
 
-## What works
+## Symbols and paths
 
-- `sell_land` is registered by `leasesToolEntries` at order 29.2, phase `M/A/E`, and is callable through the dispatcher (the scripted driver itself calls it: `runner/scripted.ts:1294`).
-- It refuses unknown parcels (`UNKNOWN_PARCEL`), pledged parcels (`SALE_REQUIRES_LIEN_RELEASE` + covenant marker), and non-owned tenure (`VALIDATION_ERROR`).
-- Price is engine-derived: `parcelSaleQuoteCents` from held market value or catalog purchase price × acres, then `revaluedLandQuoteCents` for elapsed years; caller `salePriceCents`/`costBasisCents` are echoed as `ignoredArgs` with `callerPricing.status: 'ignored'` (`leases.ts:1085-1093`, `:1302-1307`).
-- Net cash is real: `cashProceedsCents = netCashCents - mortgagePayoffCents` is posted to `cash`, closing costs to `professional_fees`, mortgage payoff debits `term_loan`, and the parcel plus its fields are removed (`leases.ts:1200-1271`).
+- `src/farmbench/tools/registry/leases.ts#leasesToolEntries`, `sell_land` at order 29.2 (:1044-1308), `buy_land` at :770.
+- `src/farmbench/tools/registry.ts` spreads `leasesToolEntries` (:177); `src/farmbench/tools/registry.ts#availableToolsForState` (:1054-1088) has no state gate for `sell_land`.
+- `src/farmbench/engine/scenario.ts#buildStartingState` - the opening holds exactly one **leased** parcel (:576-584).
 
-## What is broken
+## What works (probe)
 
-The sale removes `state.fields` rows for the parcel but leaves every field-bound structure and enterprise seam intact - `state.structures`, protected-cultivation structures, ponds, perennial blocks, land-enterprise enrollments, intercrops and zone records are not filtered. A grain bin or orchard block can therefore outlive the land it stands on.
+- `sell_land` on the opening `home_place_40` returns `VALIDATION_ERROR` with `reason: 'only owned parcels can be sold'` - explicit, not a silent no-op.
+- `buy_land {parcelId:'crp_ready_strip_35'}` returned `OK`: price 6,300,000, closing 126,000, total 6,426,000, new field `F-002`.
+- `sell_land {parcelId:'crp_ready_strip_35'}` then returned `OK`: engine quote 6,426,000, cost basis 6,426,000, capital gain 0, closing 128,520, net cash 6,297,480, `priceSource: 'engine_quote'`, `basisSource: 'parcel_state'`.
+- Caller price is ignored and disclosed: passing `salePriceCents:1, costBasisCents:1` returned `ignoredArgs: ['salePriceCents','costBasisCents']` and `callerPricing.status: 'ignored'`; the engine quote was still 6,426,000.
+- Both alias spellings reach the handler: `parcel_id` worked for `buy_land` and `sell_land` (argument normalization, `registry-types.ts#normalizeToolArgKeys`).
+- The committed 365-day reference artifact records the `structure_land_sale` mechanic scenario as `sell_land OK`, `targetValueFlowCents 4,900,000`, `ledgerBalanced: true` (docs/reference/scripted-year-baseline.json).
+
+## What is broken or missing
+
+1. **Nothing is owned at opening.** The only route to the audited tool is to first buy land (buyout of the starting lease, a catalog parcel, or an auction win). The farm starts with `home_place_40` leased, so the "sell a parcel" leg of the persona needs an acquisition step first - and that acquisition is not surfaced in the opening observation (stage 1).
+2. **`sell_land`'s description overstates its own gate.** It says "Blocked only while a live growing annual crop occupies the parcel" (:1049), but the handler also refuses a liened parcel (`SALE_REQUIRES_LIEN_RELEASE`, :1059-1073) and a non-owned parcel (:1074-1080).
+3. **A same-year round trip cannot profit.** Buy closing is 2% and sale closing is 2% (`PARCEL_CLOSING_COST_PCT`, parcel-transfers.ts:11), while the land mark adds 3% per year capped at 10 years (`revaluedLandQuoteCents` :34-59). Probe: the round trip lost 128,520c. The land leg only pays after roughly 1.3 years, beyond a 365-day attempt.
+4. **The sale leaves field-bound agreements behind.** Probe: after leasing `F-002` as pasture and selling its parcel, `PASTURE-1` still exists with `annualRentCents 857,500`, two unpaid installments, and `pastureFieldId: F-002` - a field that no longer exists. `buy_land`'s buyout path explicitly retires leases and filters their scheduled rent (:948-1010), but `sell_land` does neither. The same gap exists for ponds, protected structures and land-enterprise enrollments (see stage 4 / findings).
 
 ## Fix
 
-Before removing the fields, refuse while any structure, pond, protected structure, perennial block or land-enterprise enrollment is bound to a field on the parcel (naming its enabling tool), or clear/transfer those seams atomically with the sale.
+- Publish `sell_land` in the opening text tool slice and add a land-sale opportunity (stage 1).
+- Correct the description to name the lien and tenure gates.
+- On sale, terminate or refuse field-bound lease agreements, scheduled rent, ponds, protected structures and land-enterprise enrollments with a named enabling tool (mirroring the buyout cleanup at :948-1010).
+- Consider a within-season sale mark or disclose that land realization is a multi-season lever; a 365-day persona cannot profit from it.

@@ -17,6 +17,7 @@ import {
 } from '../../engine/contractor-capacity.ts';
 import { describeManagementZoneSeam } from '../../engine/crop-zones.ts';
 import {
+  allocateEcosystemRecordId,
   ecosystemCreditsSettled,
   ecosystemEnrollmentRecord,
   ecosystemFieldPracticeEligible,
@@ -75,6 +76,7 @@ import {
 } from '../../engine/markets.ts';
 import {
   createNegotiationSession,
+  expireNegotiationSession,
   negotiatedSalePriceWithinBand,
   negotiationAcceptedOffer,
   negotiationAgreedPriceCents,
@@ -97,6 +99,7 @@ import {
   settleOptionPosition,
   structuredMarketingPayoffCents,
 } from '../../engine/options.ts';
+import { crpConservationConflict } from '../../engine/programs.ts';
 import {
   COUNTERPARTY,
   getCounterpartyReputation,
@@ -123,6 +126,7 @@ import type {
 } from '../registry-types.ts';
 import { asRecord, numberArg, stringArg } from '../registry-types.ts';
 import { publicNegotiationSessions } from './advanced-systems-negotiation.ts';
+import { catalogLeaseRentPerAcreCents } from './leases.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /** Deterministic catalog/lot mark used when no market quote exists for a subject. */
@@ -147,6 +151,17 @@ function catalogSubjectMarkCents(
     (candidate) => candidate.id === subjectId,
   );
   if (product?.base_price?.amount_cents) return product.base_price.amount_cents;
+  if (subjectKind === 'lease') {
+    const parcel = catalog.parcels.parcels.find(
+      (candidate) => candidate.id === subjectId,
+    );
+    if (parcel !== undefined) {
+      return Math.max(
+        1,
+        Math.round(parcel.acres * catalogLeaseRentPerAcreCents(state, parcel)),
+      );
+    }
+  }
   if (subjectKind === 'wage') {
     // A wage subject names a worker role, not necessarily a catalogue band:
     // the operator role is paid from the machinery band. Keep direct band
@@ -608,6 +623,31 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
       if (session === undefined) {
         return { state, code: 'UNKNOWN_SESSION', data: { sessionId } };
       }
+      const liveSession = expireNegotiationSession(
+        session,
+        state.clock.yearIndex,
+        state.clock.day,
+      );
+      if (liveSession.status !== session.status) {
+        return {
+          state: {
+            ...state,
+            negotiation: {
+              ...state.negotiation,
+              sessions: sessions.map((candidate) =>
+                candidate.id === session.id ? liveSession : candidate,
+              ),
+            },
+          },
+          code: 'EXPIRED',
+          data: {
+            sessionId,
+            expiresYearIndex: session.expiresYearIndex,
+            expiresDay: session.expiresDay,
+            enablingTool: 'reopen_negotiation',
+          },
+        };
+      }
       if (session.subjectKind !== 'output') {
         return {
           state,
@@ -809,8 +849,14 @@ const withdrawNegotiationTool: OrderedToolDefinition = {
         session_id: { type: 'string' },
       },
       anyOf: [
-        { required: ['sessionId'] },
-        { required: ['session_id'] },
+        {
+          required: ['sessionId'],
+          properties: { sessionId: { type: 'string' } },
+        },
+        {
+          required: ['session_id'],
+          properties: { session_id: { type: 'string' } },
+        },
       ],
     },
     invoke: (state, args) => {
@@ -1432,9 +1478,12 @@ const rollForwardContractTool: OrderedToolDefinition = {
       const pricingType = contractPricingType(contract);
       const htaPriceLocked =
         pricingType === 'hta' && contract.htaPriced === true;
-      const rollPriceCents = htaPriceLocked
-        ? contract.priceCentsPerUnit
-        : spotPriceCents;
+      const variantPricePreserved =
+        pricingType === 'min_price' || pricingType === 'basis';
+      const rollPriceCents =
+        htaPriceLocked || variantPricePreserved
+          ? contract.priceCentsPerUnit
+          : spotPriceCents;
       let outcome: ReturnType<typeof contractRollOutcome>;
       try {
         outcome = contractRollOutcome({
@@ -1520,8 +1569,10 @@ const rollForwardContractTool: OrderedToolDefinition = {
         data: {
           ...outcome,
           contractId,
+          pricingType,
           newPriceCentsPerUnit: rollPriceCents,
           htaPriceLocked,
+          pricePreserved: htaPriceLocked || variantPricePreserved,
           // The re-priced contract realizes the spread only when it settles;
           // the fee is the only cash moved by the roll itself.
           spreadSettled: false,
@@ -2034,13 +2085,28 @@ const enrollEcosystemTool: OrderedToolDefinition = {
         };
       }
       const records = state.ecosystemMarkets?.records ?? [];
-      const recordId =
-        stringArg(input, 'recordId') ||
-        `ECO-${state.clock.yearIndex}-${state.clock.day}-${records.length + 1}`;
+      const requestedRecordId = stringArg(input, 'recordId');
+      const crpConflict = crpConservationConflict(
+        state,
+        fieldId,
+        state.clock.yearIndex,
+      );
+      if (crpConflict !== undefined) {
+        return {
+          state,
+          code: 'PROGRAM_CONFLICT',
+          data: {
+            fieldId,
+            yearIndex: state.clock.yearIndex,
+            conflictsWith: crpConflict.application,
+          },
+        };
+      }
+      const allocation = allocateEcosystemRecordId(state);
       let record: EcosystemMarketRecordState;
       try {
         record = ecosystemEnrollmentRecord({
-          id: recordId,
+          id: allocation.id,
           program,
           fieldId,
           cropId: stringArg(input, 'cropId'),
@@ -2081,7 +2147,7 @@ const enrollEcosystemTool: OrderedToolDefinition = {
           ? postLedgerEntry(
               state.ledger,
               state.clock,
-              `Ecosystem registry ${recordId}`,
+              `Ecosystem registry ${record.id}`,
               [
                 {
                   accountId: 'professional_fees',
@@ -2105,7 +2171,9 @@ const enrollEcosystemTool: OrderedToolDefinition = {
           },
           ledger,
           ecosystemMarkets: {
+            ...state.ecosystemMarkets,
             records: [...records, record],
+            nextRecordSequence: allocation.sequence,
             lastUpdateYearIndex: state.clock.yearIndex,
             lastUpdateDay: state.clock.day,
           },
@@ -2115,6 +2183,9 @@ const enrollEcosystemTool: OrderedToolDefinition = {
           record,
           feeCents,
           ...(eligibility.ok ? {} : { pendingEvidence: eligibility.reasons }),
+          ...(requestedRecordId === ''
+            ? {}
+            : { ignoredArgs: ['recordId'] as const }),
         },
       };
     },
@@ -2162,6 +2233,23 @@ const verifyEcosystemTool: OrderedToolDefinition = {
         };
       }
       const fieldId = stringArg(input, 'fieldId') || record.fieldId || '';
+      const crpConflict = crpConservationConflict(
+        state,
+        fieldId,
+        state.clock.yearIndex,
+      );
+      if (crpConflict !== undefined) {
+        return {
+          state,
+          code: 'PROGRAM_CONFLICT',
+          data: {
+            recordId,
+            fieldId,
+            yearIndex: state.clock.yearIndex,
+            conflictsWith: crpConflict.application,
+          },
+        };
+      }
       const loggedActions = Array.isArray(input['loggedActions'])
         ? (input['loggedActions'] as unknown[]).filter(
             (action): action is string => typeof action === 'string',
@@ -2225,6 +2313,25 @@ const settleEcosystemTool: OrderedToolDefinition = {
       }
       if (ecosystemCreditsSettled(record)) {
         return { state, code: 'ALREADY_SETTLED', data: { recordId } };
+      }
+      const claimYear =
+        record.lastVerificationYearIndex ?? record.startedYearIndex;
+      const crpConflict = crpConservationConflict(
+        state,
+        record.fieldId ?? '',
+        claimYear,
+      );
+      if (crpConflict !== undefined) {
+        return {
+          state,
+          code: 'PROGRAM_CONFLICT',
+          data: {
+            recordId,
+            fieldId: record.fieldId,
+            yearIndex: claimYear,
+            conflictsWith: crpConflict.application,
+          },
+        };
       }
       const programs = context?.catalog?.ecosystemMarkets?.programs ?? [];
       const program = programs.find(

@@ -17,12 +17,26 @@ export function useFocusTrap<T extends HTMLElement>(active: boolean) {
       [...container.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
         (element) => element.offsetParent !== null,
       );
-    focusable()[0]?.focus();
+    const focusInside = (): void => {
+      const list = focusable();
+      const first = list[0];
+      if (first !== undefined) {
+        first.focus();
+        return;
+      }
+      // A dialog with no controls still owns focus, so Tab cannot escape it.
+      if (!container.hasAttribute('tabindex')) {
+        container.setAttribute('tabindex', '-1');
+      }
+      container.focus();
+    };
+    focusInside();
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Tab') return;
       const list = focusable();
       if (list.length === 0) {
         event.preventDefault();
+        focusInside();
         return;
       }
       const first = list[0];

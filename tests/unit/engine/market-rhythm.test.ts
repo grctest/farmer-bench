@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   advanceMarketRhythmNight,
@@ -21,6 +22,15 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
 const SEED = 'market-rhythm-tests';
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 
 async function base(): Promise<FarmState> {
   return buildStartingState(await loadCatalogBundle());
@@ -43,7 +53,7 @@ describe('market report rhythm', () => {
     const before = { ...(state.market?.pricesCents ?? {}) };
     const onDay = {
       ...state,
-      clock: { ...state.clock, day: 250 },
+      clock: clockOn(state.clock.yearIndex, 250, state.clock.phase),
     };
     const optedIn = {
       ...onDay,
@@ -59,7 +69,7 @@ describe('market report rhythm', () => {
     );
     const nextYear = {
       ...applied,
-      clock: { ...applied.clock, day: 250, yearIndex: 1 },
+      clock: clockOn(1, 250, applied.clock.phase),
     };
     const againNextYear = advanceMarketRhythmNight(
       nextYear,
@@ -225,7 +235,7 @@ describe('market report rhythm', () => {
     expect(marketRhythmAlerts(plain)).toHaveLength(0);
     const state = {
       ...enableMarketRhythm(plain),
-      clock: { ...plain.clock, day: 245 },
+      clock: clockOn(plain.clock.yearIndex, 245, plain.clock.phase),
     };
     expect(marketRhythmAlerts(state).length).toBeGreaterThan(0);
     expect(

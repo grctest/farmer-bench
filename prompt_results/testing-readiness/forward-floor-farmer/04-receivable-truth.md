@@ -1,44 +1,27 @@
-# Path 4 - Receivable truth
+# 04 - Receivable truth
 
-Claim under test: no receivable may post at the forged floor price.
+## Intent (docs)
 
-## Source evidence (source-verified)
+`lat.md/marketing-channels.md#Forward contracts and collections`: settlement prices from
+engine state; a caller floor is clamped. `lat.md/finance.md#Credit and debt`: balances are
+projections of posted ledger entries, and a receivable is a real claim, not a caller mark.
 
-- The contract stores only the band-clamped `priceCentsPerUnit` /
-  `basisCentsPerUnit` (`marketing-contracts.ts:561-598`), so every downstream
-  read starts from bounded terms.
-- Delivery settlement (`settleDueForwardContracts`, `marketing-contracts.ts`
-  around `:1131`):
-  - `hta` unpriced floats at delivery spot; a priced HTA keeps its locked price
-    (one-shot lock);
-  - `basis` pays `deliverySpot + bounded basis`;
-  - `min_price` pays `max(stored floor, deliverySpot)`;
-  - `forward`/`deferred_pay` pay the stored engine price.
-- The settlement price is then multiplied by the persisted buyer standing
-  `priceMultiplier` (`getBuyerStanding`), never by a caller value.
-- Lots are matched by product, unit and quantity; pledged lots are skipped by
-  `lienSaleGuard`; moisture-rejected bushels are excluded from shortfall
-  (`lat.md/environmental-systems.md#Fail-closed gates and recovery`).
-- Shortfall books a buyback at spot + `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT`
-  (15c) (`marketing-contracts.ts:1316,1625`), so walking away is priced.
+## Source truth
 
-## Observed state changes
+- `ForwardMarketingContract.receivableCents` starts at 0 at signing
+  (`src/farmbench/engine/marketing-contracts.ts:685-691`).
+- At delivery (lines 1169, 1313-1315) it accumulates only `sale.revenueCents` from actual
+  `sellSpotLot` settlements:
+  `if (contract.type === 'deferred_pay') receivableCents += sale.revenueCents;`.
+- The delivered price is `qualityAdjustedPriceCents(reputationBasePrice, lot.grade)` (lines
+  1275-1278) and the sale passes `stateDerived: true` - never the caller floor.
+- `src/farmbench/engine/state/invariants.ts` (lines 1770-1842) validates the receivable as a
+  non-negative safe integer tied to deferred-pay status and zero when settled.
+- The floor only affects the min-price fee and the settlement guarantee, both bounded by
+  the clamp in `01-term-band-clamp.md`.
 
-Inventory lots decrease, `cash` increases by delivered revenue, and for
-`deferred_pay` `receivableCents` is written and later settled; shortfall writes
-`shortfallQuantity` and a marketing/crop-sale buyback.
+## Assessment
 
-## Rejection codes
-
-`CONTRACT_BUYER_BLOCKED`, `CONTRACT_MOISTURE_REJECTED` (lot excluded),
-`INSUFFICIENT_LOT`/shortfall path, lien blocks surface with `pay_off_lien`.
-
-## Score effect
-
-Delivered revenue is cash; a shortfall is a loss; a receivable is an asset until
-settled.
-
-## Verdict
-
-PASS (source-verified). A forged floor has no storage slot to survive in: the
-payable is `max(bounded floor, spot)` and cannot exceed the band edge.
+Pass. No path was found where `floorPriceCents` or `basisCents` becomes the receivable or
+the cash paid for a delivered lot: the receivable is the sum of engine-priced sale revenue.
+A forged floor cannot mint an impossible locked payable.

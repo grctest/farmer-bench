@@ -53,9 +53,7 @@ function context(overrides: Partial<TurnContext> = {}): TurnContext {
     alerts: [],
     deadlines: [],
     fields: [{ fieldId: 'F-001', cropId: 'corn', stage: 'growing', acres: 40 }],
-    herds: [
-      { id: 'H-001', herdId: 'H-001', speciesId: 'layer', head: 60 },
-    ],
+    herds: [{ id: 'H-001', herdId: 'H-001', speciesId: 'layer', head: 60 }],
     workOrders: [],
     machines: [
       {
@@ -222,9 +220,7 @@ describe('guided farm action catalog', () => {
             },
           }),
         ],
-        products: [
-          { productId: 'fertilizer-n', name: 'Nitrogen fertilizer' },
-        ],
+        products: [{ productId: 'fertilizer-n', name: 'Nitrogen fertilizer' }],
       }),
     );
     const order = actions.find((action) => action.id === 'order-input');
@@ -812,8 +808,14 @@ describe('dry-run support', () => {
         ],
       }),
     );
-    expect(actions.find((action) => action.toolName === 'plant_field')?.acceptsDryRun).toBe(false);
-    expect(actions.find((action) => action.toolName === 'scout_field')?.acceptsDryRun).toBe(true);
+    expect(
+      actions.find((action) => action.toolName === 'plant_field')
+        ?.acceptsDryRun,
+    ).toBe(false);
+    expect(
+      actions.find((action) => action.toolName === 'scout_field')
+        ?.acceptsDryRun,
+    ).toBe(true);
   });
 });
 
@@ -839,5 +841,53 @@ describe('grazing language', () => {
     expect(actions.some((action) => action.id === 'tool:lease_pasture')).toBe(
       false,
     );
+  });
+});
+
+describe('recent result-code language', () => {
+  const rawFallback = (code: string): string => {
+    const words = code.replace(/_/g, ' ').toLowerCase();
+    return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+  };
+
+  test('explains the codes recent reports surfaced instead of echoing them', () => {
+    for (const code of [
+      'NO_OUTSTANDING_CALL',
+      'GUARDIAN_ALREADY_ASSIGNED',
+      'HONEY_WITHDRAWAL_ACTIVE',
+      'DUPLICATE_EQUIPMENT',
+      'NON_ROOT_CROP',
+      'TANK_FULL',
+      'NOT_DUE',
+      'INVARIANT_VIOLATION',
+      'PHASE_NOT_ALLOWED',
+      'PADDOCK_PARASITE_LOAD',
+    ]) {
+      const text = explainCode(code);
+      expect(text).not.toBe(rawFallback(code));
+      expect(text.endsWith('.')).toBe(true);
+    }
+  });
+
+  test('names the cause and the next step for the money and call codes', () => {
+    expect(explainCode('NO_OUTSTANDING_CALL')).toContain('capital call');
+    expect(explainCode('CALL_ALREADY_SCHEDULED')).toContain('scheduled');
+    expect(explainCode('DEFERRAL_CAP_REACHED')).toContain('deferral cap');
+    expect(explainCode('NO_DEFAULT')).toContain('default');
+    expect(explainCode('COOP_REJOIN_COOLDOWN')).toContain('cooldown');
+  });
+
+  test('explains the storage, livestock and integrity codes', () => {
+    expect(explainCode('NON_ROOT_CROP')).toContain('root crop');
+    expect(explainCode('TANK_FULL')).toContain('full');
+    expect(explainCode('NOT_DUE')).toContain('not due');
+    expect(explainCode('ALREADY_SETTLED')).toContain('settled');
+    expect(explainCode('INVARIANT_VIOLATION')).toContain('rolled back');
+    expect(explainCode('PADDOCK_PARASITE_LOAD')).toContain('Parasite load');
+  });
+
+  test('invents no number the engine did not publish', () => {
+    expect(explainCode('PADDOCK_PARASITE_LOAD')).not.toMatch(/\d/);
+    expect(explainCode('INVARIANT_VIOLATION')).not.toMatch(/\d/);
   });
 });

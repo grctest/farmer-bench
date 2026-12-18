@@ -2,6 +2,10 @@
 
 import { isSyncProtocolId } from '../advanced-reproduction.ts';
 import {
+  phaseAncillaryCapCents,
+  SEASON_ANCILLARY_CAP_CENTS,
+} from '../ancillary-income.ts';
+import {
   FISH_GROWTH_DAYS,
   MAX_FINGERLINGS_PER_ACRE,
   MAX_FISH_PONDS,
@@ -16,6 +20,7 @@ import {
   MAX_BENEFICIAL_RELEASES_PER_FIELD,
 } from '../beneficials.ts';
 import { isCareTask } from '../care.ts';
+import { PHASES } from '../clock.ts';
 import {
   MAX_CONSULTATIONS,
   MAX_CONSULTS_PER_SPECIALIST,
@@ -23,6 +28,14 @@ import {
   SPECIALISTS,
 } from '../consultation.ts';
 import { CONTRACTOR_SERVICE_IDS } from '../contractor-capacity.ts';
+import {
+  COVENANT_BREACH_PREFIX,
+  COVENANT_COLLATERAL_SALE_MARKER,
+  COVENANT_DEFAULT_PREFIX,
+  COVENANT_NEW_DEBT_MARKER,
+  COVENANT_WAIVER_PREFIX,
+  LENDER_CURE_BY_PREFIX,
+} from '../covenant-markers.ts';
 import { MAX_CROP_PLANS } from '../crop-plan.ts';
 import { assertOrgHierarchy } from '../delegation.ts';
 import { type AidFiling, DISASTER_AID_DOCUMENT_IDS } from '../disaster-aid.ts';
@@ -40,6 +53,7 @@ import {
   MAX_SECURITY_ALARMS,
   MAX_SECURITY_CONTROLS,
 } from '../farm-security.ts';
+import { isFlowerCropId } from '../flower-contract.ts';
 import {
   isHealthTaskKind,
   MAX_HEALTH_TASKS_PER_HERD,
@@ -72,6 +86,7 @@ import {
   powerAvailable,
 } from '../power-system.ts';
 import { MAX_PROTECTED_STRUCTURES } from '../protected-cultivation.ts';
+import { REPUTATION_MAX_SCORE } from '../reputation.ts';
 import {
   isRoutineProcedure,
   MAX_PROCEDURES_PER_HERD,
@@ -88,6 +103,7 @@ import {
 import { TILE_DESIGN_BOUNDS, validateTileSystem } from '../tile-drainage.ts';
 import { assertTillageSystem } from '../tillage-policy.ts';
 import { MAX_TRANSPLANT_BATCHES } from '../transplants.ts';
+import { MAX_UPKEEP_ITEMS, UPKEEP_CATEGORIES } from '../upkeep.ts';
 import {
   isProcessingLineId,
   MAX_PROCESSING_BATCHES,
@@ -1210,6 +1226,112 @@ export function assertShopState(state: FarmState): void {
   }
 }
 
+/** Validates the optional persisted dryer fixed asset. */
+export function assertDryerAssetState(state: FarmState): void {
+  const dryer = state.dryer;
+  if (dryer === undefined) return;
+  if (
+    typeof dryer.id !== 'string' ||
+    dryer.id.length === 0 ||
+    !Number.isFinite(dryer.capacityBuPerHour) ||
+    dryer.capacityBuPerHour <= 0 ||
+    dryer.capacityBuPerHour > 100_000 ||
+    !Number.isFinite(dryer.fuelLitresPerBu) ||
+    dryer.fuelLitresPerBu < 0 ||
+    dryer.fuelLitresPerBu > 100 ||
+    (dryer.conditionPct !== undefined &&
+      (!Number.isFinite(dryer.conditionPct) ||
+        dryer.conditionPct < 0 ||
+        dryer.conditionPct > 100)) ||
+    (dryer.outOfService !== undefined &&
+      typeof dryer.outOfService !== 'boolean') ||
+    (dryer.airTemperatureC !== undefined &&
+      (!Number.isFinite(dryer.airTemperatureC) ||
+        dryer.airTemperatureC < -50 ||
+        dryer.airTemperatureC > 150)) ||
+    (dryer.fuelGallonsAvailable !== undefined &&
+      (!Number.isFinite(dryer.fuelGallonsAvailable) ||
+        dryer.fuelGallonsAvailable < 0)) ||
+    (dryer.fullResaleValueCents !== undefined &&
+      (!Number.isSafeInteger(dryer.fullResaleValueCents) ||
+        dryer.fullResaleValueCents < 0))
+  ) {
+    throw new TypeError('dryer asset is invalid');
+  }
+}
+
+/**
+ * Validates season harvest records. Length is exempt: harvest completions
+ * append one row each and no writer caps the log.
+ */
+export function assertHarvestLogState(state: FarmState): void {
+  const log = state.harvestLog;
+  if (log === undefined) return;
+  if (!Array.isArray(log)) {
+    throw new TypeError('harvest log must be an array');
+  }
+  for (const entry of log) {
+    if (
+      typeof entry.cropId !== 'string' ||
+      entry.cropId.length === 0 ||
+      !Number.isSafeInteger(entry.yearIndex) ||
+      entry.yearIndex < 0 ||
+      !Number.isSafeInteger(entry.day) ||
+      entry.day < 1 ||
+      entry.day > 365 ||
+      !Number.isFinite(entry.bushels) ||
+      entry.bushels < 0 ||
+      !Number.isFinite(entry.acres) ||
+      entry.acres < 0
+    ) {
+      throw new TypeError('harvest log entry is invalid');
+    }
+  }
+}
+
+/** Validates the optional upkeep ledger seam against its published cap. */
+export function assertUpkeepLedgerState(state: FarmState): void {
+  const ledger = state.upkeep;
+  if (ledger === undefined) return;
+  const items = ledger.items;
+  if (!Array.isArray(items) || items.length > MAX_UPKEEP_ITEMS) {
+    throw new TypeError('upkeep items must be a bounded array');
+  }
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (
+      typeof item.id !== 'string' ||
+      item.id.length === 0 ||
+      ids.has(item.id) ||
+      typeof item.kind !== 'string' ||
+      !(UPKEEP_CATEGORIES as readonly string[]).includes(item.category) ||
+      !Number.isFinite(item.hours) ||
+      item.hours < 0 ||
+      !Number.isSafeInteger(item.materialsCostCents) ||
+      item.materialsCostCents < 0 ||
+      !Number.isFinite(item.debtPoints) ||
+      item.debtPoints < 0 ||
+      typeof item.consequenceIfDeferred !== 'string' ||
+      !Number.isSafeInteger(item.dueStartDay) ||
+      item.dueStartDay < 1 ||
+      item.dueStartDay > 365 ||
+      !Number.isSafeInteger(item.dueEndDay) ||
+      item.dueEndDay < item.dueStartDay ||
+      item.dueEndDay > 365 ||
+      (item.status !== 'due' &&
+        item.status !== 'deferred' &&
+        item.status !== 'done') ||
+      (item.deferredFromDay !== undefined &&
+        (!Number.isSafeInteger(item.deferredFromDay) ||
+          item.deferredFromDay < 1 ||
+          item.deferredFromDay > 365))
+    ) {
+      throw new TypeError(`upkeep item ${String(item.id)} is invalid`);
+    }
+    ids.add(item.id);
+  }
+}
+
 /** Validates bounded water-operations records. */
 export function assertWaterOpsState(state: FarmState): void {
   const ops = state.extendedSystems?.waterOps;
@@ -1764,8 +1886,9 @@ export function assertSecurityState(state: FarmState): void {
 
 /** Validates bounded land-enterprise enrollments. */
 export function assertLandEnterpriseState(state: FarmState): void {
-  const enrollments = state.extendedSystems?.landEnterprises?.enrollments;
-  if (enrollments === undefined) return;
+  const landEnterprises = state.extendedSystems?.landEnterprises;
+  if (landEnterprises === undefined) return;
+  const enrollments = landEnterprises.enrollments;
   if (
     !Array.isArray(enrollments) ||
     enrollments.length > FOUNDATION_BOUNDS.maxLandEnrollments
@@ -1803,7 +1926,45 @@ export function assertLandEnterpriseState(state: FarmState): void {
     }
     ids.add(entry.id);
   }
+  const cycles = landEnterprises.cycles;
+  if (cycles === undefined) return;
+  if (!Array.isArray(cycles)) {
+    throw new TypeError('landEnterprises cycles must be an array');
+  }
+  const cycleKeys = new Set<string>();
+  for (const cycle of cycles) {
+    if (
+      typeof cycle.enrollmentId !== 'string' ||
+      cycle.enrollmentId.length === 0 ||
+      typeof cycle.fieldId !== 'string' ||
+      cycle.fieldId.length === 0 ||
+      !isLandEnterpriseId(cycle.kind) ||
+      !Number.isSafeInteger(cycle.yearIndex) ||
+      cycle.yearIndex < 0 ||
+      cycle.yearIndex > state.clock.yearIndex ||
+      !Number.isSafeInteger(cycle.paidCents) ||
+      cycle.paidCents < 0 ||
+      !Number.isSafeInteger(cycle.clawedBackCents) ||
+      cycle.clawedBackCents < 0 ||
+      cycle.clawedBackCents > cycle.paidCents ||
+      cycleKeys.has(`${cycle.fieldId}:${cycle.yearIndex}`)
+    ) {
+      throw new TypeError(
+        `land enterprise cycle ${cycle.enrollmentId} is invalid`,
+      );
+    }
+    cycleKeys.add(`${cycle.fieldId}:${cycle.yearIndex}`);
+  }
 }
+
+const COVENANT_MARKER_PREFIXES: readonly string[] = [
+  COVENANT_BREACH_PREFIX,
+  COVENANT_WAIVER_PREFIX,
+  COVENANT_DEFAULT_PREFIX,
+  LENDER_CURE_BY_PREFIX,
+  `${COVENANT_NEW_DEBT_MARKER}:`,
+  `${COVENANT_COLLATERAL_SALE_MARKER}:`,
+];
 
 /** Validates the persisted program application keys and fund balances: a malformed or duplicated application key, or a negative/NaN fund value, silently changes CRP, disaster-pool and credit behaviour, so it must fail at the state boundary. Fund values are cents, sequences and share percentages, checked finite and non-negative rather than forced to integers. */
 export function assertProgramsState(state: FarmState): void {
@@ -1825,6 +1986,25 @@ export function assertProgramsState(state: FarmState): void {
       );
     }
     applications.add(application);
+    for (const prefix of COVENANT_MARKER_PREFIXES) {
+      if (!application.startsWith(prefix)) continue;
+      const parts = application.slice(prefix.length).split(':');
+      const year = Number(parts[0]);
+      const cureDay =
+        prefix === LENDER_CURE_BY_PREFIX ? Number(parts[1]) : undefined;
+      if (
+        parts[0]?.length === 0 ||
+        parts.length > 2 ||
+        !Number.isSafeInteger(year) ||
+        year < 0 ||
+        year > state.clock.yearIndex ||
+        parts.slice(1).some((part) => part.length === 0) ||
+        (cureDay !== undefined &&
+          (!Number.isSafeInteger(cureDay) || cureDay < 1 || cureDay > 365))
+      ) {
+        throw new TypeError(`covenant marker ${application} is invalid`);
+      }
+    }
   }
   const funds: unknown = programs.funds;
   if (typeof funds !== 'object' || funds === null || Array.isArray(funds)) {
@@ -2217,5 +2397,1063 @@ export function assertHistoryAndGradedLots(state: FarmState): void {
       throw new TypeError(`graded lot ${lot.id} has invalid shelf-life stamps`);
     }
     gradedIds.add(lot.id);
+  }
+}
+
+/**
+ * Caps mirrored from the owning modules instead of imported: state invariants
+ * sit at the bottom of the dependency graph, and `crop-haul.ts` already imports
+ * this hub, so importing it back would close an import cycle. Keep these in
+ * sync with `engine/livestock-husbandry.ts`, `engine/crop-haul.ts` and
+ * `engine/nutrient-timing.ts`.
+ */
+const MAX_DISPOSAL_SEAM_KEYS = 512;
+const MAX_TRAILER_BED_SEAM_RECORDS = 24;
+const MAX_MIXING_PAD_SPILL_SEAM_RECORDS = 24;
+
+/** Extended-systems view including the legacy undeclared processor usage map. */
+type ExtendedSubSystems = NonNullable<FarmState['extendedSystems']> & {
+  readonly processorDeliveryUsage?: Readonly<Record<string, number>>;
+};
+
+const SUB_SEAM_PHASES: ReadonlySet<string> = new Set(PHASES);
+
+function requireSubSeamCount(value: unknown, label: string): void {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError(`${label} must be a non-negative safe integer`);
+  }
+}
+
+function requireOptionalSubSeamCount(value: unknown, label: string): void {
+  if (value === undefined) return;
+  requireSubSeamCount(value, label);
+}
+
+function requireSubSeamFiniteIn(
+  value: unknown,
+  min: number,
+  max: number,
+  label: string,
+): void {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value < min ||
+    value > max
+  ) {
+    throw new TypeError(`${label} must be finite in ${min}..${max}`);
+  }
+}
+
+function requireOptionalSubSeamFiniteIn(
+  value: unknown,
+  min: number,
+  max: number,
+  label: string,
+): void {
+  if (value === undefined) return;
+  requireSubSeamFiniteIn(value, min, max, label);
+}
+
+function requireSubSeamBoolean(value: unknown, label: string): void {
+  if (typeof value !== 'boolean') {
+    throw new TypeError(`${label} must be boolean`);
+  }
+}
+
+function requireOptionalSubSeamBoolean(value: unknown, label: string): void {
+  if (value === undefined) return;
+  requireSubSeamBoolean(value, label);
+}
+
+function requireSubSeamString(value: unknown, label: string): void {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new TypeError(`${label} must be a non-empty string`);
+  }
+}
+
+function requireOptionalSubSeamString(value: unknown, label: string): void {
+  if (value === undefined) return;
+  requireSubSeamString(value, label);
+}
+
+function requireSubSeamList<T>(
+  value: readonly T[],
+  label: string,
+  max?: number,
+): readonly T[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError(`${label} must be an array`);
+  }
+  if (max !== undefined && value.length > max) {
+    throw new TypeError(`${label} exceeds ${max} entries`);
+  }
+  return value;
+}
+
+function requireUniqueSubSeamIds(
+  values: readonly string[],
+  label: string,
+): void {
+  const seen = new Set<string>();
+  for (const value of values) {
+    requireSubSeamString(value, `${label} id`);
+    if (seen.has(value)) {
+      throw new TypeError(`${label} contains duplicate id ${value}`);
+    }
+    seen.add(value);
+  }
+}
+
+function requireSubSeamRecord(
+  value: unknown,
+  label: string,
+): Readonly<Record<string, unknown>> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new TypeError(`${label} must be an object`);
+  }
+  return value as Readonly<Record<string, unknown>>;
+}
+
+function subSeamDayOrdinal(yearIndex: number, day: number): number {
+  return yearIndex * 365 + day;
+}
+
+function isSubSeamYearDay(yearIndex: unknown, day: unknown): boolean {
+  return (
+    typeof yearIndex === 'number' &&
+    Number.isSafeInteger(yearIndex) &&
+    yearIndex >= 0 &&
+    typeof day === 'number' &&
+    Number.isSafeInteger(day) &&
+    day >= 1 &&
+    day <= 365
+  );
+}
+
+/**
+ * Validates a year/day pair as a real crop-year date. Clock ordering is not
+ * checked: phase systems run against a `completedClock` that can be ahead of
+ * the persisted `state.clock`, so the hub only pins calendar validity and
+ * cross-record ordering, never a date against the clock.
+ */
+function requireSubSeamDate(
+  yearIndex: unknown,
+  day: unknown,
+  label: string,
+): void {
+  if (!isSubSeamYearDay(yearIndex, day)) {
+    throw new TypeError(`${label} date is invalid`);
+  }
+}
+
+function requireOptionalSubSeamDate(
+  yearIndex: unknown,
+  day: unknown,
+  label: string,
+): void {
+  if (yearIndex === undefined && day === undefined) return;
+  requireSubSeamDate(yearIndex, day, label);
+}
+
+/**
+ * Validates the closed quality seam into scoring: `qDay` and every per-zone mean
+ * are 0..1, the close date is a real crop-year date, the checksum is non-empty
+ * and the optional burn receipt is internally consistent. Zone-id membership is
+ * not cross-checked against field zones because the last close may predate a
+ * zone re-plan; the date and checksum still pin it to a real Night close.
+ */
+export function assertGridQualityState(state: FarmState): void {
+  const gridQuality = state.gridQuality;
+  if (gridQuality === undefined) return;
+  const fields = requireSubSeamRecord(gridQuality.fields, 'gridQuality.fields');
+  for (const [fieldId, rawField] of Object.entries(fields)) {
+    requireSubSeamString(fieldId, 'gridQuality field id');
+    const field = requireSubSeamRecord(rawField, `gridQuality ${fieldId}`);
+    requireSubSeamFiniteIn(field['qDay'], 0, 1, `gridQuality ${fieldId} qDay`);
+    const byZone = requireSubSeamRecord(
+      field['qDayByZone'],
+      `gridQuality ${fieldId} qDayByZone`,
+    );
+    for (const [zoneId, value] of Object.entries(byZone)) {
+      requireSubSeamString(zoneId, `gridQuality ${fieldId} zone id`);
+      requireSubSeamFiniteIn(
+        value,
+        0,
+        1,
+        `gridQuality ${fieldId}:${zoneId} qDay`,
+      );
+    }
+    requireSubSeamDate(
+      field['yearIndex'],
+      field['day'],
+      `gridQuality ${fieldId}`,
+    );
+    const checksum = field['checksum'];
+    if (
+      typeof checksum !== 'string' ||
+      checksum.length === 0 ||
+      checksum.length > 256
+    ) {
+      throw new TypeError(
+        `gridQuality ${fieldId} checksum must be a non-empty bounded string`,
+      );
+    }
+    if (field['burn'] !== undefined) {
+      assertGridBurnReceipt(fieldId, field['burn']);
+    }
+  }
+}
+
+/** Bounded Night-close burn summary: counts nest and sum to the field row. */
+function assertGridBurnReceipt(fieldId: string, value: unknown): void {
+  const label = `gridQuality ${fieldId} burn`;
+  const burn = requireSubSeamRecord(value, label);
+  const cells = burn['cells'];
+  const burnedCells = burn['burnedCells'];
+  const floorCells = burn['floorCells'];
+  requireSubSeamCount(cells, `${label} cells`);
+  requireSubSeamCount(burnedCells, `${label} burnedCells`);
+  requireSubSeamCount(floorCells, `${label} floorCells`);
+  if (
+    (burnedCells as number) > (cells as number) ||
+    (floorCells as number) > (burnedCells as number)
+  ) {
+    throw new TypeError(`${label} cell counts are inconsistent`);
+  }
+  requireSubSeamFiniteIn(burn['worstFactor'], 0, 1, `${label} worstFactor`);
+  const byZone = requireSubSeamRecord(burn['byZone'], `${label} byZone`);
+  let zoneCells = 0;
+  let zoneBurned = 0;
+  let zoneFloor = 0;
+  for (const [zoneId, rawZone] of Object.entries(byZone)) {
+    requireSubSeamString(zoneId, `${label} zone id`);
+    const zone = requireSubSeamRecord(rawZone, `${label} zone ${zoneId}`);
+    requireSubSeamCount(zone['cells'], `${label} ${zoneId} cells`);
+    requireSubSeamCount(zone['burnedCells'], `${label} ${zoneId} burnedCells`);
+    requireSubSeamCount(zone['floorCells'], `${label} ${zoneId} floorCells`);
+    if (
+      (zone['burnedCells'] as number) > (zone['cells'] as number) ||
+      (zone['floorCells'] as number) > (zone['burnedCells'] as number)
+    ) {
+      throw new TypeError(`${label} zone ${zoneId} counts are inconsistent`);
+    }
+    requireSubSeamFiniteIn(
+      zone['worstFactor'],
+      0,
+      1,
+      `${label} ${zoneId} worstFactor`,
+    );
+    zoneCells += zone['cells'] as number;
+    zoneBurned += zone['burnedCells'] as number;
+    zoneFloor += zone['floorCells'] as number;
+  }
+  if (
+    zoneCells !== (cells as number) ||
+    zoneBurned !== (burnedCells as number) ||
+    zoneFloor !== (floorCells as number)
+  ) {
+    throw new TypeError(`${label} zone rows do not sum to the field row`);
+  }
+}
+
+/**
+ * Validates the optional extended-systems sub-seams that have no dedicated
+ * domain validator: bounded counts and booleans, closed enums, unique ids,
+ * valid date pairs and published 0..1 / 0..100 bands. Append-only id lists and
+ * per-day maps are checked entry-by-entry rather than capped, because their
+ * writers keep history instead of trimming it; only the seams with a published
+ * retention cap (disposal keys, mixing-pad spills, trailer beds) are length
+ * checked. Absent seams return immediately, keeping default openings valid.
+ */
+export function assertExtendedSubSeams(state: FarmState): void {
+  const rawSystems = state.extendedSystems;
+  if (rawSystems === undefined) return;
+  if (
+    typeof rawSystems !== 'object' ||
+    rawSystems === null ||
+    Array.isArray(rawSystems)
+  ) {
+    throw new TypeError('extendedSystems must be an object');
+  }
+  const systems = rawSystems as ExtendedSubSystems;
+  assertExtendedScalarSeams(systems);
+  assertAncillaryAndLabourSeams(systems);
+  assertAutomationAndAnimalSeams(systems);
+  assertNutrientAndProcessorSeams(systems);
+  assertMarketAndFlowerSeams(systems);
+  assertTrailerBedSeam(systems);
+}
+
+/** Counts, flags and simple bounded scalars on the extended-systems seam. */
+function assertExtendedScalarSeams(systems: ExtendedSubSystems): void {
+  if (systems.calibration !== undefined) {
+    requireSubSeamCount(systems.calibration.machines, 'calibration.machines');
+  }
+  if (systems.dryingBin !== undefined) {
+    requireSubSeamCount(systems.dryingBin.bins, 'dryingBin.bins');
+  }
+  if (systems.elevatorGrading !== undefined) {
+    requireSubSeamCount(
+      systems.elevatorGrading.tickets,
+      'elevatorGrading.tickets',
+    );
+  }
+  if (systems.equipmentAcquisition !== undefined) {
+    requireSubSeamCount(
+      systems.equipmentAcquisition.machines,
+      'equipmentAcquisition.machines',
+    );
+  }
+  if (systems.fsa !== undefined) {
+    requireSubSeamCount(systems.fsa.payments, 'fsa.payments');
+  }
+  if (systems.nonCropInsurance !== undefined) {
+    requireSubSeamCount(
+      systems.nonCropInsurance.policies,
+      'nonCropInsurance.policies',
+    );
+  }
+  if (systems.specialtyContracts !== undefined) {
+    requireSubSeamCount(
+      systems.specialtyContracts.contracts,
+      'specialtyContracts.contracts',
+    );
+  }
+  if (systems.storageLogistics !== undefined) {
+    requireSubSeamCount(systems.storageLogistics.bins, 'storageLogistics.bins');
+  }
+  if (systems.tax !== undefined) {
+    requireSubSeamCount(systems.tax.estimatedPayments, 'tax.estimatedPayments');
+  }
+  if (systems.autoResume !== undefined) {
+    requireSubSeamBoolean(systems.autoResume.enabled, 'autoResume.enabled');
+  }
+  if (systems.transactionFriction !== undefined) {
+    requireSubSeamBoolean(
+      systems.transactionFriction.enabled,
+      'transactionFriction.enabled',
+    );
+  }
+  if (systems.enableDisposalCompounding !== undefined) {
+    requireSubSeamBoolean(
+      systems.enableDisposalCompounding,
+      'enableDisposalCompounding',
+    );
+  }
+  if (systems.inputMarket !== undefined) {
+    requireSubSeamFiniteIn(
+      systems.inputMarket.stock,
+      0,
+      Number.MAX_SAFE_INTEGER,
+      'inputMarket.stock',
+    );
+    requireSubSeamFiniteIn(
+      systems.inputMarket.reputation,
+      0,
+      REPUTATION_MAX_SCORE,
+      'inputMarket.reputation',
+    );
+  }
+  if (systems.inputMarketSeedConsumption !== undefined) {
+    requireUniqueSubSeamIds(
+      requireSubSeamList(
+        systems.inputMarketSeedConsumption.workOrderIds,
+        'inputMarketSeedConsumption.workOrderIds',
+      ),
+      'inputMarketSeedConsumption.workOrderIds',
+    );
+  }
+  if (systems.pollutionRider !== undefined) {
+    requireSubSeamBoolean(
+      systems.pollutionRider.active,
+      'pollutionRider.active',
+    );
+    requireSubSeamCount(
+      systems.pollutionRider.capCents,
+      'pollutionRider.capCents',
+    );
+  }
+  const ceiling = systems.supportedDeductionCeiling;
+  if (ceiling !== undefined) {
+    requireSubSeamCount(ceiling.cents, 'supportedDeductionCeiling.cents');
+    if (!Number.isSafeInteger(ceiling.yearIndex) || ceiling.yearIndex < 0) {
+      throw new TypeError(
+        'supportedDeductionCeiling.yearIndex must be a crop year',
+      );
+    }
+  }
+}
+
+/** Ancillary income, worker management, owner wellbeing and resume telemetry. */
+function assertAncillaryAndLabourSeams(systems: ExtendedSubSystems): void {
+  const ancillary = systems.ancillary;
+  if (ancillary !== undefined) {
+    requireSubSeamCount(ancillary.incomeCents, 'ancillary.incomeCents');
+    if (ancillary.incomeCents > SEASON_ANCILLARY_CAP_CENTS) {
+      throw new TypeError('ancillary.incomeCents exceeds the season ceiling');
+    }
+    if (
+      ancillary.capYearIndex !== undefined ||
+      ancillary.capDay !== undefined ||
+      ancillary.capPhase !== undefined
+    ) {
+      requireSubSeamDate(
+        ancillary.capYearIndex,
+        ancillary.capDay,
+        'ancillary cap',
+      );
+      if (
+        ancillary.capPhase === undefined ||
+        !SUB_SEAM_PHASES.has(ancillary.capPhase)
+      ) {
+        throw new TypeError('ancillary.capPhase must be a known phase');
+      }
+    }
+    if (ancillary.recordedThisPhaseCents !== undefined) {
+      requireSubSeamCount(
+        ancillary.recordedThisPhaseCents,
+        'ancillary.recordedThisPhaseCents',
+      );
+      const phase = ancillary.capPhase;
+      if (
+        phase !== 'morning' &&
+        phase !== 'afternoon' &&
+        phase !== 'evening' &&
+        phase !== 'night'
+      ) {
+        throw new TypeError(
+          'ancillary.recordedThisPhaseCents requires a phase cap',
+        );
+      }
+      if (ancillary.recordedThisPhaseCents > phaseAncillaryCapCents(phase)) {
+        throw new TypeError(
+          'ancillary.recordedThisPhaseCents exceeds the phase cap',
+        );
+      }
+    }
+  }
+  const management = systems.labourManagement;
+  if (management !== undefined) {
+    requireSubSeamCount(management.workers, 'labourManagement.workers');
+    requireOptionalSubSeamFiniteIn(
+      management.satisfaction,
+      0,
+      1,
+      'labourManagement.satisfaction',
+    );
+    for (const [key, value] of [
+      ['retentionOfferCents', management.retentionOfferCents],
+      ['payrollDepositCents', management.payrollDepositCents],
+      ['quits', management.quits],
+      ['injuries', management.injuries],
+      ['payrollOverdueDays', management.payrollOverdueDays],
+      ['payrollPenaltyCents', management.payrollPenaltyCents],
+      ['compPremiumCents', management.compPremiumCents],
+      ['compClaimsCents', management.compClaimsCents],
+    ] as const) {
+      requireOptionalSubSeamCount(value, `labourManagement.${key}`);
+    }
+    if (
+      management.lastUpdateYearIndex !== undefined ||
+      management.lastUpdateDay !== undefined
+    ) {
+      requireSubSeamDate(
+        management.lastUpdateYearIndex,
+        management.lastUpdateDay,
+        'labourManagement last update',
+      );
+    }
+  }
+  const wellbeing = systems.wellbeing;
+  if (wellbeing !== undefined) {
+    requireSubSeamFiniteIn(wellbeing.fatigue, 0, 100, 'wellbeing.fatigue');
+    requireSubSeamFiniteIn(wellbeing.sleepDebt, 0, 100, 'wellbeing.sleepDebt');
+    requireSubSeamFiniteIn(wellbeing.stress, 0, 100, 'wellbeing.stress');
+    requireSubSeamCount(
+      wellbeing.consecutiveWorkDays,
+      'wellbeing.consecutiveWorkDays',
+    );
+    requireOptionalSubSeamFiniteIn(
+      wellbeing.distress,
+      0,
+      100,
+      'wellbeing.distress',
+    );
+    requireOptionalSubSeamFiniteIn(
+      wellbeing.workedHoursToday,
+      0,
+      24,
+      'wellbeing.workedHoursToday',
+    );
+  }
+  const telemetry = systems.resumeTelemetry;
+  if (telemetry !== undefined) {
+    requireSubSeamCount(telemetry.resumeCount, 'resumeTelemetry.resumeCount');
+    requireSubSeamFiniteIn(
+      telemetry.idleWhilePausedHours,
+      0,
+      Number.MAX_SAFE_INTEGER,
+      'resumeTelemetry.idleWhilePausedHours',
+    );
+    requireSubSeamCount(
+      telemetry.priorityOverrides,
+      'resumeTelemetry.priorityOverrides',
+    );
+    requireOptionalSubSeamCount(
+      telemetry.plannedResumes,
+      'resumeTelemetry.plannedResumes',
+    );
+  }
+}
+
+/** Night automation log, disposal keys, manure variances and custom jobs. */
+function assertAutomationAndAnimalSeams(systems: ExtendedSubSystems): void {
+  const night = systems.lastAutomationNight;
+  if (night !== undefined) {
+    requireSubSeamDate(night.yearIndex, night.day, 'lastAutomationNight');
+    const executions = requireSubSeamList(
+      night.executions,
+      'lastAutomationNight.executions',
+    );
+    for (const execution of executions) {
+      requireSubSeamString(
+        execution.ruleId,
+        'lastAutomationNight execution ruleId',
+      );
+      requireSubSeamString(
+        execution.kind,
+        'lastAutomationNight execution kind',
+      );
+      requireSubSeamBoolean(
+        execution.applied,
+        'lastAutomationNight execution applied',
+      );
+      if (typeof execution.reason !== 'string') {
+        throw new TypeError(
+          'lastAutomationNight execution reason must be a string',
+        );
+      }
+      if (
+        execution.enablingTool !== undefined &&
+        execution.enablingTool !== 'activate_work_order'
+      ) {
+        throw new TypeError(
+          'lastAutomationNight execution enablingTool is unknown',
+        );
+      }
+      requireOptionalSubSeamString(
+        execution.activationTargetId,
+        'lastAutomationNight activationTargetId',
+      );
+      requireOptionalSubSeamString(
+        execution.fieldId,
+        'lastAutomationNight fieldId',
+      );
+    }
+  }
+  const fines = systems.livestockEvasionFines;
+  if (fines !== undefined) {
+    const record = requireSubSeamRecord(fines, 'livestockEvasionFines');
+    for (const [key, value] of Object.entries(record)) {
+      requireSubSeamString(key, 'livestockEvasionFines key');
+      if (value !== true) {
+        throw new TypeError(
+          `livestockEvasionFines ${key} must be the literal true`,
+        );
+      }
+    }
+  }
+  const disposalIds = systems.disposalCompoundedMovementIds;
+  if (disposalIds !== undefined) {
+    const ids = requireSubSeamList(
+      disposalIds,
+      'disposalCompoundedMovementIds',
+      MAX_DISPOSAL_SEAM_KEYS,
+    );
+    requireUniqueSubSeamIds(ids, 'disposalCompoundedMovementIds');
+    for (const id of ids) {
+      if (!id.startsWith('DISP-')) {
+        throw new TypeError(
+          `disposalCompoundedMovementIds ${id} is not a disposal key`,
+        );
+      }
+    }
+  }
+  const variances = systems.manureVariances;
+  if (variances !== undefined) {
+    const list = requireSubSeamList(variances, 'manureVariances');
+    const ids = new Set<string>();
+    for (const variance of list) {
+      if (variance.kind !== 'emergency_dnr_variance') {
+        throw new TypeError('manure variance kind is unknown');
+      }
+      requireSubSeamDate(
+        variance.issuedYearIndex,
+        variance.issuedDay,
+        'manure variance',
+      );
+      requireSubSeamString(variance.id, 'manure variance id');
+      if (ids.has(variance.id)) {
+        throw new TypeError(
+          `manureVariances contains duplicate id ${variance.id}`,
+        );
+      }
+      ids.add(variance.id);
+    }
+  }
+  const customJobs = systems.customJobMarket;
+  if (customJobs !== undefined) {
+    const accepted = requireSubSeamList(
+      customJobs.acceptedOfferIds,
+      'customJobMarket.acceptedOfferIds',
+    );
+    requireUniqueSubSeamIds(accepted, 'customJobMarket.acceptedOfferIds');
+    const settled = requireSubSeamList(
+      customJobs.settled,
+      'customJobMarket.settled',
+    );
+    const settledIds = new Set<string>();
+    for (const job of settled) {
+      requireSubSeamString(job.offerId, 'customJobMarket settled offerId');
+      if (settledIds.has(job.offerId)) {
+        throw new TypeError(
+          `customJobMarket settled ${job.offerId} more than once`,
+        );
+      }
+      settledIds.add(job.offerId);
+      if (!accepted.includes(job.offerId)) {
+        throw new TypeError(
+          `customJobMarket settled ${job.offerId} was never accepted`,
+        );
+      }
+      requireSubSeamString(job.clientId, 'customJobMarket settled clientId');
+      if (!Number.isSafeInteger(job.revenueCents)) {
+        throw new TypeError(
+          'customJobMarket settled revenueCents must be a safe integer',
+        );
+      }
+      requireSubSeamFiniteIn(
+        job.ownerHours,
+        0,
+        Number.MAX_SAFE_INTEGER,
+        'customJobMarket settled ownerHours',
+      );
+      requireSubSeamDate(
+        job.settledYearIndex,
+        job.settledDay,
+        'customJobMarket settled',
+      );
+    }
+  }
+}
+
+/** Mixing-pad spill retention and processor-per-day slot ledgers. */
+function assertNutrientAndProcessorSeams(systems: ExtendedSubSystems): void {
+  const highWater = systems.mixingPadSpillHighWater;
+  if (highWater !== undefined) {
+    requireSubSeamCount(highWater, 'mixingPadSpillHighWater');
+  }
+  const spills = systems.mixingPadSpills;
+  if (spills !== undefined) {
+    const list = requireSubSeamList(
+      spills,
+      'mixingPadSpills',
+      MAX_MIXING_PAD_SPILL_SEAM_RECORDS,
+    );
+    const ids = new Set<string>();
+    let highestSlot = 0;
+    for (const spill of list) {
+      requireSubSeamString(spill.id, 'mixingPadSpills id');
+      if (ids.has(spill.id)) {
+        throw new TypeError(
+          `mixingPadSpills contains duplicate id ${spill.id}`,
+        );
+      }
+      ids.add(spill.id);
+      const slot = Number(spill.id.slice(spill.id.lastIndexOf('-') + 1));
+      if (!Number.isSafeInteger(slot) || slot < 1) {
+        throw new TypeError(`mixingPadSpills id ${spill.id} has no slot`);
+      }
+      highestSlot = Math.max(highestSlot, slot);
+      requireOptionalSubSeamString(spill.fieldId, 'mixingPadSpills fieldId');
+      requireSubSeamFiniteIn(
+        spill.spillKg,
+        0,
+        Number.MAX_SAFE_INTEGER,
+        'mixingPadSpills spillKg',
+      );
+      requireSubSeamBoolean(spill.contained, 'mixingPadSpills contained');
+      requireSubSeamCount(
+        spill.cleanupCostCents,
+        'mixingPadSpills cleanupCostCents',
+      );
+      requireSubSeamBoolean(spill.reportable, 'mixingPadSpills reportable');
+      if (spill.reportable !== spill.cleanupCostCents > 0) {
+        throw new TypeError(
+          `mixingPadSpills ${spill.id} reportable disagrees with its cleanup cost`,
+        );
+      }
+      requireSubSeamBoolean(spill.nearWellhead, 'mixingPadSpills nearWellhead');
+      requireSubSeamDate(spill.yearIndex, spill.day, 'mixingPadSpills');
+      if (
+        spill.containedYearIndex !== undefined ||
+        spill.containedDay !== undefined
+      ) {
+        requireSubSeamDate(
+          spill.containedYearIndex,
+          spill.containedDay,
+          'mixingPadSpills containment',
+        );
+        if (
+          subSeamDayOrdinal(
+            spill.containedYearIndex as number,
+            spill.containedDay as number,
+          ) < subSeamDayOrdinal(spill.yearIndex, spill.day)
+        ) {
+          throw new TypeError(
+            `mixingPadSpills ${spill.id} was contained before it spilled`,
+          );
+        }
+      }
+    }
+    if (highWater !== undefined && highWater < highestSlot) {
+      throw new TypeError(
+        'mixingPadSpillHighWater is behind a retained spill id',
+      );
+    }
+  }
+  const deliveryUsage = systems.processorDeliveryUsage;
+  if (deliveryUsage !== undefined) {
+    const record = requireSubSeamRecord(
+      deliveryUsage,
+      'processorDeliveryUsage',
+    );
+    for (const [key, value] of Object.entries(record)) {
+      const match = /^(\d+)-(\d+)$/.exec(key);
+      if (match === null) {
+        throw new TypeError(`processorDeliveryUsage key ${key} is invalid`);
+      }
+      requireSubSeamDate(
+        Number(match[1]),
+        Number(match[2]),
+        'processorDeliveryUsage',
+      );
+      requireSubSeamCount(value, `processorDeliveryUsage ${key}`);
+    }
+  }
+  const slotLedger = systems.processorSlotLedger;
+  if (slotLedger !== undefined) {
+    const record = requireSubSeamRecord(slotLedger, 'processorSlotLedger');
+    for (const [key, value] of Object.entries(record)) {
+      const separator = key.lastIndexOf(':');
+      const match =
+        separator <= 0 ? null : /^(\d+)-(\d+)$/.exec(key.slice(separator + 1));
+      if (match === null) {
+        throw new TypeError(`processorSlotLedger key ${key} is invalid`);
+      }
+      requireSubSeamDate(
+        Number(match[1]),
+        Number(match[2]),
+        'processorSlotLedger',
+      );
+      requireSubSeamCount(value, `processorSlotLedger ${key}`);
+    }
+  }
+}
+
+/** Sale-path counters, flower demand/cut postings and signed specialty terms. */
+function assertMarketAndFlowerSeams(systems: ExtendedSubSystems): void {
+  const paths = systems.marketSalePaths;
+  if (paths !== undefined) {
+    requireSubSeamCount(paths.contracts, 'marketSalePaths.contracts');
+    requireOptionalSubSeamCount(paths.defaults, 'marketSalePaths.defaults');
+    const blacklisted = requireSubSeamList(
+      paths.blacklistedBuyers ?? [],
+      'marketSalePaths.blacklistedBuyers',
+    );
+    requireUniqueSubSeamIds(blacklisted, 'marketSalePaths.blacklistedBuyers');
+    for (const [buyer, score] of Object.entries(
+      paths.counterpartyStanding ?? {},
+    )) {
+      requireSubSeamString(buyer, 'marketSalePaths standing buyer');
+      requireSubSeamFiniteIn(
+        score,
+        0,
+        REPUTATION_MAX_SCORE,
+        `marketSalePaths standing ${buyer}`,
+      );
+    }
+    for (const [key, value] of Object.entries(paths.residueFinePosted ?? {})) {
+      requireSubSeamString(key, 'marketSalePaths residue fine key');
+      if (value !== true) {
+        throw new TypeError(
+          `marketSalePaths residue fine ${key} must be the literal true`,
+        );
+      }
+    }
+    for (const [key, units] of Object.entries(paths.directSales ?? {})) {
+      requireSubSeamString(key, 'marketSalePaths direct sale key');
+      requireSubSeamFiniteIn(
+        units,
+        0,
+        Number.MAX_SAFE_INTEGER,
+        `marketSalePaths direct sale ${key}`,
+      );
+    }
+    if (
+      paths.directSalesDay !== undefined ||
+      paths.directSalesYearIndex !== undefined
+    ) {
+      requireSubSeamDate(
+        paths.directSalesYearIndex,
+        paths.directSalesDay,
+        'marketSalePaths direct sales',
+      );
+    }
+  }
+  const demand = systems.flowerDemand;
+  if (demand !== undefined) {
+    const settlements = requireSubSeamList(
+      demand.settlements,
+      'flowerDemand.settlements',
+    );
+    const keys = new Set<string>();
+    for (const settlement of settlements) {
+      requireSubSeamString(settlement.key, 'flowerDemand settlement key');
+      if (keys.has(settlement.key)) {
+        throw new TypeError(
+          `flowerDemand contains duplicate key ${settlement.key}`,
+        );
+      }
+      keys.add(settlement.key);
+      if (!isFlowerCropId(settlement.cropId)) {
+        throw new TypeError(
+          `flowerDemand settlement ${settlement.key} has an unknown crop`,
+        );
+      }
+      requireSubSeamDate(
+        settlement.yearIndex,
+        settlement.day,
+        'flowerDemand settlement',
+      );
+      requireSubSeamCount(settlement.soldBunches, 'flowerDemand soldBunches');
+      requireSubSeamCount(
+        settlement.culledBunches,
+        'flowerDemand culledBunches',
+      );
+      requireSubSeamCount(settlement.revenueCents, 'flowerDemand revenueCents');
+    }
+  }
+  const cutLabour = systems.flowerCutLabour;
+  if (cutLabour !== undefined) {
+    const postings = requireSubSeamList(
+      cutLabour.postings,
+      'flowerCutLabour.postings',
+    );
+    const keys = new Set<string>();
+    for (const posting of postings) {
+      requireSubSeamString(posting.key, 'flowerCutLabour posting key');
+      if (keys.has(posting.key)) {
+        throw new TypeError(
+          `flowerCutLabour contains duplicate key ${posting.key}`,
+        );
+      }
+      keys.add(posting.key);
+      requireSubSeamString(posting.cropId, 'flowerCutLabour cropId');
+      if (!Number.isSafeInteger(posting.yearIndex) || posting.yearIndex < 0) {
+        throw new TypeError('flowerCutLabour yearIndex is invalid');
+      }
+      requireSubSeamCount(posting.cut, 'flowerCutLabour cut');
+      requireSubSeamString(posting.workerId, 'flowerCutLabour workerId');
+      requireSubSeamFiniteIn(
+        posting.hours,
+        0,
+        Number.MAX_SAFE_INTEGER,
+        'flowerCutLabour hours',
+      );
+      requireSubSeamCount(posting.payCents, 'flowerCutLabour payCents');
+    }
+  }
+  const specialty = systems.signedSpecialtyContracts;
+  if (specialty !== undefined) {
+    const contracts = requireSubSeamList(
+      specialty.contracts,
+      'signedSpecialtyContracts.contracts',
+    );
+    const ids = new Set<string>();
+    for (const contract of contracts) {
+      requireSubSeamString(contract.id, 'specialty contract id');
+      if (ids.has(contract.id)) {
+        throw new TypeError(
+          `signedSpecialtyContracts contains duplicate id ${contract.id}`,
+        );
+      }
+      ids.add(contract.id);
+      requireSubSeamString(
+        contract.programmeId,
+        'specialty contract programmeId',
+      );
+      if (contract.status !== 'signed' && contract.status !== 'cancelled') {
+        throw new TypeError(
+          `specialty contract ${contract.id} has an unknown status`,
+        );
+      }
+      requireSubSeamDate(
+        contract.signedYearIndex,
+        contract.signedDay,
+        'specialty contract signed',
+      );
+      if (contract.deliverySlot !== null) {
+        requireSubSeamString(
+          contract.deliverySlot,
+          'specialty contract deliverySlot',
+        );
+      }
+      if (contract.priceBasis !== null) {
+        requireSubSeamString(
+          contract.priceBasis,
+          'specialty contract priceBasis',
+        );
+      }
+      if (
+        contract.deliveryDay !== undefined ||
+        contract.deliveryYearIndex !== undefined
+      ) {
+        if (
+          !isSubSeamYearDay(contract.deliveryYearIndex, contract.deliveryDay)
+        ) {
+          throw new TypeError(
+            `specialty contract ${contract.id} has an invalid delivery date`,
+          );
+        }
+        if (
+          subSeamDayOrdinal(
+            contract.deliveryYearIndex as number,
+            contract.deliveryDay as number,
+          ) < subSeamDayOrdinal(contract.signedYearIndex, contract.signedDay)
+        ) {
+          throw new TypeError(
+            `specialty contract ${contract.id} delivers before signing`,
+          );
+        }
+      }
+      requireOptionalSubSeamFiniteIn(
+        contract.tolerancePct,
+        0,
+        100,
+        'specialty contract tolerancePct',
+      );
+      requireOptionalSubSeamFiniteIn(
+        contract.premiumCentsPerBu,
+        0,
+        Number.MAX_SAFE_INTEGER,
+        'specialty contract premiumCentsPerBu',
+      );
+      requireOptionalSubSeamFiniteIn(
+        contract.committedQuantity,
+        0,
+        Number.MAX_SAFE_INTEGER,
+        'specialty contract committedQuantity',
+      );
+      requireOptionalSubSeamString(contract.unit, 'specialty contract unit');
+      requireOptionalSubSeamBoolean(
+        contract.recurring,
+        'specialty contract recurring',
+      );
+      for (const document of requireSubSeamList(
+        contract.documents,
+        'specialty contract documents',
+      )) {
+        requireSubSeamString(document, 'specialty contract document');
+      }
+      requireUniqueSubSeamIds(
+        requireSubSeamList(
+          contract.settledLotIds,
+          'specialty contract settledLotIds',
+        ),
+        'specialty contract settledLotIds',
+      );
+    }
+  }
+  const workWindow = systems.workWindow;
+  if (workWindow !== undefined) {
+    const today = requireSubSeamRecord(workWindow.today, 'workWindow.today');
+    if (!isSubSeamYearDay(today['yearIndex'], today['day'])) {
+      throw new TypeError('workWindow.today date is invalid');
+    }
+    // The Night pass caches the upcoming day, so the row can be one day
+    // ahead of the persisted clock; only calendar validity is pinned here.
+    requireSubSeamFiniteIn(
+      today['smokeIndex'],
+      0,
+      100,
+      'workWindow.today smokeIndex',
+    );
+    requireSubSeamBoolean(
+      today['lightningWindow'],
+      'workWindow.today lightningWindow',
+    );
+    requireSubSeamFiniteIn(
+      today['restartDelayHours'],
+      0,
+      24,
+      'workWindow.today restartDelayHours',
+    );
+  }
+}
+
+/** Trailer-bed cleanout retention: unique machines, dated history, bounded. */
+function assertTrailerBedSeam(systems: ExtendedSubSystems): void {
+  const trailerBeds = systems.trailerBeds;
+  if (trailerBeds === undefined) return;
+  const beds = requireSubSeamList(
+    trailerBeds.beds,
+    'trailerBeds.beds',
+    MAX_TRAILER_BED_SEAM_RECORDS,
+  );
+  const machineIds = new Set<string>();
+  for (const bed of beds) {
+    requireSubSeamString(bed.machineId, 'trailerBeds machineId');
+    if (machineIds.has(bed.machineId)) {
+      throw new TypeError(
+        `trailerBeds contains duplicate machine ${bed.machineId}`,
+      );
+    }
+    machineIds.add(bed.machineId);
+    requireOptionalSubSeamString(bed.lastProductId, 'trailerBeds productId');
+    requireOptionalSubSeamDate(
+      bed.lastHaulYearIndex,
+      bed.lastHaulDay,
+      'trailerBeds last haul',
+    );
+    requireOptionalSubSeamDate(
+      bed.lastCleanoutYearIndex,
+      bed.lastCleanoutDay,
+      'trailerBeds last cleanout',
+    );
+    requireOptionalSubSeamCount(
+      bed.lastCleanoutCostCents,
+      'trailerBeds lastCleanoutCostCents',
+    );
+    const history = requireSubSeamList(
+      bed.cleanoutHistory ?? [],
+      'trailerBeds.cleanoutHistory',
+      MAX_TRAILER_BED_SEAM_RECORDS,
+    );
+    let previousOrdinal = -1;
+    for (const entry of history) {
+      requireSubSeamDate(
+        entry.yearIndex,
+        entry.day,
+        'trailerBeds cleanout history',
+      );
+      requireSubSeamCount(entry.costCents, 'trailerBeds cleanout costCents');
+      const ordinal = subSeamDayOrdinal(entry.yearIndex, entry.day);
+      if (ordinal < previousOrdinal) {
+        throw new TypeError('trailerBeds cleanout history is out of order');
+      }
+      previousOrdinal = ordinal;
+    }
   }
 }

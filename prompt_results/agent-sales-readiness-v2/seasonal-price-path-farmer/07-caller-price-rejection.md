@@ -1,32 +1,65 @@
-# Stage 7 — Caller-price rejection
+# Stage 7 — Caller-price rejection: does a forged price lose to the engine quote?
 
-**Question:** does a forged caller-supplied price get rejected in favour of the
-engine-derived quote?
+## What the docs promise
 
-## What the source shows
+`lat.md/events-markets.md#Markets and prices`: `sellSpotLot` settles a
+caller-supplied price at the authoritative grade-adjusted quote unless the
+caller marks it as engine-derived, and sample-grade lots always settle at the
+engine quote. `lat.md/tool-domains.md#Ignored argument policy`: every declared
+argument is honoured, echoed, or rejected; no argument is silently ignored.
+`lat.md/compliance-trade.md#Perception schemas and observation`: caller price
+keys are filtered from provider schemas.
 
-- `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS` lists 14 price-like
-  keys (`priceCents`, `price`, `salePriceCents`, `premiumCents`, `markCents`, …).
-  `markets-tool-sell-spot.ts#attemptedSpotPriceArgs` filters them from the call
-  and reports them as ignored arguments.
-- `src/farmbench/engine/markets.ts#sellSpotLot` computes the authoritative quote
-  via `spotQuoteForLot` and settles
-  `effectiveGradeForLot(lot) === 'sample' || !priceIsStateDerived
-  ? authoritativePriceCents : priceCentsPerUnit`. A caller price therefore never
-  settles unless the caller marks it engine-derived, and a sample-grade lot never
-  upgrades.
-- `src/farmbench/engine/market-system.ts#settleLimitOrdersNight` passes the
-  canonical lot quote with `priceIsStateDerived = true`; the caller's limit
-  amount is only the crossing threshold (`quoteCents >= limitCents`).
+## What the code does
+
+Three independent layers:
+
+1. **Provider schema filter.** `input-schema-fallbacks.ts#fallbackArgKeysFor`
+   removes `REJECTED_PRICE_ARG_KEYS` (the union of
+   `markets.ts#IGNORED_SALE_PRICE_ARGS`, livestock product-price aliases and
+   finished-good aliases) unless the tool genuinely reads the key in
+   `PRICE_ARGS_USED_BY_TOOL`.
+2. **Tool handler.** `markets-tool-sell-spot.ts#attemptedSpotPriceArgs` matches
+   `IGNORED_SALE_PRICE_ARGS`; a present price key returns
+   `INVALID_SALE` with `rejectionCode: 'CALLER_PRICING_IGNORED'`,
+   `ignoredArgs` and `reason: 'spot price is engine-controlled'` before any
+   inventory or cash mutation.
+3. **Engine settlement.** `markets.ts#sellSpotLot` computes
+   `spotQuoteForLot` and uses it unless `priceIsStateDerived` is true (and the
+   grade is not `sample`). Default is `false`, so a direct caller price never
+   settles.
+
+The elevator path has the same policy: `logistics.ts` reads caller
+`priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` into local variables but
+settles from `marketPriceCents`/`settledLotPriceCents`.
+
+## Probe result (`--seed 1`)
+
+`probes/probe-spot-sale.ts`:
+
+```
+callerPriceRejection: {
+  code: "INVALID_SALE",
+  rejectedPriceArgs: ["priceCents"],
+  cashUnchanged: true
+}
+settledSale: { priceCentsPerUnit: 460, grossRevenueCents: 46000 }
+engineDirectCallerPrice: {
+  callerPriceCents: 999999,
+  settledRevenueCents: 46000,
+  settledGrossCents: 46000
+}
+```
 
 ## Verdict
 
-**Works.** The anti-mint contract is enforced at the single settlement helper,
-and the limit-order path documents the only legitimate state-derived caller.
+**Pass.** A forged price is rejected at the tool, and even a direct engine call
+with a 999,999c price settles at the 460c authoritative quote.
 
-## Evidence
+## Notes
 
-Source-verified: `markets.ts#sellSpotLot`, `#IGNORED_SALE_PRICE_ARGS`,
-`markets-tool-sell-spot.ts#attemptedSpotPriceArgs`,
-`market-system.ts#settleLimitOrdersNight`. Documented: `lat.md/crops.md`
-"Engine-authoritative settlement" and `lat.md/marketing-channels.md`.
+- `priceIsStateDerived = true` is passed only by engine-owned callers
+  (`sell_spot` after its canonical quote, direct channels, limit fills, forward
+  delivery), so the escape hatch is not agent-reachable with a value.
+- Legacy key aliases (`price`, `price_cents`, `salePriceCents`, `valueCents`,
+  `markCents`, …) are all in `IGNORED_SALE_PRICE_ARGS`.

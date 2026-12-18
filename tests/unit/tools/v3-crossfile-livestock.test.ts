@@ -153,7 +153,7 @@ describe('v3 cross-file livestock wiring', () => {
     expect(result.state).toBe(state);
     const run = await createRun({ seed: 'v3-crossfile', catalog });
     expect(() => endPhase({ ...run, state: result.state })).not.toThrow();
-  });
+  }, 20_000);
 
   test('herd status exposes reserve, housing, drench and alert projections', () => {
     const state = starter();

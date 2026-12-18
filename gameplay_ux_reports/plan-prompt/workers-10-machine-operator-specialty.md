@@ -1,10 +1,10 @@
 # Machine operator specialty - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-10-machine-operator-specialty.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/workers-10-machine-operator-specialty.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the machine detail already carries condition, service hours, fuel, power, header/setting rows and field-condition warnings, the work-order board flags an unqualified operator or a service-due machine, and the contractor desk quotes crew weeks, but there is no staged work-order builder that connects a header fit, combine settings and a live loss number to a bind decision.
+Partially supported - the machine detail already carries condition, service hours, fuel, power, header/setting rows and field-condition warnings, the work-order board flags an unqualified operator or a service-due machine, the contractor desk compares quotes, and a machine-care wizard routes to existing care actions; but there is still no staged work-order builder that connects header fit, combine settings and a live loss number to a bind decision, and the operator card still lacks today's assignment and reliability. A machine-care wizard and a cold-watch card exist, but neither reaches the order form.
 
 ## What the prompt asks for
 
@@ -32,33 +32,35 @@ Partially supported - the machine detail already carries condition, service hour
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Operator specialty and qualifications | partial | partial | partial | Specialty chip `people-desk.tsx:326-328`; qualified operations `people-desk.tsx:369-372`; readiness `crew-plan.ts:986-1056` |
-| Machine condition and grounding | partial | yes | partial | Condition gauge `equipment-desk.tsx:278-287`; tone only `equipment-desk.tsx:118-125`; warning `machine-plan.ts:79-84` |
-| Engine hours and service due | partial | yes | partial | Service marker `machine-dossier.ts:1380-1406`; rendered `equipment-desk.tsx:1616-1625`; order flag `work-orders-desk.tsx:144-146` |
-| Fuel gauge with reserve | partial | yes | partial | Fuel card `equipment-desk.tsx:862-890`; per-machine fuel `machine-dossier.ts:13-15,237-264`; refuel `equipment-desk.tsx:424-426` |
-| Header fit for the crop | no | no | no | Read-only "Header & loss" `equipment-desk.tsx:1533-1547`; `headerLoss` `machine-dossier.ts:1223-1251` |
-| Combine settings window and live loss | no | no | no | Settings rows `machine-dossier.ts:1235-1238`; tool schema `field-work.ts:650,666`; no green window or loss response |
-| Staged work-order builder | partial | partial | partial | Catalog verbs `action-catalog.ts:163-269`; generic form `action-dialog.tsx:769-800`; board `work-orders-desk.tsx:110-150` |
-| Operator availability ("already on a job") | partial | partial | no | Disabled options carry detail `action-inputs.tsx:267-333`; busy copy `language.ts:290-292`; readiness `people-desk.tsx:341-412` |
-| Contractor fallback with quote and crew days | partial | yes | no | Quote table `contractor-desk.tsx:353,504-545`; `crew-plan.ts:98-153`; no link from the order flow |
-| Capacity shortfall surfaced | yes | partial | partial | Capacity board `work-orders-desk.tsx:152-220`; no priced alternative |
-| Pre-commit deal summary | partial | partial | no | Tailored previews only for six verbs `action-summary.ts:449-490` |
-| In-dialog receipt | yes | partial | partial | Receipt `action-dialog.tsx:900-970`; ticket detail `action-dialog.tsx:983-1095` |
+| Operator specialty and qualifications | partial | partial | partial | Specialty text `people-desk.tsx:327-329`; qualified operations `people-desk.tsx:370-372`; readiness `people-desk.tsx:341-412` |
+| Machine condition and grounding | partial | yes | partial | Condition gauge `equipment-desk.tsx:279-286`; tone only `equipment-desk.tsx:119-125`; plan warning `machine-plan.ts:79-112` |
+| Engine hours and service due | partial | yes | partial | Service marker `machine-dossier.ts:1365-1401`; rendered `equipment-desk.tsx:1429-1433`; order flag `work-orders-desk.tsx:144-146` |
+| Fuel gauge with reserve | partial | yes | partial | Yard fuel card `equipment-desk.tsx:855-890`; per-machine fuel `machine-dossier.ts:15-17, 239-241`; refuel action `equipment-desk.tsx:1025-1058` |
+| Header fit for the crop | no | no | no | Read-only `Header & loss` `equipment-desk.tsx:1527-1531`; `headerLoss` `machine-dossier.ts:1204-1251` |
+| Combine settings window and live loss | no | no | no | Settings rows `machine-dossier.ts:1227-1238`; tool schema `field-work.ts:651-678`; no green window and no loss response |
+| Staged work-order builder | partial | partial | partial | Catalog verbs `action-catalog.ts:263-272`; generic form and stages `action-dialog.tsx:115, 477-500`; board `work-orders-desk.tsx:110-150` |
+| Operator availability ("already on a job") | partial | partial | no | Disabled options carry detail `action-inputs.tsx:383-450`; busy copy `language.ts:297`; readiness `people-desk.tsx:341-412` |
+| Contractor fallback with quote and crew days | partial | yes | no | Contractor data `contractor-desk.tsx:354-356`; quote comparison `contractor-desk.tsx:499-560`; `crew-plan.ts:99-154`; booking wizard `contractor-desk.tsx:393`; no link from the order flow |
+| Capacity shortfall surfaced | partial | partial | partial | Capacity board `work-orders-desk.tsx:152-220`; no priced alternative |
+| Pre-commit deal summary | partial | partial | no | Tailored previews only for six verbs `action-summary.ts:440-485` |
+| In-dialog receipt | yes | partial | partial | Receipt stage `action-dialog.tsx:969-1134` |
 | Empty state | partial | n/a | n/a | Generic board text `work-orders-desk.tsx:274-277`; no "pick a field or machine" |
 
 Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- The guided harvest entry binds only a machine and an operator (`action-catalog.ts:259-269`), even though the engine tool accepts a header, concave, fan, ground speed, rotor speed and sieve (`field-work.ts:650,666`).
-- Header and combine settings are read-only rows (`equipment-desk.tsx:1533-1547`; `machine-dossier.ts:1235-1238`): no crop fit, no green window, no "why" line and no live loss.
-- Loss is a header-loss percentage at best (`machine-dossier.ts:1233-1234`); it is never shown as bushels or dollars, so the setting trade-off stays abstract.
-- Condition is a bare gauge with a tone (`equipment-desk.tsx:278-287`); there is no band word or ring, and grounding is only a plan warning (`machine-plan.ts:79-84`), not a blocked bind.
-- Cold-start risk is computed (`equipment-desk.tsx:386-387`) but only noted on the card (`equipment-desk.tsx:1257`); mud and trafficability live in field conditions (`machine-dossier.ts:1277-1287`), not in the order.
-- The operator card is the generic worker card: today's assignment and reliability are missing, and "busy" is discovered only as a post-commit error (`language.ts:292`).
-- Contractor quotes are a separate desk (`contractor-desk.tsx:353,504-545`); a capacity-short week on the work-order board (`work-orders-desk.tsx:152-220`) never offers a priced crew.
-- The board is a status board, not an editor: there is no operation/field picker feeding it and no way to stage a draft order.
-- The receipt is a generic money-line receipt (`action-dialog.tsx:906-920`); hours, fuel, wear and loss appear only if the engine returns them as cents fields.
+- The guided harvest entry binds only a machine and an operator (`action-catalog.ts:263-272`), even though the engine tool accepts a header, concave, fan, ground speed, rotor speed and sieve (`field-work.ts:651-678`).
+- Header and combine settings are read-only rows (`equipment-desk.tsx:1527-1531`; `machine-dossier.ts:1227-1238`): no crop fit, no green window, no "why" line and no live loss.
+- Loss is a header-loss percentage at best (`machine-dossier.ts:1216`); it is never shown as bushels or dollars, so the setting trade-off stays abstract.
+- Condition is a bare gauge with a tone (`equipment-desk.tsx:279-286`); there is no band word or ring, and grounding is only a plan warning (`machine-plan.ts:79-112`), not a blocked bind.
+- Cold-start risk is computed and shown on the Equipment desk (`equipment-desk.tsx:379-403, 1121-1140`), and mud/trafficability live in field conditions (`machine-dossier.ts:1262-1272`), neither in the order.
+- The operator card is the generic worker card: today's assignment and reliability are missing (`people-desk.tsx:341-412`), and "busy" still surfaces as a disabled option or a post-commit error (`action-inputs.tsx:409-430`; `language.ts:297`).
+- Contractor quotes are a separate desk (`contractor-desk.tsx:354-356, 499-560`); a capacity-short week on the work-order board (`work-orders-desk.tsx:152-220`) never offers a priced crew.
+- The board is a status board, not an editor: there is no operation/field picker feeding it and no way to stage a draft order (`work-orders-desk.tsx:110-150`).
+- The receipt is a generic money-line receipt (`action-dialog.tsx:969-1134`); hours, fuel, wear and loss appear only if the engine returns them as cents fields.
+- **(new) The board's flags have no fix.** `operator not qualified` and `machine service due` are plain warning words with no link to the failing worker or machine action (`work-orders-desk.tsx:140-146`).
+- **(new) The machine-care wizard is a router, not a care plan.** It previews condition, repair time, warnings and a next step and then forwards to an existing action (`machine-care-wizard.tsx:14-166`; `machine-plan.ts:43-112`), but it carries no hours-to-service or cost line and no harvest settings.
 
 ## Proposed UX
 
@@ -77,14 +79,14 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Data and server needs
 
-- Project header compatibility per crop and machine, not only width and loss rows (`machine-dossier.ts:1223-1251`).
-- Project each combine setting with its legal range, green window, effect direction and a loss response the UI can evaluate before commit.
+- Project header compatibility per crop and machine, not only width and loss rows (`machine-dossier.ts:1204-1251`).
+- Project each combine setting with its legal range, green window, effect direction and a loss response the UI can evaluate before commit (`field-work.ts:651-678`).
 - Project loss as percent, estimated bushels and estimated dollars from the engine's loss math.
-- Project a condition band word and a grounded flag that blocks binding, not only a warning.
-- Project cold-start risk, trafficability, lay-up and lease state into the bind gates.
-- Project operator availability (busy order, shift, fatigue, reliability) into the trio picker.
-- Project contractor quotes with availability and crew days into the builder's fallback card; the quote table already exists (`crew-plan.ts:98-153`).
-- Keep `start_work_order`'s input schema as the source of bounds and defaults; no hand-copied ranges in the UI.
+- Project a condition band word and a grounded flag that blocks binding, not only a warning (`machine-plan.ts:79-112`).
+- Project cold-start risk, trafficability, lay-up and lease state into the bind gates (`equipment-desk.tsx:379-403`; `machine-dossier.ts:1262-1272`).
+- Project operator availability (busy order, shift, fatigue, reliability) into the trio picker (`people-desk.tsx:341-412`).
+- Project contractor quotes with availability and crew days into the builder's fallback card; the quote table already exists (`crew-plan.ts:99-154`; `contractor-desk.tsx:499-560`).
+- Keep `harvest_field`'s input schema as the source of bounds and defaults; no hand-copied ranges in the UI (`field-work.ts:651-678`).
 
 ## Accessibility
 
@@ -111,6 +113,7 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - **Assuming the contractor fallback is the same economy** - prevention: the fallback card prices the custom crew separately with availability; recovery: the summary compares both side by side.
 - **Reading harvest loss as settled** - prevention: loss is labelled an estimate with its basis beside the number; recovery: the post-run result line shows actual loss and the difference.
 - **A combine setting left outside its window** - prevention: the slider is bounded, the green window is marked and the loss warning is inline; recovery: the value clamps on blur with the reason and Review stays blocked until it is inside.
+- **A board flag with no next step** - prevention: each flag links to the failing worker or machine action; recovery: the link opens the fix with the id prefilled.
 
 ## Emotional experience and pacing
 

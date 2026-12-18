@@ -416,7 +416,21 @@ function reportDiseaseFollowup(
     'evidenceArtifactId',
     'evidence_artifact_id',
   );
-  if (calibratedHpai && !fromLiveOutbreak && evidenceArtifactId.length === 0) {
+  const existingDiseaseRecord = herd.disease !== undefined;
+  const approvedEvidence =
+    evidenceArtifactId.length > 0 &&
+    (state.chainAudit?.records ?? []).some(
+      (record) =>
+        record.id === evidenceArtifactId &&
+        record.status === 'complete' &&
+        (record.note ?? '').includes(herdId),
+    );
+  if (
+    calibratedHpai &&
+    !fromLiveOutbreak &&
+    !existingDiseaseRecord &&
+    !approvedEvidence
+  ) {
     return {
       state,
       code: 'PRECONDITION_FAILED',
@@ -424,7 +438,7 @@ function reportDiseaseFollowup(
         herdId,
         pathogen,
         reason:
-          'HPAI report requires a seeded outbreak or an approved evidence artifact',
+          'HPAI report requires a persisted disease record or approved evidence bound to this herd',
         enablingTool: 'manage_livestock action:inspect',
       },
     };
@@ -437,6 +451,10 @@ function reportDiseaseFollowup(
         : ['standstillDays']
       : []
   ).filter((key) => input[key] !== undefined);
+  const ignoredEvidenceArgs =
+    evidenceArtifactId.length > 0 && !approvedEvidence
+      ? ['evidenceArtifactId']
+      : [];
   // A reportable standstill (and the dairy HPAI milk hold) comes from the
   // calibrated response, never from a caller who would shorten control.
   const order = orderStandstill(herd, {
@@ -505,9 +523,9 @@ function reportDiseaseFollowup(
         ? {}
         : { standstillRadiusMiles: order.standstillRadiusMiles }),
       reason: order.reason,
-      ...(ignoredStandstillArgs.length === 0
+      ...(ignoredStandstillArgs.length + ignoredEvidenceArgs.length === 0
         ? {}
-        : { ignoredArgs: [...ignoredStandstillArgs] }),
+        : { ignoredArgs: [...ignoredStandstillArgs, ...ignoredEvidenceArgs] }),
       ...(fromLiveOutbreak
         ? { source: 'live_outbreak', severity: herd.disease?.severity }
         : {}),
@@ -1355,12 +1373,12 @@ function feedSafetyFollowup(
       `Feed safety disposal: ${lot.id}`,
       [
         {
-          accountId: 'inventory',
+          accountId: 'losses',
           direction: 'debit',
           amountCents: lot.valueCents,
         },
         {
-          accountId: 'feed',
+          accountId: 'inventory',
           direction: 'credit',
           amountCents: lot.valueCents,
         },

@@ -1,154 +1,144 @@
-# Seeing a storm as a footprint across fields - gameplay UX analysis
+# Spatial-convective-rain farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/05-spatial-convective-rain-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/05-spatial-convective-rain-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine already draws a convective cell, resolves rain per field by distance with a published correlation scale, persists per-field rain totals and field coordinates, and even exposes a pairwise exposure tool; but every field-facing surface is a flat card grid with no positions, zones or storm overlay, per-field rain is never compared side by side, and the exposure tool has no guided entry point.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/05-spatial-convective-rain-farmer.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The map shows each field's position, zone and distance before a layout decision | gap holds | gap: there is no farm map - the Field desk is a card grid and each field publishes locationM only in the engine payload, never as a pin, zone or distance; get_field_status does not even publish locationM or gridRef (stage 1) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A storm card shows per-field rain sorted by distance from the cell centre | gap holds | gap: no Storm footprint card exists - per-field rain is a scalar per block and the distance from a cell centre is never shown or sorted; the seeded cell is drawn but no tool returns convectiveCellForDay (SCR-06), and on the grid path the field and cell convective factors compound so the effective decay is roughly twice as steep (SCR-01) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Two neighbouring fields can be compared and their shared-weather state shown | gap holds | gap: the farm opens with one field, and there is no compare tool or shared-weather chip - get_spatial_exposure is not curated; it already returns pairwise distanceKm and correlation, but no guided entry point exists (stage 4) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The diversification planner compares spread and concentrated layouts with both flood… | gap holds | gap: there is no diversification planner, no layout comparison and no flood or dry risk bars; the persona lens prices soil water directly instead of footprint dispersion (SCR-08) and no committed artifact measures a diversification delta (stage 5) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Any correlation or cell value the engine does not publish shows an unavailable state,… | gap holds | gap: no correlation or cell value is shown at all, so no unavailable state exists for one either; the realized cell exposure is not observable through any tool (SCR-06) [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON or field id appears on the map, gauge card or planner; fields… | gap holds | gap: the Field desk lists the field as the raw engine id F-001 without a name or hectares, and there is no map, gauge card or planner; the observation row also omits locationM inside its microclimate block even though the sibling key exists one line above (stage 1) [assertion: Error: the tool name "get_grid_status" must not appear] |
-| Distance is in km with one decimal, rain in mm, and every correlation is labelled an… | gap holds | gap: distance in km with one decimal, and a correlation labelled an estimate with its scale, appear nowhere - there is no map or planner; the published correlation scale is 8.5 km (convectiveRainCorrelation = exp(-d / 8.5 km)) but the decay scale is never validated (SCR-04) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The planner shows both flood and dry risk for both layouts before the player acts on… | gap holds | gap: no planner, no risk bars for either layout, and no persistent comparison receipt; the exposure tool publishes geometry and an average correlation only, with no portfolio risk or diversified-versus-concentrated verdict (stage 4) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A field with no gauge reading shows "no reading", never 0 mm; an unpublished… | gap holds | gap: there is no per-field gauge card, so a missing reading is not distinguished from 0 mm, and correlation is never mentioned; 24h/48h rain chips render only when rain is non-zero, which conflates zero with no reading [assertion: Error: expect(locator).toBeVisible() failed] |
-| A test names the behaviour: two neighbouring fields under one cell receive different mm… | gap holds | gap: one field exists, there is no storm cell, no per-field mm table sorted by distance, and no list/map pair to compare; adjacent fields do not even share temperature anomalies because tempOffset is drawn independently per fieldId (SCR-02) [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-
-<!-- test-run-evidence:end -->
+Not supported as a spatial experience. The current dashboard has no spatial farm map: `FarmBoard` is a responsive card grid with procedural CSS micro-visuals, field/herd/building cards and a text inspector, explicitly "not an illustrated map" (`src/_astro/src/components/game/farm-board.tsx:475-579`). Field position, zones, distance rings, a convective cell footprint and a distance-decayed per-field rain gauge are all absent. The nearest evidence is per-field microclimate (relative elevation, frost pocket, drydown, `hailRiskMultiplier`) and season rain against a regional normal on the Field environment board (`src/_astro/src/components/game/field-desk.tsx:1034-1064,1285-1295`), plus farm-level 24/48 h rain chips (`src/_astro/src/game/crop-plan.ts:78-90`) and a farm-level 7-day outlook (`src/_astro/src/components/game/weather-strip.tsx:172-184`). The player cannot see one storm hit one field and miss another, so the central learning goal — explaining correlation by distance — has no surface on which to land.
 
 ## What the prompt asks for
 
-- A farm map with each field's position, zone and distance, so shared weather can be reasoned about.
-- A storm drawn as a footprint with a fading edge, so rain reads as distance-decayed rather than all-or-nothing.
-- Per-field gauges: each field's rain and soil moisture compared with its neighbours.
-- A compare-two-fields tool: distance, shared zone and correlation when published.
-- A diversification planner comparing spread and concentrated layouts on both flood and dry risk.
-- A season exposure panel with per-field dots rather than one farm average.
-- Settlement that reflects each field's correlated rain, and a lesson explaining why fields 2 km apart flood together while a field 20 km away stays dry.
-- Brief Manual field and zone pickers; AI cockpit spatial calls with per-field values and rejected codes.
-- Never hide the distance behind a correlation, the fact that the footprint is an estimate, or which fields shared a cell.
+- A farm map with field positions, zones and inter-field distances.
+- A convective storm drawn as a footprint with a solid core and dashed, distance-decayed edge.
+- Per-field rain gauges and soil moisture, comparable with neighbours.
+- A compare card for two fields: distance, shared zone, and correlation when published.
+- A diversification planner comparing spread and concentrated layouts on the same storm history, with correlated flood and dry risk.
+- A journal line naming per-field millimetres and which fields flooded together.
+- A season exposure panel showing per-field rain as dot clusters, not one farm average.
+- Honest uncertainty: footprint is an estimate, correlation carries its scale and distance, missing gauge reads "no reading".
+- Accessibility: list view equivalent, named pins, km/mm units, reduced-motion static overlay, 360 px fallback.
+- Manual climate/field forms and an AI cockpit view of spatial calls and rejections.
 
 ## Current UX support
 
+Legend: yes = dedicated labelled surface; partial = reachable only via a generic card, chip or log; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field positions, zones and distances | no | no | no | Each field publishes `locationM` and a microclimate profile (`src/farmbench/engine/observe-views.ts:3790-3802`), but `FieldTile` keeps only id, label, crop, stage, acres, risk and sensors (`src/_astro/src/game/view-model.ts:59-69`) and the farmstead board is a responsive card grid with procedural CSS visuals (`components/game/farm-board.tsx:476-586`) |
-| Storm footprint | no | no | no | The convective cell is drawn in the engine (`src/farmbench/engine/weather.ts:331-350`) and field rain decays with distance (`weather.ts:855-900`; `calibrated-weather.ts:249-266`), but no cell centre, radius or fade edge reaches a component |
-| Per-field rain gauge | partial | partial | no | `rainMmLast24h`, `rainMmLast48h`, `seasonPrecipMm` and `weatherOutlook` are projected per field (`observe-views.ts:3653-3663,3827-3850`); fields show 24h/48h chips only when rain is non-zero (`src/_astro/src/game/crop-plan.ts:76-88`) and the Field environment board shows season rain one field per block, capped at six (`components/game/field-desk.tsx:1199,1269-1283,1320-1322`) |
-| Compare two fields | no | no | no | No component compares fields; `get_spatial_exposure` returns pairwise distances and correlations (`src/farmbench/tools/registry/quotes.ts:947-1000`) but is not curated (`src/_astro/src/game/action-catalog.ts` has no entry) |
-| Diversification planner | no | no | no | No layout or risk surface exists; the map is a card grid |
-| Exposure panel in recap | no | no | no | The recap's weather rows are season rain, gap, regime and heat dome (`src/_astro/src/game/season-recap.ts:350-415`); no per-field plot |
-| Shared-weather chip | no | no | no | `convectiveRainCorrelation` is an engine function (`calibrated-weather.ts:256-264`) with no client projection |
-| Empty state | no | n/a | n/a | No spatial surface owns one |
-
-Legend: yes = a dedicated, labeled player-facing surface; partial = the value is reachable only through a generic list, form or log; no = absent.
+| Field positions and zones | no | partial | partial | `src/_astro/src/components/game/farm-board.tsx:475-579` is a card grid; `FieldTile` carries id/label/crop/stage/acres/risk only (`src/_astro/src/game/view-model.ts:61-71,163-221`). `GridTelemetryBoard` shows layer cells, not a field map (`src/_astro/src/components/game/grid-telemetry.tsx:229-253`). |
+| Distance between fields | no | no | no | No distance or ring-spacing projection is read in the frontend; `fieldEnvironmentRows` reads elevation/frost/drydown/hail only (`src/_astro/src/components/game/field-desk.tsx:1088-1103`). |
+| Storm footprint with fade edge | no | partial | partial | `WeatherStrip` shows regime, wet/dry streak and `p(wet tomorrow)` (`src/_astro/src/components/game/weather-strip.tsx:106-122`) but no cell centre, radius or track. |
+| Per-field rain gauge | partial | partial | partial | 24 h/48 h rain chips only when 24 h > 0 (`src/_astro/src/game/crop-plan.ts:78-90`); `seasonPrecipMm` per field (`src/_astro/src/components/game/field-desk.tsx:1149-1151,1270-1284`). |
+| Per-field soil moisture | partial | partial | partial | `soilWaterMm` gauge with wilting point/field capacity markers (`src/_astro/src/components/game/field-desk.tsx:1128-1136,1233-1257`); no neighbour comparison. |
+| Correlation between two fields | no | no | no | No correlation member exists in any frontend view; `input-plan.ts:13` filters "factor/mult/share" keys generically but never publishes a correlation. |
+| Diversification planner | no | no | no | No layout comparison surface; plan tools are `src/_astro/src/game/plan.ts`, `src/_astro/src/components/game/plan-tray.tsx` (a chore list, not a map). |
+| Correlated flood/dry risk bars | no | no | no | `ResponseRecap` is an advisory score /100 with no cash (`src/_astro/src/components/game/disaster-desk.tsx:158-224`); `droughtBand` is a client heuristic (`src/_astro/src/game/water-plan.ts:899-926`). |
+| Journal with per-field mm and shared cell | no | partial | partial | Journal grouping exists (`src/_astro/src/components/game/journal-panel.tsx`), but weather journal copy is not field-linked; `season-recap.ts:393-427` reports farm max rain. |
+| Season exposure panel | no | partial | partial | `weatherRows` uses `Math.max(...rain)` across fields — a single farm number (`src/_astro/src/game/season-recap.ts:393-427`). |
+| Missing gauge / unpublished correlation | partial | partial | partial | `NotPublished` and `MetricGauge` support honest absence (`src/_astro/src/components/common/game-ui.tsx:138-219`); the field board says "Soil water not published." (`src/_astro/src/components/game/field-desk.tsx:1233-1235`), but no gauge/correlation state exists to mark. |
+| Units km/mm and estimates | partial | partial | partial | Weather cells label mm and `est.`/settled (`src/_astro/src/components/game/weather-strip.tsx:43-66`); no distance unit anywhere. |
+| List view equivalent | partial | n/a | n/a | The farm board has a text inspector (`src/_astro/src/components/game/farm-board.tsx:573-578`), not a data-equivalent field list with rain. |
+| Named fields | partial | partial | partial | `FieldTile.label` exists but falls back to raw id (`src/_astro/src/game/view-model.ts:212-214`); environment rows use `font-mono` ids (`src/_astro/src/components/game/field-desk.tsx:1219`). |
 
 ## Gaps
 
-- **The map is not a map.** `FarmBoard` is a card grid; position, bearing, zone and adjacency - the things shared weather depends on - are absent even though the engine publishes each field's coordinates.
-- **One farm, one sky.** The HUD prints one high/low/rain line (`components/game/farm-summary.tsx:236-245`); per-field differences exist in the payload but never appear side by side.
-- **No storm event.** The cell and the decay are engine-only; the journal never says which fields a cell crossed.
-- **The comparison tool is hidden.** `get_spatial_exposure` already computes pairwise distances, correlations and an average correlation, but a student cannot reach it from a field, and its raw output is not a player surface.
-- **No diversification reasoning.** The player cannot test a layout, and there is no risk estimator for flood or dry spells.
-- **No exposure history.** Season rain per field is one scalar; the recap plots nothing, so a dry field can hide behind a wet one.
-- **Microclimate is a text line.** The Field environment board prints elevation, frost pocket, drydown and hail multiplier (`field-desk.tsx:1284-1294`), but nothing shows where the fields sit relative to each other.
+- **There is no spatial canvas to overlay.** `FarmBoard` renders cards in a CSS grid (`src/_astro/src/components/game/farm-board.tsx:529-572`); no coordinates, zones or rings are available to the client, so a storm or swath cannot be drawn.
+- **No cell and no correlation projection.** `WeatherView` exposes today's forecast band, heat dome, spike, smoke, lightning and work windows (`src/_astro/src/components/game/weather-strip.tsx:83-101`) but no convective cell; no frontend view reads a correlation value.
+- **The farm-level average hides divergence.** `season-recap.ts:411` deliberately takes the maximum season rain across fields and labels it "Realized on the fields", so a dry field is invisible in the recap.
+- **No field comparison control.** The field board is a set of independent per-field sections (`src/_astro/src/components/game/field-desk.tsx:1211-1216`) with no "compare two fields" affordance or shared-weather chip.
+- **Risk is presented as multipliers, not exposure.** `hailRiskMultiplier` and `drydownRatePctPerDay` appear as raw numbers in one line (`src/_astro/src/components/game/field-desk.tsx:1288-1294`) with no explanation or plan consequence.
+- **Work windows are today-only.** The weather strip explicitly says "Today only - the engine publishes no future-day verdict" (`src/_astro/src/components/game/weather-strip.tsx:163-169`), so a work order cannot show a weather dependency beyond today.
+- **Raw ids on the player surface.** Card grid and environment board use monospace ids (`src/_astro/src/components/game/farm-board.tsx:536-542`; `field-desk.tsx:1219`).
+- **Buttons below 44 px.** `button.tsx:21-31` defines 24/28/32/36 px sizes; no 44 px variant exists.
 
 ## Proposed UX
 
-- **One Farm map card with a view switch** (not two maps): `Fields` (the current card grid) and `Country` (positions). The Country view draws field pins with names and hectares at their coordinates, distance rings at fixed intervals, and an optional storm overlay with a solid core and a dashed fade edge. A list toggle gives the same rows in text for non-spatial players.
-- **Storm footprint card in the journal** when a cell crosses the farm: the cell's centre and intensity as words (`strong cell, centre 3 km west of Home`), then a small table sorted by distance - `Field · Distance km · Rain mm` - so decay is visible in one glance. The footer says `Footprint is an estimate from the seeded cell; per-field rain is settled.`
-- **Field gauge card** on a pin: `Home 19 mm · nearest Mill 12 mm · 7 mm more`, plus `Shared weather: yes, 1.4 km apart` only when the correlation is published; otherwise `Correlation not published - distance shown`.
-- **Compare mode** on the map: select two pins and read distance, shared zone and the same shared-weather chip; read-only, and it never moves a field.
-- **Diversification planner, staged:** first a layout table showing, for the current and an alternative grouping, which fields sit within 8.5 km of each other (the published decay distance) and therefore share storms. Risk bars appear only when the engine estimator exists; until then the panel says `Risk estimate not published` rather than inventing one.
-- **Exposure panel in the recap:** one dot cluster per field of its season rain, with the farm mean as a line, once per-storm history is projected; until then a plain table of per-field season mm.
-- **Empty state:** `No storm has crossed the farm yet. The map fills in as weather moves.` with a link to the weather row.
-- **Primary flow:** open the Farm map -> switch to Country -> inspect a pin's gauge -> compare two pins -> read the storm card in the journal -> test a layout -> review the exposure panel at season end.
+- **Add a spatial view to the existing Field desk, not a new desk.** A toggle `Map / List` on the Field environment board. The map is an illustrated yard with field cards placed by engine coordinates; the list is the same data in table form. Until coordinates are published, the list is the default and the map is labelled "positions not published" rather than drawn approximately.
+- **Storm footprint card above the map.** A calm card: `Cell centre · radius · estimated track`, a solid core with a dashed "estimated edge", and a table of fields sorted by distance with `Home 19 mm · Mill 12 mm · River 2 mm`. The dashed edge is described in text, and the whole card carries an "estimate" tag.
+- **Field gauge card.** Selecting a pin or list row opens a card with this field's rain, its nearest neighbour's rain and the difference, plus a `shared weather` chip only when a correlation is published. The chip always names its scale and the distance used; otherwise "correlation not published".
+- **Diversification planner as a comparison, not a tool.** Two mini-maps side by side (current spread vs concentrated alternative) with two labelled risk bars per layout — *correlated flood* and *dry spell* — and a persistent sentence: `Spread hedged flood risk, raised dry risk`. No recommendation button; the player chooses. Ends on a receipt that stays until the layout changes.
+- **Exposure panel in the season recap.** Replace the farm maximum with per-field dot clusters and a labelled farm mean line (`src/_astro/src/game/season-recap.ts:393-427` is the hook).
+- **Journal and queue.** A storm line names each field's mm and which fields flooded together; work orders that depend on weather show "today only" with a link to the 7-day estimate strip, never a fabricated future verdict.
+- **Empty state:** `No storm has crossed the farm yet. The map fills in as weather moves.` with a link to the weather strip.
+- **Primary flow:** Field desk → Map/List → notice cell forming → open footprint → inspect two field gauges → compare layouts → read receipt → review exposure at season end.
+- **Reused building blocks and mode treatment:** the farm map and its text-list equivalent, the weather strip for the storm outlook, `MetricGauge` for each field gauge, `NotPublished` for an absent correlation, the plan queue for weather-dependent work orders, the crew panel grouped by zone, the journal/inbox for the per-field storm line, Records for past footprints and the season recap for exposure. Guided Farm gets the map/planner flow at level 2; Manual exposes field and zone pickers with the correlation readout through field-status and climate schema forms at level 1; the AI cockpit shows the spatial weather calls, per-field values and rejected codes in its log/timeline (`src/_astro/src/components/ai/live-output.tsx:71-99`) at level 0-1. Suggestions never move a field on the player's behalf.
 
 ## Data and server needs
 
-- Project the day's convective cell (`xM`, `yM`, `intensity`) and each field's distance to it, plus a `sharedWeather` pair read using the published correlation scale. The engine values exist (`weather.ts:331-350,855-900`; `calibrated-weather.ts:256-264`); the projection is the work.
-- Curate `get_spatial_exposure` or project its `pairs` and `averageCorrelation` into `desks` so the compare card can quote the engine (`quotes.ts:947-1000`).
-- Add `isWetDay` and the per-day precipitation band to the weather list if the storm day is to be marked in the 7-day rows (`src/_elysia/app/src/protocol.ts:3177-3204`).
-- Expose a bounded per-storm history per field (day, mm, cell intensity) for the exposure panel; today only 24h/48h/season totals are persisted (`src/farmbench/engine/state/field-state.ts:269-271`).
-- Keep the correlation labelled with its scale and the distance it used, and keep `redactSeeds` unchanged; the cell geometry is seed-derived but the seed stays hidden.
+- Publish per-field coordinates, zone id and a canonical display name in the field observation (`src/_elysia/app/src/sessions/observation.ts` assembles the observation from engine projections at `:17-77`); `view-model.ts:163-221` can then build a real `FieldTile` instead of falling back to an id.
+- Publish a convective-cell projection: centre, radius, track estimate, fade band, and per-field received mm with distance from centre and an `estimate` flag. Do not derive decay in the client.
+- Publish a correlation table keyed by field pair with scale, distance used and `published`/`notPublished` status. Keep absent values absent, not zero.
+- Publish a diversification comparison with correlated flood and dry risk per layout, labelled with the estimator name.
+- Give whole-field harvest lots a field link so the exposure panel can reconcile per-field rain with yield (`season-recap.ts:393-427` currently reads only field totals).
+- Keep seed/provenance redaction: `previewDetails` drops `/seed/i` keys (`src/_elysia/app/src/sessions/preview-details.ts:8,30`); coordinates are not sensitive but display names must not be raw ids.
 
 ## Accessibility
 
-- Keyboard path: Farm map -> view switch -> pin list -> gauge card -> compare, with focus order following the field list rather than map position.
-- The storm core and fade edge use pattern as well as colour; pins carry names, not only icons.
-- Distances in km with one decimal; rain in mm; the correlation chip always names its scale.
-- Reduced motion: the storm overlay is static per day with a direction arrow; pans are instant.
-- The map always has a list view with the same data.
-- At 360 px the map falls back to the list view and the planner's two mini-maps stack with full-width risk bars; pins and layout choices stay 44 px targets.
+- Keyboard path: Field desk → Map/List toggle → field list row → gauge card → planner → receipt; focus follows list order, not visual map position.
+- The map needs a text list with identical data (field name, acres, mm, zone); intensity/saturation never colour-only — pattern + label.
+- Pins named `Home field, 120 acres, 19 mm`; the estimated edge described as "estimated edge" in text.
+- Units: km with one decimal, mm, correlation chip names its scale; tabular figures.
+- Reduced motion: the overlay is static per day with a direction arrow; map pans instant (`prefers-reduced-motion` and `data-motion='reduced'` are honoured at `src/_astro/src/styles/global.css:216-218,263-264`).
+- 360 px: default to list view; mini-maps stack; 44 px pins/rows — current buttons are 24-36 px (`src/_astro/src/components/ui/button.tsx:21-31`).
+- Axe serious/critical clean with the planner open; scan `<progress>`/`role="img"` strips and the new list/map toggle.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** weather varies over space, and fields differ in soil and drainage.
-- **Likely misconception:** one farm has one weather. The footprint table sorts fields by distance and shows their mm, so the "one sky" assumption breaks with evidence.
-- **First success:** finding two fields that got very different rain from one storm and seeing distance explain it.
-- **Teaching order:** field positions -> per-field gauges -> storm footprint -> shared-weather compare -> diversification reasoning -> recap.
-- **Safe practice:** Practice mode with a fixed seed; layout comparisons never move a field.
+- **Prerequisites:** weather varies over space; fields differ in soil and drainage.
+- **Likely misconception:** one farm has one weather. The footprint table sorted by distance, with two fields receiving different mm, breaks the "one sky" assumption with evidence.
+- **First success:** finding two fields with very different rain from one storm and seeing their distance explain it.
+- **Teaching order:** field positions → per-field gauges → footprint → shared-weather compare → planner → recap. The glossary has GDD and Vernalization (`src/_astro/src/game/glossary.ts:44-58`) but no spatial terms; add footprint, correlation and exposure.
+- **Safe practice:** Practice mode with a fixed seed; layout tests are comparisons and never move a field.
 
 ## Usability risks
 
-- **Diversification is assumed to always help** - prevention: the planner shows both flood and dry risk when the estimator exists, and says `not published` until it does; recovery: the exposure panel explains the season's actual result.
-- **Correlation is read as causation** - prevention: the card says `shared weather, distance-decayed`, never `one field flooded the other`; recovery: the footprint shows the cell.
-- **A field average hides a dry field** - prevention: the exposure panel plots every field; recovery: the gauge card drills into one.
-- **A missing gauge is read as dry** - prevention: the pin says `no reading yet`, never 0 mm; recovery: the gauge card lists the last reading day.
-- **Trust risk:** a correlation number can look precise - prevention: label it an estimate with its scale and the distance it used.
+- **Diversification assumed to always help** - prevention: show both flood and dry risk; recovery: the exposure panel reports the season's actual result.
+- **Correlation read as causation** - prevention: say "shared weather, distance-decayed", not "one field flooded the other"; recovery: the footprint shows the cell.
+- **A farm average hides a dry field** - prevention: plot every field in the recap; recovery: the gauge card drills into one.
+- **Trust risk: a correlation number looks precise** - prevention: label it an estimate with scale and distance; recovery: the footprint table shows the per-field mm behind it.
+- **A missing gauge read as dry** - prevention: "no reading yet", never 0 mm; recovery: list the last reading date.
+- **A field average presented where no map exists** - prevention: the current farm-max rain line is labelled "Realized on the fields" but is not per-field (`src/_astro/src/game/season-recap.ts:411`); replace it with per-field dots or label it explicitly as a farm maximum.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity and a little unease as the cell forms.
-- **During:** engagement while reading the footprint and testing layouts.
-- **After:** relief that the spread hedged, or an honest lesson that this storm hit the whole cluster.
-- **Peak and ending:** the peak is the storm landing and the per-field table resolving; the ending is the exposure panel across the season. Remove the sense that weather is arbitrary: every field's number is attributed.
+- **During:** engagement reading the footprint and testing layouts.
+- **After:** relief if the spread hedged, or an honest lesson if the cell hit the whole cluster.
+- **Peak and ending:** the storm landing with the per-field table resolving; the ending is the exposure panel. Remove the sense that weather is arbitrary: every field's number is attributed.
 
 ## Juice and feedback moments
 
-- **Storm crosses the farm** (level 2): the footprint sweeps the Country map and each pin's gauge ticks to its settled mm as it is passed; reduced motion: pins update in distance order with no sweep; sound: a rain swell that fades with distance, opt-in.
-- **Layout comparison settles** (level 2): the two grouping highlights animate to their result and the closer cluster is badge-marked; reduced motion: final highlights; sound: none.
-- **Season exposure panel** (level 3, season milestone): per-field dot clusters settle with the farm mean line; reduced motion: final plot; sound: a short wind bed, opt-in.
+- **Storm crosses the farm** (level 2): the footprint sweeps once and each gauge ticks to its settled mm; reduced motion: pins update in distance order with no sweep; sound: rain swell fading with distance, opt-in.
+- **Layout comparison settles** (level 2): the two risk bars animate to their values with the better hedge badge-marked; reduced motion: final bars and badge; sound: none.
+- **Season exposure** (level 3, earned at recap): per-field dots settle with the farm mean drawn; reduced motion: final plot; sound: short wind bed, opt-in.
+- Decision surfaces stay at level 1 (`src/_astro/src/game/juice.ts:4-16`); no motion over the footprint table while it is being read.
 
 ## Open questions
 
 - What distance unit and ring spacing make correlation legible without turning the map into a diagram?
-- Should the planner show risk as a probability, a range, or a plain `hedged / exposed` label?
+- Should planner risk be a probability, a range, or a plain "hedged / exposed" label?
 - Do students read per-field dots better than a table of field averages?
+- Can a spatial view be drawn honestly before field coordinates are published, or should the list remain the only surface?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] A student completes the core task without JSON or a tool name.
+- [ ] Every expensive action has a preview and confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] The map shows each field's position, zone and distance before a layout decision.
 - [ ] A storm card shows per-field rain sorted by distance from the cell centre.
-- [ ] Two neighbouring fields can be compared and their shared-weather state shown, with `not published` when correlation is unavailable.
-- [ ] The diversification planner compares spread and concentrated layouts with both flood and dry risk, or says the estimator is not published.
-- [ ] Any correlation or cell value the engine does not publish shows an unavailable state, not a guess.
-- [ ] No raw tool name, JSON or field id appears on the map, gauge card or planner; fields are named with their hectares.
-- [ ] Distance is in km with one decimal, rain in mm, and every correlation is labelled an estimate with its scale.
-- [ ] A field with no gauge reading shows `no reading`, never 0 mm.
-- [ ] A test names the behaviour: two neighbouring fields under one cell receive different mm sorted by distance, and the list view matches the map.
+- [ ] Two neighbouring fields can be compared and their shared-weather state shown.
+- [ ] The planner compares spread and concentrated layouts with both flood and dry risk.
+- [ ] Unpublished correlation or cell values show an unavailable state, not a guess.
+- [ ] No raw tool name, JSON or field id appears; fields are named with hectares.
+- [ ] Distance is km with one decimal, rain mm, correlation labelled an estimate with its scale.
+- [ ] The comparison persists as a receipt and both risks show before action.
+- [ ] At 360 px the list view is default with no overflow, controls are 44 px and axe is serious/critical clean.
+- [ ] A test names the behaviour: two fields under one cell receive different mm sorted by distance, and the list view matches the map.
 
 ## Core dependencies (out of scope)
 
-- The convective cell draw, distance decay, correlation scale and per-field weather resolution are engine systems (`weather.ts:331-350,855-900`, `calibrated-weather.ts:249-266`); the UI displays their output.
-- Field locations and zone assignment come from the engine's field identity (`observe-views.ts:3790-3802`).
-- A correlated flood/dry risk estimator for layout comparison is engine authority; until it exists the planner shows only the shared-storm grouping.
-- Per-field yield and settlement from the rain each field received remain engine authority.
+- Convective cell draw, distance decay, correlation scale and per-field weather resolution are engine systems; the UI displays their output.
+- Field locations and zone assignment come from engine field identity; the client cannot invent coordinates.
+- Per-field yield and settlement from received rain remain engine authority.
+- The client `droughtBand` heuristic (`src/_astro/src/game/water-plan.ts:899-926`) must not be presented as a published correlation or a flood/dry risk estimate.

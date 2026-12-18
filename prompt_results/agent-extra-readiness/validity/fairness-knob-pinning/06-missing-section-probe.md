@@ -1,32 +1,72 @@
 # Stage 6 - Missing-section probe
 
-## Probe
+Operator constraints forbid running tests, so this probe is a static evaluation of the gate functions. The verdict for each case follows directly from `src/farmbench/validity/gates.ts#evaluateValidityGates`, `#validityReleaseReport`, `src/farmbench/validity/evidence.ts#validityEvidenceComplete` and `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` (`allowed = report.publishable && verifiersSatisfied && evidenceComplete && !strictProfileFailed`).
 
-Drop one fairness evidence section (the whole `v1` key) from a complete bundle
-and check whether publication fails closed. No live provider was invoked; the
-probe is a source trace of the exact code path (source-verified).
+## Case A - the whole `v1` section is missing
 
-## Trace
+- `evaluateValidityGates` -> `gate('V1', missing())` -> `{ pass: false, evidence: 'required evidence was not supplied' }`.
+- `validityReleaseReport.publishable` = false (every result must pass).
+- `validityEvidenceComplete` = false: `MANDATORY_GATE_IDS` includes `V1`.
+- `evaluatePublicationGate.allowed` = false in both profiles.
+- **Verdict: fails closed.** Works as documented.
 
-1. `normalizeEvidenceInput` maps a nested `v1` section to
-   `committedSeedSetHash`/`models` only when present (evidence.ts:340-351).
-2. `buildValidityEvidence` omits `v1` when either is absent (evidence.ts:120-133).
-3. `evaluateValidityGates` renders V1 as `missing()`:
-   `{pass: false, evidence: 'required evidence was not supplied'}`
-   (gates.ts:502-515, 1072-1075).
-4. `validityReleaseReport.publishable` is `results.every(pass)` (gates.ts:599-603).
-5. `validityEvidenceComplete` also fails: `missingMandatoryGateIds` includes V1
-   (gates.ts:465-469, evidence.ts:417-426).
-6. `evaluatePublicationGate.allowed` is false (publish-gate.ts:77-81).
+## Case B - `v1` present, one run knob null
 
-## Verdict
+- `knobsSet` false -> `knobsPresent` false -> V1 fails.
+- **Verdict: fails closed.** Works.
 
-A missing section produces a failing gate, not a warning. Confirmed.
+## Case C - `v1` present, models disagree on one knob
 
-## Caveat
+- `mismatches` non-empty -> V1 fails.
+- **Verdict: fails closed.** Works.
 
-The same probe with a *present but empty* section behaves differently per gate:
-V1 with `models: []` fails (`models.length > 0` is required), but V2 with
-`outcomes: []` fails only because `outcomes.length > 0` is required
-(gates.ts:845). V10 is special: `publish-gate.ts#evidenceFromInput` always
-creates it with a default of 0, so it is never "missing" but usually failing.
+## Case D - `v1` present, `promptHash` / `toolsHash` / `settingsHash` / `startStateHash` omitted
+
+- `mismatches` compares `undefined` with `undefined` and treats them as equal; `knobsSet` does not look at hashes; `rulesBound` still needs `rulesHash`.
+- With a valid `rulesHash`, commitment, scoring hash and a matching `--attempts` manifest, **V1 passes**.
+- **Verdict: fails open by shape.** This is F-03.
+
+## Case E - `--attempts` missing (fairness verifier returns null)
+
+- `fairnessVerified` false -> V1 fails.
+- **Verdict: fails closed.** Works.
+
+## Case F - `--season-seed` missing
+
+- `seasonSeedCommitment` null -> `commitmentVerified` false -> V1 fails.
+- **Verdict: fails closed.** Works.
+
+## Case G - `disclosure` (V12) section missing
+
+- `evaluateValidityGates` appends no V12 result at all (conditional section).
+- Default profile: `publishable` can still be true if all other gates pass; `validityEvidenceComplete` does not require V12 because it is not in `MANDATORY_GATE_IDS`.
+- Strict profile (the `farmbench validity`/`publish` CLI default, `src/farmbench/cli.ts` lines 275-280): `isStrictReleaseProfile` requires all thirteen ids among passing gates -> `strictProfileFailed` -> `allowed` false.
+- **Verdict: conditional.** The library default lets the check disappear; the CLI default refuses. This is F-06.
+
+## Case H - `nightly` (V11) missing and no `--collect-harness`
+
+- Same conditional shape as Case G; with `--collect-harness` the production verifier supplies the nightly evidence and V11 is evaluated.
+
+## Case I - `v10` missing
+
+- `evaluatePublicationGate` always injects `v10: { rankedAttemptCount: input.rankedAttemptCount ?? rankedAttemptCount ?? 0 }`; with no `--board` this is 0, `isSmallRankedSample(0)` is true, and the verifier returns null.
+- **Verdict: fails closed.** Works.
+
+## Case J - `stanceSeparability` missing
+
+- `stanceSeparable` defaults to true.
+- **Verdict: fails open.** This is F-12.
+
+## Case K - advisory sections (`authority`, `portableSeals`, `architecture`, `operatorEvidenceIntegrity`)
+
+- Documented as advisory: absent means no extra output, and `allowed` does not consult them (`src/farmbench/validity/publish-gate.ts` lines 115-148).
+- **Verdict: by design, not a gate.** Not a fairness finding, but note that `portableSeals` is the only cross-machine seal check and it is optional.
+
+## Case L - malformed `v1` (missing `committedSeedSetHash`, non-array `models`, null model entry)
+
+- `evaluateFairness` dereferences `evidence.committedSeedSetHash.length` / `models.filter` / `model.inspectionProbability`; a malformed JSON file throws a `TypeError` out of the gate. The CLI catches it and exits 2 with `validity evidence error: ...`.
+- **Verdict: fails loud, not as a red gate.** This is F-16.
+
+## Conclusion on the "suspected dead/advisory seam"
+
+The seam is real but narrower than suspected: for V1-V9 and V13, a missing *section* does produce a failing gate and blocks publication. The holes are (a) sub-fields of `v1`, where omission is silently equal, (b) V11/V12 under the library default profile, and (c) `stanceSeparability`, where absence is treated as pass. See F-03, F-06 and F-12.

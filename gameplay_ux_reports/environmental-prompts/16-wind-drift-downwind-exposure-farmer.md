@@ -1,169 +1,151 @@
 # Wind drift and downwind exposure - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/16-wind-drift-downwind-exposure-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/16-wind-drift-downwind-exposure-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. A spray-stop drift code with risk and tolerance reaches the Field desk, apiary drift geometry and neighbour standing are shown, and a complaint event exists, but there is no wind compass, setback ring, deposition split, spray-preview deal or complaint inbox that ties a complaint to its cause.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/16-wind-drift-downwind-exposure-farmer.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 271 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Wind speed in mph and direction are visible before a spray is confirmed | gap holds | gap: the Weather strip omits wind entirely even though the projection carries windMs and windDirectionDeg, and the desk never shows a direction or a speed in mph; the forecast has a point direction but no direction band (WD-08), the same degree value is read as "toward" by one leg and "from" by another (WD-01), and the observation geometry readout disagrees with settlement (WD-05) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The setback ring scales with wind and follows direction on the map | gap holds | gap: the farm board has no weather overlay and no neighbour geometry, so there is no setback ring to scale or swing with the wind; the setback formula is real (base + max(0, windMs - 5) * 6) but its pivot is 5 m/s while the drift minimum is 5 mph (WD-10), and the readout hardcodes a 30 m buffer (WD-05) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The spray preview splits target and off-target deposition and labels it as an estimate | gap holds | gap: the engine computes deposition but no projection or UI splits it into on-target and off-target, and no estimate label exists; the deposition leg and the complaint leg peak 180 degrees apart (WD-01), and at settlement the distance decay never falls below 0.5 (WD-03) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Neighbour exposure and complaint risk are shown before spraying, and a complaint's… | gap holds | gap: neighbour standing is a table of scores and bands with no bearing, distance, exposure band or complaint risk, and a complaint is a count with no standing delta; a drift complaint really does debit 6-9 standing points, but the two drift tolerances (0.35 at booking, 0.25 in the advisory tool) contradict each other (WD-04) and feedback into spray pricing is opt-in (WD-07) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Holding a spray is presented as a legitimate choice with its own cost | gap holds | gap: the action catalog offers the spray but no hold verb, so there is no legitimate choice with its own cost; once an order is active, rising wind or a shift toward a neighbour never pauses it (WD-06). [assertion: Error: expect(locator).toBeVisible() failed] |
-| A spray ends in an in-dialog receipt with the settled target and off-target split, any… | gap holds | gap: the receipt stage exists, but it reports neither a settled split, nor a complaint, nor a standing delta, and offers no "Spray another field"; booking reads regional weather while settlement uses field weather, so the receipt cannot reconcile the decision it was shown (WD-02) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The preview shows the wind reading's age and the deal (setback, split, complaint risk,… | gap holds | gap: the spray preview never repeats the drift decision, the wind snapshot or its age, and shows no per-neighbour setback, split, complaint risk or standing deal; the tolerance behind the decision is not even single-valued (WD-04) and the readout uses a different geometry from settlement (WD-05) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A stale wind reading is visibly aged and Confirm names the reading it will use | gap holds | gap: the wind reading is a single daily settled value - it has no age shown anywhere, and Confirm never names the reading it uses; even the forecast direction is a point with no uncertainty band (WD-08). [assertion: Error: expect(locator).toBeVisible() failed] |
-| A missing deposition figure reads "unavailable" with its reason, never 0% off-target | gap holds | gap: no deposition figure is shown at all, so a missing one cannot read "unavailable" with its reason; the settlement deposition is a real continuous value, but its distance term floors at 0.5 (WD-03). [assertion: Error: expect(locator).toBeVisible() failed] |
-| The preview at 360 px has no horizontal overflow, is axe serious/critical clean, and… | gap holds | gap: there is no drift preview dialog with a wind deal to reflow, axe-check or Escape back to the field card. [assertion: Error: expect(locator).toBeFocused() failed] |
-| A test names the behaviour: the receipt reconciles the preview estimate with the… | gap holds | gap: there is no deposition preview and no receipt to reconcile it with the settled value; the preview and the settlement would not even use the same weather object (WD-02) or the same distance curve (WD-03). [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-
-<!-- test-run-evidence:end -->
+Partially supported, but the pieces are scattered and the decisive numbers are not projected. The Label pre-flight card already shows a required buffer in metres and the distance to a sensitive site (`src/_astro/src/components/game/sprayer-hygiene-card.tsx:184-191`), and the product descriptor shows a wind cap in `mph (m/s)` plus buffer, PHI, REI and rainfast (`src/_astro/src/components/game/pest-desk.tsx:1992-1999`) — so the *ingredients* of a setback decision exist. The Field desk then flattens the live result into raw codes, `Spray: {status} ({code}) · drift {code} risk {risk} / tolerance {tolerance}` (`src/_astro/src/components/game/field-desk.tsx:1301-1317`), and neighbour standing/complaints are visible only as record counters (`src/_astro/src/components/game/neighbours-desk.tsx:130-139,407-460`). There is no wind compass, setback ring, deposition split, complaint inbox that replays the wind, or spray receipt carrying the settled split and standing delta. The Elysia layer publishes no drift, deposition or complaint view at all, and `weather.today` is an opaque pass-through (`src/_elysia/app/src/sessions/observation.ts:5814-5817`; `protocol.ts:3709-3712`), so the engine is the only authority for those numbers.
 
 ## What the prompt asks for
 
-- Continuous wind: speed in mph, direction and trend, not a single "windy" badge.
-- A setback ring around each downwind neighbour that grows with wind speed and swings with direction, drawn on the field map.
-- Deposition split between the target field and off-target drift, labelled an estimate.
-- A hold-or-proceed spray decision driven by the computed drift risk, not a binary gate.
-- Neighbour exposure from distance and direction, and a complaint that changes community standing.
-- The standing feedback loop made visible as a settled change, not implied.
-- A spray preview that shows the wind reading and its age, the setback, the split, the complaint risk and the standing consequence before Confirm is live.
-- An in-dialog spray receipt with the settled split, any complaint and the standing delta, plus "Spray another field".
-- A stale reading visibly aged, a missing deposition figure reading "unavailable" with a reason, never 0% off-target.
-- 360 px stacking, 44 px picker rows, axe-clean preview, Escape with focus restored to the field card.
+- Continuous wind read as speed in mph, direction and trend, not a single "windy" badge.
+- A setback ring on the field map that grows with wind speed and swings with direction, drawn around a named neighbour.
+- Deposition split into on-target and off-target amounts, labelled as an estimate with its wind snapshot.
+- A spray decision that holds or proceeds on a computed drift risk, with holding shown as a legitimate choice and its cost.
+- Downwind distance and direction driving exposure and complaint risk, with a complaint changing community standing.
+- The settled standing change shown after a complaint, with a path back to its cause.
+- A season recap comparing spraying into rising wind with waiting an hour.
+- A spray preview dialog with field/product pickers, a bounded tank stepper and a neighbour named by bearing, never an id.
+- In-dialog spray receipt: settled target/off-target split, any complaint and the standing delta, with "Spray another field".
+- Warnings for wind rising through tolerance, direction swinging toward a neighbour and a stale wind reading; an unavailable deposition figure never shown as 0 % off-target.
+- Keyboard path into the preview, focus trap and restore, text plus arrow for direction, pattern plus colour for the split, 360 px no overflow and 44 px targets.
+- Brief Manual forms and AI-cockpit views exposing the drift decision, its inputs and its deposition/complaint delta.
 
 ## Current UX support
 
+Legend: yes = a dedicated, labelled player-facing surface; partial = the value is reachable only through a generic chip, record row or log; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Wind speed and direction | no | partial | no | The Manual weather card shows `wind N m/s` (`weather-card.tsx:80,99-107`); the apiary weather tab shows wind (`apiary-desk.tsx:580-615`); the Guided weather strip shows none (`weather-strip.tsx:95-141`) |
-| Wind trend | no | no | no | No trend or sparkline anywhere; one reading per day (`observe-views.ts:2273-2274`) |
-| Setback ring on the map | no | no | no | The engine has setback constraints (`application-constraints.ts:334-343,627`; `crop-interventions.ts:339`); the farm board has no overlay (`farm-board.tsx`) |
-| Deposition split, target versus off-target | no | no | no | The engine computes deposition (`bees.ts:251`; `crop-operations.ts:1018`); no projection or UI shows a split |
-| Drift risk and tolerance at the spray stop | partial | partial | no | The Field environment board prints `drift CODE · risk n / tolerance m` (`field-desk.tsx:1304-1313`) from the spray stop (`field-desk.tsx:1059-1123`) |
-| Hold or proceed as a real choice | no | partial | no | The action catalog offers the spray but no hold verb (`action-catalog.ts:231-238`); a drift rejection is one generic line (`language.ts:157`) |
-| Neighbour exposure card | partial | no | no | The Neighbours desk shows standing, band and complaints per neighbour (`neighbours-desk.tsx:124-149,406-456`) with no bearing or distance |
-| Complaint with cause and standing delta | partial | partial | no | The standing strip counts complaints (`neighbours-desk.tsx:243-270`); the complaint event carries no wind or off-target replay in the UI |
-| Spray preview with the deal | partial | partial | no | The action dialog has a deal block (`action-dialog.tsx:693-731`) and dry-run preview (`action-dialog.tsx:443-520`), but no drift fields |
-| Spray receipt | partial | partial | partial | The receipt stage exists (`action-dialog.tsx:883-930`); it does not report a settled split or standing delta |
-| Apiary drift geometry | partial | no | no | `driftExposureFactor` and `nearestTargetDistanceKm` with a basis line (`apiary-desk.tsx:180-183,776-804`; `apiary-plan.ts:19-76,189-337`) |
-
-Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
+| Wind speed, direction, trend | no | partial | partial | Guided `weather-strip.tsx:43-67` shows temp/precip/band only; Manual `src/_astro/src/components/play/weather-card.tsx:80,102-104` shows `wind {n} m/s` with no direction/trend/age; no mph surface. |
+| Setback distance around a neighbour | partial | no | no | `sprayer-hygiene-card.tsx:184-191` `Buffer {n} m required · {n} m to sensitive site` is static label data; `pest-desk.tsx:1992-1999` wind cap + buffer; no ring/scaling. |
+| Deposition on/off-target split | no | no | no | `src/_astro/src/components/game/grid-telemetry.tsx:230,989-1003` `sprayDeposit × label` is a cell layer, not a split; no deposition view or projection. |
+| Drift risk and tolerance | partial | partial | partial | `field-desk.tsx:1116-1124,1305-1315` prints `drift {code} risk {risk} / tolerance {tolerance}` as bare numbers, no unit or estimate tag. |
+| Neighbour exposure by bearing/distance | partial | no | no | `apiary-desk.tsx:777-806` has drift exposure ×N and nearest target km for hives, not for spray; `neighbours-desk.tsx:407-460` lists neighbours and standing only. |
+| Complaint with wind replay | partial | partial | partial | `neighbours-desk.tsx:130-139` "Complaints: N on file"; `src/_astro/src/game/counterparty-plan.ts:361-385` has `complaintChain` with `source: 'complaint'` and a signed delta, but no wind/direction/off-target replay. |
+| Standing change shown and attributed | yes | partial | partial | `neighbours-desk.tsx:407-460` standing table; `src/_astro/src/components/game/counterparty-panel.tsx:195-206,245-257` `MetricGauge` /100 and signed delta. |
+| Spray decision with hold | partial | partial | partial | `src/_astro/src/game/action-catalog.ts:235-243` `spray_field` with field/machine/operator/product/rate; no hold option in the action surface. |
+| Preview with pickers and units | partial | partial | partial | `action-dialog.tsx:115,1043-1108` generic step/preview/receipt; `src/_astro/src/game/action-fields.ts:566` `rate_l_ac` has `L/ac`; neighbour/product are not dedicated pickers. |
+| In-dialog receipt with split + standing | no | no | no | Generic `Tool receipt` (`src/_astro/src/components/common/game-ui.tsx:489-490`) prints raw `call.name`/`call.code` (`:543-568`), not target/off-target/standing. |
+| Empty / unavailable states | partial | n/a | n/a | `neighbours-desk.tsx:328-331,355-359,411-412`; `counterparty-panel.tsx:225-229,450-453`; `field-desk.tsx:1302-1303` "Spray stop not reported."; no "Deposition unavailable" state. |
+| Disabled option with a visible reason | partial | n/a | n/a | `counterparty-panel.tsx:343-352` `title={action.reason}`; `neighbours-desk.tsx:387-404` disables without a reason. |
+| Glossary / first-use copy | partial | n/a | n/a | `src/_astro/src/game/glossary.ts:588-593` Setback, `:660-665` Buffer (spray), `:645-650` REI; no deposition, drift, downwind or complaint term. |
+| Accessibility of compass/split | no | n/a | n/a | `weather-strip.tsx:104` only `aria-label="Weather strip"`; chips are plain spans (`:158-160`); tabular figures at `counterparty-panel.tsx:119,212`; no 44 px targets on neighbour chips. |
+| Season recap wind-smart vs drifting passes | no | no | no | Recap weather is rain, gap, regime, heat dome (`src/_astro/src/game/season-recap.ts:393-452`); no spray-decision comparison. |
+| Raw codes / ids on player copy | partial | partial | partial | `field-desk.tsx:1305-1315` raw drift codes; `neighbours-desk.tsx:187,214-224` "Copy id"; Play inbox raw `entry.code` and "Raw data" `pre` (`src/_astro/src/components/play/inbox-card.tsx:126,142-150`). |
 
 ## Gaps
 
-- The weather strip omits wind entirely even though the projection carries `windMs` and `windDirectionDeg` (`observe-views.ts:2273-2274`), so the spray decision has no wind context on the Guided surface.
-- The drift code, risk and tolerance are one sentence in the Field environment board (`field-desk.tsx:1304-1313`); there is no direction, no neighbour, no deposition and no age of the reading.
-- No field map overlay exists; the farm board draws field blocks only (`farm-board.tsx`), so the setback ring has no home.
-- The spray action asks for machine, operator, product and rate (`action-catalog.ts:231-238`); it never shows the wind snapshot the pass will use.
-- The spray stop's drift decision is published per field (`field-desk.tsx:1108-1123`) but not repeated in the spray preview, so the player cannot see it at the moment of commitment.
-- Neighbour standing is a table of scores and bands (`neighbours-desk.tsx:406-456`); a complaint is a count with no field, wind at the time, off-target estimate or standing delta.
-- Apiary drift geometry is a good pattern confined to the hive tab (`apiary-desk.tsx:776-804`), not connected to spraying.
-- The generic drift rejection copy (`language.ts:157`) names no mph, no neighbour and no next window.
-- No hold verb, so there is no legitimate choice with its own cost.
-- No stale-reading treatment, because the reading is only a daily settled value.
+- **Wind is a single unitless-to-the-player reading.** Guided `WeatherStrip` has no wind at all (`weather-strip.tsx:43-67`); Manual shows `m/s` only (`play/weather-card.tsx:102-104`). No direction, trend, mph, gust band or reading age exists anywhere in the client, so "low wind means no drift" cannot be corrected with a number.
+- **Setback is static label data.** `sprayer-hygiene-card.tsx:184-191` shows a required buffer and a distance to a sensitive site, and `pest-desk.tsx:1992-1999` shows a wind cap and buffer; neither scales with live wind or swings with direction, and neither is drawn on the farm map (`farm-board.tsx`).
+- **Deposition is not a concept in the client or server.** `grid-telemetry.tsx:989-1003` is a cell layer with `sprayDeposit × label`; there is no `deposition`, `drift` or `complaint` projection in `src/_elysia/app/src` (grep), and `WeatherView.today` is `unknown` (`protocol.ts:3709-3712`; `observation.ts:5814-5817`). The UI cannot show an on/off-target split without new engine data.
+- **Live drift is raw codes.** `field-desk.tsx:1301-1317` prints `workWindowStatus`, `workWindowCode`, `driftCode`, `driftRisk` and `driftTolerance` verbatim, with no units and no estimate/settled tag, while the rest of the board uses honest "not published" and "(estimate ... not a forecast)" copy (`:1270-1284`).
+- **Complaint has no replay or receipt.** Standing and complaint counts exist (`neighbours-desk.tsx:130-139,407-460`; `counterparty-plan.ts:361-385`), but no card names the field, wind at the time, off-target estimate and standing delta together. The generic receipt says "Tool receipt" and prints raw call name/code (`game-ui.tsx:489-490,543-568`).
+- **No holding choice.** `action-catalog.ts:235-243` offers only `spray_field`; there is no hold action, no queued next acceptable window and no cost of delay.
+- **No season lesson.** The recap has category counts and failure codes (`season-recap.tsx:241-250`; `season-recap.ts:379-385`), not a wind-smart-versus-drifting comparison.
+- **Disabled reason and 44 px gaps.** `neighbours-desk.tsx:387-404` disables actions with no visible reason; neighbour/standing chips use 10 px text and small buttons, and the only 44 px rule in the repo is a PlayScreen constant (`src/_astro/src/islands/PlayScreen.tsx:59`).
+- **Escape is not a plain close.** `action-dialog.tsx:262-271` only opens a discard prompt when the form is dirty and never closes from the receipt; a pristine preview has no Escape path back to the field card.
 
 ## Proposed UX
 
-- **Wind compass** on the Spray desk and the field card wind block: an arrow with `from SW, 12 mph`, a gust band and a small trend sparkline; the arrow is an icon, never the only channel.
-- **Setback ring** around each downwind neighbour on the field map, captioned with metres and `grows with wind, swings with direction`; the ring is also a table row `Elm farmhouse · NE · 240 m · setback 180 m`.
-- **Spray preview dialog**, the centre of the flow: field and product pickers (`North 40 · 40 ac`, `Captan 80 · label 2 lb/ac`), a read-only wind row `from SW · 12 mph · read 6 min ago`, the deposition bar split into on-target and off-target with both numbers and an estimate tag, the neighbour exposure row, and the deal block with complaint risk and standing consequence.
-- **Confirm vs Hold:** Confirm is enabled with the deal shown; Hold queues the order with a chip for the next acceptable window and states the cost (`missed today's window; next calm window +2 days`).
-- **Receipt** inside the dialog: the settled target/off-target split, any complaint and the standing delta (`-4 standing`), `Spray another field` and `Done`.
-- **Neighbour exposure card:** each neighbour with bearing, distance, exposure band and complaint risk, plus what a complaint would change.
-- **Complaint inbox:** one card per complaint with the field, the wind at the time, the off-target estimate and the standing delta; opening it replays the cause and the path back.
-- **Standing ledger:** current standing, recent changes and the operations they affect, in plain language.
-- **Empty state:** `No drift complaints this season. Wind is the risk to watch: the plume shows where the spray would go before you confirm.`
-- **Progressive disclosure:** one field and one far neighbour on a steady wind first; a close neighbour and shifting wind mid game; several neighbours and a standing history later.
+- **Extend the Spray desk inside the Crop desk, not a new desk.** Add a wind block that reuses the existing `MetricGauge`/`NotPublished` building blocks (`game-ui.tsx:138-226`): an arrow icon plus `from SW, 12 mph (5.4 m/s), veering west`, a gust band and a trend sparkline. The arrow is never the only channel; the accessible name is the text reading.
+- **Setback ring on the existing farm map** (`farm-board.tsx`): draw a distance ring around each named downwind neighbour, scaled by the engine's setback and rotated by direction, with a caption `Grows with wind speed, swings with direction — 34 m required, neighbour at 28 m`. Reuse the buffer and distance values already shown statically at `sprayer-hygiene-card.tsx:184-191`.
+- **Deposition bar in the preview dialog.** Split one bar into `on target` and `off target` with both numbers, a `estimate` tag and the wind snapshot that produced them: `Wind from SW 12 mph, reading 12 min old`. Pattern plus colour plus text; never a single percentage.
+- **Neighbour exposure card and complaint inbox.** One card per neighbour with bearing, distance, exposure band and complaint risk in words; a complaint card that replays field, wind, direction, distance and off-target estimate, then shows the signed standing delta. Feed from `complaintChain` (`counterparty-plan.ts:361-385`) rather than a bare count.
+- **Hold as an equal choice.** Offer `Hold — next calmer window day 118` beside `Spray at this risk`, with the cost of a missed window named. Queue the hold as a work order chip (`plan-tray.tsx:15-129`) showing what it waits on.
+- **In-dialog receipt.** Reuse `ActionDialog`'s receipt stage (`action-dialog.tsx:1043-1108`), but replace the generic `Tool receipt` with `Spray receipt`: settled target/off-target split, any complaint, standing before → after, wind actually used, and "Spray another field" / "Done".
+- **Honest unavailable states.** `Deposition unavailable — the engine has not published a split for this pass` and `Wind reading 40 min old — Confirm will use this reading` (never 0 % off-target); hold without penalty until a figure publishes.
+- **Warnings.** Rising through tolerance, direction swinging toward a neighbour, setback overlapping a neighbour, complaint risk near tolerance — each with the field, number and next action.
+- **Recap `Spray decisions`.** Compare wind-smart passes with drifting ones: wind at confirm, target/off-target estimate versus settled, complaint and standing cost.
+- **Primary flow:** Crop desk → wind block → open preview → read ring and split → choose Spray or Hold → confirm → read receipt → inspect complaint card → find the row in the recap.
 
 ## Data and server needs
 
-- Publish the wind snapshot used by the pass with its direction, speed, gust band, trend and age; the projection already has `windMs` and `windDirectionDeg` (`observe-views.ts:2273-2274`), the age is new.
-- Publish the computed setback distance per neighbour and the deposition split (target and off-target) as engine values with an estimate basis.
-- Publish neighbour geometry (bearing, distance) with each standing record so the map and card agree.
-- Publish complaint cause records linking event id, field, wind at the time, off-target estimate and standing delta.
-- Publish the standing consequence of a complaint as a settled delta after settlement, and an expected band before.
-- Keep label and settlement authorities separate: the receipt shows the settled value, the preview the estimate.
+- Publish a typed `wind` block for the field: `speedMph`, `speedMs`, `directionFrom`, `trend`, `gustBand`, `readingAgeMinutes`, `basis` settled/estimate. `WeatherDayView` has `windMs` but not direction/trend (`protocol.ts:3691,3685-3707`), and today's object is opaque (`observation.ts:5814-5817`).
+- Project `setbackM`, `neighbourBearing`, `neighbourDistanceM` and `driftRisk` with units and a tolerance band; keep the raw `driftCode` in technical detail only. The engine owns drift/complaint (`src/farmbench/engine/application-constraints.ts:461-477,976-1032`).
+- Project a `depositionQuote` with `onTargetPct`, `offTargetPct` (or litres), `windSnapshot` and `basis: 'estimate'|'settled'`; expose an explicit unavailable reason when the engine has no figure. Keep it under `previewDetails` caps (`src/_elysia/app/src/sessions/preview-details.ts:4-8,20-64`).
+- Project a complaint event with `fieldId`, `windAtTime`, `offTargetEstimate`, `standingDelta` and `source: 'complaint'`, reusing the existing chain shape (`counterparty-plan.ts:361-385`); keep whole-field records inside the 14-field cap (`records.ts:167,216-232`).
+- Add a `holdSpray` decision record so the recap can compare hold versus spray without altering score.
+- Translate `workWindowCode`/`driftCode` to cause words at the projection boundary, reusing the cause map in `weather-strip.tsx:25-41` and `language.ts` codes.
+- Redaction: neighbour names and standing are session data; keep provenance to the allowlist in `src/_elysia/app/src/redact.ts:25-45` and never expose operator identity in a student-facing complaint receipt.
 
 ## Accessibility
 
-- Keyboard path: field -> wind block -> Preview -> Confirm/Hold, with focus trapped in the preview and restored on close.
-- Direction is text plus arrow (`from SW`), never the arrow alone; target and off-target use pattern as well as colour.
-- Numbers carry units (mph, metres, %) with tabular figures; estimates carry an estimate tag and a different weight.
-- Reduced motion: the plume and compass snap to the current reading with a short highlight.
-- At 360 px the preview stacks the deposition bar, the setback caption and the deal block above a sticky footer with no horizontal overflow, and every picker row is at least 44 px tall.
-- Axe serious/critical clean with the preview open; Escape closes it back to the field card with focus restored, and the compass's accessible name is the text reading (`from SW, 12 mph`), never the arrow alone.
-- Plain copy: "setback", "deposition" and "off-target" are explained on first use.
+- Keyboard path: field → wind block → preview → confirm, using `useFocusTrap` (`src/_astro/src/hooks/use-focus-trap.ts:7-59`) with focus restored to the field card on close. Add an unconditional Escape close with a discard guard when dirty (`action-dialog.tsx:262-271` currently has neither for a pristine form).
+- Direction is text plus arrow; target/off-target use pattern plus colour plus numbers. The compass's accessible name is `from SW, 12 mph`, never the arrow alone.
+- Tabular figures with units for mph, m, %, minutes and standing `/100` (`counterparty-panel.tsx:119,212`; `game-ui.tsx:177`); estimates carry a visible `estimate` tag and a different weight.
+- Reduced motion: the plume and compass snap to the current reading with a short highlight; `global.css:216-236` already disables keyframe classes.
+- Plain copy: define setback (`glossary.ts:588-593`), buffer (`:660-665`) and deposition/rainfast on first use; `pest-desk.tsx:1992-1999` already carries label vocabulary to reuse.
+- 360 px: the preview stacks deposition bar, setback caption and deal block above a sticky footer with no horizontal overflow; every picker row ≥44 px (current chips are 10 px and buttons 24–36 px, `button.tsx:21-31`; only `PlayScreen.tsx:59` has a 44 px constant).
+- Axe: not run in this static pass. Scan the dialog for labelled pickers, the bar's text equivalent, the complaint card's name matching its visible text, and focus return.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** spray droplets travel with the wind, and the neighbour downwind is the one at risk.
-- **Likely misconception:** "low wind means no drift"; direction and distance matter as much as speed, and the preview's split breaks that assumption with a number.
+- **Prerequisites:** spray droplets travel with the wind, and the neighbour downwind is the one at risk; a label buffer is a distance, not a speed.
+- **Likely misconception:** low wind means no drift. The ring and split break it with a number: a light wind aimed at a neighbour 28 m away still puts product off target.
 - **First success:** choosing a window where the plume stays on the field and the neighbour card drops to low risk.
-- **Teaching order:** wind compass -> setback ring -> deposition split -> neighbour exposure -> complaint -> standing.
-- **Safe practice:** a practice run with the first neighbour far away and a steady wind; the first real complaint is previewed as a "what if".
+- **Teaching order:** wind compass → setback ring → deposition split → neighbour exposure → complaint → standing.
+- **Safe practice:** Practice mode with a far neighbour and steady wind; the first complaint is previewed as a "what if" and holding is free.
 
 ## Usability risks
 
-- **The arrow is read as "wind goes this way"** - prevention: the caption says `from SW` and the plume is drawn from the field toward the neighbour; recovery: the neighbour card repeats the bearing in words.
-- **One wind reading is trusted for the whole pass** - prevention: show the reading's age and trend; recovery: the receipt shows the wind actually used.
-- **The deposition estimate is read as settled** - prevention: estimate styling, the wind snapshot and a "may differ at settlement" note; recovery: the receipt reconciles it.
-- **A complaint looks arbitrary** - prevention: the complaint card replays wind, direction, distance and off-target amount; recovery: the standing history shows the cause and the path back.
-- **A stale wind reading trusted as current** - prevention: the reading shows its age, greys past a threshold, and Confirm names the age it uses; recovery: the receipt reports the wind actually used.
-- **A missing deposition value read as zero off-target** - prevention: `Deposition unavailable` with the reason, never a 0% off-target slice; recovery: the spray can be held without penalty until a figure publishes.
+- **The arrow is read as "wind goes this way"** - prevention: caption says `from SW` and the plume is drawn from the field toward the neighbour; recovery: the neighbour card repeats the bearing in words.
+- **One wind reading trusted for the whole pass** - prevention: show the reading's age and trend and have Confirm name the reading it uses; recovery: the receipt reports the wind actually used.
+- **A stale reading treated as current** - prevention: grey the reading past a threshold and name its age in Confirm; recovery: the receipt reports the settled wind.
+- **Missing deposition read as 0 % off-target** - prevention: render `Deposition unavailable` with the reason, never a 0 % slice (`field-desk.tsx:1302-1303` is the honest pattern to reuse); recovery: hold without penalty until a figure publishes.
+- **Trust risk — raw codes and unlabelled risk numbers** - prevention: translate `driftCode`/`workWindowCode` to words and tag estimates (`field-desk.tsx:1305-1315` currently leaks them); recovery: the receipt reconciles estimate with settled deposition.
+- **A complaint looks arbitrary** - prevention: replay wind, direction, distance and off-target amount; recovery: standing history names the cause and the path back.
+- **A neighbour action disabled with no reason** - prevention: keep it in the list with `title={action.reason}` (`counterparty-panel.tsx:343-352`), not like `neighbours-desk.tsx:387-404`; recovery: offer the next acceptable window.
 
 ## Emotional experience and pacing
 
-- **Before:** focused optimism - the tank is full and the forecast has a gap.
-- **During:** a held breath as the wind veers; the preview numbers are the tension.
-- **After:** either the clean satisfaction of a plume that stayed home, or the sting of a complaint with a clear cause.
-- **Peak and ending:** the peak is the deposition bar settling with the neighbour still green; the ending is the standing ledger at season close. Remove guilt without explanation - every consequence names its cause.
+- **Before:** focused optimism — the tank is full and the forecast has a gap.
+- **During:** a held breath as the wind veers; the deposition numbers are the tension, not an animation.
+- **After:** the clean satisfaction of a plume that stayed home, or the sting of a complaint with a clear cause and a settled standing delta.
+- **Peak and ending:** the deposition bar settling with the neighbour still green is the peak; the standing ledger at season close is the ending. Remove guilt without explanation — every consequence names its cause.
 
 ## Juice and feedback moments
 
-- **Wind compass settles on a reading** (level 1): the needle eases to the value while the mph counts to the final number; reduced motion: final needle and number; sound: none.
-- **Deposition plume preview** (level 2): the plume bends toward the neighbour and the off-target slice grows with a soft colour shift; reduced motion: static split bar; sound: a faint wind bed, opt-in.
-- **A complaint is filed** (level 2): the complaint card lands in the inbox with the standing delta counting down; reduced motion: final delta; sound: one low note, opt-in.
+- **Wind compass settles** (level 1): the needle eases to the value and mph counts to the final number; reduced motion: final needle/number; sound: none.
+- **Deposition plume preview** (level 2): the plume bends toward the neighbour and the off-target slice grows with a soft colour shift; decision surface stays calm; reduced motion: static split bar; sound: faint wind bed, opt-in.
+- **A complaint is filed** (level 2): the complaint card lands with the standing delta counting down; reduced motion: final delta; sound: one low note, opt-in.
+- **Hold confirmed** (level 1): a quiet queue chip and journal line; reduced motion: unchanged; sound: none.
 
 ## Open questions
 
 - Is continuous wind wobble teachable, or does it make the spray decision feel random?
-- Should neighbour complaint risk read as a band or as a single labelled number?
+- Should complaint risk read as a band or a single labelled number, given standing is already a `/100` gauge?
 - How much standing detail stays legible before the community system becomes a second spreadsheet?
+- Can a setback ring be drawn honestly when the server publishes no neighbour geometry?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Wind speed in mph and direction are visible before a spray is confirmed.
-- [ ] The setback ring scales with wind and follows direction on the map.
-- [ ] The spray preview splits target and off-target deposition and labels it an estimate.
-- [ ] Neighbour exposure and complaint risk are shown before spraying, and a complaint's standing delta after.
-- [ ] Holding a spray is presented as a legitimate choice with its own cost.
-- [ ] A spray ends in an in-dialog receipt with the settled split, any complaint and the standing delta, plus "Spray another field".
-- [ ] The preview shows the wind reading's age and the deal (setback, split, complaint risk, standing) before Confirm is live, with field and product as pickers.
-- [ ] A stale wind reading is visibly aged and Confirm names the reading it will use.
-- [ ] A missing deposition figure reads "unavailable" with its reason, never 0% off-target.
-- [ ] The preview at 360 px has no horizontal overflow, is axe serious/critical clean, and Escape closes it with focus restored to the field card.
-- [ ] A test names the behaviour: the receipt reconciles the preview estimate with the settled deposition.
+- [ ] A student can complete spray or hold without reading JSON, a tool name, a raw drift code or a neighbour id.
+- [ ] Every expensive or irreversible action has a preview and a confirmation and ends in a receipt.
+- [ ] The result is visible in the journal/inbox and inspectable, with the complaint replaying its wind.
+- [ ] Wind speed in mph and direction are visible before a spray is confirmed, with reading age and trend.
+- [ ] The setback ring scales with wind and follows direction on the farm map, around a named neighbour.
+- [ ] The preview splits target and off-target deposition and labels it an estimate.
+- [ ] Neighbour exposure and complaint risk are shown before spraying; the standing delta is shown after.
+- [ ] Holding is a legitimate choice with its own cost and a next acceptable window.
+- [ ] The receipt carries the settled split, wind used, complaint and standing delta, with "Spray another field".
+- [ ] A stale reading is visibly aged and Confirm names it; a missing figure reads `unavailable`, never 0 %.
+- [ ] At 360 px the preview has no horizontal overflow, picker rows are 44 px, axe is serious/critical clean, and Escape closes with focus restored.
+- [ ] A test names the behaviour: the receipt reconciles the preview estimate with the settled deposition and standing delta.
 
 ## Core dependencies (out of scope)
 
-- Continuous drift setback, deposition and complaint risk are engine models; the UI displays their values and never recomputes them.
-- Community standing settlement after a complaint is engine-owned; the UI attributes and explains it.
+- Continuous drift setback, deposition and complaint risk are engine models (`src/farmbench/engine/application-constraints.ts:461-477,976-1032`); the UI displays their values and never recomputes them.
+- Community standing settlement after a complaint is engine-owned (`src/farmbench/engine/community.ts:191`); the UI attributes and explains it.
 - Where label and settlement authorities disagree, the receipt shows the settled value; the UI never invents a number.
-- Any value the engine does not publish keeps an honest unavailable state with a reason.
+- Wind direction, gust band and any value the engine does not publish keep an honest unavailable state rather than a UI estimate.

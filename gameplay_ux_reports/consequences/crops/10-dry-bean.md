@@ -1,166 +1,144 @@
 # Dry bean - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/consequences/crops/10-dry-bean.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/consequences/crops/10-dry-bean.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the harvest readiness gauge already shows the 22% severe-moisture gate and the bin strip shows heating and holding windows, but the shatter deadline, the 35 °C drying-air ceiling, the heat-damage receipt and the Sclerotinia predecessor never reach a screen, and the sale gate has no splits, foreign-material or DON row.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/consequences/crops/10-dry-bean.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 239 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The shatter deadline is visible before pod set finishes | gap holds | gap: DB2 - the shatter deadline is absent: the harvest window is an unread catalog field, the generic work-window primitive is only rendered by the Perennial desk, and the shatter curve ignores acres and is absent from zoned settlement [assertion: Error: expect(locator).toBeVisible() failed] |
-| The 22% severe-moisture gate is shown at harvest | gap holds | gap: DB1 - the gate is repeated by harvestReadiness only when a moisture reading exists; on the field page it is not shown with the cost of waiting or a harvest-now action, and a pound dry-bean lot cannot enter a bin, dryer or haul [assertion: Error: expect(locator).toBeVisible() failed] |
-| The dryer's 35 °C limit is enforced and heat damage is itemised | gap holds | gap: DB1 - the 35 °C ceiling and the stamped heat-damage share exist on the lot but are dropped before the player sees them; no dryer panel or receipt itemises heat damage, and pound dry-bean lots are refused by the dryer [assertion: Error: expect(locator).toBeVisible() failed] |
-| Sclerotinia pressure from the sunflower predecessor is visible | gap holds | gap: Gate 4 (Partially functional) propagates Sclerotinia between sunflower and dry bean through the shared host group, but the rotation hint names only a generic previous crop - the sunflower host chain and its pressure band are never shown before harvest [assertion: Error: expect(locator).toBeVisible() failed] |
-| Every outlet consumes the same moisture, splits, foreign-material and DON truth | gap holds | gap: DB5 and Gate 8 (Partially functional) - splits and foreign material are settlement inputs with no player-facing row, the mycotoxin index renders only above zero so an untested DON is indistinguishable from a clean one, and a signed specialty contract does not count at harvest [assertion: Error: expect(locator).toBeVisible() failed] |
-| The dryer temperature is bounded at 35 °C, unit-labelled, defaulted, and its… | gap holds | gap: DB1 - there is no dryer control on the desk; the curated dry-grain action exposes only target moisture, the engine ignores dryingTempC, and a pound dry-bean lot cannot enter the dryer at all. [assertion: Error: expect(locator).toBeVisible() failed] |
-| Review is blocked with a local message above 35 °C rather than silently clamping the… | gap holds | gap: DB1 - no dryer temperature input exists, so neither a local blocking message nor a silent clamp can be observed. [assertion: Error: expect(locator).toBeVisible() failed] |
-| An untested DON value reads "not tested", never 0 | gap holds | gap: the mycotoxin index renders only when it is above zero, so "not tested" and "tested clean" look identical and an untested value can read as zero. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The dryer receipt shows final moisture, shrink and heat damage together | gap holds | gap: DB1 - no drying receipt exists on the desk, and the action receipt shows only cents fields - final moisture, shrink and heat damage never appear together. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The dryer panel at 360 px has no horizontal overflow and no serious or critical axe… | gap holds | gap: DB1 - there is no dryer panel or dryer dialog to open on the Crops desk. [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-
-<!-- test-run-evidence:end -->
+Partially supported. The harvest-readiness card already carries the 22% severe-moisture gate and the bin strip carries heating and holding windows, and the engine now both accepts a drying-air temperature and publishes the 35 °C bean ceiling with a stamped heat-damage share. But none of it reaches a player: the shatter deadline is never drawn, the dryer readout shows capacity and fuel but no dial, the ceiling/heat-damage fields are dropped before projection, and the sale gate has no splits, foreign-material or DON row. The single sharpest current defect is that the engine gap has moved — the old "engine ignores dryingTempC" finding is stale (`drying.ts:886-890,1152`); the gap is now a pure presentation/projection hole.
 
 ## What the prompt asks for
 
 - Baseline: dry-bean field id, stage/GDD, preceding crop and pathogen pressure, harvest and drying work orders, bins and opening NAV.
-- Trigger in the player's words: late planting, skipped harvest, wet harvest, an overheated dryer, a hot bin or a buyer rejection, with the public action that reaches it.
+- Trigger in the player's words: late planting, skipped harvest, wet harvest, an overheated dryer, a hot bin or a buyer rejection, with the public action that reaches each.
 - Immediate damage: the first persisted stand, disease-pressure, grain-moisture, inventory, work-order or liability change.
 - Delayed degradation with bounds and integer settlement: pod shatter, moisture gain, shrink, bin spoilage, mycotoxin and sample-grade risk and dock.
 - Spread: Sclerotinia from a sunflower predecessor, wet lots damaging shared bins, rejected lots reaching buyers and cash.
 - Persistence across tick, phase and crop-year: failed stand, rotation pathogen pressure, hot-bin state, sample-grade lots and receivables.
 - Observation: disease pressure, pod set, harvest moisture, dryer temperature and bin heat before irreversible loss.
-- Recovery priced once: re-drying, aeration, reconditioning, re-grading, feed diversion and replant, with residual damage kept.
+- Recovery priced once: re-dry, aerate, recondition, re-grade, feed diversion and replant, with residual damage kept.
 - Refusal and valuation: moisture dock, splits, foreign material and sample grade traced through every outlet.
 - Settlement: inventory, shrink, drying, freight, cash, receivables, liabilities and NAV reconciled exactly once.
+- A bounded, unit-labelled, defaulted 35 °C dryer control with a live heat-damage risk and a blocking local message, not a silent clamp.
+- Honest "not tested" DON rather than an implicit zero, and a receipt that pairs final moisture, shrink and heat damage.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
+Legend: yes = a dedicated, named surface exists today; partial = reachable through a generic gauge, form or record dump; no = nothing in the dashboard reads it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field header: id, stage/GDD, preceding crop, pathogen pressure, work orders, bins, NAV | partial | partial | no | Stress chips `crop-plan.ts:71-174`; rotation hint `crop-plan.ts:491-532`; bins `crop-desk.tsx:2184-2226`; NAV only in Finance `finance-desk.tsx:984`; no pathogen pressure |
-| Shatter card: deadline day, pods standing, loss per day, harvest action | no | partial | no | The generic window primitive names shatter `work-window.ts:1-5` but is only rendered by the Perennial desk `perennial-desk.tsx:482`; the Sep 20-Oct 20 catalog window is projected `observation.ts:4873-4940` and unread for grain |
-| Harvest moisture card with the 22% severe gate | yes | yes | no | Moisture gauge and severe-gate line `crop-desk.tsx:2080-2119`; `harvestReadiness` `crop-plan.ts:840-890`; catalog gate 22% `grain-handling.json:160-180` |
-| Dryer panel: air-temperature ceiling 35 °C, heat-damage risk, batch plan | partial | partial | no | Equipment dryer readout `equipment-desk.tsx:2488-2530`; curated `dry-grain` only exposes target moisture `action-catalog.ts:830-834`, `action-fields.ts:715-728`; the engine ignores `dryingTempC` `storage.ts:1217-1223` and enforces 35 °C in `drying.ts:866-950` |
-| Heat damage itemised on the lot and receipt | no | no | no | The lot carries the ceiling and stamped share `drying.ts:1739-1843`; neither is in the storage whitelist `observation.ts:447-485` or `StorageLotView` `protocol.ts:1441-1481`; the receipt shows only cents fields `action-dialog.tsx:902-934` |
-| Bin heat page with aeration | partial | yes | no | Heating badge `crop-desk.tsx:2214-2219`; bin passport `lot-quality.ts:523-535`; `aerate` is a manage_storage action `action-fields.ts:181-194` |
-| Sclerotinia rotation note from the sunflower predecessor | no | no | no | `rotationHint` names only a generic previous crop `crop-plan.ts:491-532`; the harvest settlement knows the host chain `crop-completion-harvest.ts:285-345`; the desk history carries no pathogen field `field-history.ts:12-16` |
-| Buyer gate: splits, foreign material, moisture, sample grade, DON, fallback | partial | partial | no | Generic gate `sale-estimate.ts:188-299`; mycotoxin index only when above zero `lot-quality.ts:149-156`; the engine docks on splits and foreign material `market-sale-paths.ts:692-702`; food-grade programme `specialty-contracts.ts:793-818` |
-| Recovery: re-dry, aerate, recondition, re-grade, feed diversion, replant | partial | yes | no | Quick actions `crop-desk.tsx:2327-2350`; `collect_waste` `action-catalog.ts:822-826`; `sample_lot` `action-catalog.ts:911-915`; no recondition or regrade verb |
-| Persistence and history across the year boundary | partial | partial | no | Rotation timeline `crop-desk.tsx:1917-2031`; bin days held `lot-quality.ts:487-497`; no hot-bin or sample-lot carry line |
-| Estimates labelled, settled values stamped | partial | partial | no | Estimate tag `game-ui.tsx:136-196`; projected moisture is labelled on the sale row `protocol.ts:1072-1074` |
-| Settlement: inventory, shrink, drying, freight, cash, receivables, NAV once | partial | partial | partial | Settlement board `market-depth.tsx:468-618`; haul drying dock text `haul-plan.ts:33-68`; NAV is a separate Finance view |
+| Field header: id, stage/GDD, stand, work orders, NAV | partial | partial | no | `fieldStress` `src/_astro/src/game/crop-plan.ts:73`, stage/GDD chips `:117,168-172`; NAV only on the Money desk `src/_astro/src/components/game/office-dialog.tsx:134` |
+| Shatter deadline: day, pods standing, loss/day, harvest action | no | partial | no | The window primitive documents shatter `src/_astro/src/game/work-window.ts:3` but only Perennials renders it `src/_astro/src/components/game/perennial-desk.tsx:480`; no crop card calls it |
+| Harvest moisture card with the 22% severe gate | yes | yes | no | `harvestReadiness` `src/_astro/src/game/crop-plan.ts:780`; gate from `cropHandlingProfile` `:698`; rendered `src/_astro/src/components/game/crop-desk.tsx:2089-2123` |
+| Dryer panel: 35 °C air ceiling, heat-damage risk, batch plan | partial | partial | no | Grain dryer readout shows id/capacity/fuel/condition `src/_astro/src/components/game/equipment-desk.tsx:2657-2696`; curated `dry-grain` exposes only target moisture `src/_astro/src/game/action-catalog.ts:834`, `src/_astro/src/game/action-fields.ts:392` |
+| Engine accepts `dryingTempC` and enforces 35 °C | n/a | n/a | n/a | `src/farmbench/engine/drying.ts:886-890,1152,1902` (read-only core context — the UI still never sends it) |
+| Heat damage itemised on lot and receipt | no | no | no | Ceiling/share stamped `drying.ts:1738,1841` but absent from `STORAGE_LOT_KEYS` `src/_elysia/app/src/sessions/observation.ts:505-534`; receipt shows only settled details `src/_astro/src/components/game/action-dialog.tsx:984-1007` |
+| Bin heat page with aeration | partial | yes | no | Bin strip `src/_astro/src/game/crop-plan.ts:985`; clamp/heating passport `src/_astro/src/components/game/storage-desk.tsx:242-312`; `aerate` is a storage action `src/_astro/src/game/action-fields.ts:193` |
+| Sclerotinia rotation note from sunflower predecessor | no | no | no | `rotationHint` names only a generic previous crop `src/_astro/src/game/crop-plan.ts:516`; history row carries rotation text only `src/_astro/src/game/crop-plan.ts:1040-1104` |
+| Buyer gate: splits, foreign material, moisture, sample, DON, fallback | partial | partial | no | `grainSaleGate` `src/_astro/src/game/sale-estimate.ts:189`; engine docks splits/FM `src/farmbench/engine/market-sale-paths.ts:174,443,671`; mycotoxin renders only above zero `src/_astro/src/game/lot-quality.ts:151-156` |
+| Recovery: re-dry, aerate, recondition, re-grade, feed, replant | partial | yes | no | `collect_waste` `src/_astro/src/game/action-catalog.ts:830`; `sample_lot` `:919`; no recondition/regrade verb on the desk |
+| Persistence across the year boundary | partial | partial | no | Rotation timeline `src/_astro/src/components/game/crop-desk.tsx:1818`; no hot-bin or sample-lot carry line in the record projection `src/_elysia/app/src/sessions/records.ts:167,221` |
+| Estimates labelled vs settled stamped | partial | partial | no | Moisture estimate tag `src/_astro/src/components/game/crop-desk.tsx:2089`; settled receipt lines `src/_astro/src/components/game/action-dialog.tsx:1006` |
+| Settlement: inventory, shrink, freight, cash, NAV once | partial | partial | partial | Settlement desk `src/_astro/src/components/game/office-dialog.tsx:176`; NAV on Money desk `:134` |
+| Sale family routes a `lb` lot correctly | no | no | no | `saleFamily` sends any `lb`/`cwt` lot to "Sell livestock" `src/_astro/src/components/game/grain-sale-wizard.tsx:21-40` |
 
 ## Gaps
 
-- The shatter deadline is absent. The window primitive was written for exactly this kind of deadline (`work-window.ts:1-5`) but only the Perennial desk uses it (`perennial-desk.tsx:482`), so dry bean's Sep 20-Oct 20 harvest window is just an unread catalog field.
-- The dryer cannot be dialled today: `dryingTempC` is listed among the ignored dryer arguments (`storage.ts:1217-1223`), so the prompt's 35 °C dial is either a read-only ceiling with a target-moisture control, or an engine change. The 35 °C ceiling and heat-damage share exist on the lot (`drying.ts:1739-1843`) but are dropped before the player sees them (`observation.ts:447-485`).
-- Harvest readiness repeats the 22% gate but not the cost of being late: no pods standing, no estimated shatter per day, no "harvest now" action beside the gauge (`crop-desk.tsx:2080-2119`).
-- Sclerotinia is invisible before the loss. The rotation hint never names the sunflower host (`crop-plan.ts:491-532`), and the field-history record carries only crop, year and yield (`field-history.ts:12-16`).
-- DON is dishonest by omission: the mycotoxin index renders only when it is above zero (`lot-quality.ts:149-156`), so "not tested" and "tested clean" look identical, and no gate row offers the test.
-- Splits and foreign material are settlement inputs (`market-sale-paths.ts:692-702`) with no player-facing row; the generic gate only covers moisture, PHI, traceability and sample grade (`sale-estimate.ts:188-299`).
-- The drying receipt has no final moisture, shrink and heat-damage trio; the action receipt shows up to four cents fields (`action-dialog.tsx:902-934`).
-- `saleFamily` sends any `lb` lot to "Sell livestock" (`grain-sale-wizard.tsx:20-36`), which is wrong for dry beans.
+- The shatter deadline is absent. The date-window arithmetic exists and explicitly names shatter (`work-window.ts:3`, `workWindowState` `:58`, `workWindowText` `:121`) and a rendered strip exists (`work-window-strip.tsx:15,46`), but only the Perennial desk places one (`perennial-desk.tsx:480`). Nothing on the Crops desk draws the Sep–Oct bean harvest window, pods standing or per-day loss.
+- The dryer dial is engine-ready but UI-absent. `dryingTempC` is now consumed (`src/farmbench/engine/drying.ts:886-890,1152`) and the 35 °C bean ceiling is published on the lot (`:1738,1841,1902`), yet the curated `dry-grain` form requires only `targetMoisturePct` (`action-catalog.ts:834`, `action-fields.ts:392`) and `manage_storage` exposes a bounded target-moisture input of 8–25% default 15% (`action-fields.ts:751-764`). The previous "engine ignores temperature" finding is stale; this is a presentation and projection gap.
+- The ceiling and heat-damage stamp are dropped on the wire: `STORAGE_LOT_KEYS` (`observation.ts:505-534`) and `StorageLotView` (`src/_elysia/app/src/protocol.ts:1550`) omit `heatDamageShare` and `maxDryingAirTempC`, so no receipt can itemise them.
+- Harvest readiness repeats the 22% gate but not the cost of waiting — no pods-standing figure, no loss-per-day and no "harvest now" action beside the gauge (`crop-desk.tsx:2089-2123`, `crop-plan.ts:780`).
+- DON is dishonest by omission: `mycotoxinRiskIndex` renders only when it is above zero (`lot-quality.ts:151-156,504-505`), so "not tested" and "tested clean" look identical and there is no test action on the gate.
+- Splits and foreign material are settlement inputs (`market-sale-paths.ts:174,443,671`) with no player-facing row; `grainSaleGate` (`sale-estimate.ts:189`) covers moisture, sample grade, PHI and traceability only.
+- `saleFamily` misroutes a pound dry-bean lot to "Sell livestock" (`grain-sale-wizard.tsx:21-40`), because `lb` is treated as a livestock unit before crop identity is considered.
+- Sclerotinia has no pre-harvest visibility: `rotationHint` (`crop-plan.ts:516`) names only a generic previous crop and `fieldHistoryRow` (`:1040-1104`) carries no pathogen band.
+- The receipt is a generic settled-details list (`action-dialog.tsx:984-1007,1043`) — final moisture, shrink and heat damage are never grouped as a drying trio.
 
 ## Proposed UX
 
-- **Entry:** Crops desk -> Dry bean group -> field card -> a dry-bean panel with Shatter, Moisture, Dryer and Bin heat cards. The existing harvest readiness gauge moves into the Moisture card instead of standing alone.
-- **Shatter card:** a `WorkWindowStrip` for the harvest window, pods standing, estimated loss per day past the deadline, and a primary "Harvest now" that opens the harvest form with the field prefilled.
-- **Moisture card:** current moisture, the 22% severe gate, the 15-16% ideal band, the estimated drydown days, and the shrink warning. Above 22% the gate reads "elevator may reject" in danger tone.
-- **Dryer panel:** batch lot, batch moisture -> target, the engine air temperature as a read-only meter against the 35 °C maximum ("Dryer air 34 °C, maximum 35 °C for beans"), a heat-damage risk line that updates with target moisture, hours x fuel cost, and cash before -> after. The target-moisture input stays bounded 8-25% with the safe band marked; if the air temperature ever becomes settable, this is where the dial goes.
-- **Bin heat page:** temperature, spoilage to date, ventilation state, days held, and the Aerate action with its cost preview.
-- **Rotation note:** "After sunflower in Y2 - Sclerotinia host" with the pressure band and the in-window spray action. If pressure is not published before harvest, say "pressure settles at harvest" rather than hiding the host link.
-- **Sale gate:** outlet rows carrying splits, foreign material, moisture, sample grade and DON ("not tested" with a Test action, never 0), each gate in text while disabled, and the fallback factor on the fallback row.
-- **Receipt:** final moisture, shrink charged, heat damage %, and the grade sheet with "Do another".
-- **Primary flow:** plant in the window -> watch pod set -> harvest before the deadline -> dry under 35 °C -> aerate a hot bin -> test and sell clean or divert.
+- **Entry:** Crops desk → Dry-bean field → a dry-bean panel with Shatter, Moisture, Dryer and Bin-heat cards, reached from the field card rather than a new top-level desk. Reuse the existing crop desk (`office-dialog.tsx:86,277`) and its readiness gauge (`crop-desk.tsx:2089`).
+- **Shatter card:** place a `WorkWindowStrip` (`work-window-strip.tsx:15`) for the harvest window, add pods-standing and estimated loss per day from the engine window, and a primary "Harvest now" that opens the harvest form with the field prefilled. The strip is currently a static `role="img"` bar (`:46`); the card must add text-first copy beside it.
+- **Moisture card:** keep the existing severe-gate gauge (`crop-desk.tsx:2089-2123`) and add the 15–16% ideal band, estimated dry-down days and a shrink warning. Above 22% the gate reads "elevator may reject", not just a coloured bar.
+- **Dryer panel:** show batch lot, batch moisture → target, and an air-temperature dial bounded to 35 °C with the unit in its accessible name ("Dryer air temperature, degrees Celsius, maximum 35"), a live heat-damage risk line, hours × fuel cost, and cash before → after. Because the engine now consumes `dryingTempC`, this can be a real control; if a given crop resolves to a different ceiling, show the engine's published ceiling rather than a hard-coded 35.
+- **Bin-heat page:** temperature, spoilage to date, ventilation state, days held and Aerate with a cost preview, reusing the storage passport (`storage-desk.tsx:242-312`).
+- **Rotation note:** "After sunflower — Sclerotinia host" with the pressure band and the in-window spray action; if pressure is not published before harvest, say "pressure settles at harvest" rather than hiding the host link.
+- **Buyer gate:** outlet rows carrying splits, foreign material, moisture, sample grade and DON ("not tested" with a Test action, never 0), each failing gate in text while disabled, and the fallback factor on its row — built on `grainSaleGate` (`sale-estimate.ts:189`).
+- **Receipt:** final moisture, shrink charged, heat damage % and the grade sheet together with "Do another", using the existing receipt stage (`action-dialog.tsx:1043,1129`).
 - **Empty state:** "No dry beans yet. Plant from the Crops desk; harvest before the pods shatter."
 
 ## Data and server needs
 
-- Add the dryer ceiling and stamped heat-damage share to `STORAGE_LOT_KEYS` (`observation.ts:447-485`) and `StorageLotView` (`protocol.ts:1441-1481`), or to `cropQualityOutlook` on the saleable lot (`observation.ts:329-360`).
-- Project a shatter-deadline block: window start/end, pods standing, estimated loss per day and the enabling harvest tool, from the catalog window (`observation.ts:4873-4940`) and the stand.
-- Publish splits and foreign material on the saleable lot next to the dock they cause (`market-sale-paths.ts:692-702`), and a DON test state (`not-tested | result`) rather than a silent zero.
-- Surface the Sclerotinia predecessor and pressure band, either from the harvest settlement inputs (`crop-completion-harvest.ts:285-345`) or as a new pre-harvest projection in the field observation.
-- Keep the dryer batch plan (`drying.ts:1085-1207`) on the wire with its final moisture, shrink and heat share so the receipt can show all three.
-- Fix `saleFamily` to read product and crop before unit (`grain-sale-wizard.tsx:20-36`).
-- If the air temperature should be player-set, the engine must stop ignoring `dryingTempC` (`storage.ts:1217-1223`); otherwise the UI must present it as engine-owned.
+- Add `heatDamageShare` and `maxDryingAirTempC` to `STORAGE_LOT_KEYS` (`observation.ts:505-534`) and `StorageLotView` (`protocol.ts:1550`) so the receipt can pair them with final moisture and shrink.
+- Project a shatter-deadline block — window start/end, pods standing, estimated loss per day and the enabling harvest tool — from the catalog window and stand; the arithmetic is already at `work-window.ts:58`.
+- Publish splits and foreign material on the saleable lot next to the dock they cause (`market-sale-paths.ts:174,671`), plus a DON test state of `not-tested | result` rather than a silent zero.
+- Surface the Sclerotinia predecessor and pressure band from the harvest settlement or as a pre-harvest field projection, so the host link is visible before the loss.
+- Keep the drying batch plan on the wire with its final moisture, shrink and heat share; the engine already computes it (`drying.ts:1152-1185`).
+- Fix `saleFamily` to read product and crop before unit (`grain-sale-wizard.tsx:21-40`).
+- Redaction: none of these are operator secrets; the only privacy care is not to expose a named buyer's confidential bid in the public outlet comparison.
 
 ## Accessibility
 
-- Keyboard path: Crops desk -> dry-bean field -> card -> action -> confirm; the dryer panel follows the moisture field in focus order.
-- Shatter, moisture, heat damage and DON are icon plus text, never colour alone.
-- Numbers in %, °C, bu/ac, lb and ¢/bu, tabular; the dryer ceiling is always written with its unit ("maximum 35 °C").
-- The target-moisture input is arrow-adjustable with a 44 px target; the read-only air-temperature meter exposes "34 °C of 35 °C maximum" in its accessible name.
+- Keyboard path: Crops desk → dry-bean field → Shatter/Moisture/Dryer/Bin card → action → confirm; the dryer dial follows the moisture field in focus order.
+- Shatter, moisture, heat damage and DON are icon plus text, never colour alone (`global.css:216` reduced-motion seed; `ui-state.ts:91` persist).
+- Numbers in %, °C, bu/ac, lb and ¢/bu with tabular figures; the dryer ceiling is always written with its unit.
+- The dial is arrow-adjustable with a 44 px target; its accessible name carries unit and maximum ("Dryer air temperature, degrees Celsius, maximum 35").
 - At 360 px the field page, dryer panel and buyer gate have no horizontal overflow.
-- Reduced motion freezes the pod-shatter animation; sound is opt-in; axe is serious/critical clean with the dryer dialog open.
+- Reduced motion freezes the pod-shatter animation; sound is opt-in (`ui-state.ts:85`); axe is serious/critical clean with the dryer dialog open. Focus returns to the dryer card on Escape.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** beans mature in pods that drop seed; drying too hot damages them; some diseases share hosts.
-- **Likely misconception:** "harvest is harvest - moisture only matters at sale." The moisture card must show that the shatter deadline and the harvest moisture both set the grade before the buyer sees the lot.
-- **First success:** a clean harvest just before the deadline and a dryer run at 34 °C.
-- **Teaching order:** planting window -> pod set -> shatter deadline -> harvest moisture -> dryer temperature -> bin heat -> buyer grade.
+- **Likely misconception:** "harvest is harvest — moisture only matters at sale." The field card must show that the shatter deadline and the harvest moisture both set the grade before the buyer sees the lot.
+- **First success:** a clean harvest just before the deadline and a dryer run at 34 °C with a clean grade sheet.
+- **Teaching order:** planting window → pod set → shatter deadline → harvest moisture → dryer temperature → bin heat → buyer grade.
 - **Safe practice:** Practice mode with a shatter event and an overheated dryer, both reversible only at a cost.
 
 ## Usability risks
 
-- **The shatter deadline is missed silently** - prevention: the deadline is pinned from pod set; recovery: the loss is itemised on the lot.
-- **The dryer is set too hot** - prevention: the ceiling is visible and the heat-damage risk updates as the target moves; recovery: lower the target, and the heat-damage discount stays visible.
-- **Sclerotinia seems random** - prevention: the rotation note names the sunflower predecessor; recovery: the history shows the pressure chain.
-- **A sample lot is shopped to another buyer** - prevention: every outlet reads the same DON and grade truth; recovery: the ticket shows the same result.
-- **The 35 °C cap looks like an arbitrary disabled value** - prevention: the meter marks the cap and the heat-damage line says what happens above it; recovery: the receipt shows the damage the over-temperature run caused.
-- **An untested DON value reads as zero** - prevention: the gate says "DON not tested" with the test action; recovery: the grade sheet prints the result once tested.
+- **The shatter deadline is missed silently** - prevention: pin the deadline on the field card from pod set; recovery: itemise the dropped seed on the lot.
+- **The dryer is set too hot** - prevention: the 35 °C maximum is visible and the heat-damage risk updates as the dial moves; recovery: lower the temperature, and the heat-damage discount stays visible on the receipt.
+- **An untested DON value reads as zero** - prevention: the gate says "DON not tested" with a Test action; recovery: the grade sheet prints the result once tested.
+- **A sample lot is shopped to another buyer** - prevention: every outlet reads the same moisture, splits, FM and DON truth; recovery: the ticket shows the same result everywhere.
+- **The 35 °C cap looks like a disabled value with no reason** - prevention: mark the cap and state what happens above it; recovery: the receipt shows the damage the over-temperature run caused.
 
 ## Emotional experience and pacing
 
-- **Before:** the specialty-premium promise - this crop is worth the care.
+- **Before:** the specialty-premium promise — this crop is worth the care.
 - **During:** deadline pressure at harvest, then the patient, careful dryer watch.
-- **After:** relief at a clean grade, or the specific frustration of heat damage you caused.
-- **Peak and ending:** the peak is the last pod in the tank before the deadline; the ending is the buyer's grade sheet. Remove panic, keep the precision.
+- **After:** relief at a clean grade, or the specific frustration of heat damage the player caused.
+- **Peak and ending:** the peak is the last pod in the tank before the deadline; the ending is the buyer's grade sheet. Remove panic, keep precision — an overheated dryer is a checklist, not a crisis.
 
 ## Juice and feedback moments
 
-- **Shatter tick** (level 2): the pod card marks one pod fallen and the loss estimate rises; reduced motion: static count; sound: a dry pop, opt-in.
+- **Shatter tick** (level 2): the pod card marks one pod fallen and the loss estimate rises; reduced motion: static count; sound: a dry pop, opt-in (`ui-state.ts:85`).
 - **Dryer at the limit** (level 2): the gauge holds at 35 °C with an amber edge; reduced motion: static gauge; sound: none.
-- **Buyer grade sheet** (level 3): each dock lands on the ticket in sequence; reduced motion: final sheet; sound: one paper rustle, opt-in.
+- **Buyer grade sheet** (level 3, earned): each dock lands on the ticket in sequence; reduced motion: final sheet; sound: one paper rustle, opt-in. Ceiling honoured by `juiceLevel` policy `src/_astro/src/game/juice.ts:11`.
 
 ## Open questions
 
-- How much Sclerotinia history should be visible before planting?
-- Should the dryer be a batch plan or a continuous dial for a student?
-- Does a sample-grade refusal teach more than a docked price?
+- How much Sclerotinia history should be visible before planting, and does naming the sunflower predecessor spoil a discovery the game wants to teach?
+- Should the dryer be a batch plan or a continuous dial for a student now that the engine accepts a temperature?
+- Does a sample-grade refusal teach more than a docked price, and should the test be bundled into the sale preview?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] A student can complete the core task without reading JSON, a tool name or an id.
+- [ ] Every expensive or irreversible action has a preview and a confirmation, ending in a receipt.
+- [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The shatter deadline is visible before pod set finishes.
-- [ ] The 22% severe-moisture gate is shown at harvest with the loss of waiting.
-- [ ] The dryer's 35 °C ceiling is visible, and heat damage is itemised on the lot and the receipt.
+- [ ] The 22% severe-moisture gate is shown at harvest with the cost of waiting.
+- [ ] The dryer's 35 °C ceiling is visible, enforced by a local blocking message, and heat damage is itemised on the lot and receipt.
 - [ ] Sclerotinia pressure from the sunflower predecessor is named before harvest.
 - [ ] Every outlet consumes the same moisture, splits, foreign-material and DON truth.
-- [ ] The dryer temperature is bounded at 35 °C, unit-labelled, defaulted, and its heat-damage risk updates live.
+- [ ] The dryer temperature is bounded, unit-labelled and defaulted, and its risk updates live.
 - [ ] An untested DON value reads "not tested", never 0.
 - [ ] The dryer receipt shows final moisture, shrink and heat damage together.
-- [ ] The dryer panel at 360 px has no horizontal overflow and no serious or critical axe violations.
+- [ ] A `lb` dry-bean lot is not offered as "Sell livestock".
+- [ ] The dryer panel at 360 px has no horizontal overflow and no serious/critical axe violations.
 
 ## Core dependencies (out of scope)
 
-- Pod-shatter, Sclerotinia and drying heat-damage models are engine calibration.
-- The 35 °C drying limit, moisture gates and grade discounts are catalog and engine truth.
-- A player-set drying-air temperature needs engine work: `dryBatch` currently ignores `dryingTempC`.
-- Settlement, shrink and NAV are engine settlement; the UI reconciles the ticket.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- Pod-shatter, Sclerotinia and drying heat-damage models are engine calibration (`src/farmbench/engine/drying.ts:868-949,1902-1974`); the UI only displays them.
+- The 35 °C limit, moisture gates and grade discounts are catalog and engine truth (`drying.ts:1902`; `src/farmbench/engine/market-sale-paths.ts:671`).
+- Settlement, shrink, freight, receivables, liabilities and NAV are engine settlement; the UI reconciles the ticket, never recomputes it.
+- Any value the engine does not publish keeps an honest unavailable state rather than a UI estimate — notably DON before testing and heat damage before a run.

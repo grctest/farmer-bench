@@ -1,4 +1,5 @@
 /** Defines agent tools for non-field operations and recurring farm services. */
+import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import {
   AUTOMATION_ASSET_EFFECTS,
   AUTOMATION_ASSET_PROFILES,
@@ -47,6 +48,7 @@ import {
 } from '../../engine/storage-logistics.ts';
 import {
   chargeWasteDuty,
+  collectionMissed,
   spillReportStatus,
   WASTE_COLLECTION_INTERVAL_DAYS,
   type WasteDutyKind,
@@ -93,11 +95,24 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         // from a tool argument. Disclose that authority alongside the legacy
         // caller schedule so an overdue pickup cannot look current by accident.
         const scheduledByState =
-          waste?.lastCollectionYearIndex === state.clock.yearIndex &&
-          waste.lastCollectionDay !== undefined;
-        const stateCollectionDay = scheduledByState
-          ? (waste?.lastCollectionDay ?? 0) + WASTE_COLLECTION_INTERVAL_DAYS
-          : WASTE_COLLECTION_INTERVAL_DAYS;
+          waste?.lastCollectionDay !== undefined &&
+          waste.lastCollectionYearIndex !== undefined;
+        const pickupDueOrdinal = scheduledByState
+          ? (waste?.lastCollectionYearIndex ?? 0) * DAYS_PER_CROP_YEAR +
+            (waste?.lastCollectionDay ?? 0) -
+            1 +
+            WASTE_COLLECTION_INTERVAL_DAYS
+          : undefined;
+        const pickupDueYearIndex =
+          pickupDueOrdinal === undefined
+            ? undefined
+            : Math.floor(pickupDueOrdinal / DAYS_PER_CROP_YEAR);
+        const pickupDueDay =
+          pickupDueOrdinal === undefined
+            ? undefined
+            : (pickupDueOrdinal % DAYS_PER_CROP_YEAR) + 1;
+        const stateCollectionDay =
+          pickupDueDay ?? WASTE_COLLECTION_INTERVAL_DAYS;
         const collectionDayArg = input['collectionDay'];
         let explicitCollectionDay: number | undefined;
         if (collectionDayArg !== undefined) {
@@ -119,14 +134,27 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           explicitCollectionDay = collectionDayArg;
         }
         const collectionDay = explicitCollectionDay ?? stateCollectionDay;
+        const collectionYearIndex =
+          explicitCollectionDay !== undefined
+            ? state.clock.yearIndex
+            : (pickupDueYearIndex ?? state.clock.yearIndex);
         const collectedThisYearAfterScheduledDay =
-          waste !== undefined &&
-          waste.lastCollectionYearIndex === state.clock.yearIndex &&
-          waste.lastCollectionDay !== undefined &&
-          waste.lastCollectionDay >= collectionDay;
+          waste?.lastCollectionDay !== undefined &&
+          waste.lastCollectionYearIndex !== undefined &&
+          wasteCollectionDue(
+            waste.lastCollectionDay,
+            collectionDay,
+            waste.lastCollectionYearIndex,
+            collectionYearIndex,
+          );
         const due =
           !collectedThisYearAfterScheduledDay &&
-          wasteCollectionDue(day, collectionDay);
+          wasteCollectionDue(
+            day,
+            collectionDay,
+            state.clock.yearIndex,
+            collectionYearIndex,
+          );
         return {
           state,
           code: 'OK',
@@ -145,12 +173,16 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             lastCollectionYearIndex: waste?.lastCollectionYearIndex ?? null,
             nightSweep: {
               dueDay: stateCollectionDay,
+              dueYearIndex: pickupDueYearIndex ?? null,
               due:
-                waste?.lastCollectionDay !== undefined &&
-                waste.lastCollectionYearIndex === state.clock.yearIndex
-                  ? day >
-                    waste.lastCollectionDay + WASTE_COLLECTION_INTERVAL_DAYS
-                  : false,
+                pickupDueDay !== undefined &&
+                pickupDueYearIndex !== undefined &&
+                collectionMissed(
+                  day,
+                  pickupDueDay,
+                  state.clock.yearIndex,
+                  pickupDueYearIndex,
+                ),
               scheduleAuthority: scheduledByState
                 ? 'state_last_collection'
                 : 'published_interval',

@@ -21,6 +21,7 @@ import {
   disasterRecoveryPaidCents,
 } from '../../engine/disaster-aid.ts';
 import {
+  allocateEcosystemRecordId,
   cancelEcosystemEnrollmentRecord,
   ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
   ecosystemEnrollmentDuplicate,
@@ -38,6 +39,7 @@ import {
 import {
   acreageReportDayFor,
   acreageReportKey,
+  crpConservationConflict,
   type ExtendedProgramDefinition,
   evaluateExtendedProgram,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
@@ -602,9 +604,11 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             const priorRecoveryCents = disasterRecoveryPaidCents(
               state,
               eventId,
-              recoveredFieldId,
+              undefined,
               state.clock.yearIndex,
             );
+            const priorAidCents =
+              state.programsState?.funds?.[recoveryKey] ?? 0;
             const recoveryCapCents = disasterRecoveryCapCents(acres);
             if (eventId !== '' && priorRecoveryCents >= recoveryCapCents) {
               return {
@@ -726,8 +730,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                     ...(eventId === ''
                       ? {}
                       : {
-                          [recoveryKey]:
-                            priorRecoveryCents + decision.paymentCents,
+                          [recoveryKey]: priorAidCents + decision.paymentCents,
                         }),
                   },
                 },
@@ -1538,6 +1541,23 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         const cropId = stringArg(input, 'cropId');
         const practice = stringArg(input, 'practice');
         const acres = numberArg(input, 'acres', 0);
+        const crpConflict = crpConservationConflict(
+          state,
+          fieldId,
+          state.clock.yearIndex,
+        );
+        if (crpConflict !== undefined) {
+          return {
+            state,
+            code: 'PROGRAM_CONFLICT',
+            data: {
+              programId,
+              fieldId,
+              yearIndex: state.clock.yearIndex,
+              conflictsWith: crpConflict.application,
+            },
+          };
+        }
         const eligibility = ecosystemFieldPracticeEligible(state, {
           fieldId,
           acres,
@@ -1600,9 +1620,8 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const recordId =
-          requestedRecordId ||
-          `ECO-${state.clock.yearIndex}-${state.clock.day}-${records.length + 1}`;
+        const allocation = allocateEcosystemRecordId(state);
+        const recordId = allocation.id;
         let record: EcosystemMarketRecordState;
         try {
           record = ecosystemEnrollmentRecordForSeason({
@@ -1672,6 +1691,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             ecosystemMarkets: {
               ...state.ecosystemMarkets,
               records: [...records, record],
+              nextRecordSequence: allocation.sequence,
               lastUpdateYearIndex: state.clock.yearIndex,
               lastUpdateDay: state.clock.day,
             },
@@ -1681,6 +1701,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             record,
             feeCents,
             contractYears: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
+            ...(requestedRecordId === ''
+              ? {}
+              : { ignoredArgs: ['recordId'] as const }),
           },
         };
       },

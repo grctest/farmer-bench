@@ -1,27 +1,43 @@
-# Stage 5 — Dry-run wrapper
+# Stage 5 — Dry-run wrapper (`withDryRun`)
 
-Question: does `withDryRun` guarantee no live-state mutation during a preview?
+**Question:** does `withDryRun` guarantee no live-state mutation during a preview?
 
-## What works
+**Answer: for the state argument, yes — state and args are deep-cloned and the original state
+object is returned. The mutable invocation `context` is passed through unchanged, so the
+guarantee is not total.**
 
-- **source-verified** `tools/dry-run.ts#withDryRun` returns a tool whose `invoke` checks
-  `asRecord(args)['dry_run'] === true` and routes to `invokeDryRun(tool, state, args, context)`,
-  otherwise calls the original (`dry-run.ts:62-72`).
-- **source-verified** `invokeDryRun` calls `structuredClone` on both `state` and `args` before
-  invoking, so the handler cannot reach the caller's objects (`dry-run.ts:27-40`).
-- **source-verified** tools receive `context` un-cloned, but `ToolInvocationContext` fields are
-  declared `readonly`.
+## Source-verified mechanism
 
-## Gaps
+`src/farmbench/tools/dry-run.ts`:
 
-- `context.gridWorld` and `context.rollupCache` are mutable engine objects behind readonly
-  properties (`registry-types.ts:52-54`); a dry-run handler that wrote through them would leak.
-  Today the grid tools only read them (`tools/registry/grid.ts:54-97`), so this is a latent
-  contract gap, not a live bug.
-- `structuredClone` drops prototypes: a state carrying a class instance (e.g. a custom ledger
-  helper) would preview a plain object. FarmState is plain data today.
+- `withDryRun(tool)` (`:60–68`) returns a tool whose `invoke` calls `invokeDryRun(tool, state, args,
+  context)` when `asRecord(args)['dry_run'] === true`, else the real handler.
+- `withDryRunEntries(entries)` (`:71–78`) applies the wrapper to a domain group; `TOOL_REGISTRY`
+  uses it only for `DRY_RUN_DOMAINS` (`registry.ts:848–852`).
+- `invokeDryRun` (`:27–57`) does `structuredClone(state)` and `structuredClone(args)` (`:34–35`),
+  calls `tool.invoke(previewState, previewArgs, context)` on the clone (`:36`), hashes the
+  preview state (`:37`), computes sorted top-level `previewChanges` (`:38–46`), and returns
+  `{ state, code: result.code, data: preview }` — i.e. the **original** state object, never
+  `result.state` from the clone.
 
-## Fix
+Committed artifact `tests/unit/runner/dry-run-safety.test.ts:14–37` exercises `buy_machine`,
+`hire_worker`, `place_limit_order`, `borrow_operating_line` with `dry_run: true` and asserts
+`result.state === run.state` and an unchanged `stateHash`. (Read as artifact; not executed.)
 
-- Pass a frozen/cloned context (or omit `gridWorld`/`rollupCache`) into dry runs, and assert the
-  preview state has no prototype-bearing members.
+`lat.md/tool-domains.md:23` matches the implementation ("deep-clones both state and arguments
+with `structuredClone`, calls the real handler on the clone, returns the original state").
+
+## Gap
+
+- **F5 [Low]** `invokeDryRun` does not clone or isolate `context` (`:31`, `:36`). `ToolInvocationContext`
+  carries mutable seams `gridWorld` and `rollupCache` (`src/farmbench/tools/registry-types.ts:46–54`).
+  Today no dry-run-wrapped handler mutates context: the only context-seam writer candidate,
+  `tools/registry/grid.ts#liveGridSummary` (`:51–62,102`), reads `gridWorld`/`rollupCache`/`seed`
+  and is a read-only `observe` tool (excluded from `DRY_RUN_DOMAINS`). So there is no live leak
+  today, but the "no live-state mutation" guarantee relies on handler discipline rather than
+  enforcement. Fix: in `invokeDryRun`, pass a context with cloned/omitted mutable seams
+  (or assert handlers treat context as read-only and document it).
+
+**Evidence:** source-verified (`dry-run.ts:27–78`, `registry.ts:848–852`,
+`registry-types.ts:46–54`, `registry/grid.ts:51–62,102`); committed-artifact for the test.
+No runtime probe run.

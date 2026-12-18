@@ -1,112 +1,121 @@
 # Crop insurance evidence to indemnity chain - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/seams-08-crop-insurance-evidence-indemnity.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/seams-08-crop-insurance-evidence-indemnity.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the Money desk lists policies with coverage, premium, deductible, expiry, claim status, APH, an estimated indemnity and appeal days left, and a three-step claim wizard plus a prevented-planting action exist; but the wizard cannot reach `report_crop_loss` (it is not in the action catalog), and there is no loss banner with a 72-hour countdown, no document checklist or readiness state, no denial reason card, no prevented-planting dedupe warning and no appeal panel.
+**Partially supported — policy data is visible, the claim process is not.** The Finance desk publishes a policy drawer with APH, coverage, premium, deductible, expiry, claim status, an indemnity line explicitly labelled "estimate" and appeal days left (`src/_astro/src/game/finance-plan.ts:513-560`; `src/_astro/src/components/game/finance-desk.tsx:1017-1090`), and the Integrity desk names "Insurance evidence → indemnity" as a chain with an APH & indemnity table (`src/_astro/src/components/game/integrity-desk.tsx:77-79`, `:1543-1612`). A "Guided claim" wizard walks policy → incident → review and previews policy fields (`src/_astro/src/components/game/insurance-claim-wizard.tsx:19-202`; `src/_astro/src/game/insurance-plan.ts:155-234`). But the workflow the prompt asks for is absent: no 72-hour notice countdown on a loss banner, no document checklist with received/missing/rejected states, no readiness meter or specific denial card, no appeal panel with a 60-day window, no day-365 settlement receipt, and no prevented-planting/crop-loss dedupe visible to the player. A notable current risk: the wizard's action filter `/insur|claim|adjust|file|apprais/i` can match `claim_non_crop_loss`, `claim_prevented_planting` or `enroll_insurance` (`src/_astro/src/game/action-catalog.ts:1347-1365`) — none is a crop-loss notice — so "Guided claim" may open the wrong form.
 
 ## What the prompt asks for
 
-- Make the policy the authority: APH, coverage, premium and crop from the policy card, never a typed claim.
-- Teach the claim workflow: 72-hour loss notice, adjuster hold, filed documents, readiness, denial reasons, day-365 settlement.
-- Show readiness as a checklist with each required document's status and the exact denial reason when one is missing.
-- Prevent double payment: prevented planting and crop-loss claims share one per-event key for the same acre-year.
-- Offer a real appeal path with its 60-day evidence window and honest outcomes.
-- Keep renewal and cancellation honest: a cancelled or lapsed policy cannot pay, and cancelling after a claim is refused.
-- Guided Farm surfaces (Insurance card in the plan queue, loss banner with countdown, claim checklist, day-365 marker), Manual records hub, and an AI trace that reads the denial reason instead of filing again.
-- Deal-before-commit previews (72-hour deadline, acreage report requirement, day-365 settlement; appeal deadline and outcomes) and in-dialog receipts.
-- Failure copy for late notice, missing document, cancelled policy, no acreage report, duplicate claim, late appeal and insufficient evidence.
-- Accessibility: countdowns as text plus days, tabular money and APH, a text checklist rather than a colour meter, a text claim ribbon, keyboard-operable documents, reduced motion, 360 px and axe-clean panels.
+- Policy as authority: APH, coverage, premium and crop from the policy card, never typed in the claim.
+- Claim workflow: 72-hour notice, adjuster hold, filed documents, readiness, denial reasons, day-365 settlement.
+- Readiness checklist with each document's status and an exact denial reason when something is missing.
+- One payment per event: prevented planting and crop loss share a dedupe key for the same acre-year.
+- A real appeal path with a 60-day evidence window and honest outcomes.
+- Cancellation/renewal honesty: a cancelled or lapsed policy cannot pay; cancelling after a claim is refused.
+- Guided: Insurance card with premium due day, loss banner with countdown, claim checklist, day-365 marker.
+- Manual: Records → Insurance hub, policy detail, claim wizard, prevented-planting tab, appeal panel, renewal/cancel, ledger receipt.
+- AI cockpit: trace report → file → readiness → denial reason, no blind refile.
+- Loop: cover → loss → report → prove → ready → settle → appeal or renew.
+- Accessibility: text countdowns, tabular money/APH/coverage, checklist text statuses, focus-trapped wizard, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = carried end to end; **partial** = related surface exists but generic/incomplete; **no** = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Policy card with terms and status | partial | yes | partial | Policy table and detail drawer (`finance-plan.ts:479-565`; `finance-desk.tsx:1030-1095`) |
-| Loss banner with 72-hour countdown | no | no | no | Notice window is engine-side (`insurance-engine.ts:1029-1138`); no loss event surface |
-| Report crop loss | no | partial | partial | Tool exists (`insurance.ts:419-470`); absent from the catalog; the wizard matches other claim tools (`insurance-claim-wizard.tsx:16,45-48`) |
-| Claim page with ribbon and readiness | no | no | no | No component reads claim state beyond a status string |
-| Document checklist with status | no | no | no | No document view; disaster aid has a documents list only (`disaster-desk.tsx:120-150`) |
-| Denial reason with enabling action | no | no | no | `claimReadiness` returns a reason (`insurance-engine.ts:1159-1185`); never surfaced |
-| Prevented planting with shared key | no | partial | partial | Catalog action (`action-catalog.ts:1350-1355`); dedupe keys (`insurance-engine.ts:537-620`); no combined recovery view |
-| Appeal panel with 60-day window | no | partial | partial | `appealDaysLeft` in the drawer (`finance-desk.tsx:1084-1089`); `appeal_insurance_denial` not catalogued (`insurance.ts:948`) |
-| Day-365 indemnity receipt | no | partial | no | Estimated indemnity line (`finance-desk.tsx:1060-1065`); no settlement receipt |
-| Renew / cancel | no | no | no | No crop-policy renew or cancel tool exists |
-
-Legend: yes = the mode exposes the task end to end; partial = data or a generic form exists but the decision-critical piece is missing; no = absent from that mode.
+| Policy card with APH / coverage / premium / status | partial | yes | no | Policy drawer renders coverage, premium, deductible, expiry, claim status and APH (`src/_astro/src/game/finance-plan.ts:513-560`; `src/_astro/src/components/game/finance-desk.tsx:1017-1090`) |
+| Indemnity labelled estimate, not settled | yes | yes | partial | `policyDetail.indemnityCents` is "Always an estimate: only the adjuster settles an indemnity" (`src/_astro/src/game/finance-plan.ts:526-527`); drawer label "Indemnity · estimate" (`:1076-1082`) |
+| 72-hour notice window + countdown banner | no | no | no | No loss banner or notice countdown in the frontend; `insurancePlan` only warns on generic deadline keys (`src/_astro/src/game/insurance-plan.ts:188-196`) |
+| Claim wizard with policy / incident / review | yes | yes | partial | `InsuranceClaimWizard` steps and `PreviewPanel` (`src/_astro/src/components/game/insurance-claim-wizard.tsx:75-114`) |
+| Cause picker from a labelled list | yes | yes | no | `claimCauses` = Hail/Frost/Drought/Flood/Disease/Fire/Wind/Other as buttons (`:48-57`, `:156-167`) |
+| Crop-loss claim action actually selected | no | no | no | Wizard filter matches non-crop, prevented-planting and enroll actions (`src/_astro/src/components/game/insurance-claim-wizard.tsx:17`, `:46-49`; `src/_astro/src/game/action-catalog.ts:1347-1365`) |
+| Document checklist with received/missing/rejected | no | no | no | `insurancePlan` emits only "Collect evidence documents" when a policy evidence field is empty (`src/_astro/src/game/insurance-plan.ts:205-208`) |
+| Readiness meter + specific denial reason | no | no | no | No readiness or denial card anywhere in the frontend |
+| Prevented planting / crop-loss dedupe visible | no | no | partial | `claim_prevented_planting` exists with policyId/eventId/acres (`src/_astro/src/game/action-fields.ts:968-972`); no shared-key or refusal UI |
+| Appeal panel with 60-day window | partial | no | no | `appealDaysLeft` is projected and shown in the policy drawer (`src/_astro/src/game/finance-plan.ts:528`, `:1084-1089`); no appeal form |
+| Day-365 indemnity receipt with calculation | no | no | no | No settlement receipt; `ToolReceipt` is generic (`src/_astro/src/components/game/action-dialog.tsx:984-1012`) |
+| Renew / cancel honesty | partial | partial | no | "Enroll insurance" action exists (`src/_astro/src/game/action-catalog.ts:1361-1365`); no cancel-after-claim refusal message |
+| Chain view of evidence → indemnity | partial | partial | no | Named chain in Integrity desk and an APH & indemnity table (`src/_astro/src/components/game/integrity-desk.tsx:77-79`, `:1543-1612`) |
+| Loss field picker / document-kind picker | partial | no | no | Policy picker is a record list with ids leading (`src/_astro/src/components/game/insurance-claim-wizard.tsx:126-147`); no document picker |
 
 ## Gaps
 
-- **The claim wizard cannot file a crop loss.** `CLAIM_ACTION` matches tool names containing insur/claim/adjust/file/apprais (`insurance-claim-wizard.tsx:16`), and the available matches are `claim_non_crop_loss`, `claim_prevented_planting` and `enroll_insurance` (`action-catalog.ts:1343-1362`); `report_crop_loss` is not catalogued, so "Open claim form" can open the wrong tool.
-- **The policy id leads the receipt.** The wizard prints `Policy` with `policy.id` as its value (`insurance-plan.ts:160`) and the policy picker uses a mono id (`insurance-claim-wizard.tsx:137`), violating the no-raw-id rule.
-- **No notice countdown.** The 72-hour window is enforced (`insurance-engine.ts:1029-1138`) but the only deadline warnings are policy fields within 14 days (`insurance-plan.ts:187-195`).
-- **No document or readiness surface.** `claimReadiness` reasons (`missing_documents`, adjuster hold) exist in the engine (`insurance-engine.ts:1159-1185`) but no screen lists documents or explains a denial.
-- **No prevented-planting dedupe view.** The action exists, but the shared per-event key and the combined recovery figure are invisible (`insurance-engine.ts:537-620`).
-- **No appeal flow.** The drawer shows days left; the appeal tool has no catalog entry and no outcome explanation.
-- **No settlement receipt.** The estimated indemnity is a policy field; the day-365 posting, ledger line and NAV delta are not shown.
-- **No renew/cancel path**, so the "cancel after claim is refused" rule cannot be practised.
-- **The AI trace loses the claim.** `report_crop_loss`, `claim_prevented_planting` and `appeal_insurance_denial` all fall to `other` in `decision-trace.ts:55-100`.
+- No 72-hour loss banner or notice countdown: the 72-hour rule exists only in the prompt, not in any published view. The wizard's deadline warnings are generic `due|deadline|appeal` keys (`src/_astro/src/game/insurance-plan.ts:43`, `:188-196`).
+- The guided claim can open the wrong form: its action regex matches `enroll_insurance`, `claim_non_crop_loss` and `claim_prevented_planting` before any crop-loss tool (`src/_astro/src/components/game/insurance-claim-wizard.tsx:17`, `:46-49`; `src/_astro/src/game/action-catalog.ts:1347-1365`).
+- No document checklist with statuses: `insurancePlan` has only a single "Collect evidence documents" warning and no per-document rows (`src/_astro/src/game/insurance-plan.ts:205-208`).
+- No readiness meter, no denial reason card and no "next enabling step" copy.
+- No appeal panel: `appealDaysLeft` is displayed but there is no evidence input or outcome explanation (`src/_astro/src/components/game/finance-desk.tsx:1084-1089`).
+- No day-365 settlement receipt itemizing APH × coverage × price basis, deductible and net indemnity.
+- No visible dedupe between prevented planting and crop loss; the shared-key rule cannot be observed in the UI.
+- No cancel-after-claim refusal message; a cancelled or lapsed policy shows a warning string only (`src/_astro/src/game/insurance-plan.ts:183-187`).
+- Acres are a free number input (`min={0}`) with no bound against insured acres enforced in the UI beyond a warning (`src/_astro/src/components/game/insurance-claim-wizard.tsx:169-184`; `src/_astro/src/game/insurance-plan.ts:197-204`).
+- AI cockpit shows rejection flags on tool calls but cannot show the denial reason the model read (`src/_astro/src/components/game/decision-trace-panel.tsx:142-160`).
 
 ## Proposed UX
 
-- **Plan queue Insurance card:** crop, policy name, APH, coverage level, premium and due day, status chip, claims this year, and a day-365 settlement marker.
-- **Loss banner:** "Crop loss on River Bottom, day 88 - report within 72 hours" with a live day countdown and `Report loss`; when it cannot be filed, the button says why.
-- **Claim page:** a text ribbon (`Notice filed day 88 → Adjuster hold to day 95 → Documents 2 of 4 → Ready → Settles day 365`), a readiness checklist where each row is a document with source, status word and rejection reason, and a denial card that names the next enabling step.
-- **Prevented-planting tab:** eligible acres, acreage report gate, a shared-event warning, and "recovery so far $X across both claims".
-- **Appeal panel:** denial notice, days left in the 60-day window, evidence rows, the possible outcomes before submit, and the recorded outcome after.
-- **Indemnity receipt:** APH × coverage × price basis, deductible, net indemnity, one ledger line and a NAV delta, labelled `estimate` until day 365.
-- **Policy controls:** `Renew` and `Cancel` with the cancel refusal explained before the click when a claim is open.
+Reuse **Finance → Insurance** via the existing Finance desk, the shared **InsuranceClaimWizard** (`ChoreWizard`), the **Integrity desk** chain, the shared **action dialog** for report/appeal/settlement receipts, the **plan queue** for "report → file documents → check readiness" and the **AI cockpit** for traces. No new desk.
+
+- **Policy card:** crop, APH, coverage level, premium, premium due day, status chip (active / cancelled / lapsed), coverage start and "claims this year", using `StatusCard` and `BasisChip` (`src/_astro/src/components/common/game-ui.tsx:624`, `:1161`).
+- **Loss banner:** event kind, field, day, a text countdown "2 days left to report" and a "Report loss" button; if it cannot be filed, the disabled state explains why. Fix the wizard action filter to select the crop-loss notice explicitly, never `enroll_insurance`.
+- **Claim page:** status ribbon as a text list (notice filed → adjuster hold → documents → ready → settled) with dates; a document checklist with received / missing / rejected rows; a readiness meter with text; a denial reason card that always names the next enabling step ("Upload the adjuster's report to continue"); and an amount preview labelled "estimated, settled at year end".
+- **Prevented-planting tab:** eligible acres, acreage-report requirement, a shared-event warning and a combined "recovery so far" figure. A second PP attempt shows the dedupe refusal with the shared key in a Details disclosure.
+- **Appeal panel:** denial notice, days left in the 60-day window, an evidence picker from the required list, and the possible outcomes explained before submit.
+- **Indemnity calendar / receipt:** a day-365 marker with paid/pending and a receipt showing APH × coverage × price basis, deductible and net indemnity, one ledger line and a NAV delta (`src/_astro/src/components/game/action-dialog.tsx:984-1012`).
+- **Renew/cancel:** cancel control explains the refusal rule once a claim is filed; a lapsed policy card states the coverage dates and "no indemnity can be paid".
+- **AI cockpit:** a claim trace showing report, document filings, readiness checks and the denial reason the model read, with a second prevented-planting attempt shown as a dedupe refusal (`src/_astro/src/game/decision-trace.ts:175-248`).
 
 ## Data and server needs
 
-- Add `report_crop_loss` and `appeal_insurance_denial` to the action catalog, and make the claim wizard prefer the crop-loss tool for a crop policy.
-- Project claim state (claim id, field, event, notice day, inside-window flag, adjuster hold until, required documents with status, readiness, denial reason, prevented-planting key, settlement day and status) into the insurance desk view.
-- Expose the prevented-planting and crop-loss shared key and the combined recovery figure so the dedupe is visible before the second filing.
-- Return a settlement receipt from the day-365 indemnity posting (APH, coverage, price basis, deductible, net, ledger line, NAV delta).
-- Add renew and cancel policy tools with the post-claim refusal rule, or remove the promise from the UI.
-- Rename policy surfaces by crop and policy kind rather than id.
+- Project a crop-loss notice tool and its 72-hour window, field picker (insured fields only), event kind and notice day.
+- Project per-document status (received / missing / rejected), source and why it matters; project readiness and a specific denial reason with the next enabling action.
+- Project a shared per-event dedupe key for prevented planting and crop loss, and refuse a second payment with a visible reason.
+- Project appeal window dates, evidence requirements and possible outcomes; project renewal/cancel state and the after-claim refusal.
+- Project the day-365 settlement receipt with APH, coverage, price basis, deductible, net indemnity, ledger link and NAV delta.
+- Redaction/privacy: policy and claim ids are farm records; name claims by field and event on visible surfaces, keep ids in disclosures, and do not expose operator identity in the cockpit trace.
 
 ## Accessibility
 
-- Countdowns are text plus days ("2 days left to report"), never a colour-only urgency.
-- Money, APH and coverage use tabular figures with units and a labelled estimate state.
-- Readiness is a checklist of text statuses (`received`, `missing`, `rejected`) with the reason, not a colour meter.
-- The claim ribbon is a text list of steps with dates.
-- Document rows are buttons with accessible names that include their status ("Adjuster's report, missing").
-- Reduced motion stops countdown pulses; the numbers remain.
-- Keyboard: checklist rows, the prevented-planting tab and the appeal evidence input are reachable in reading order; Escape closes the wizard with a discard guard and returns focus to the claim page; at 360 px the checklist and policy card wrap with 44 px targets and no horizontal overflow.
+- Countdowns are text plus days ("2 days left to report"); money, APH and coverage use tabular figures with units.
+- Readiness is a checklist with text statuses, not a colour-only meter; the claim ribbon is a text list of steps with dates.
+- Documents are keyboard operable and announce their status; document rows' accessible names include the status ("Adjuster's report, missing").
+- Wizard keyboard path: policy → incident → review; Escape closes with a discard guard and focus returns to the claim page (`src/_astro/src/components/game/action-dialog.tsx:264-275`).
+- At 360 px the readiness checklist and policy card wrap without horizontal overflow and every target is 44 px; axe-clean on the claim page and appeal panel.
+- Reduced motion stops countdown pulses while numbers remain (`src/_astro/src/styles/global.css:216`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a policy has a premium and that a crop loss can be claimed.
-- **Likely misconception:** a claim pays immediately or can be typed in. The policy card is the authority and the indemnity settles at day 365, so both must be stated on the claim page.
+- **Likely misconception:** a claim pays immediately or can be typed in. The policy card is the authority and indemnity settles at day 365.
 - **First success:** report a loss inside 72 hours and watch one document fill the readiness checklist.
-- **Teaching order:** policy, notice window, documents, readiness, settlement, then appeal.
-- **Safe practice:** read the policy and the notice window before any loss, and treat the claim preview as "estimated, settled at year end".
+- **Teaching order:** policy → notice window → documents → readiness → settlement → appeal.
+- **Safe practice:** read the policy and notice window before any loss; treat the claim preview as "estimated, settled at year end".
 
 ## Usability risks
 
-- **Filing late** - prevention: the 72-hour countdown on the loss banner; recovery: a late-notice message and the appeal option if a denial is recorded.
-- **Missing one document** - prevention: the readiness checklist names each required document; recovery: the denial card names the enabling action.
-- **Double-claiming prevented planting and crop loss** - prevention: the shared per-event key warning; recovery: the dedupe refusal links to the existing claim.
-- **Cancelling after a claim** - prevention: the cancel control explains the refusal rule; recovery: the policy card shows why cancellation is refused.
-- **A missing document status read as complete** - prevention: every row says received / missing / rejected; recovery: the denial card names the exact document and where to get it.
-- **The claim preview read as the settled indemnity** - prevention: the preview is labelled "estimated, settled at year end"; recovery: the day-365 receipt shows APH × coverage × price basis and the net.
+- **Filing late** — prevention: 72-hour countdown on the loss banner; recovery: late-notice message and appeal option if a denial is recorded.
+- **Missing one document** — prevention: readiness checklist names each document; recovery: denial card names the enabling action.
+- **Double-claiming PP and crop loss** — prevention: shared-event warning; recovery: dedupe refusal links to the existing claim.
+- **Cancelling after a claim** — prevention: cancel control explains the rule; recovery: policy card shows why it is refused.
+- **Trust risk — the claim preview read as the settled indemnity.** Prevention: label "estimated, settled at year end" as `policyDetail` already does (`src/_astro/src/game/finance-plan.ts:526-527`); recovery: day-365 receipt shows the calculation and net.
+- **Disabled option with invisible reason.** Prevention: Report-loss disabled state names the reason (no active event, policy not active); recovery: next valid action linked.
 
 ## Emotional experience and pacing
 
-- **Before:** reassurance - "I'm insured" - then the shock of the loss.
+- **Before:** reassurance — "I'm insured" — then the shock of the loss.
 - **During:** urgency for 72 hours, then patient paperwork.
 - **After:** relief at readiness, a long wait, and an honest denial if it comes.
-- **Peak and ending:** the indemnity posting on day 365 is the peak; the renewal decision is the ending. Remove the feeling of being trapped by a denial.
+- **Peak and ending:** the indemnity posting on day 365 is the peak; the renewal decision is the ending.
+- **Feeling to remove:** being trapped by a denial with no path forward.
 
 ## Juice and feedback moments
 
-- **Loss banner** (level 2): the banner appears with the countdown; reduced motion: instant card; sound: alert, opt-in.
+- **Loss banner** (level 2): banner appears with countdown; reduced motion: instant card; sound: alert, opt-in.
 - **Readiness meter fills** (level 2): each filed document ticks; reduced motion: checklist text updates; sound: check click, opt-in.
-- **Indemnity posts** (level 3): the receipt shows the calculation summary and the ledger line; reduced motion: final values; sound: cash, opt-in.
-- **Denial** (level 1): a calm card with the reason and the appeal window; reduced motion: same; sound: none.
+- **Indemnity posts** (level 3): receipt shows the calculation summary and ledger line; reduced motion: final values; sound: cash, opt-in.
+- **Denial** (level 1): calm card with reason and appeal window; reduced motion: same; sound: none.
 
 ## Open questions
 
@@ -116,23 +125,22 @@ Legend: yes = the mode exposes the task end to end; partial = data or a generic 
 
 ## Acceptance criteria
 
-- [ ] A student can report a loss, file documents and see readiness without reading JSON or a tool name.
-- [ ] APH, coverage and premium are shown from the policy, not entered in the claim.
-- [ ] The 72-hour notice window and the day-365 settlement are visible at the right moments.
+- [ ] A student can report a loss, file documents and see readiness without JSON or a tool name.
+- [ ] APH, coverage and premium come from the policy, not entered in the claim.
+- [ ] The 72-hour window and day-365 settlement are visible at the right moments.
 - [ ] A missing document produces a specific denial and an enabling action.
 - [ ] Prevented planting and crop loss cannot double-pay the same event.
 - [ ] Exactly one indemnity posts, survives the year boundary and appears in NAV.
-- [ ] The appeal path shows its deadline and possible outcomes.
-- [ ] A cancelled or lapsed policy cannot pay, and cancelling after a claim is refused.
-- [ ] No raw tool name, JSON or claim id appears on the policy, claim or appeal surface; the claim is named by field and event.
-- [ ] The claim amount is labelled as an estimate until the day-365 receipt; a missing value is not shown as zero.
+- [ ] The appeal path shows its deadline and possible outcomes; a cancelled/lapsed policy cannot pay.
+- [ ] No tool name, JSON or claim id appears; the claim is named by field and event.
+- [ ] The claim amount is labelled estimate until the receipt; a missing value is not zero.
 - [ ] The loss field is a picker of insured fields and the document kind is a picker of the required list.
-- [ ] Readiness, the 72-hour countdown and the appeal deadline are visible before the player commits to each step.
-- [ ] A test names the dedupe behaviour: prevented planting and crop loss on the same event produce one payment and a visible refusal on the second.
+- [ ] Readiness, countdown and appeal deadline are visible before each commit.
+- [ ] At 360 px there is no overflow, targets are 44 px, axe is clean, and a test names the dedupe behaviour.
 
 ## Core dependencies (out of scope)
 
 - APH, coverage, premium, price basis, indemnity math, settlement day, dedupe keys and appeal outcomes are engine-owned; the UI displays them and never computes an authoritative payout.
 - Weather/crop-loss events come from the environmental and crop systems; acreage reports from the FSA filing system.
-- Non-crop insurance lines are separate entities; this prompt covers the crop policy chain only.
-- Renewal and cancellation need engine tools and the post-claim refusal rule before the UI can offer them.
+- Non-crop insurance lines are separate entities; this report covers the crop policy chain only.
+- A crop-loss notice action, a per-document/appeal field contract and a published dedupe state — the current catalog exposes only non-crop, prevented-planting and enroll actions (`src/_astro/src/game/action-catalog.ts:1347-1365`), so the guided wizard cannot reliably open a crop claim.

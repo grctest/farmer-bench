@@ -1,10 +1,10 @@
 # Strawberry planting - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/perennial-05-strawberry-planting.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/perennial-05-strawberry-planting.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - strawberry really is the one in-year perennial (one-year bearing, harvestable in a 365-day run) and the engine tags its lot with `provisional`, a 50% haircut and the un-haircut value, but no dashboard surface carries an Estimate badge, the lot card has no Sell, the Shop has no fast-bearing profile or ribbon, and the $6,000-per-acre establishment with its NAV is invisible until the structure list.
+**Partially supported** - strawberry really is the one in-year perennial: its profile bears in year 1 (`perennial-blocks.ts:190`), the engine harvests it in the establishment year after the establishment day and mints a graded fruit lot, and the sale settles that lot at book value. The engine also tags the lot with `provisional`, a 50% haircut and the un-haircut value (`perennial-blocks.ts:1064-1080`), and the sale repeats them (`1234-1245`). No old gap is fully fixed. No dashboard surface carries an Estimate badge or the benchmark sentence, the lot card has no Sell and no provisional fields (`perennial-plan.ts:36-43`, `430-457`; `perennial-desk.tsx:494-528`), the harvest receipt drops the lot id and grade while printing the haircut and pre-haircut value as settled rows, the Shop has no fast-bearing profile or ribbon, and the $6,000-per-acre establishment with its NAV is invisible until the Market desk's asset-sales slice.
 
 ## What the prompt asks for
 
@@ -27,39 +27,43 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Strawberry profile in the Shop | no | no | n/a | Shop tabs exclude perennials (`shop-dialog.tsx:9-22`); Perennials is an Office tab (`office-dialog.tsx:103-106`, `261`) |
-| Fast-bearing ribbon | no | no | no | No ribbon or fast-bearing copy anywhere; the profile is only `PERENNIAL_PROFILES.strawberry` (`perennial-blocks.ts:184-199`) |
-| In-year bearing and harvest | yes | yes | partial | `bearingAgeYears: 1` (`perennial-blocks.ts:191`); harvest gate (`987-993`); harvest button (`perennial-desk.tsx:633-639`) |
-| Provisional badge on yield and price | no | no | no | The lot carries `provisional`, `provisionalHaircutPct` and `provisionalUnhaircutValueCents` (`perennial-blocks.ts:1078-1085`), but the lot card reads only product, quantity and value (`perennial-plan.ts:428-455`; `perennial-desk.tsx:496-530`) |
-| Provisional disclosure in the profile | no | no | no | `get_perennial_profiles` publishes it (`registry/perennial-blocks.ts:592-594`); no surface reads it |
-| Prune 340-60, once | partial | partial | partial | Engine gate (`perennial-blocks.ts:525-536`); button not window-aware (`perennial-desk.tsx:555-560`, `631`) |
-| Thin days 90-150, once | partial | partial | partial | Engine gate (`perennial-blocks.ts:583-588`); target 75 (`193`); input cap 100 (`580`) |
-| Chill hours (400 h) | no | no | no | `chillHours: 400` (`perennial-blocks.ts:186`) is not projected (`observe.ts:1202-1218`); no accumulation |
-| Harvest mints a graded lot | yes | yes | partial | Grade from the quality factor (`perennial-blocks.ts:1023-1030`); lot minted (`1070-1099`); no harvest card in the UI |
-| Sell the lot | partial | yes | partial | `sell_perennial_fruit` (`registry/perennial-blocks.ts:421-450`); lot cards have no Sell (`perennial-desk.tsx:496-530`) |
-| Harvest suggestion | no | n/a | n/a | `buildSuggestions` has no perennial branch (`suggestions.ts:100-462`) |
-| Fruit-lot inbox card | no | no | no | Lots appear in the desk panel only (`perennial-desk.tsx:496-530`) |
-| NAV and removal on the card | no | partial | no | The block projection has no value (`perennial-blocks.ts:1528-1606`); salvage via `get_perennial_status` (`registry/perennial-blocks.ts:637-689`) and the structure list (`observe-views.ts:1864-1874`) |
-| AI in-year cycle shown | no | n/a | partial | Perennial tools fall to `other` except harvest/sale (`decision-trace.ts:20-90`); counts and error codes only (`decision-trace-panel.tsx:163-238`) |
-| Estimate chip keyboard-openable | no | no | no | No chip exists; the constant's limitation text is only on the engine object (`perennial-blocks.ts:207-214`) |
+| Strawberry profile in the Shop | no | no | n/a | Shop tabs exclude perennials (`shop-dialog.tsx:17-32`); Perennials is an Office tab (`office-dialog.tsx:115-118`, `273`) |
+| Fast-bearing ribbon | no | no | no | No ribbon or fast-bearing copy anywhere; the profile exists only as `PERENNIAL_PROFILES.strawberry` (`perennial-blocks.ts:183-198`) and the one-year comment (`178-182`) |
+| In-year bearing and harvest | yes | yes | partial | `bearingAgeYears: 1` (`perennial-blocks.ts:190`); harvest gate (`980-987`); harvest button (`perennial-desk.tsx:627-633`) |
+| Provisional badge on yield and price | no | no | no | The lot carries `provisional`, `provisionalHaircutPct` and `provisionalUnhaircutValueCents` (`perennial-blocks.ts:1064-1080`), but the lot card reads only product, quantity and value (`perennial-plan.ts:430-457`; `perennial-desk.tsx:494-528`) |
+| Provisional disclosure in the profile | no | no | no | `get_perennial_profiles` publishes it (`registry/perennial-blocks.ts:593-595`); no surface reads it, and the frontend never calls the tool |
+| Prune 340-60, once | partial | partial | partial | Engine gate (`perennial-blocks.ts:524-535`); button not window-aware (`perennial-desk.tsx:554-559`, `624-626`) |
+| Thin days 90-150, once | partial | partial | partial | Engine gate (`perennial-blocks.ts:582-587`); target 75 (`192`); input cap 100 (`579`) |
+| Chill hours (400 h) | no | no | no | `chillHours: 400` (`perennial-blocks.ts:185`) is not projected (`observe.ts:1185-1201`); no block accumulation |
+| Harvest mints a graded lot | yes | yes | partial | Grade from the quality factor (`perennial-blocks.ts:1017-1024`); lot minted (`1064-1094`); no harvest card in the UI |
+| Sell the lot | partial | yes | partial | `sell_perennial_fruit` (`registry/perennial-blocks.ts:422-440`); lot cards have no Sell (`perennial-desk.tsx:494-528`), only the desk quick action with a lot picker (`entity-options.ts:352-371`) |
+| Harvest suggestion | no | n/a | n/a | `buildSuggestions` has no perennial branch (`suggestions.ts:103-463`) |
+| Fruit-lot inbox card | no | no | no | Lots appear in the desk panel only (`perennial-desk.tsx:494-528`) |
+| NAV and removal on the card | no | partial | no | The block projection has no value (`observe.ts:1185-1201`); structure resale appears in Market > Asset sales (`observe-views.ts:1880-1900`) and removal data (`perennial-blocks.ts:1451-1461`) |
+| AI in-year cycle shown | no | n/a | partial | Perennial tools fall to `other` except harvest/sale (`decision-trace.ts:5-103`); counts and error codes only (`decision-trace-panel.tsx:150-249`) |
+| Estimate chip keyboard-openable | no | no | no | No chip exists; the limitation text lives only on the engine constant (`perennial-blocks.ts:206-213`) |
 
 Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **The provisional flag stops at the engine boundary.** The lot persists `provisional`, `provisionalConstantId`, `provisionalHaircutPct` and the pre-haircut value (`perennial-blocks.ts:1078-1085`) and the sale repeats them (`1153-1156`), but `FruitLot` has no such field (`perennial-plan.ts:34-41`, `428-455`) and the lot card shows value only (`perennial-desk.tsx:496-530`).
-- **The 50% haircut is invisible.** The value is the un-haircut value times `(1 - 50%)` from the source-register tolerance (`perennial-blocks.ts:216-232`; `catalog/source-register.ts:1423-1437`), so comparing `14,000 lb at $1.10` with the lot value shows a large unexplained discount.
-- **No Estimate chip or explanation.** The prompt's tooltip has no counterpart; the limitation sentence exists (`perennial-blocks.ts:207-214`; `catalog/provisional.ts:889-899`) but is not surfaced.
-- **No harvest card.** Harvest returns pounds, grade, lot id, value, quality factor and the provisional block (`perennial-blocks.ts:1101-1123`), and the UI shows only the generic outcome receipt, whose detail values print as raw strings (`outcome-banner.tsx:596-607`).
-- **Fruit lots have no Sell.** The sale is reachable only through a generic quick action (`perennial-desk.tsx:673-693`), not from the lot.
-- **No harvest suggestion.** The suggestion engine never looks at blocks (`suggestions.ts:100-462`).
-- **Chill is not metered.** 400 h (`perennial-blocks.ts:186`) is not in the projection (`observe.ts:1202-1218`) and has no weather accumulation.
-- **Window alerts bypass the engine.** They parse record fields (`perennial-plan.ts:458-511`) instead of `perennialBlockAlerts` (`perennial-blocks.ts:1695-1720`).
-- **Prune/thin are not window-aware.** The buttons check availability only (`perennial-desk.tsx:555-560`, `631-632`) and a closed window returns a generic `PRECONDITION_FAILED` (`language.ts:41-42`).
-- **The thin band is a day window.** 90-150 is `thinStartDay`/`thinEndDay` (`perennial-blocks.ts:189-190`); the target is 75 (`193`) and the cap is 100 (`580`).
-- **NAV is missing from the block card.** The $6,000/acre structure (`perennial-blocks.ts:194`, `280-293`) has no value line in the block view (`1528-1606`).
-- **No not-bearing/empty-state teaching.** The hub empty state is a generic sentence (`perennial-desk.tsx:533-537`), not the prompt's fastest-way-to-learn line.
-- **The AI trace cannot show the in-year cycle.** It splits establish/prune/thin into `other` and harvest/sale into crops and market (`decision-trace.ts:20-90`).
+- **The provisional flag stops at the engine boundary.** The lot persists `provisional`, `provisionalConstantId`, `provisionalHaircutPct` and the pre-haircut value (`perennial-blocks.ts:1064-1080`) and the sale repeats them (`1234-1245`), but `FruitLot` has no such field (`perennial-plan.ts:36-43`, `430-457`) and the lot card shows value only (`perennial-desk.tsx:494-528`).
+- **The 50% haircut is invisible.** The value is the un-haircut value times `(1 - 50%)` from the source-register tolerance (`perennial-blocks.ts:215-231`; `source-register.ts:1424-1439`), so comparing `14,000 lb at $1.10` with the lot value shows a large unexplained discount.
+- **No Estimate chip or explanation.** The prompt's tooltip has no counterpart; the limitation sentence exists (`perennial-blocks.ts:206-213`) but is not surfaced.
+- **No harvest card.** Harvest returns pounds, grade, lot id, value, quality factor and the provisional block (`perennial-blocks.ts:1095-1116`); the shared receipt (`action-dialog.tsx:984-1008`) keeps only settlement-shaped keys (`settlement-preview.ts:63-64`), so it prints quantity, value, haircut percent and pre-haircut value as settled rows while dropping the lot id and grade (`120-127`), and the `provisional` boolean is dropped entirely.
+- **Fruit lots have no Sell.** The sale is reachable only through the desk quick action (`perennial-desk.tsx:667-687`) with a lot picker whose label is `product · quantity unit (id)` - no grade, no Estimate flag (`entity-options.ts:352-371`).
+- **No harvest suggestion.** The suggestion engine never looks at blocks (`suggestions.ts:103-463`).
+- **Chill is not metered.** 400 h (`perennial-blocks.ts:185`) is not in the projection (`observe.ts:1185-1201`) and has no block accumulation.
+- **Window alerts bypass the engine.** They parse record fields (`perennial-plan.ts:459-514`) instead of `perennialBlockAlerts` (`perennial-blocks.ts:1678-1717`).
+- **Prune/thin are not window-aware.** The buttons check availability only (`perennial-desk.tsx:554-559`, `624-626`) and a closed window returns a generic `PRECONDITION_FAILED` (`language.ts:46-47`).
+- **The thin band is a day window.** 90-150 is `thinStartDay`/`thinEndDay` (`perennial-blocks.ts:188-189`); the target is 75 (`192`) and the cap is 100 (`579`).
+- **NAV is missing from the block card.** The $6,000/acre structure (`perennial-blocks.ts:193`, `278-292`) has no value line in the block view.
+- **No fast-bearing teaching.** The hub empty state is a generic sentence (`perennial-desk.tsx:531-535`), not the prompt's fastest-way-to-learn line, and there is no "only block that pays this year" framing.
+- **The AI trace cannot show the in-year cycle.** It splits establish/prune/thin into `other` and harvest/sale into crops and market (`decision-trace.ts:5-103`).
+- **(new) The card says "Bearing" and offers Harvest on the establishment day, which the engine refuses.** `perennialBlockView` sets bearing from `yearsToBearing === 0` (`perennial-blocks.ts:1555-1558`) and even names harvest as the next tool (`1593-1595`); the projection publishes that (`observe-alerts.ts:3910-3919`); the desk enables Harvest when the bearing line starts with "Bearing" (`perennial-desk.tsx:545-550`, `627-633`); but `harvestBlock` rejects the establishment day (`perennial-blocks.ts:982-987`).
+- **(new) The strawberry field draws as fallow on the farm map.** Field cards read top-level crop keys (`farm-board.tsx:130-196`; `view-model.ts:171-176`) and a pure block publishes only a nested `perennialBlock` (`observe-views.ts:3345-3352`; `observe-alerts.ts:3903-3930`), so the tile says "fallow" (`farm-board.tsx:183`).
+- **(new) The full in-year chain can exhaust the owner-hour budget.** Establish 4 + prune 2 + thin 2 + harvest 3 = 11 of the 12 owner hours in a day (`registry/perennial-blocks.ts:30-33`; `labor.ts:522-525`; `labour.json:25`), before any other chore; the forms show no hour cost and a refusal reads `OWNER_HOURS_EXCEEDED` (`language.ts:841`).
+- **(new) Skipping prune silently costs 15% of the quality factor.** A missing season prune multiplies the factor by 0.85 (`perennial-blocks.ts:1477-1483`), which can drop a strawberry lot from US No. 1 to US No. 2 (`1017-1024`), and no surface explains that price.
 
 ## Proposed UX
 
@@ -75,23 +79,23 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Data and server needs
 
-- Carry `provisional`, `provisionalConstantId`, `provisionalHaircutPct` and `provisionalUnhaircutValueCents` into the fruit-lot record projection and the sale receipt (`perennial-blocks.ts:1078-1085`, `1153-1156`).
-- Publish `provisional` and the limitation sentence for the strawberry profile through the established action metadata (`perennial-blocks.ts:207-214`; `registry/perennial-blocks.ts:592-594`).
-- Publish `chillHoursRequired` (400) and any accumulated chill on the block projection (`observe.ts:1202-1218`).
-- Publish the prune/thin/harvest windows and `windowOpen`/`nextOpenDay` (`registry/perennial-blocks.ts:110-134`).
-- Publish NAV basis, structure resale and the difference (`perennial-blocks.ts:280-293`).
-- Publish harvest readiness (`nextHarvestYearIndex`, `bearsWithinHorizon`) so the button can say `Matures in 6 days` instead of a hardcoded year.
-- Add a `perennial` suggestion branch for a ready harvest or open care window (`suggestions.ts:100-462`).
-- Add a perennial domain to the trace grouping (`decision-trace.ts:20-90`).
+- Carry `provisional`, `provisionalConstantId`, `provisionalHaircutPct` and `provisionalUnhaircutValueCents` into the fruit-lot record projection and the lot card (`perennial-blocks.ts:1064-1080`, `1234-1245`).
+- Publish `provisional` and the limitation sentence for the strawberry profile through the established action metadata (`perennial-blocks.ts:206-213`; `registry/perennial-blocks.ts:593-595`).
+- Publish `chillHoursRequired` (400) and any accumulated chill on the block projection (`observe.ts:1185-1201`).
+- Publish the prune/thin/harvest windows and `windowOpen`/`nextOpenDay` (`registry/perennial-blocks.ts:109-134`).
+- Publish NAV basis, structure resale and the difference (`perennial-blocks.ts:278-292`).
+- Publish harvest readiness (`nextHarvestYearIndex`, `bearsWithinHorizon`) and the establishment-day guard (`perennial-blocks.ts:982-987`) so the button can say `Matures in 6 days` instead of a hardcoded year or a false "Bearing".
+- Add a `perennial` suggestion branch for a ready harvest or open care window (`suggestions.ts:103-463`).
+- Add a perennial domain to the trace grouping (`decision-trace.ts:5-103`).
 
 ## Accessibility
 
 - The Estimate chip is text plus icon, focusable, and opens its explanation on Enter; its accessible name includes `estimate`.
-- The window is a calendar band with text dates.
-- The crop-load dial is paired with a numeric field.
+- The window is a calendar band with text dates; `WorkWindowStrip` already pairs the band with a sentence (`work-window-strip.tsx:43-69`).
+- The crop-load control is paired with a numeric field.
 - Pounds, grade and money are tabular with units (`lb`, `US No. 1`, `$`).
 - Reduced motion stops the berry animation and the harvest count-up lands directly on the final value.
-- At 360 px the profile, harvest and sale cards stack in one column with no horizontal overflow, and action targets stay at least 44 px.
+- At 360 px the profile, harvest and sale cards stack in one column with no horizontal overflow, and action targets stay at least 44 px - the block-hub buttons are `size="sm"`, 28 px tall (`perennial-desk.tsx:569`; `button.tsx:21-26`).
 
 ## Player mental model and learnability
 
@@ -99,16 +103,18 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - **Likely misconception:** "provisional" means the numbers are made up. The Estimate chip must explain that it is a benchmark, not a verified market, and the harvest card must carry the same flag.
 - **First success:** establish, prune in the 340-60 window, thin toward 75%, harvest and sell one graded lot in the same run.
 - **Teaching order:** the profile with the fast-bearing ribbon -> establishment -> prune and thin -> harvest and grade -> sale and margin.
-- **Safe practice:** a refused action keeps the block and lot untouched (`perennial-blocks.ts:987-1005`), so the whole chain can be retried.
+- **Safe practice:** a refused action keeps the block and lot untouched (`perennial-blocks.ts:977-999`), so the whole chain can be retried.
 
 ## Usability risks
 
 - **Reading the provisional yield as guaranteed** - prevention: the Estimate chip travels with every yield and price, never a bare number; recovery: the chip explains the benchmark source and the haircut.
-- **Skipping prune or thin because harvest seems close** - prevention: chips show what is still due before harvest; recovery: a missed window is explained with the next step.
-- **Selling a lien-pledged lot (trust risk)** - prevention: the lot card shows any lien and the sale preview repeats it; recovery: a `Release the lien` path is offered (`perennial-blocks.ts:1192-1194`).
+- **Skipping prune or thin because harvest seems close** - prevention: chips show what is still due before harvest and the card states the 15% prune penalty; recovery: a missed window is explained with the next step.
+- **Selling a lien-pledged lot (trust risk)** - prevention: the lot card shows any lien and the sale preview repeats it; recovery: a `Release the lien` path is offered (`perennial-blocks.ts:1182-1185`).
 - **A disabled Harvest with an invisible reason** - prevention: before maturity the button reads `Matures in 6 days` with the date; recovery: the block shows the readiness state.
 - **The estimate read as a settled price** - prevention: the badge stays on every number, including the sale price, until the buyer's price settles it; recovery: the sale receipt shows the actual net.
 - **A harvest read as zero while grading is pending** - prevention: the card says `grading` rather than `0 lb`; recovery: the lot card appears with the graded pounds.
+- **(new) Harvest offered on the establishment day** - prevention: the card must apply the same establishment-day guard as the engine; recovery: the NOT_BEARING sentence (`language.ts:771-772`).
+- **(new) Running out of owner hours mid-chain** - prevention: show each action's owner hours and today's remaining budget in the form; recovery: `end_day` (`registry/perennial-blocks.ts:59`).
 
 ## Emotional experience and pacing
 
@@ -135,9 +141,9 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - [ ] The provisional yield and price are marked wherever they appear, including the harvest value and sale price.
 - [ ] Cost and NAV are shown before establishment.
 - [ ] Prune and thin respect the window and once-per-year rules, with the window shown when closed.
-- [ ] Harvest mints a graded lot and the sale posts proceeds once.
+- [ ] Harvest mints a graded lot and the sale posts proceeds once; the lot id and grade appear in the receipt.
 - [ ] Alerts are actionable and history persists.
-- [ ] Removal credits salvage once and clears NAV.
+- [ ] Removal credits salvage once and clears NAV, with both figures previewed.
 - [ ] No raw tool name, block id or lot id appears on the cards or dialogs; entities are labelled pickers.
 - [ ] Acres and crop load are bounded, unit-labelled and defaulted.
 - [ ] The deal - cost and NAV at establish, expected pounds at harvest, price and net at sale - is visible before each commitment, and each step ends in an in-dialog receipt.
@@ -145,7 +151,7 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Core dependencies (out of scope)
 
-- The yield-factor curve, biennial strength, grade thresholds and chill requirement are engine math (`perennial-blocks.ts:114-200`, `1470-1518`).
-- The provisional yield and price are catalog estimates; the UI must not present them as verified (`perennial-blocks.ts:207-232`).
-- NAV basis versus resale is a scoring detail.
-- Frost exposure for tender crops comes from the weather and water-rights systems (`agronomy.ts:1378`).
+- The yield-factor curve, biennial strength, grade thresholds and chill requirement are engine math (`perennial-blocks.ts:113-199`, `1465-1515`).
+- The provisional yield and price are catalog estimates; the UI must not present them as verified (`perennial-blocks.ts:206-231`).
+- NAV basis versus resale is a scoring detail (`scoring.ts:790-796`).
+- Frost exposure for tender crops comes from the weather and water-rights systems (`observe.ts:1232-1244`; `perennial-blocks.ts:690-718`).

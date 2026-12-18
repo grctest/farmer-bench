@@ -6,6 +6,7 @@ import {
   recordCertificationPractice,
   resolveCertificationSale,
 } from '../../../src/farmbench/engine/certifications.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { recordViolation } from '../../../src/farmbench/engine/compliance.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -23,9 +24,14 @@ import {
 // @lat: [[unit-tools#Tool unit tests#p0-specialty-gates-integrity]]
 async function eveningSession(seed: string): Promise<ToolSession> {
   const run = await createRun({ seed });
+  const clock = run.state.clock;
+  const evening = clockAtTick(
+    Math.floor(clock.ticks / PHASES.length) * PHASES.length +
+      PHASES.indexOf('evening'),
+  );
   return createSession({
     ...run,
-    state: { ...run.state, clock: { ...run.state.clock, phase: 'evening' } },
+    state: { ...run.state, clock: evening },
   });
 }
 
@@ -149,6 +155,35 @@ describe('p0 specialty gates integrity', () => {
     expect(settled.code).toBe('IDENTITY_GATES_FAILED');
     expect((settled.data as Record<string, unknown>)['failed']).toContain(
       'isolation',
+    );
+  });
+
+  test('evening staging keeps a coherent clock while a torn clock stays rejected', async () => {
+    const session = await eveningSession('p0-clock-coherence');
+    stageCorn(session);
+    const settled = await invokeTool(session, 'settle_specialty_contract', {
+      lotId: 'LOT-CORN',
+      quantity: 1,
+    });
+    expect(settled.code).toBe('OK');
+
+    const torn = createSession({
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: {
+          ...session.run.state.clock,
+          ticks: session.run.state.clock.ticks + 1,
+        },
+      },
+    });
+    const rejected = await invokeTool(torn, 'settle_specialty_contract', {
+      lotId: 'LOT-CORN',
+      quantity: 1,
+    });
+    expect(rejected.code).toBe('VALIDATION_ERROR');
+    expect((rejected.data as Record<string, unknown>)['reason']).toBe(
+      'INVARIANT_VIOLATION',
     );
   });
 

@@ -5,6 +5,17 @@
 
 import type { SimClock } from './clock.ts';
 import {
+  COVENANT_BREACH_PREFIX,
+  COVENANT_COLLATERAL_SALE_MARKER,
+  COVENANT_DEFAULT_PREFIX,
+  COVENANT_NEW_DEBT_MARKER,
+  COVENANT_WAIVER_PREFIX,
+  covenantMarkerKey,
+  hasCovenantMarker,
+  LENDER_CURE_BY_PREFIX,
+  withoutCovenantMarker,
+} from './covenant-markers.ts';
+import {
   COLLATERAL_ADVANCE_PCT,
   collateralValueKey,
   recordLoanDefaultConsequences,
@@ -93,6 +104,7 @@ export const COVENANT_THRESHOLDS = {
 /** Day covenants are re-checked after the review windows. */
 export const COVENANT_CHECK_DAY = 306;
 
+/** Days after COVENANT_CHECK_DAY before an uncured breach defaults the line. */
 export const CURE_WINDOW_DAYS = 7;
 
 /** Reported completeness of a filed lender package. */
@@ -566,17 +578,12 @@ export const LIEN_RELEASE_PREFIX = 'lien_release:';
 /** Prefix marking a posted payoff artifact that authorises a lien release. */
 export const LIEN_PAYOFF_PREFIX = 'lender_payoff:';
 
-/** Prefix marking an open covenant breach in programsState.applications. */
-export const COVENANT_BREACH_PREFIX = 'covenant_breach_open:';
-
-/** Prefix marking a recorded covenant waiver in programsState.applications. */
-export const COVENANT_WAIVER_PREFIX = 'covenant_waiver:';
-
-/** Prefix marking the lender cure deadline in programsState.applications. */
-export const LENDER_CURE_BY_PREFIX = 'lender_cure_by:';
-
-/** Prefix marking a recorded covenant default in programsState.applications. */
-export const COVENANT_DEFAULT_PREFIX = 'covenant_default:';
+export {
+  COVENANT_BREACH_PREFIX,
+  COVENANT_DEFAULT_PREFIX,
+  COVENANT_WAIVER_PREFIX,
+  LENDER_CURE_BY_PREFIX,
+} from './covenant-markers.ts';
 
 /**
  * Filed lender review documents for one crop year, so a prior year's filing cannot
@@ -797,10 +804,15 @@ export function recordLienRelease(
   if (!hasLienPayoff(applications, collateralId)) {
     throw new RangeError(`payoff artifact required for ${collateralId}`);
   }
+  const cleared = applications.filter(
+    (entry) =>
+      entry !== COVENANT_COLLATERAL_SALE_MARKER &&
+      !entry.startsWith(`${COVENANT_COLLATERAL_SALE_MARKER}:`),
+  );
   if (hasLienRelease(applications, collateralId)) {
-    return [...applications];
+    return cleared;
   }
-  return [...applications, `${LIEN_RELEASE_PREFIX}${collateralId}`];
+  return [...cleared, `${LIEN_RELEASE_PREFIX}${collateralId}`];
 }
 
 /** Reports whether the lender has released its lien on a collateral id. */
@@ -1010,30 +1022,47 @@ export function covenantInputsFromState(
 ): CovenantInputs {
   const applications = state.programsState?.applications ?? [];
   const cashCents = state.finance.cashCents;
+  const termLoanDebtCents = (state.finance.termLoans ?? []).reduce(
+    (total, loan) => total + Math.max(0, loan.balanceCents),
+    0,
+  );
+  const accruedInterestCents = Math.max(
+    0,
+    accountBalanceCents(state.ledger, 'accrued_interest'),
+  );
+  const totalDebtCents =
+    state.finance.debtCents + termLoanDebtCents + accruedInterestCents;
   const currentAssetsCents =
     cashCents +
     accountBalanceCents(state.ledger, 'receivables') +
     accountBalanceCents(state.ledger, 'inventory') +
-    accountBalanceCents(state.ledger, 'prepaid_expenses');
+    accountBalanceCents(state.ledger, 'prepaid_expenses') +
+    accountBalanceCents(state.ledger, 'prepaid_taxes');
   const currentLiabilitiesCents =
-    state.finance.debtCents +
+    totalDebtCents +
     accountBalanceCents(state.ledger, 'accounts_payable') +
     accountBalanceCents(state.ledger, 'taxes_payable');
   return {
     // Working capital is current assets less current liabilities, not a
     // cash-only proxy, so receivables and inventory count and payables bite.
     workingCapitalCents: currentAssetsCents - currentLiabilitiesCents,
-    debtCents: state.finance.debtCents,
+    debtCents: totalDebtCents,
     navCents,
     currentAssetsCents,
     currentLiabilitiesCents,
     capexCents: state.programsState?.funds?.['capex_cents'] ?? 0,
-    newDebtWithoutConsent: applications.includes('new_debt_without_consent'),
+    newDebtWithoutConsent: hasCovenantMarker(
+      applications,
+      COVENANT_NEW_DEBT_MARKER,
+      state.clock.yearIndex,
+    ),
     // A lapsed, settled or wrong-crop policy cannot satisfy the covenant when
     // a sale names the crop it is supposed to insure.
     insuranceMaintained: cropPolicyActiveFor(state, cropId),
-    collateralSoldWithoutConsent: applications.includes(
-      'collateral_sold_without_consent',
+    collateralSoldWithoutConsent: hasCovenantMarker(
+      applications,
+      COVENANT_COLLATERAL_SALE_MARKER,
+      state.clock.yearIndex,
     ),
   };
 }
@@ -1049,7 +1078,24 @@ export function checkLenderCovenants(
   clock: SimClock,
   navCents: number,
 ): FarmState {
-  if (clock.day < COVENANT_CHECK_DAY) return state;
+  if (clock.day < COVENANT_CHECK_DAY) {
+    // The day-275 rollover reads this year's breach markers, so evaluate and
+    // record them at rollover time even though pricing waits for day 306.
+    if (clock.day !== OPERATING_LINE_DUE_DAY) return state;
+    const applications = state.programsState?.applications ?? [];
+    const yearPrefix = `${COVENANT_BREACH_PREFIX}${clock.yearIndex}:`;
+    const kept = applications.filter((entry) => !entry.startsWith(yearPrefix));
+    const breaches = covenantResults(covenantInputsFromState(state, navCents))
+      .filter((result) => result.breached)
+      .map(
+        (result) =>
+          `${COVENANT_BREACH_PREFIX}${clock.yearIndex}:${result.covenant}`,
+      );
+    if (breaches.length === 0 && kept.length === applications.length) {
+      return state;
+    }
+    return withApplications(state, [...kept, ...breaches]);
+  }
   const applications = state.programsState?.applications ?? [];
   const results = covenantResults(covenantInputsFromState(state, navCents));
   const breaches = results.filter((result) => result.breached);
@@ -1061,7 +1107,15 @@ export function checkLenderCovenants(
     (entry) => !entry.startsWith(COVENANT_BREACH_PREFIX),
   );
   if (breaches.length === 0) {
-    const cured = withApplications(state, kept);
+    const cured = withApplications(
+      withoutCovenantMarker(
+        withoutCovenantMarker(state, COVENANT_NEW_DEBT_MARKER),
+        COVENANT_COLLATERAL_SALE_MARKER,
+      ),
+      kept.filter(
+        (entry) => entry !== `${COVENANT_DEFAULT_PREFIX}${clock.yearIndex}`,
+      ),
+    );
     const funds = state.programsState?.funds ?? {};
     if ((funds['lender_spread_step_up_pts'] ?? 0) === 0) return cured;
     return {
@@ -1088,6 +1142,18 @@ export function checkLenderCovenants(
     kept.length === applications.length ? state : withApplications(state, kept);
   if (chargeBreaches.length > 0) {
     const remedy = covenantRemedy(chargeBreaches.length);
+    const inputMarkers: Partial<Record<LenderCovenant, string>> = {
+      no_new_debt: COVENANT_NEW_DEBT_MARKER,
+      no_collateral_sale_without_consent: COVENANT_COLLATERAL_SALE_MARKER,
+    };
+    const waivedMarkers = new Set(
+      chargeBreaches.flatMap((result) => {
+        const marker = inputMarkers[result.covenant];
+        return marker === undefined
+          ? []
+          : [covenantMarkerKey(marker, clock.yearIndex)];
+      }),
+    );
     const ledger = postLedgerEntry(
       next.ledger,
       clock,
@@ -1114,7 +1180,9 @@ export function checkLenderCovenants(
       },
       programsState: {
         applications: [
-          ...(next.programsState?.applications ?? []),
+          ...(next.programsState?.applications ?? []).filter(
+            (entry) => !waivedMarkers.has(entry),
+          ),
           ...(hasYearWaiver ? [] : [yearWaiverKey]),
           ...chargeBreaches.map(
             (result) =>
@@ -1156,10 +1224,11 @@ export function checkLenderCovenants(
     clock.day > cureByDay &&
     !(next.programsState?.applications ?? []).includes(defaultKey)
   ) {
-    const defaultedLoan = (next.finance.termLoans ?? [])[0];
+    // A covenant default is not a term-loan default: recording a loan id here
+    // would quarantine an unrelated loan from interest and servicing forever.
     const remembered = recordLoanDefaultConsequences(
       next,
-      defaultedLoan?.balanceCents ?? next.finance.debtCents,
+      next.finance.debtCents,
     );
     return {
       ...withApplications(remembered, [
@@ -1167,12 +1236,6 @@ export function checkLenderCovenants(
         defaultKey,
         ...yearBreaches,
       ]),
-      finance: {
-        ...remembered.finance,
-        ...(defaultedLoan === undefined
-          ? {}
-          : { defaultedLoanId: defaultedLoan.id }),
-      },
       notices: [
         ...next.notices,
         {

@@ -85,23 +85,35 @@ async function directoryEntries(path: string): Promise<string[]> {
   }
 }
 
+function decodeSegment(entry: string): string | undefined {
+  if (!entry.startsWith('~')) return undefined;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(entry.slice(1));
+  } catch {
+    return undefined;
+  }
+  return isValidSegment(decoded) ? decoded : undefined;
+}
+
 export async function listRunIdentities(
   dataDir: string,
 ): Promise<{ identity: RunRefIdentity; directory: string }[]> {
   const runsRoot = join(resolve(dataDir), 'runs');
   const found: { identity: RunRefIdentity; directory: string }[] = [];
-  for (const provider of await directoryEntries(runsRoot)) {
-    for (const modelKey of await directoryEntries(join(runsRoot, provider))) {
-      for (const runId of await directoryEntries(
-        join(runsRoot, provider, modelKey),
+  for (const providerEntry of await directoryEntries(runsRoot)) {
+    const provider = decodeSegment(providerEntry);
+    if (provider === undefined) continue;
+    for (const modelEntry of await directoryEntries(
+      join(runsRoot, providerEntry),
+    )) {
+      const modelKey = decodeSegment(modelEntry);
+      if (modelKey === undefined) continue;
+      for (const runEntry of await directoryEntries(
+        join(runsRoot, providerEntry, modelEntry),
       )) {
-        if (
-          !isValidSegment(provider) ||
-          !isValidSegment(modelKey) ||
-          !isValidSegment(runId)
-        ) {
-          continue;
-        }
+        const runId = decodeSegment(runEntry);
+        if (runId === undefined) continue;
         const identity = { provider, modelKey, runId };
         let directory: string;
         try {
@@ -111,7 +123,7 @@ export async function listRunIdentities(
         }
         if (
           resolve(directory) !==
-          resolve(join(runsRoot, provider, modelKey, runId))
+          resolve(join(runsRoot, providerEntry, modelEntry, runEntry))
         ) {
           continue;
         }

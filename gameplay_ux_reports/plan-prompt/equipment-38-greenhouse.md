@@ -1,10 +1,10 @@
 # Greenhouse - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-38-greenhouse.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/equipment-38-greenhouse.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the engine runs a real greenhouse climate loop (setpoints, nightly energy, humidity-driven disease, scouting, validated beneficial releases, controller faults and a bounded service cost), but the dashboard offers one generic `manage_greenhouse` form with a flat list of fallback fields and a field card that shows only mode, setpoint, humidity and a disease factor; the pest list, scout report, release picker, fault, cost preview and night line are all missing.
+**Partially supported** - the engine still runs a real greenhouse climate loop (mode setpoints with 2-40 °C and 30-95% RH bounds, nightly energy, humidity-driven disease, scouting, validated beneficial releases, rare controller faults with a $25 service and a $15 residual debit), and the dashboard still offers only one generic `manage_greenhouse` form and a field card that reads field id, mode, setpoint, humidity gauge, disease factor, degree-hours, sticky count and releases. The tool still declares no schema; the card has no setpoint editor, safe range, cost preview, pest name, scout report, release picker, fault banner or night line. Controller, humidity and pest alerts do reach the notices tab generically, but their sentences carry raw field ids and `manage_greenhouse action=...` syntax, and the card's disease factor is not the factor that settlement uses.
 
 ## What the prompt asks for
 
@@ -16,47 +16,50 @@
 - Make cold nights, controller faults, storms and floods recoverable.
 - Guided Farm: a greenhouse card, "Set climate", "Scout", "Release beneficials" chores, Inbox pest/disease alerts, journal lines and a humidity suggestion.
 - Manual: `manage_greenhouse` with enable/disable, set climate, scout, release; structure repair/sale forms.
-- AI cockpit: trace of setpoints, nightly advance, scouting, releases and the disease outcome.
+- AI cockpit: a trace of setpoints, nightly advance, scouting, releases and the disease outcome.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Greenhouse card on the selected field | yes | yes | no | `GreenhouseBoard` (`field-desk.tsx:348-437`, rendered `field-desk.tsx:1446`) |
-| Enable / disable the climate seam | partial | partial | no | generic `manage_greenhouse` form; engine `greenhouse-climate.ts:108-164` |
-| Setpoint editor with safe ranges | no | partial | no | bounds exist (2-40 °C, 30-95% RH; `greenhouse-climate.ts:192-201`); the card shows only the stored setpoint (`field-desk.tsx:370-374`) |
-| Cost preview per setting | no | no | no | engine energy table (`greenhouse-climate.ts:21-25`) is never shown |
-| Scout with a pest report | partial | partial | no | `scout` returns a sticky count (`greenhouse.ts:112-126`); the card prints "N sticky traps" (`field-desk.tsx:410-412`) |
-| Release beneficials, validated | partial | partial | no | engine validates crop/pest (`greenhouse.ts:127-214`); no species picker on the card, profiles exist (`entity-options.ts:234-236`) |
-| Disease pressure meter | partial | partial | no | a bare factor line (`field-desk.tsx:395-405`) from `observe-views.ts:3732-3735` |
-| Nightly advance result and receipt | no | no | no | `advanceGreenhouseNight` (`greenhouse-climate.ts:390-520`); journal only |
-| Controller fault observable and serviceable | no | partial | no | `fault` returned by status (`greenhouse.ts:243-252`) but not projected to the card; service costs $25 (`greenhouse-climate.ts:39`) |
-| Cold-night heat failure warning | no | no | no | settlement term (`greenhouse-climate.ts:265-290`); no UI |
-| Field seam versus protected structure asset | partial | partial | no | structure list is projected as counts only (`observe-views.ts:5848-5857`) and not rendered in `_astro` |
-| Structure repair / protect / sale | partial | partial | no | `repair_structure` covers protected structures (`machinery-repair.ts:506`); generic structure rows (`storage-desk.tsx:655-760`) |
-| Energy / water ledger lines | partial | partial | no | posted by the engine (`greenhouse-climate.ts:318-360`); read in the journal |
-| In-dialog receipt for night or release | partial | partial | no | generic receipt (`action-dialog.tsx:883-930`) |
-| AI replay of a greenhouse week | no | no | partial | domain trace only (`decision-trace.ts:20-101`) |
+| Greenhouse card on the selected field | yes | yes | no | `GreenhouseBoard` (`field-desk.tsx:349-438`), rendered `field-desk.tsx:1447` |
+| Enable / disable the climate seam | partial | partial | no | generic `manage_greenhouse` form; engine `greenhouse-climate.ts:105-158` |
+| Setpoint editor with safe ranges | no | partial | no | bounds exist 2-40 °C / 30-95% RH (`greenhouse-climate.ts:186-195`); the card shows only the stored setpoint (`field-desk.tsx:371-375`) |
+| Cost preview per setting | no | no | no | energy table `greenhouse-climate.ts:21-25` is never shown |
+| Scout with a pest report | partial | partial | no | `scoutGreenhouse` (`greenhouse-climate.ts:568`); the card prints "N sticky traps" (`field-desk.tsx:411-413`) |
+| Release beneficials, validated | partial | partial | no | engine validates crop/pest (`greenhouse.ts:127-214`); no species picker on the card |
+| Disease pressure meter | partial | partial | no | bare factor line (`field-desk.tsx:396-406`) from `observe-views.ts:3708-3711` |
+| Nightly advance result and receipt | no | no | no | `advanceGreenhouseNight` (`greenhouse-climate.ts:426-538`); journal only |
+| Controller fault observable and serviceable | no | partial | no | `fault` returned by status (`greenhouse.ts:233-251`) but not projected to the card; $25 service `greenhouse-climate.ts:39`, `:651-703` |
+| Cold-night heat failure warning | no | no | no | settlement term `greenhouse-climate.ts:255-279`; no UI |
+| Field seam versus protected structure asset | partial | partial | no | structure list projected as counts only (`observe-views.ts:5832-5841`) and not rendered in `_astro` |
+| Structure repair / protect / sale | partial | partial | no | `repair_structure` covers protected structures (`machinery-repair.ts:506-509`); storage detail `storage-desk.tsx:374-517` |
+| Energy / water ledger lines | partial | partial | no | charged by the engine (`greenhouse-climate.ts:299-320`, `:327-341`); read in the journal |
+| In-dialog receipt for night or release | partial | partial | no | generic receipt stage (`action-dialog.tsx:115`, `:492-493`) |
+| AI replay of a greenhouse week | no | no | partial | domain grouping only (`decision-trace.ts:54`) |
 
 Legend: yes = a dedicated player-facing surface; partial = reachable through a generic form, list or engine text; no = absent.
 
 ## Gaps
 
-- **The tool has no schema.** `manage_greenhouse` declares no `inputSchema` (`greenhouse.ts:44-49`), so the dialog falls back to a flat shared key list (`input-schema-fallbacks.json`; `action-catalog.ts:2675-2701`) with no grouping, no `mode` enum, no beneficial picker and no `lotId` for a released input lot.
-- **The card is a status readout, not a panel.** It prints the field id, mode badge, setpoint, a humidity gauge, a disease factor, degree-hours, sticky count and releases (`field-desk.tsx:363-416`); there is no setpoint editor, safe range, cost, pest name, scout report or release preview.
-- **The disease factor has no meaning.** `×1.2` appears as a number with a red tint (`field-desk.tsx:395-405`); nothing says that humidity above 78 drives it (`greenhouse-climate.ts:28,214-227`) or that beneficial releases reduce it.
-- **The fault is invisible.** The status action returns `fault` and `nextTool` (`greenhouse.ts:243-252`), but the field observation omits them (`observe-views.ts:3720-3740`). A $25 service and a $15 residual debit (`greenhouse-climate.ts:39,52`) can settle with no card explanation.
-- **No cold-night line.** Heating load and the settlement disease term are engine-side (`greenhouse-climate.ts:265-310`); the card shows no tonight minimum, no heat indicator and no warning that a heat failure can freeze the crop.
+- **The tool has no schema.** `manage_greenhouse` declares no `inputSchema` (`greenhouse.ts:44-49`), so the dialog falls back to a flat shared key list with no grouping, no `mode` enum, no beneficial picker and no `lotId` for a released input lot.
+- **The card is a status readout, not a panel.** It prints the field id, mode badge, setpoint, humidity gauge, disease factor, degree-hours, sticky count and releases (`field-desk.tsx:364-433`); there is no setpoint editor, safe range, cost, pest name, scout report or release preview.
+- **The disease factor has no meaning, and it is not the settled factor.** `×1.2` appears as a number with a red tint above 1.2 (`field-desk.tsx:396-406`); nothing says that humidity above 78 drives it (`greenhouse-climate.ts:28`, `:209-221`) or that releases reduce it. The card calls the bare stored-humidity helper, while settlement blends outside RH and warm degree-hours (`greenhouse-climate.ts:255-279`), so the card can understate the pressure that hits yield.
+- **The fault is invisible on the card.** The status action returns `fault` and `nextTool` (`greenhouse.ts:233-251`), but the field observation omits them (`observe-views.ts:3696-3718`). A $25 service and a $15 residual debit (`greenhouse-climate.ts:39`, `:49`) can settle with no card explanation. The fault does appear in the generic notices slice (`greenhouse-climate.ts:731-740`; `journal-panel.tsx:166`).
+- **No cold-night line.** Heating load and the settlement disease term are engine-side (`greenhouse-climate.ts:255-297`); the card shows no tonight minimum, no heat indicator and no warning that a heat failure can freeze the crop.
 - **No cost preview.** Vent $4, heat $24 and closed $8 per night (`greenhouse-climate.ts:21-25`) are never shown beside the mode choice.
 - **Invalid beneficials have no visible reason.** The engine refuses `INCOMPATIBLE_BENEFICIAL` (`greenhouse.ts:150-156`); the UI never lists the species or greys the invalid ones with "does not target the active pest".
-- **The structure asset is unrendered.** Only a count and covered field ids are projected (`observe-views.ts:5848-5857`); no card shows a greenhouse structure's condition, storm damage, flood exposure or resale.
-- **No teaching surfaces.** There is no greenhouse glossary entry, tutorial objective or suggestion; `hints.ts` has nothing for protected cultivation.
+- **The structure asset is unrendered.** Only a count and covered field ids are projected (`observe-views.ts:5832-5841`); no card shows a greenhouse structure's condition, storm damage, flood exposure or resale.
+- **No teaching surfaces.** There is no greenhouse glossary entry or hint; `hints.ts` has nothing for protected cultivation.
+- **(partly fixed) Alerts are now readable somewhere.** Controller, humidity, pest and scout alerts are merged into the notices slice (`observe-views.ts:5068`; `journal-panel.tsx:166`), so they are no longer unread engine data - but they still do not appear on the greenhouse card, and their copy leaks ids (below).
+- **(new) Player-facing alert copy leaks engine syntax and ids.** The humidity, fault, pest and scout alerts say things like `High sticky-card count on F-1; use manage_greenhouse action=beneficials` (`greenhouse-climate.ts:723-748`, `:750-759`), and they are merged into the notices the player reads (`observe-views.ts:5068`). The acceptance criterion forbids raw field or tool ids on a player surface.
+- **(new) The card's one button does not say what it opens.** The button uses the tool's own label and always calls the action with only `field_id` (`field-desk.tsx:418-430`), so enable, climate, scout, release and service all funnel through the same unnamed entry.
 
 ## Proposed UX
 
 - **Greenhouse panel** on the field card: a climate header (`Vent · 18 °C set · 82% RH → target 70%`), a disease meter with words ("damping-off pressure low, factor 1.12"), a pest row ("Soybean aphid · 12 on cards"), a night line labelled as last night's result, and a next-action hint.
 - **Set climate dialog:** mode segmented control (Vent / Heat / Closed), temperature stepper 2-40, humidity stepper 30-95, each with its catalog band drawn as text and a per-night cost line ("Heat: about $24/night"); Apply shows the disease-risk hint before commit.
-- **Scout card:** pest name, severity, affected plants and a recommended beneficial; one Scout button with its $10 cost.
+- **Scout card:** pest name, severity, affected plants and a recommended beneficial; one Scout button with its $10 cost (`greenhouse-climate.ts:30`).
 - **Release card:** species picker listing every beneficial, invalid ones greyed with "does not target the active pest", the target pest named, expected pressure drop and cost; the release preview is shown before confirm.
 - **Fault banner:** "Vent controller failed - climate drifting until day N. Service: $25." with a Service button and the residual-debit consequence stated.
 - **Protected structure card** separate from the field seam: icon and label "Greenhouse structure" with condition, storm damage, flood exposure, resale, Repair / Protect / Sell.
@@ -66,13 +69,14 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 
 ## Data and server needs
 
-- Give `manage_greenhouse` a curated field schema (mode enum, setpoint, humidity, beneficial species, lot) and wire `beneficialId` to the published profiles (`greenhouse.ts:44-285`; `entity-options.ts:234-236`).
-- Project `fault` (kind, until day, service cost), the pest list, the last scout report, the night line and the energy cost into the greenhouse observation (`observe-views.ts:3720-3740`).
-- Project protected structures as typed rows with kind, condition, storm damage, flood exposure and resale, not only counts (`observe-views.ts:5848-5857`; `protocol.ts`).
-- Return a setpoint preview (energy estimate and disease-risk hint) from the climate action before commit (`greenhouse-climate.ts:21-25,214-254`).
-- Read `greenhouseAlerts` into the card and the Inbox (`observe-views.ts:5091`).
+- Give `manage_greenhouse` a curated field schema (mode enum, setpoint, humidity, beneficial species, lot) and wire `beneficialId` to the published profiles (`greenhouse.ts:44-285`).
+- Project `fault` (kind, until day, service cost), the pest list, the last scout report, the night line and the energy cost into the greenhouse observation (`observe-views.ts:3696-3718`).
+- Project the settled disease factor (`greenhouseSettlementDiseaseFactor`, `greenhouse-climate.ts:255-279`) or label the card's factor as humidity-only.
+- Project protected structures as typed rows with kind, condition, storm damage, flood exposure and resale, not only counts (`observe-views.ts:5832-5841`).
+- Return a setpoint preview (energy estimate and disease-risk hint) from the climate action before commit (`greenhouse-climate.ts:21-25`, `:209-279`).
+- Rewrite the alert messages without field ids or `manage_greenhouse action=...` syntax before they reach the notices tab (`greenhouse-climate.ts:723-759`).
 - Map `CONTROLLER_FAULT`, `INCOMPATIBLE_BENEFICIAL`, `ALREADY_CONTAINED` and `PREREQUISITE` to plain sentences with next steps.
-- Add greenhouse glossary and hint entries (`glossary.ts`; `hints.ts`).
+- Add greenhouse glossary and hint entries.
 
 ## Accessibility
 
@@ -99,6 +103,7 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 - **Trust risk: reading the night line as a forecast** - prevention: label it last night's result; recovery: the disease meter shows current pressure against the published factor.
 - **A beneficial greyed out with no reason** - prevention: invalid species stay listed with the reason and the pest named; recovery: the recommended valid species is one click away.
 - **The energy preview read as the actual bill** - prevention: label it an estimate and show the ledger line after the night; recovery: the journal reconciles estimate and actual.
+- **(new) The card's disease factor read as the settled figure** - prevention: label it "humidity only" or show the settled factor; recovery: the night receipt prints the factor that was applied.
 
 ## Emotional experience and pacing
 
@@ -124,7 +129,7 @@ Legend: yes = a dedicated player-facing surface; partial = reachable through a g
 
 - [ ] A student can enable, set, scout, release and advance a night without JSON.
 - [ ] Setpoints are range-checked, costed and clamped with a visible reason.
-- [ ] Disease pressure responds to climate and affects yield or grade.
+- [ ] Disease pressure responds to climate and affects yield or grade, and the card shows the factor that settles.
 - [ ] Beneficial releases are validated against crop and pest, with invalid species listed and explained.
 - [ ] The field seam is visually distinct from a protected structure asset.
 - [ ] Cold nights, controller faults and storms are observable and recoverable.

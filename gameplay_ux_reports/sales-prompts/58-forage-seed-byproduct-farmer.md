@@ -4,7 +4,7 @@
 
 ## Verdict
 
-Partially supported - curing windrows, baled forage lots, bale/sell actions, storage passports and a seed shop exist, but there is no hay-test entry in the guided catalog, no hay lot detail with test history, no byproduct buyer panel, no "input only" seed note, and the forage sale form is unbounded and unfiltered.
+Partially supported - the Equipment desk now has a forage planner with cut-window advice, early-cut/rain price multipliers, curing windrows and baled forage lots with moisture, quality, heating and combustion risk, and the hay sale and seed order have guided forms. But the lab RFV test is only reachable as a raw tool, the test result never reaches the dashboard, forage lots show no days held or test history, the sale form is unbounded and offers every product as a "Forage product", the catalog still promises a byproduct leg the engine refuses, seed is never marked "input only", and there is no byproduct buyer panel anywhere.
 
 ## What the prompt asks for
 
@@ -25,38 +25,41 @@ Partially supported - curing windrows, baled forage lots, bale/sell actions, sto
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Forage & Seed card with tonnes, lots, days held, seed | partial | partial | no | Forage sections live in the Equipment desk (`equipment-desk.tsx:2540-2600`, `2676-2740`); storage lots and seed products are elsewhere (`storage-desk.tsx:550-700`, `shop-dialog.tsx:78-80`) |
-| Hay Lot detail with quality badge and test history | partial | partial | no | The forage-lot row shows kg, moisture, quality and value (`equipment-desk.tsx:2680-2740`); no test history and no RFV field on the view (`protocol.ts:3166-3179`) |
-| RFV test action with fee and band preview | no | partial | no | `manage_forage` action `test` exists (`registry-work-order-forage.ts:226-230`) but has no catalog entry; no fee or band preview |
-| Forage buyer dialog with bounded quantity and net | no | partial | no | `sell-forage` requires product and quantity, optional lot and crop (`action-fields.ts:421-424`, `901-906`); product options are all products (`entity-options.ts:168`, `193`); quantity has `min 1` and no max or unit |
-| Untested versus tested price legible | no | no | no | The engine applies the RFV factor (`markets.ts:791-810`) but the UI shows no base/tested quote pair |
-| Seed is an input only | partial | partial | no | The shop lists seed products with an Order button and no input-only note (`shop-dialog.tsx:538-580`); the engine refuses seed sales with a reason and `order_input` (`diversified-enterprises.ts:304-313`, `market-system.ts:1568-1575`) |
-| Byproduct rows with buyer availability | no | no | no | No byproduct panel; `sell_forage` says "byproduct" but the engine accepts only hay or silage (`markets.ts:700-706`) |
-| Storage decay warning | partial | partial | no | Storage passport shows storability, loss and flags (`lot-quality.ts:380-540`, `882-917`); the forage lot row has no days-held warning |
-| Empty state | partial | no | no | "No baled forage on hand" (`equipment-desk.tsx:2681-2683`); no teaching empty state for seed or byproducts |
-| Settlement receipt | partial | partial | no | Generic receipt with up to four cents lines (`action-dialog.tsx:929-959`) |
-| Tutorial objectives bale/test/sell | no | no | no | Objectives are plant, tend, harvest, sell, chore, bees, scout, release, pond, day 7 (`tutorial.ts:97-167`) |
+| Forage & Seed card with tonnes, lots, days held, seed | no | no | no | The farmstead board renders only field, herd, building and apiary cards (`farm-board.tsx:536-566`); forage lives in Office > Equipment (`office-dialog.tsx:121-124`, `274`) |
+| Hay/windrow detail with quality badge | partial | partial | no | Forage planner with cut window, curing days, quality/moisture gauges (`equipment-desk.tsx:2705-2843`); lots show kg, moisture, Q and value (`equipment-desk.tsx:2853-2878`) |
+| Test history and RFV on the lot | no | no | no | `ForageLotView` has no `testedRfv` or days held (`protocol.ts:3642-3654`); the projection whitelists only moisture, quality, kg, value and risk (`observation.ts:4301-4322`) |
+| RFV test action with fee and band preview | no | partial | no | `manage_forage` action `test` exists (`registry-work-order-forage.ts:226-235`) but has no catalog entry; lab cost 4,500c (`forage.ts:197`); no fee or band preview anywhere |
+| Forage buyer dialog with bounded quantity and net | partial | partial | no | `sell_forage` is a catalog action (`action-catalog.ts:1319-1324`); form is product, quantity, crop, lot (`action-fields.ts:937-942`) with `quantity: { min: 1 }` and no max or unit chip |
+| Untested versus tested price legible | no | no | no | The engine applies the RFV factor at settlement (`markets.ts:802-821`, `forage.ts:915-937`) but no surface shows a base/tested quote pair |
+| Seed is an input only | partial | partial | no | Seed tab lists products with an Order button and no note (`shop-dialog.tsx:257-275`, `80-108`); the engine refuses seed sales (`diversified-enterprises.ts:302-326`, `market-system.ts:1550-1557`) |
+| Byproduct rows with buyer availability | no | no | no | No byproduct panel; the only byproduct gate covers seed and digestate (`diversified-enterprises.ts:302-326`); `sell_bulk_lot` exists (`manure.ts:927`) but no catalog entry |
+| Storage decay warning | partial | partial | no | Storage passport publishes storability, loss and flags per lot (`lot-quality.ts:378-551`, `storage-desk.tsx:167-213`); the forage lot row has no days-held warning |
+| Empty state | partial | no | no | "No baled forage on hand." (`equipment-desk.tsx:2849-2850`); no teaching empty state for seed or byproducts |
+| Settlement receipt | partial | partial | no | Shared receipt with base/adjustment/premium/memo/fee/net sections and cash before -> after (`game-ui.tsx:489-579`); generic "Do another" (`action-dialog.tsx:1127-1131`) |
+| Tutorial objectives bale/test/sell | no | no | no | Objectives are plant, tend, harvest, sell, chore, bees, scout, release, pond, day 7 (`tutorial.ts:106-169`) |
 
 Legend: yes = the mode supports it today; partial = a raw readout or one leg exists; no = nothing renders it. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
 
 ## Gaps
 
-- The RFV test is unreachable from any guided surface: `manage_forage` is not in `action-catalog.ts`, so the test exists only as a specialist tool with schema-derived inputs, and its delayed result has no pending card.
-- The tested score is not published: `ForageLotView` carries moisture, quality, quantity and value (`protocol.ts:3166-3179`) but not `testedRfv`, even though the engine stores it and revalues the lot (`forage.ts:914-943`).
-- There is no untested-versus-tested quote pair, so the player pays for a test without seeing what it might buy.
-- The sale form's product picker offers every product as a "Forage product" (`entity-options.ts:168`, `193`) while the engine rejects anything but hay or silage (`markets.ts:700-706`); the lot field lists all inventory lots; the quantity has no maximum and no unit chip.
-- The catalog promises "Sell hay, silage or byproduct" (`action-catalog.ts:1315-1319`) but the engine has no byproduct leg in `sell_forage`: that is a copy-versus-engine trust defect.
-- No byproduct buyer rows, no "buyer available today" state and no quote, so a byproduct lot has no home and no explanation.
-- Seed is not marked as an input anywhere in the shop; the refusal reason only appears if the player tries to sell a seed lot through a path that runs `byproductSaleGate`.
-- The hay lot row does not show days held or a decay warning; the storage passport only appears after selecting the lot in the Storage desk.
-- No hay price chart, no test history, and no plan-queue chip to sell after a price bump.
-- The tutorial objectives never teach baling, testing or forage sale.
+- The RFV test is unreachable from any guided surface: `manage_forage` is not in `action-catalog.ts`, so the test exists only through the tool index as a schema-derived form. The lab fee is never shown before the call.
+- The tested score is computed and published by the tool but dropped on the way to the dashboard: status returns `testedRfv` per lot (`registry-work-order-forage.ts:292-301`), Night revalues the lot and its inventory value (`forage.ts:915-937`), yet `ForageLotView` (`protocol.ts:3642-3654`) and `FORAGE_LOT_KEYS` (`observation.ts:4301-4322`) omit it.
+- There is no untested-versus-tested quote pair, so the player pays 4,500c for a test without seeing what it might buy. `pendingTests` is computed (`registry-work-order-forage.ts:319-321`) but no card shows a pending lab result or its due day.
+- No test-result inbox line: forage notices exist for baling blocks and combustion (`forage.ts:1245-1267`, `875-887`) but the resolved RFV is written silently (`forage.ts:907-914`), so the player has to revisit the lot to discover it.
+- The sale form's product picker offers every product as a "Forage product" (`entity-options.ts:193-195`) while the engine rejects anything but hay or silage (`markets.ts:709-715`); the lot picker is the full inventory list with ids in the label (`entity-options.ts:352-372`); the quantity has no maximum and no unit chip (`action-fields.ts:937-942`).
+- The catalog promises "Sell hay, silage or byproduct" (`action-catalog.ts:1319-1324`) while the engine's own description says hay or silage and refuses the rest (`markets.ts:700-715`): a copy-versus-engine trust defect.
+- No byproduct buyer rows, no "buyer available today" state and no quote, so a byproduct lot has no home and no explanation. Seed and digestate are the only gated coproducts (`diversified-enterprises.ts:302-326`).
+- Seed is not marked as an input anywhere in the shop: `grep` for "Input only" in `src/_astro/src` finds nothing. The refusal reason appears only if the player reaches a sale path that runs `byproductSaleGate` (`market-channels.ts:476-489`).
+- The hay lot row does not show days held or a decay warning; the storage passport that does (`storage-desk.tsx:167-213`) is a different desk (`storage-desk.tsx:230` maps `forage` to "forage / hay"), so the player must carry the lot id across.
+- No hay price chart, no test history and no plan-queue chip for "sell after the price bump"; the generic `Add to plan` exists (`action-dialog.tsx:840-861`) but nothing pre-fills a forage sale.
+- Disposal-cost history is capped: only the newest 12 ledger postings reach the client (`observation.ts:1748`, `1763`), so an older test or disposal posting disappears from any forage view that reads postings.
+- The tutorial never teaches baling, testing or forage sale (`tutorial.ts:106-169`), and suggestions have no forage branch (`buildSuggestions`, `suggestions.ts:103`).
 
 ## Proposed UX
 
-- **Forage & Seed card** in the Home tray beside the weather card: hay tonnes, lots held, average days held with an amber word past 40 days, untested lots badge, seed on hand and a one-line tip ("Tested hay sells for what it is worth"). The card expands to a short list of hay lots.
-- **Hay lot row**: crop, cut date, tonnes with unit, moisture with its safe band, quality badge - "Untested" or "RFV 142 · Prime" - and a muted "storage 40 d" chip that turns amber with "losing quality".
-- **Test flow**: `Test quality` opens a Review with the lab fee, the likely band range, and the quote before and after (both labeled), then the result card shows the score as a big number, the band word, one sentence and the price effect versus the base quote. A delayed result appears as "Lab result due day 218" on the lot, not a spinner.
+- **Forage & Seed card** in the Home tray beside the weather card: hay tonnes, lots held, average days held with an amber word past 40 days, untested-lots badge, seed on hand and a one-line tip ("Tested hay sells for what it is worth"). The card expands to the hay lot list.
+- **Hay lot row**: crop, cut date, tonnes with unit, moisture with its safe band, quality badge - "Untested" or "RFV 142 · Prime" - and a muted "storage 40 d" chip that turns amber with "losing quality". Link the row to the storage passport instead of duplicating it.
+- **Test flow**: `Test quality` opens a Review with the lab fee, the likely band range and the quote before and after (both labelled), then a result card with the score as a big number, the band word, one sentence and the price effect versus the base quote. A delayed result appears as "Lab result due day 218" on the lot, not a spinner, and lands in the Inbox when it resolves.
 - **Forage buyer dialog**: buyer name and standing, per-ton quote, quantity bounded by the lot with a `max` shortcut and a `t` unit chip, and a settlement preview (gross, fees, net). Confirm ends in the receipt: seal, tonnes, quote, net, cash and inventory deltas, `Sell another lot`.
 - **Seed rows**: a persistent "Input only - seed is not sold back" note under the seed list; if the player reaches a sale path with seed, the block card says "Seed is an input. There is no buyer for it - plant it instead" with `Plant seed`.
 - **Byproduct rows** in the Holdings/storage list: product, quantity, "Buyer available" or "No buyer today", per-unit quote, and `Check other buyers`.
@@ -66,21 +69,22 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 
 ## Data and server needs
 
-- Add `testedRfv`, `testedDay` and the storage-loss share to `ForageLotView` (`protocol.ts:3166-3179`) from the inventory lot the engine already revalues (`forage.ts:923-943`).
-- Publish pending forage tests and their due day (the status readout already reports `pendingTests`, `registry-work-order-forage.ts:319-321`).
-- Add catalog definitions with curated fields for `manage_forage` (test action, lot picker from named lots, fee shown) and tighten `sell_forage`: product options limited to hay and silage, lot picker, quantity bounded by the lot, unit chip.
-- Publish a byproduct buyer availability and quote slice, or state the absence explicitly, so a byproduct row never shows a silent zero.
-- Project the base quote, the RFV-adjusted quote and the spoilage share from the sale path (`markets.ts:791-810`) for the pre-sale preview.
-- Add bale/test/sell objectives to `tutorial.ts`.
+- Add `testedRfv`, `testedDay`, `storageId` and the storage-loss share to `ForageLotView` (`protocol.ts:3642-3654`) and to `FORAGE_LOT_KEYS` (`observation.ts:4301-4322`) from the record the tool already reads (`registry-work-order-forage.ts:292-301`) and Night already revalues (`forage.ts:915-937`).
+- Publish pending forage tests with their due day and lot (`pendingTests` is only a count, `registry-work-order-forage.ts:319-321`) and write an Inbox notice when a test resolves (`forage.ts:907-914` currently writes none).
+- Add catalog definitions with curated fields for `manage_forage` (test action, lot picker from named lots, fee shown) and tighten `sell_forage`: product options limited to hay and silage, lot picker, quantity bounded by the lot, unit chip (`action-catalog.ts:1319-1324`, `action-fields.ts:937-942`).
+- Reconcile the byproduct promise: either publish a byproduct buyer slice or drop "byproduct" from the catalog copy (`action-catalog.ts:1322`, `markets.ts:700-715`).
+- Project the base quote, the RFV-adjusted quote and the spoilage share from the sale path (`markets.ts:802-821`) for the pre-sale preview.
+- Expose `sell_bulk_lot` (`manure.ts:927`) if manure or other byproducts are meant to be sellable, and state buyer availability per product.
+- Add bale/test/sell objectives to `tutorial.ts` and a forage branch to `suggestions.ts`.
 
 ## Accessibility
 
-- Quality bands are always a word plus an icon ("Prime" with a leaf), never colour alone.
-- Numbers carry units and tabular figures: "142 RFV", "8.4 t", "$118/t".
+- Quality bands are always a word plus an icon ("Prime" with a leaf), never colour alone; the bench already pairs the moisture gauge with its target (`equipment-desk.tsx:2783-2792`).
+- Numbers carry units and tabular figures: "142 RFV", "8.4 t", "$118/t"; the lot row already uses `tabular-nums` (`equipment-desk.tsx:2860-2864`).
 - Any price chart has a text summary and a data-table alternative.
 - Reduced motion disables the settlement-ticket animation; the final numbers stay.
 - At 360 px the buyer dialog's quantity row, preview and history stack in one column; the stepper and `max` keep 44 px targets.
-- Escape closes the test or sale dialog with a discard guard when a quantity was typed, and focus returns to the lot row.
+- Escape closes the test or sale dialog with a discard guard when a quantity was typed and focus returns to the lot row (`action-dialog.tsx:262-271`, `446-463`).
 
 ## Player mental model and learnability
 
@@ -95,6 +99,7 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - **Selling untested hay without realizing it** - prevention: the Untested badge sits on the lot and the quote is labelled "base quote - untested"; recovery: the test preview shows the band and price effect before the fee.
 - **Looking for a seed buyer** - prevention: seed rows are styled as inputs, never as sale lots; recovery: the block explains and offers `Plant seed`.
 - **Holding hay until it loses value** - prevention: the days-held chip warns at 40 days; recovery: the warning opens the sale dialog with the current quote.
+- **Paying for a test you cannot see the result of** - prevention: the pending card says "Lab result due day N"; recovery: the lot badge flips to the RFV band and an Inbox line arrives.
 - **A missing buyer quote read as $0.00 (trust risk)** - prevention: no-buyer rows say "no quote today"; recovery: `Check other buyers` or hold with a storage warning.
 - **A disabled lot with no visible reason** - prevention: a committed lot says "already committed to a sale" under its row; recovery: the row links to the pending sale or offers `Choose another lot`.
 
@@ -125,7 +130,7 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 - [ ] Seed appears only as a purchase, and any sale attempt explains why and offers planting.
 - [ ] Each byproduct row states whether a buyer exists and at what price.
 - [ ] Hay and byproduct sales show a preview and a confirmation and settle exactly once.
-- [ ] Results are visible in the journal/inbox and inspectable from the lot screen.
+- [ ] Results are visible in the journal/inbox and inspectable from the lot screen, including the RFV result when it resolves.
 - [ ] Stored hay shows age and a decay warning before value is lost.
 - [ ] A failed test, sale or seed order leaves the farm unchanged and names the next valid action.
 - [ ] No lot id or product id appears on the card or dialog; lots and products come from named lists.
@@ -136,7 +141,7 @@ Legend: yes = the mode supports it today; partial = a raw readout or one leg exi
 
 ## Core dependencies (out of scope)
 
-- The quality-score-to-price curve, test cost and spoilage rates are engine calibration (`forage.ts:914-943`, `markets.ts:791-810`); the UI only needs a stable score, band and quote.
-- Seed being purchase-only is a core input-market rule; the UX reflects it but does not change it (`diversified-enterprises.ts:304-313`).
+- The quality-score-to-price curve, test cost and spoilage rates are engine calibration (`forage.ts:197`, `915-937`, `markets.ts:802-821`); the UI only needs a stable score, band and quote.
+- Seed being purchase-only is a core input-market rule; the UX reflects it but does not change it (`diversified-enterprises.ts:302-326`).
 - Which byproducts have buyers and their prices are catalog and engine truth; the UI renders whatever is published.
 - Forage storage capacity and the storage-condition model come from the storage systems; the UI shows the effect.

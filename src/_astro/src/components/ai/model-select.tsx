@@ -64,7 +64,11 @@ function readDisabled(): Record<string, string[]> {
 
 function writeDisabled(value: Record<string, string[]>): void {
   if (typeof window === 'undefined') return;
-  window.localStorage.setItem(DISABLED_KEY, JSON.stringify(value));
+  try {
+    window.localStorage.setItem(DISABLED_KEY, JSON.stringify(value));
+  } catch {
+    return;
+  }
 }
 
 /** Fetches a provider catalog once per client session, sharing in-flight work. */

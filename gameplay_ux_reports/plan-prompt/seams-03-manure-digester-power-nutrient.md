@@ -1,136 +1,142 @@
 # Manure digester, power and nutrient chain - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/seams-03-manure-digester-power-nutrient.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/seams-03-manure-digester-power-nutrient.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the engine already enforces the herd gate, the one-digester rule, the once-a-year biogas settlement that mints one digestate lot, digestate application through the soil path and a lien block on power export, but the dashboard shows only a generic `Build a digester` action, a single digester-revenue line in the water desk's export meter and a glossary entry for digestate: there is no digester card, no herd gauge, no digestate lot identity, no spread dialog, no chain checklist and no lien badge on the power card.
+**Partially supported — the chain is named but not played.** The dashboard names the seam explicitly — the Integrity desk lists "Manure digester → power & nutrient" as a chain (`src/_astro/src/components/game/integrity-desk.tsx:82-85`) — and the water/energy card publishes "Digester annual revenue" (`src/_astro/src/components/game/water-desk.tsx:495-496`, `:1397-1401`). A "Build a digester" action (`src/_astro/src/game/action-catalog.ts:1279-1284`), a "Sell surplus power" action (`:1272-1277`) and a capable manure-spread wizard with an N/P/K preview (`src/_astro/src/components/game/manure-spread-wizard.tsx:33-176`; `src/_astro/src/game/manure-plan.ts:370-396`) exist. But there is no Digester card with a herd gate or once-only settlement, no Digestate lot card that says "not a grain lot", no power-export card with a metered kWh × tariff line and lien badge, and no "Power & backup" panel is about the right thing — it shows generator kW, fuel and outage risk (`src/_astro/src/components/game/power-panel.tsx:288-337`). The chain is legible as records; the causal loop is not playable as one view.
 
 ## What the prompt asks for
 
-- One legible chain: herd feedstock → digester → biogas cash + digestate lot → field nutrients → metered power export.
-- An honest build gate: minimum herd shown with the gap, one digester per farm, capital posted once.
-- A flat annual biogas settlement with a receipt and exactly one digestate lot sized from the herd.
-- Digestate as real inventory: valued once in NAV, never relabelled as saleable grain, applied through the normal nutrient path with no second credit and no typed nutrient value.
-- A power-export card with meter, tariff and dollars plus a lien badge that blocks export while the energy site is pledged and names the release action.
-- Guided Farm surfaces (Digester card in Holdings → Energy, feedstock gauge, settlement calendar, digestate lot, spread action, power card), Manual tools, and an AI trace of the whole sequence including the lien block.
-- Deal-before-commit previews and in-dialog receipts for build, spread and export.
-- Failure copy for a small herd, an existing digester, a settled year, a relabel attempt, no field, a lien block, no meter and short cash.
-- Accessibility: number-plus-word gauges, explicit units, a text chain checklist, lien as text plus icon plus colour, focus-trapping dialogs, reduced motion, 360 px wrapping and axe-clean dialogs.
+- Understand the four links as one chain: herd feedstock → digester → biogas cash + digestate → nutrients → power export.
+- Gate building honestly: herd minimum, one digester, capital once.
+- Pay a flat annual biogas amount once and mint exactly one digestate lot sized from the herd.
+- Treat digestate as real inventory valued once in NAV, never relabelled as saleable grain.
+- Make nutrient hand-off the normal soil-nutrient action, with no second credit and no typed nutrient value.
+- Teach the lien: power export blocked while the energy site is pledged, with a named release action.
+- Loop: notice gate → build → settle → spread → export → repeat without double counting.
+- Digester card with herd gauge, capital, annual estimate, last/next settlement, "one per farm" note.
+- Settlement receipt, digestate lot card, application dialog with field picker and N/P/K preview.
+- Power export card with meter, kWh, tariff, lien badge and release path.
+- NAV breakdown counting digester, digestate and power receivable once.
+- Accessibility: text gauges, explicit units, text chain checklist, focus-trapped dialogs, 360 px, 44 px, axe-clean.
+- AI cockpit: build/settle/spread/export calls with results and the lien reason on a block.
 
 ## Current UX support
 
+Legend: **yes** = carried end to end; **partial** = related surface exists but generic/incomplete; **no** = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Digester card with herd gauge and lock | no | no | partial | Only a catalog action (`action-catalog.ts:1275-1279`); engine returns `requiredHead`/`currentHead` on refusal (`diversified-enterprises.ts:1082-1096`); no component reads `digesterStatus` |
-| Build once, capital once | partial | partial | partial | Engine `ALREADY_BUILT` and cash check (`diversified-enterprises.ts:1107-1135`); generic action form has no herd or NAV preview |
-| Annual biogas settlement with receipt | no | partial | partial | `settle_biogas_revenue` tool (`diversification.ts:337-380`) is reachable only through All farm tools; revenue is one line in `water-desk.tsx:1397-1399` |
-| Digestate lot card | no | no | no | Glossary only (`glossary.ts:601-605`); the inventory table shows the raw `productId` and value (`market-depth.tsx:1010-1046`) |
-| Spread digestate with N/P/K preview | no | partial | partial | `apply_digestate` tool (`diversification.ts:384-412`) is not in the action catalog; engine applies a fixed kg figure and returns nitrogen only (`diversified-enterprises.ts:1560-1590`) |
-| Power export card with lien badge | no | partial | partial | Export meter and Settle button (`water-desk.tsx:1352-1420`); engine lien block with `release_lien` (`diversification.ts:78-93,109-123`); no lien word in `water-desk.tsx` |
-| Chain view | no | no | no | `chain-view` is a failure-carrier inspector (`chain-plan.ts:1-25`), not the four-link digester chain |
-| NAV counts digester, digestate and power receivable once | no | partial | no | Generic asset/liability buckets (`finance-desk.tsx:1436-1470`); no digester or digestate row is named |
-| Second year repeats without double counting | no | partial | partial | Engine once-key and `ALREADY_SETTLED` (`diversified-enterprises.ts:1225-1233`); no receipt to inspect |
-
-Legend: yes = the mode exposes the task end to end; partial = data or a generic form exists but the decision-critical piece is missing; no = absent from that mode.
+| Digester build action exists | yes | yes | partial | "Build a digester" catalog entry (`src/_astro/src/game/action-catalog.ts:1279-1284`) |
+| Herd gate shown before build | no | no | no | No digester card or herd gauge; herd choices exist but are not linked to a gate (`src/_astro/src/game/entity-choices.ts:84-112`) |
+| One-digester / capital-once note | no | no | no | No digester UI note anywhere in the frontend |
+| Annual biogas payment / settlement date | partial | partial | no | "Digester annual revenue" readout in the water/energy card (`src/_astro/src/components/game/water-desk.tsx:495-496`, `:1397-1401`) |
+| Digestate lot card with N/P/K + "not a grain lot" | no | no | no | No digestate component; the word appears only in `integrity-desk.tsx`, `office-dialog.tsx`, `water-desk.tsx`, `glossary.ts`, `language.ts` |
+| Spread digestate as normal nutrient action | partial | yes | no | Generic manure spread wizard previews N/P2O5/K2O as estimates with field picker and setbacks (`src/_astro/src/components/game/manure-spread-wizard.tsx:73-176`; `src/_astro/src/game/manure-plan.ts:370-396`) |
+| No typed nutrient value | yes | yes | partial | `nutrientPreview` is read-only from record fields; the wizard carries previewed args, not typed nutrients (`src/_astro/src/components/game/manure-spread-wizard.tsx:134-147`) |
+| Power export meter / kWh × tariff | no | no | no | `PowerPanel` covers generator kW, fuel and backup, not metered export (`src/_astro/src/components/game/power-panel.tsx:302-337`); only a "Sell surplus power" action exists (`src/_astro/src/game/action-catalog.ts:1272-1277`) |
+| Lien block + release path | partial | partial | no | Lien records and a "Lien" chip exist in the Integrity desk collateral section (`src/_astro/src/components/game/integrity-desk.tsx:1448-1519`), but not attached to power export |
+| Chain view with text checklist | partial | partial | no | Named chain in Integrity desk (`src/_astro/src/components/game/integrity-desk.tsx:82-85`); `ChainViewPanel` draws hops only from persisted id fields (`src/_astro/src/components/game/chain-view.tsx:23-43`) |
+| NAV counted once | no | no | no | No NAV line for digester/digestate/power in the desk; `navDelta` is generic (`src/_astro/src/game/program-plan.ts:566-595`) |
+| In-dialog receipts for each link | partial | partial | no | Generic `ToolReceipt`/receipt stage (`src/_astro/src/components/game/action-dialog.tsx:492-506`, `:984-1012`) |
+| AI trace of build/settle/spread/export + lien reason | no | no | partial | Domain-grouped tool calls with rejection flags (`src/_astro/src/game/decision-trace.ts:175-248`) |
 
 ## Gaps
 
-- **The digester has no home.** The only dashboard reference is `digesterAnnualRevenueCents` inside the "Energy & export" card (`water-desk.tsx:493-494,1395-1399`); the manure desk never mentions a digester, so a player who owns one cannot find its condition, settlement date or output.
-- **The herd gate is invisible until refusal.** `buildDigester` returns `SCALE_NOT_MET` with `requiredHead`, `currentHead` and `enablingTool: buy_livestock` (`diversified-enterprises.ts:1082-1096`), but the catalog entry carries no gate copy (`action-catalog.ts:1275-1279`).
-- **No settlement receipt.** The settlement posts cash, inventory, production and handling ledger lines (`diversified-enterprises.ts:1240-1300`), yet the UI offers no "Settle biogas" action, no year marker and no receipt.
-- **Digestate has no identity.** It is a lot with `productId: 'digestate'`, kg and value (`diversified-enterprises.ts:1302-1326`); the UI calls it by product id, never says "not a grain lot", and offers no Apply verb.
-- **The spread has no preview and no choice.** `applyDigestate` consumes the first digestate lot, applies `min(lot.quantity, max(1, round(acres)))` kg and returns only `nitrogenKgHa` (`diversified-enterprises.ts:1545-1590`); there is no quantity control, no field picker, no before/after and no P/K despite the prompt.
-- **Power export hides the lien.** The water desk enables Settle whenever the action exists (`water-desk.tsx:1408-1420`); the `SALE_REQUIRES_LIEN_RELEASE` refusal and its `release_lien` path arrive only in the outcome banner.
-- **`energyExport` is an untyped bag.** The protocol declares it `unknown` (`protocol.ts:1450`) and the desk re-parses it defensively (`water-desk.tsx:489-500`), so a new field cannot be trusted end to end.
-- **The AI trace loses three of four calls.** `settle_biogas_revenue` maps to market by prefix, but `build_digester`, `apply_digestate` and `release_lien` all fall to `other` in `decision-trace.ts:55-100`.
+- The chain is a record-label, not a playable loop: there is no Digester card, so the herd gate, one-per-farm rule and annual settlement date cannot be seen before building (`src/_astro/src/components/game/integrity-desk.tsx:82-85`).
+- No Digestate inventory card: "not a grain lot — cannot be sold as grain" is not shown anywhere; a relabel attempt cannot be refused with an explanatory message in the UI.
+- No power-export card: metered kWh, tariff and amount due are absent; `PowerPanel` is a generator/fuel panel (`src/_astro/src/components/game/power-panel.tsx:302-337`).
+- The lien state is generic collateral data (`src/_astro/src/components/game/integrity-desk.tsx:1448-1519`), not a "Release lien to export" path attached to the export action.
+- `settle_power_export` exists as a tool key (`src/farmbench/tools/input-schema-fallbacks.json`) but has no guided form in the frontend with a visible deal before commitment.
+- No NAV breakdown for the three chain assets; no "counted once" note.
+- The spread wizard previews N/P2O5/K2O generically but never names digestate as the source lot or shows a book value for the lot being consumed (`src/_astro/src/components/game/manure-spread-wizard.tsx:73-176`).
 
 ## Proposed UX
 
-- **Holdings → Energy → Digester card** with a four-step chain checklist across the top (Feedstock · Biogas · Digestate · Power), each step a text row with a tick, a value and a receipt link.
-- **Feedstock gauge:** "Herd 120 of 100 head · gate met" or "Herd 64 of 100 · 36 short" with a `Grow your herd` link; the build button prints its own block reason and the capital line shows cash after.
-- **Settlement strip:** "Last settled Y2 · $10,000 biogas + 1,200 kg digestate on day 365", a next-date countdown and a `Settle` button that opens a receipt dialog (flat amount, lot kg and value, handling cost, ledger line, `Do another` disabled once settled).
-- **Digestate lot card** in Inventory: "Digestate · 1,200 kg · N 90 / P 18 / K 36 kg (est.)", book value, "Not saleable as grain", and `Apply to field`.
-- **Application dialog:** eligible-field picker with current soil N, a kg stepper bounded by the lot, per-field suggested rate, N/P/K applied, handling cost, cash after, and an in-dialog receipt on confirm.
-- **Power export card:** meter kWh, tariff, amount due, lien badge (`clear` / `Pledged to Northside Bank`), and when pledged a one-click `Release lien at the lender desk` beside a disabled Settle with the same sentence.
-- **NAV breakdown rows** named "Digester asset", "Digestate inventory" and "Power receivable", each with `counted once` and a link to its source.
+Reuse **Holdings → Energy** inside the existing **Farm desk**, the **manure spread wizard**, the shared **action dialog** for build/settle/export, the **Integrity desk** chain view and the **AI cockpit** timeline. No new desk.
+
+- **Digester card:** herd gauge "120 / X head — 15 short" with a `MetricGauge` (`src/_astro/src/components/common/game-ui.tsx:138`), capital cost, condition, annual biogas estimate, last/next settlement date and a "one per farm" note. When the herd is short, keep the card visible-but-locked with the next animal milestone.
+- **Settlement receipt:** year, flat biogas amount, digestate lot created (kg, value estimate) and ledger line, kept in the dialog with "Do another" (`src/_astro/src/components/game/action-dialog.tsx:984-1012`). A second settlement attempt is refused there with "This year's biogas payment already posted on day X".
+- **Digestate lot card:** quantity in kg, N/P/K analysis, book value, the sentence "Not a grain lot — apply to a field or store", and an "Apply to field" button that opens the existing `ManureSpreadWizard` pre-filled with this lot. A relabel attempt is refused with the sentence, never silently redirected.
+- **Application dialog:** reuse `ManureSpreadWizard` — field picker, N/P2O5/K2O preview marked estimate, handling cost and before/after field nutrients (`src/_astro/src/components/game/manure-spread-wizard.tsx:168-176`). Add the lot's kg remaining as the bounded quantity with a unit chip and default to the full lot.
+- **Power export card:** meter reading, kWh, tariff and amount due as read-only text; a lien badge (clear / pledged) with a "Release lien to export" button linking to the lender desk. When unmetered, say "not metered" with the reason, not $0.
+- **NAV breakdown:** one line each for digester asset, digestate inventory and power receivable, each with a "counted once" note.
+- **Chain checklist:** extend the Integrity desk chain with four text rows (build, settle, spread, export) that tick with their receipts (`src/_astro/src/components/game/integrity-desk.tsx:82-85`).
+- **AI cockpit:** a chain trace showing build/settle/spread/export calls with results; a blocked export shows the lien reason (`src/_astro/src/game/decision-trace.ts:175-248`).
 
 ## Data and server needs
 
-- Add action-catalog entries for `settle_biogas_revenue`, `apply_digestate` with `fieldId` and `quantityKg`, and `release_lien`, so none depends on All farm tools.
-- Project `digesterStatus` (installed, herdHead, requiredHead, headShortfall, gateMet, annualRevenueCents, settlementDueDay, lastSettledYearIndex, digestateLots, enablingTool) from `diversification.ts:505-540` into the sales or water slice.
-- Type `energyExport` in `protocol.ts:1450` and add `lienStatus`, `lienReleased`, `lenderName`, `lienCents` and a `blockedReason` from `powerExportLienBlock`.
-- Expose a digestate lot view with nutrient analysis, book value and a `saleable: false` flag; today the lot carries only id, product, kg and value.
-- Return a settlement receipt from `settle_biogas_revenue` (year, flat amount, digestate kg and value, handling cost, ledger entry id) and an application receipt from `apply_digestate` (field, kg, N/P/K, cost).
-- Accept `quantityKg` in `apply_digestate` and return all three nutrients; today the quantity is `min(lot, acres)` and only nitrogen is applied.
-- Map `build_digester`, `apply_digestate`, `settle_biogas_revenue` and `release_lien` explicitly in `decision-trace.ts` so the AI trace reads as a chain.
+- Project the herd minimum and current head count into the digester card; project capital, condition and annual biogas amount with next settlement date.
+- Project the digestate lot with kg, N/P/K analysis, book value and a lot-kind marker that distinguishes it from grain; project a once-only settlement guard.
+- Project the power meter reading, kWh, tariff, amount due and the energy-site lien state with a release action id.
+- Project NAV lines for digester, digestate and power receivable so the client can show "counted once" without recomputing.
+- Project chain hops as persisted id fields so the Integrity desk can tick links; do not infer a link from the same day.
+- Redaction/privacy: herd and asset ids are farm data, not personal; keep raw ids in disclosures and out of cockpit labels.
 
 ## Accessibility
 
-- The herd gauge and chain checklist are text first: "120 of 100 head, gate met", "Digestate: 1,200 kg, valued $24" - never a bar alone.
-- Units are explicit at every number: head, kg, N/P/K kg, kWh, ¢/kWh, dollars.
-- The lien badge pairs the word `Pledged` with an icon, the lender name and a colour; the accessible name includes the amount.
-- Spread dialog: Tab reaches field picker → quantity → confirm; Escape closes with a discard guard and returns focus to the lot card; the receipt is announced.
-- At 360 px the N/P/K table and chain checklist stack into one column with 44 px controls and no horizontal overflow.
-- Reduced motion stops the digester fan and gauge fills; the status text and final values remain.
+- Herd gauge and nutrient levels pair numbers with text ("120 of X head, 15 short"; "N 40 kg/ha"); units explicit: head, kg, N/P/K kg, kWh, dollars (`src/_astro/src/game/manure-plan.ts:370-396`).
+- Chain view is a text checklist, not only icons; lien status is text + icon + colour (`src/_astro/src/components/game/integrity-desk.tsx:82-85`).
+- Dialogs trap focus and return it; receipts are announced (`src/_astro/src/components/game/action-dialog.tsx:166`, `:264-275`).
+- Keyboard path reaches field picker, quantity stepper and confirm in order; Escape closes with a discard guard and focus returns to the lot card.
+- At 360 px the N/P/K table and chain checklist wrap without horizontal overflow and every control is a 44 px target; axe-clean on spread/export dialogs, with names matching visible words ("Spread digestate").
+- Reduced motion stops the digester animation while status text remains (`src/_astro/src/styles/global.css:216`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a herd produces manure and that a field takes nutrient applications.
-- **Likely misconception:** biogas pays monthly or per animal. It is one flat annual settlement, so the card must say "annual", show the next settlement day and never imply a per-head tariff.
-- **First success:** pass the herd gate, build once, and see the first settlement post cash plus one digestate lot in the same receipt.
-- **Teaching order:** herd gate, build once, annual settlement, spread digestate, export power, then the lien.
-- **Safe practice:** the digester card stays visible-but-locked before the herd is ready, and the spread dialog previews N/P/K before any commitment.
+- **Prerequisites:** the student knows the herd produces manure and a field takes nutrient applications.
+- **Likely misconception:** biogas pays monthly or per animal. It is a flat annual settlement, so the card must say "annual" and show the next date.
+- **First success:** build once after the herd gate, then see the first annual settlement post biogas and mint one digestate lot.
+- **Teaching order:** herd gate → build once → annual settlement → spread digestate → export power → lien.
+- **Safe practice:** card visible-but-locked until the herd is ready; spread dialog previews N/P/K before committing.
 
 ## Usability risks
 
-- **Expecting a second digester or a second payment** - prevention: "One digester per farm" and a settled-this-year state on the card; recovery: the settlement receipt with its day and year.
-- **Trying to sell digestate as grain** - prevention: the lot card says "Not saleable as grain"; recovery: the refusal offers Apply to field or Store.
-- **Spreading blind** - prevention: the dialog shows kg, N/P/K, handling cost and the field's before/after levels; recovery: cancel leaves the lot and soil untouched.
-- **Surprised by the lien** - prevention: the badge appears on the power card before the attempt; recovery: Release lien sits one click from the disabled Settle.
-- **A missing meter read as $0 due** - prevention: "Not metered - no export meter on this site" with the enabling tool; recovery: the metering action is linked while the lien state stays visible.
-- **A disabled Export with no visible reason** - prevention: the disabled button carries the lien or no-tariff sentence inline; recovery: the release or meter action is adjacent.
+- **Expecting a second digester or payment** — prevention: "one per farm" note and settled-this-year state; recovery: link to the settlement receipt.
+- **Trying to sell digestate as grain** — prevention: lot card says "not a grain lot"; recovery: refusal offers apply-to-field or store.
+- **Spreading without seeing the nutrient effect** — prevention: N/P/K preview and before/after field levels; recovery: cancel, nothing applied.
+- **Exporting while pledged** — prevention: lien badge on the export card; recovery: one-click "Release lien" to the lender.
+- **Trust risk — an unread meter shown as $0 due.** Prevention: "not metered" with reason; recovery: link to the metering tool while the lien state stays visible.
+- **Disabled option with invisible reason.** Prevention: disabled Export carries the lien/no-tariff sentence inline; recovery: release or meter action one click away.
 
 ## Emotional experience and pacing
 
-- **Before:** builder's ambition and curiosity about how the four links connect.
-- **During:** satisfaction as each chain step ticks with a receipt and the digestate lot becomes real.
-- **After:** pride in a closed loop, then tension when the lien appears.
-- **Peak and ending:** the first power-export settlement is the peak; the second-year repeat with no double counting is the ending. Remove the worry that the same dollar was counted twice.
+- **Before:** builder's ambition and curiosity about the chain.
+- **During:** satisfaction watching four links tick off in order.
+- **After:** pride in a closed loop; tension when the lien appears.
+- **Peak and ending:** the first power-export settlement is the peak; a second-year repeat with no double counting is the ending.
+- **Feeling to remove:** worry that the same dollar, lot or nutrient credit was counted twice.
 
 ## Juice and feedback moments
 
-- **Chain link completes** (level 2): the checklist row ticks with its receipt; reduced motion: instant check; sound: soft mechanical click, opt-in.
-- **Annual settlement** (level 3): the biogas amount and digestate lot appear together in the receipt; reduced motion: final values; sound: cash plus a low fan hum, opt-in.
-- **Spreading digestate** (level 2): the field nutrient bars rise as the lot shrinks; reduced motion: instant values; sound: none.
-- **Lien block** (level 1): the power card dims while the release path stays highlighted; reduced motion: same; sound: none.
+- **Chain link completes** (level 2): a link ticks with its receipt; reduced motion: instant check; sound: soft mechanical click, opt-in.
+- **Annual settlement** (level 3): biogas amount and digestate lot appear together; reduced motion: final values; sound: cash plus a low fan hum, opt-in.
+- **Spreading digestate** (level 2): field nutrient bars rise as the lot shrinks; reduced motion: instant values; sound: none.
+- **Lien block** (level 1): card dims with the release path highlighted; reduced motion: same; sound: none.
 
 ## Open questions
 
-- After one settlement, can a student see manure as three products, or does the chain need a diagram rather than a checklist?
+- After one settlement, can a student see manure as three products, or does it need a diagram?
 - Should digestate have a market alternative, or is apply-only the honest design?
-- How visible should the lender lien be before the player hits it - a badge from the start, or only once pledged?
+- How visible should the lender lien be before the player hits it?
 
 ## Acceptance criteria
 
-- [ ] A student can build a digester, see the annual payment and spread digestate without reading JSON or a tool name.
-- [ ] The herd minimum is shown before the build and the gap links to the herd action.
-- [ ] Only one digester can exist and capital is charged once.
-- [ ] The biogas payment posts once per year and a second settlement is refused in the receipt.
-- [ ] Digestate appears as inventory, reaches NAV once, and cannot be relabelled as grain.
+- [ ] A student can build a digester, see the annual payment and spread digestate without JSON or a tool name.
+- [ ] The herd minimum is shown before build, one digester exists, and the biogas payment posts once.
+- [ ] Digestate appears as inventory, reaches NAV once and cannot be relabelled as grain.
 - [ ] Spreading digestate applies N/P/K through the normal nutrient system with no double credit.
-- [ ] Power export is blocked while pledged and the release path is one click from the block.
-- [ ] The whole chain repeats in a second year without double counting.
-- [ ] The digester, digestate and power surfaces show no raw tool name, JSON or domain id; the lot is named "Digestate".
-- [ ] The spread quantity is bounded by the lot, unit-labelled in kg, defaulted, and the field is chosen from a picker.
-- [ ] Build, spread and export dialogs show the deal (capital, N/P/K, handling cost, kWh × tariff, lien) before confirm is enabled.
-- [ ] Each settlement ends in an in-dialog receipt with its journal line, and a second attempt is refused there.
-- [ ] A test names the no-double-count behaviour: digestate reaches NAV once and a second annual settlement adds nothing.
+- [ ] Power export is blocked while pledged and the release path is one click away.
+- [ ] The chain repeats in a second year without double counting.
+- [ ] No tool name, JSON or domain id appears; the lot is named "Digestate" and the id sits in Details.
+- [ ] Spread quantity is bounded, unit-labelled in kg and defaulted; the field is a picker of eligible fields.
+- [ ] Build, spread and export dialogs show the deal before confirm, and each ends in an in-dialog receipt with its journal line.
+- [ ] At 360 px there is no overflow, targets are 44 px, axe is clean, and a test names the no-double-count behaviour.
 
 ## Core dependencies (out of scope)
 
-- Biogas rate, digestate nutrient composition and handling cost, power tariff, lien rules, settlement timing and NAV valuation are engine-owned; the UI must present them faithfully.
-- Herd head count and manure volumes come from the livestock system; field nutrient levels come from the soil system.
-- The lender's pledge and release authority belongs to the credit/lender system; the UI only consumes its state.
-- `applyDigestate` must accept a quantity and return P/K as well as N before the preview can be honest.
-- A digestate NAV line and a power receivable must exist in the engine's net-worth calculation before the breakdown can show them.
+- Biogas rate, digestate nutrient composition and handling cost, power tariff, lien rules, settlement timing and NAV valuation are engine-owned; the UI presents them faithfully.
+- Herd head count and manure volumes come from the livestock system; field nutrient levels from the soil system.
+- The lender's pledge and release authority belongs to the credit/lender system; the UI consumes its state.
+- A guided digester build, digestate inventory kind and metered-export contract — today only generic actions and water-desk revenue exist in the frontend.

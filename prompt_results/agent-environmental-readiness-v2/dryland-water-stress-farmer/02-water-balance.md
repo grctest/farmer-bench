@@ -1,27 +1,38 @@
 # Stage 2 - Water balance
 
+Re-audit against the current tree. Evidence **source-verified**; no runtime
+probe or season run was executed.
+
 ## What works (source-verified)
 
-- `src/farmbench/engine/soil.ts#updateSoilWithFlux` is a real water balance:
-  infiltration capped by texture/OM and elapsed hours, runoff, gravity
-  drainage, tile drainage, ET bounded by plant-available water, and a clamp
-  between wilting point and field capacity. It validates its inputs and asserts
-  the nutrient balance after the update.
-- The agronomy pass calls it with quarter-day precipitation (`/4`), quarter-day
-  et0 (`/4`, x1.5 under drought), `hours: 6` and the field's air temperature, so
-  water moves every tick (resolved F1 in the texture audit).
-- Ponds, WFPS and drainage all fall out of the same call.
+- `src/farmbench/engine/soil.ts#updateSoilWithFlux` (~521-665) is a real water
+  balance: infiltration capped by texture/OM and elapsed hours, runoff,
+  gravity drainage, tile drainage, ET bounded by plant-available water
+  (`Math.min(waterAfterDrain - wiltingPoint, et0Mm)`, ~564-565), and a clamp
+  between wilting point and field capacity (~566-569). It validates inputs and
+  asserts the nutrient balance after the update.
+- The agronomy pass calls it with quarter-day precipitation, quarter-day et0
+  (x1.5 under a drought event), `hours: 6` and the field air temperature
+  (`src/farmbench/engine/agronomy-field-weather.ts` ~304-326), so water moves
+  every tick.
+- Ponding, WFPS and tile drainage fall out of the same call.
 
 ## Gaps for an agent
 
-- The `hoursScale` applies to gravity drainage but not to the daily N processes
-  (see the nitrogen audit) - for the water lens this is correct, but the ET
-  term uses `et0Mm` as supplied, i.e. the caller must have divided it, which it
-  does.
+- The ET term is reference ET only: it is capped at `et0Mm` and never uses the
+  crop coefficient, while the Ky ratio divides by `Kc * et0`. A well-watered
+  crop at flowering can therefore never satisfy its own potential ET
+  (High, **H2**).
+- Water clamped to field capacity is discarded without appearing in
+  `waterFlux.drainageMm` or the leaching term (Low, **L4**).
 - No tool shows the per-tick water flux (infiltration, runoff, ET, drainage)
-  after it settles; the agent sees only pools (Low). Fix: publish the last
-  `SoilWaterFlux` in the field observation.
+  after it settles; the agent sees only pools (Low, **L1**).
+- The balance settles whole-field soil, but in the canonical zoned opening the
+  settling crop is a zone stand with no water-quality channel (Critical,
+  **C1**) - the soil itself is still stepped correctly.
 
 ## Verdict
 
-**Functional**: the day updates soil water rather than holding it constant.
+**Functional** for soil water: the day updates soil water rather than holding
+it constant. It is not crop-demand-driven, and its flux record under-reports
+drainage.

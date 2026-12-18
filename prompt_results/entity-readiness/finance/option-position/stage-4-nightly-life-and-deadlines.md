@@ -1,15 +1,17 @@
 # Stage 4 — Nightly life and deadlines (option)
 
-Verdict: **Fully functional**. Evidence class: **source-verified**.
+Verdict: **Partially functional**. Evidence class: **source-verified**. No runtime probe was run.
 
 | Gate | Evidence | Result |
 |---|---|---|
-| Nightly mark | `src/farmbench/engine/market-system.ts#markOptionsToMarket` / `#nightlyPositionMarks` persist mark value and floor from the engine close | Pass |
-| Expiry settlement | `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles` auto-settles expired positions, exercises ITM ones and emits `OPTION_AUTO_SETTLED` | Pass |
-| Margin call | `#postOptionMarginCalls` (market-system) and the lifecycle loop both compute `optionMarginCallCents`; posting margin is added to the position so the second pass nets to zero | Pass |
-| Deadline | Position `expiresYearIndex/expiresDay`; settlement on `day >= expiresDay` | Pass |
-| Non-destructive miss | Expiry settles at intrinsic/zero; no penalty; margin is released | Pass |
+| Night mark/accrual runs | `market-system.ts#markOptionsToMarket` (lines 2101–2127) persists `markValueCents`, `markPriceCents`, `markYearIndex`, `markDay`, `pnlCents`, `marginFloorCents` from the engine close; called from `createMarketSystem` Night block (line 557). `nightlyPositionMarks`/`optionPositionMarks` expose one row per open option. | Pass |
+| Premium decay modeled | `options.ts#optionTimeValueCents` uses `sqrt(remaining/total)` and default volatility 20; `#optionNightMark` stores the decaying mark. No cash is booked for unrealized decay. | Pass |
+| Margin call posted at Night, bounded and once | `market-system.ts#postOptionMarginCalls` (line 558 call) uses `optionMarginCallCents` at `optionMaintenanceMarginPct()` (20%), debits `margin`/credits `cash`, increments stored `marginCents`, emits a deduplicated `OPTION_MARGIN_CALL` notice. A second pass nets posted margin → zero further charge. | Pass |
+| Auto expiry/settlement | `financial-lifecycle.ts#advanceFinancialLifecycles` lines 81–146 settles any open position with `optionExpired` at the engine close, posting the settlement/margin-release entries and `OPTION_AUTO_SETTLED` notice. Called from `finance/lifecycle-night.ts#financialLifecyclesNight`, the second wrapper in the `finance-system.ts#createFinanceSystem` opener group (after `communityComplaintsNight`, lines 159–160). | Pass |
+| Deadline disclosed | `namedDeadlines` (`observe-alerts.ts` lines 673–682) pushes `option_expiry:<id>` at `expiresYearIndex`/`expiresDay` with enabling tool `settle_option`; `get_upcoming_obligations` (`tools/registry/finance.ts` lines 281–285) adds `option_expiry:<id>` for positions expiring in the current year. | Partial — OPT-B hides rolled-year deadlines in the obligations wall. |
+| Non-destructive missed deadline | Missing a manual settle is harmless: Night auto-settles on expiry; `settle_option` after settlement returns `ALREADY_SETTLED` without mutation. A missed margin call is charged but has no option-specific cure tool or enabling-tool notice (OPT-D). | Partial — OPT-D |
+| Horizon | Catalog expiries fall on run days 265/234/112, reachable when opened early; an opening after the listed date rolls to next crop year and can never settle inside a 365-day run (OPT-B). | Partial — OPT-B |
 
-Trace: `markOptionsToMarket`, `postOptionMarginCalls`, `advanceFinancialLifecycles`, `optionExpired`.
+**Trace (complete).** Public tools/actions: no direct Night tool; `get_options`/`get_upcoming_obligations` are the read surfaces; `settle_option` is the manual alternative. Registration/availability: Night systems are not tools; `createMarketSystem` and `createFinanceSystem` are tick slots `markets` (index 10) and `finance` (index 13) in `tick.ts#CANONICAL_SYSTEM_ORDER`, so market margin posting precedes the finance lifecycle sweep and the latter re-nets posted margin. Handler: `market-system.ts#markOptionsToMarket`, `#postOptionMarginCalls`, `financial-lifecycle.ts#advanceFinancialLifecycles`. Engine mutation: persisted marks/margin and settlement status transitions plus ledger postings. Scheduler/Night caller: `createMarketSystem` Night branch (lines 549–558) and `finance/lifecycle-night.ts#financialLifecyclesNight`. Persisted state/invariants: `OptionsPositionState` mark/margin fields (declared via module augmentation at top of `options.ts`), ledger, notices; `assertStateInvariants` after each tick. Observation: `get_options` `markSource`, `marketPositions.options`, `OPTION_MARGIN_CALL`/`OPTION_AUTO_SETTLED` notices mapped to `get_options`. Ledger/NAV settlement: settlement cash and margin release posted once per position; `finance.cashCents` recomputed. Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
 
-Note: a short-option margin call is auto-charged from cash with a notice; there is no separate top-up tool, so a cash-poor farm can go negative and be swept by the operating line. Reported as friction, not a mint.
+Findings: OPT-B (Medium, horizon/deadline), OPT-D (Low, no cure tool). See `findings-and-fixes.md`.

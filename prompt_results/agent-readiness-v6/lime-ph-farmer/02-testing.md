@@ -1,0 +1,35 @@
+# Stage 2 — Testing
+
+Persona action: call `soil_test` (`*`, mutation blocked on the non-interactive Night tick) with `field_id`/`fieldId`, `sampling_mode`/`samplingMode` (`standard` | `precision_grid`) and optional `zone_id`/`zoneId`; verify composite cost, state-derived sampling conditions, seeded 1–3 business-day turnaround, completed-result gating, nitrate credit, and zone/prescription creation.
+
+Evidence basis: source-only; seed not probed (the turnaround draw is seed-addressed but its value was not executed here); `realism_v1`; canonical opening; 365-day horizon. All claims **source-verified** unless stated.
+
+## Evidence matrix
+
+| Item | Source symbol | Schema / registration | Predicate | Class | Gate |
+| --- | --- | --- | --- | --- | --- |
+| `soil_test` | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` entry order 18 | domain `field_work`, action `soil_test`, phase `'*'`; `schemaWithExtraArgs('soil_test','field_work',{samplingConditions})`; provider keys include `fieldId`/`field_id`, `samplingMode`/`sampling_mode`, `zoneId`/`zone_id`, `workerId`/`worker_id` (from `input-schema-fallbacks.json#tools.soil_test`) | requires non-empty existing field and a non-empty run seed; `samplingMode ∈ {standard, precision_grid}`; optional zone must exist; optional worker must be employed/rested/within shift cap; cash ≥ cost | source-verified | pass |
+| Composite cost | `src/farmbench/engine/soil-test.ts#SOIL_TEST_COST_CENTS_PER_COMPOSITE` = 1,500; `#soilTestCompositeCount` = `max(1, ceil(acres/20))` standard, `/2.5` grid | used by `#createSoilTestRecord` (`costCents`) and the handler ledger posting | 1,500¢ × composites, debited to `professional_fees`, credited `cash` | source-verified | pass |
+| Sampling conditions | `field-work.ts#soilTestConditionsArg` / `#soilTestSamplingConditions` → `soil-test.ts#assessSoilTestSamplingConditions` | caller `samplingConditions` validated then **ignored**, echoed in `ignoredArgs`; state-derived conditions used | fertilizer/manure < 28d voids all analytes; WFPS > 0.9 or >50 mm/7d voids nitrate; uncertainty doubled | source-verified | pass |
+| Turnaround | `#soilTestTurnaroundDays` (25/60/15 → 1/2/3), `#addSoilTestBusinessDays` | `uniform(seed,'agronomy.soil_test',absoluteDay,phase,0)` | result only on/after `availableAt`, weekends skipped on no-leap calendar | source-verified (draw not probed) | pass |
+| Result gating | `#soilTestResultAvailable`, `#filedSoilTestForYear` | no published reading before `availableAt`; `get_soil_report` reports `status: pending` and withholds composites | pass | source-verified | pass |
+| Nitrate credit | `#soilTestNitrateCredit` (30-day half-life, active-growth only), tool applies via `applyNutrientFlux`; `#settleSoilTestNitrateCredits` | tool applies `creditedKgHa` immediately when result available; night authority is gap-limited and stamps `nitrateCreditSettlement` | see LP-08 | source-verified | partial |
+| Zone / prescription creation | `field-work-advisory.ts#precisionGridPrescription` → `soil-variable-rate.ts#persistVariableRateToField` | grid test writes `managementZones`, `prescriptions`, `zoneApplicationLogs`; `get_field_status` / `get_zone_detail` withhold them while pending | pass | source-verified | pass |
+| Invariants | `soil-test.ts#assertSoilTestRecord`, `state/invariants.ts#assertStateInvariants` | validates id, dates, composite count, cost, warning/condition consistency, turnaround date | pass | source-verified | pass |
+
+## Complete trace (stage 2)
+
+- **Exposed.** One `soil_test` entry in `fieldWorkToolEntries` at order 18, phase `'*'`. The provider schema is `schemaWithExtraArgs(...)` plus per-tool keys from `input-schema-fallbacks.json`; all handler-read aliases are admitted. `soil_test` is a mutation tool, so `invokeToolCore` rejects it on the non-interactive Night tick with `PHASE_NOT_ALLOWED` while read-only tools remain callable — matching the prompt's "mutation blocked during non-interactive Night".
+- **Reachable.** Requires a real field and a run seed (the seed is always present in a real attempt). No certification or domain prerequisite. Cash gate returns `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'` rather than a silent no-op. A worker can be bound (charges hours/fatigue/pay within the daily shift cap) but is optional.
+- **Executed.** Handler builds a deterministic `testId = ST-<field>-<year>-<day>-<n+1>`, calls `createSoilTestRecord`, posts the ledger entry, decrements `finance.cashCents`, appends the test to `field.soilTests`, and (grid mode) writes zones/prescriptions. Replaying an existing test id short-circuits the nitrate credit (`replay` flag). No duplicate-id collision guard beyond the length-derived suffix, but the dispatcher hash/idempotency catches identical same-round calls.
+- **Effective.** Results are seeded per composite from the *persisted* soil pools (`measureComposite` reads `soil.ph`, P/K/N pools) with provisional error model; a completed result becomes readable only after `availableAt`. Precision-grid writes real `managementZones` and P/K `prescriptions` that `get_field_status`/`get_zone_detail` publish only after the result is available (`prescriptionsPending` while waiting). Nitrate credit is applied to the field's soil N when available — see LP-08 for the dual-path defect.
+- **Observable / recoverable.** `get_soil_report` shows `status`, `availableAt`, `ageDays`, `invalidatedAnalytes`, warnings and a low-confidence texture prior until a lab result exists; `soil_test` echoes `ignoredArgs: ['samplingConditions']` when the caller supplied them. No enabling tool is needed to recover from a pending result other than waiting (`advance_one_day`).
+- **Settled / durable.** Ledger posting `professional_fees` debit / `cash` credit is balanced by `#postLedgerEntry` and mirrored to `finance.cashCents`; the test record persists on the field seam and is validated by `assertSoilTestRecord` on persisted reads. NAV reads cash from the ledger (`scoring.ts#computeNav`), so the spend settles once.
+- **Repeatable / economic.** A second composite on the same field/day gets a new id and charges again (a legitimate repeat); the dispatcher dedupes identical same-round calls. Each composite costs 1,500¢ — for the 40-acre opening field, standard mode is 2 composites (3,000¢), precision-grid is 16 composites (24,000¢).
+
+## Findings touching this stage
+
+- LP-08 (Low): the handler applies `soilTestNitrateCredit` at submission with the full `creditedKgHa` (not the gap-limited amount) and does not stamp `nitrateCreditSettlement`; the documented night authority `#settleSoilTestNitrateCredits` is called only from `strip-trials.ts#settleStripTrialsNight`, so on a farm without strip trials the "night nitrate credit" path never runs. This is a soil-test-stage defect; N-rate management itself is out of scope.
+- LP-03 (Medium, stage 4): a completed soil test is nowhere required before lime is applied.
+
+**Stage verdict: Partially functional** — sampling, cost, turnaround, gating and zone creation are real; nitrate-credit settlement has a dual/dead authority.

@@ -1,48 +1,20 @@
-# strawberry planting block - stage trace
+# Stage documents — strawberry planting block (index)
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+This file is a legacy index retained so older links keep resolving. The re-run uses **one document per section-3 stage**; the former single `stages.md` summary is superseded.
 
-## Stage 1 - Identity, catalog exclusion and discovery
-All gates pass. `PERENNIAL_PROFILES.strawberry`; block ids absent from the annual
-catalog.
+| # | Stage | Document | Result |
+|---|---|---|---|
+| 1 | Identity, catalog exclusion and discovery | [stage-01-identity.md](stage-01-identity.md) | fully functional |
+| 2 | Establishment and block creation | [stage-02-establishment.md](stage-02-establishment.md) | fully functional |
+| 3 | Training system and crop load | [stage-03-training-crop-load.md](stage-03-training-crop-load.md) | fully functional |
+| 4 | Dormant pruning and annual work | [stage-04-pruning.md](stage-04-pruning.md) | fully functional |
+| 5 | Multi-year maturation and bearing gate | [stage-05-bearing-gate.md](stage-05-bearing-gate.md) | fully functional (in-year) |
+| 6 | Yield factor mechanics | [stage-06-yield-factor.md](stage-06-yield-factor.md) | fully functional |
+| 7 | Harvest and grade | [stage-07-harvest-grade.md](stage-07-harvest-grade.md) | fully functional |
+| 8 | Sale and outlet gates | [stage-08-sale-outlets.md](stage-08-sale-outlets.md) | partially functional (PS-03, PS-04) |
+| 9 | NAV, value and removal | [stage-09-nav-removal.md](stage-09-nav-removal.md) | partially functional (PS-02) |
+| 10 | Alerts and observation | [stage-10-alerts.md](stage-10-alerts.md) | partially functional (PS-01, PS-05) |
+| 11 | Failure modes and recovery | [stage-11-failures.md](stage-11-failures.md) | fully functional |
+| 12 | Profit, invariants and repeatability | [stage-12-profit-repeat.md](stage-12-profit-repeat.md) | not verifiable (provisional; source-derived only) |
 
-## Stage 2 - Establishment and block creation
-All gates pass. `src/farmbench/engine/perennial-blocks.ts#establishBlock` posts one
-ledger entry and writes the block and structure atomically.
-
-## Stage 3 - Training system and crop load
-All gates pass. `#thinFruit` bounded to 90-150 once per year; training factors
-change yield and cost.
-
-## Stage 4 - Dormant pruning and annual work
-All gates pass. `#pruneBlock` enforces the 340-60 window and once-per-season guard.
-
-## Stage 5 - Multi-year maturation and the bearing gate
-All gates pass. `#harvestBlock` cannot harvest on the establishment day but permits
-an in-year harvest at `bearingAgeYears: 1`.
-
-## Stage 6 - Yield factor mechanics
-All gates pass. `#perennialBlockFactor` with biennial strength 0.05; provisional
-yield/price tagged `FAST_BEARING_PERENNIAL_PROVISIONAL`.
-
-## Stage 7 - Harvest and grade
-All gates pass. `#harvestBlock` grades US No.1 >=0.85 / No.2 >=0.7 / sample and
-mints a bounded `FRUIT-<fieldId>-<year>` lot.
-
-## Stage 8 - Sale and outlet gates
-All gates pass. `#sellPerennialFruitLot` prices from book value per unit and
-honours `src/farmbench/engine/lender.ts#lienSaleGuard`.
-
-## Stage 9 - NAV, value and removal
-Gates: E/R/X/F/O/S pass; P partial. Finding PS-01 (High): NAV full-basis structure
-value vs condition-scaled removal resale.
-
-## Stage 10 - Alerts and observation
-All gates pass. `#perennialBlockAlerts`, `#perennialBlockView`.
-
-## Stage 11 - Failure modes and recovery
-All gates pass. Specific, non-destructive rejections; no failed action mints a lot.
-
-## Stage 12 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. Finding PS-02 (Medium): yield and price are
-provisional; no calibration evidence exists. No fixed-seed run executed.
+All documents are source-verified with no runtime probe. See [README.md](README.md), [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

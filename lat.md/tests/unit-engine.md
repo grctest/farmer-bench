@@ -82,6 +82,14 @@ Verifies apiary quality and economics: honey grades respond to moisture, purity,
 
 Covers [[tests/unit/engine/apiary-depth-e.test.ts]] with 6 tests.
 
+## hive sale settlement
+
+Verifies hive sale settlement: a colony in treatment withdrawal is refused without cash or colony changes; a cleared withdrawal sells the hive into cash; buyer standing prices it and a forged preferred band cannot upgrade it.
+
+Covers [[tests/unit/engine/apiary-hive-sale.test.ts]] with 3 tests.
+
+[[src/farmbench/engine/bees.ts#sellHiveColony]] is the sale path under test.
+
 ## hive-move task shape
 
 Verifies hive-move task shape: briefed moves record field, stand plan and water check; paid pollination without a stand plan is refused until briefed.
@@ -134,7 +142,7 @@ Covers [[tests/unit/engine/apiary-hive-management.test.ts]] with 1 test.
 
 Verifies pollination: counts each colony once, scaled by health; applies crop-specific coverage and sensitivity bounds.
 
-Covers [[tests/unit/engine/bees.test.ts]] with 12 tests.
+Covers [[tests/unit/engine/bees.test.ts]] with 19 tests.
 
 ## C2-01 storm tile blowouts and repair
 
@@ -572,7 +580,7 @@ Covers [[tests/unit/engine/crop-nutrients.test.ts]] with 7 tests.
 
 Verifies perennial crop lifecycle: keeps an alfalfa stand after a cut and records only that cut in inventory; records a provisional crop-profile moisture estimate for grain harvest.
 
-Covers [[tests/unit/engine/crop-operations.test.ts]] with 5 tests.
+Covers [[tests/unit/engine/crop-operations.test.ts]] with 12 tests.
 
 ## skipped scouting
 
@@ -742,11 +750,19 @@ Verifies per-zone PHI and trait gates: PHI blocks harvest on the sprayed zone on
 
 Covers [[tests/unit/engine/crop-zones.test.ts]] with 3 tests.
 
+## zoned final-stand fraction
+
+Verifies zoned final-stand fraction: a 2-zone field prices the same establishment haircut as the whole-field planter; the zoned ceiling scales by the published fraction, not a constant; a null fraction leaves both paths at full stand.
+
+Covers [[tests/unit/engine/crop-zone-final-stand.test.ts]] with 3 tests.
+
+Both paths are pinned through [[src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit]] against [[src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion]].
+
 ## grain drying
 
 Verifies grain drying: preserves dry matter while shrinking wet bushels to target moisture; does not charge or shrink grain already at safe moisture.
 
-Covers [[tests/unit/engine/drying.test.ts]] with 7 tests.
+Covers [[tests/unit/engine/drying.test.ts]] with 8 tests.
 
 ## drying batch queue
 
@@ -1030,6 +1046,14 @@ Verifies finance system lease obligations: posts each starting lease installment
 
 Covers [[tests/unit/engine/finance-system.test.ts]] with 10 tests.
 
+## fish outlet refusal alerts
+
+Verifies fish outlet refusal alerts: a grade-C pond and a clean grade-C lot are saleable, so neither is refused; an unsound or quarantined lot raises the real block with its cure; the pond readout states the discount instead of a refusal.
+
+Covers [[tests/unit/engine/fish-outlet-alerts.test.ts]] with 5 tests.
+
+[[src/farmbench/engine/observe-alerts.ts#fishOutletRefusalAlerts]] builds the refusal alert and [[src/farmbench/engine/observe-alerts.ts#enterpriseAlerts]] the pond grade readout.
+
 ## foundation seam contracts
 
 Verifies foundation seam contracts: starting state passes with all new seams absent; soil-class ceiling table values are unchanged by the catalog move.
@@ -1234,7 +1258,7 @@ Covers [[tests/unit/engine/housing.test.ts]] with 3 tests.
 
 Verifies implementation-gaps closure: residue math converts harvest units to kg/ha; harvest leaves residue; baling converts it to bedding.
 
-Covers [[tests/unit/engine/implementation-gaps-closure-phase2.test.ts]] with 13 tests.
+Covers [[tests/unit/engine/implementation-gaps-closure-phase2.test.ts]] with 14 tests.
 
 ## implementation-gaps closure: good vs bad farming
 
@@ -1324,7 +1348,7 @@ Covers [[tests/unit/engine/insurance-night-wiring.test.ts]] with 5 tests.
 
 Verifies state invariants: passing fixture: starting state; violating fixture: bad clock.
 
-Covers [[tests/unit/engine/invariants.test.ts]] with 7 tests.
+Covers [[tests/unit/engine/invariants.test.ts]] with 9 tests.
 
 ## growth-stage irrigation weighting
 
@@ -1534,7 +1558,7 @@ Covers [[tests/unit/engine/livestock-cohorts.test.ts]] with 15 tests.
 
 Verifies — livestock and dairy depth: milk component pricing pays fat/protein and discounts SCC; milk collect settles on components and SCC.
 
-Covers [[tests/unit/engine/livestock-dairy-depth.test.ts]] with 14 tests.
+Covers [[tests/unit/engine/livestock-dairy-depth.test.ts]] with 15 tests.
 
 ## reserve quality, freezing, condition and mortality
 
@@ -1960,6 +1984,12 @@ Verifies market channels lien guard: sell_direct refuses pledged collateral.
 
 Covers [[tests/unit/engine/markets-lien-buyer-default.test.ts]] with 1 test.
 
+## elevator malting spec report
+
+Verifies elevator malting settlement reads the harvest spec report: an out-of-band protein report cannot keep the stored malting premium; a malting grade with no spec report settles at the feed fallback.
+
+Covers [[tests/unit/engine/markets-lien-buyer-default.test.ts]] with 2 tests.
+
 ## harvest intake ceiling pauses combines
 
 Verifies harvest intake ceiling pauses combines: inflow inside the ceiling stores without a pause; inflow above dryer + elevator + wet-bin stops the combine.
@@ -2050,7 +2080,7 @@ Verifies the calibrated Plan 29 batch 5 baselines across livestock, dairy, apiar
 
 Species lifecycle values, Wood's lactation curve and dry-off, component pricing and SCC gates, bloom calendar and apiary economics, reportable-disease responses and withdrawal clocks, and machinery, labor, bin and transport values.
 
-Covers [[tests/unit/engine/calibrated-livestock.test.ts]] with 6 tests.
+Covers [[tests/unit/engine/calibrated-livestock.test.ts]] with 7 tests.
 
 ## enterprise scope handling (Plan 29 batch 7)
 
@@ -2912,7 +2942,7 @@ Covers [[tests/unit/engine/labour-compliance-safety.test.ts]] with 5 tests.
 
 Verifies agritourism revenue/labour/season/capacity, field conversion with capital, NAV and once-per-year settlement, digester scale gate with biogas revenue and digestate nitrogen, and tool reachability.
 
-Covers [[tests/unit/engine/diversified-enterprises.test.ts]] with 4 tests.
+Covers [[tests/unit/engine/diversified-enterprises.test.ts]] with 6 tests.
 
 ## deferred wiring
 
@@ -2926,7 +2956,7 @@ Covers [[tests/unit/engine/deferred-wiring.test.ts]] with 8 tests.
 
 Verifies post-harvest line grading and capacity, protected structure yield, frost buffering, nightly energy and energy-field refusal, VRI record validation, paired fertigation orders, annual wool clipping, and fish pond growth/harvest/sale.
 
-Covers [[tests/unit/engine/crop-animal-expansion.test.ts]] with 9 tests.
+Covers [[tests/unit/engine/crop-animal-expansion.test.ts]] with 16 tests.
 
 ## effect completeness
 
@@ -2988,7 +3018,7 @@ Covers [[tests/unit/engine/value-added-processing.test.ts]] with 7 tests.
 
 Verifies closed orchard ids, paid establishment, windowed annual pruning and thinning, neutral factors without a block, biennial history, overdue alerts, invariant rejection and tool reachability.
 
-Covers [[tests/unit/engine/perennial-blocks.test.ts]] with 8 tests.
+Covers [[tests/unit/engine/perennial-blocks.test.ts]] with 12 tests.
 
 ## Farm security
 
@@ -3030,7 +3060,7 @@ Covers [[tests/unit/engine/advanced-reproduction.test.ts]] with 7 tests.
 
 Verifies paid enrollment and obligations, cropping restriction for easements, one-enrollment-per-field limits, early-exit clawback, invariant rejection and tool reachability.
 
-Covers [[tests/unit/engine/land-enterprises.test.ts]] with 8 tests.
+Covers [[tests/unit/engine/land-enterprises.test.ts]] with 13 tests.
 
 ## Sprayer hygiene and changeover
 
@@ -3054,7 +3084,7 @@ Covers [[tests/unit/engine/forage.test.ts]] with 10 tests.
 
 Verifies neutral absent state, species-gated registration, paid incubation, deterministic hatch and placement, larger housing caps, photoperiod effects, forced molt dip and recovery, alerts, invariant rejection and tool reachability.
 
-Covers [[tests/unit/engine/poultry.test.ts]] with 13 tests.
+Covers [[tests/unit/engine/poultry.test.ts]] with 14 tests.
 
 ## Livestock husbandry closure
 
@@ -3066,7 +3096,7 @@ Covers [[tests/unit/engine/enh-livestock-closure.test.ts]] with 16 tests.
 
 Verifies neutral absent state, control pricing and permit gating, risk reduction, disposal pressure, paid hygiene rounds with deterministic pests, bounded night events, alerts, invariant rejection and tool reachability.
 
-Covers [[tests/unit/engine/predation.test.ts]] with 10 tests.
+Covers [[tests/unit/engine/predation.test.ts]] with 11 tests.
 
 ## Professional consultations
 
@@ -3090,13 +3120,13 @@ Covers [[tests/unit/engine/work-windows.test.ts]] with 5 tests.
 
 Verifies protected-structure prerequisite, setpoint validation, nightly humidity/energy drift, humidity disease factor, seeded scouting rate limits, beneficial releases and neutral absent state.
 
-Covers [[tests/unit/engine/greenhouse-climate.test.ts]] with 6 tests.
+Covers [[tests/unit/engine/greenhouse-climate.test.ts]] with 13 tests.
 
 ## Water operations
 
 Verifies neutral absent state, frost arming and night resolution, seeded trough checks, pivot service and drainage outlet gating.
 
-Covers [[tests/unit/engine/water-operations.test.ts]] with 5 tests.
+Covers [[tests/unit/engine/water-operations.test.ts]] with 9 tests.
 
 ## Shop, parts and preventive maintenance
 
@@ -3256,7 +3286,7 @@ Covers [[tests/unit/engine/beneficial-expiry-alert.test.ts]] with 4 tests.
 
 Verifies beneficial persistence window: the release lasts exactly persistenceDays, inclusive.
 
-Covers [[tests/unit/engine/beneficial-window.test.ts]] with 1 tests.
+Covers [[tests/unit/engine/beneficial-window.test.ts]] with 3 tests.
 
 ## buyer-standing-authority
 
@@ -3448,7 +3478,7 @@ Covers [[tests/unit/engine/enh-energy-structure-sale.test.ts]] with 3 tests.
 
 Verifies field history year authority: a wheat harvest then double-crop soybean in one year passes; a terminated cover then a cash harvest in one year passes; the zoned merge keeps the latest crop per year.
 
-Covers [[tests/unit/engine/enh-field-history-invariant.test.ts]] with 6 tests.
+Covers [[tests/unit/engine/enh-field-history-invariant.test.ts]] with 7 tests.
 
 ## enh-flower-cost-stack
 
@@ -3724,7 +3754,7 @@ Covers [[tests/unit/engine/enh-slice-05.test.ts]] with 12 tests.
 
 Verifies root clamp hold default stays inside the enforced band: a warm-soil curing window defaults to 10 days, not a refusal; an explicit out-of-band hold is still refused; a caller rate cannot beat the published rate.
 
-Covers [[tests/unit/engine/enh-slice-05b.test.ts]] with 12 tests.
+Covers [[tests/unit/engine/enh-slice-05b.test.ts]] with 16 tests.
 
 ## enh-slice-06
 
@@ -4102,7 +4132,7 @@ Covers [[tests/unit/engine/flower-cut-labour-gate.test.ts]] with 4 tests.
 
 Verifies flowering heat grades before it kills: a 33 C corn flowering day yields ~0.925 without a kill; 39 C kills corn at its kill count; the kill threshold is its own band, not the graded threshold.
 
-Covers [[tests/unit/engine/flowering-heat-kill.test.ts]] with 21 tests.
+Covers [[tests/unit/engine/flowering-heat-kill.test.ts]] with 22 tests.
 
 ## forage-windrow-projection
 
@@ -4174,7 +4204,7 @@ Covers [[tests/unit/engine/id-allocator-high-water.test.ts]] with 5 tests.
 
 Verifies crop-insurance claim workflow: timely documented reports clear the adjuster hold; late reports, missing documents and missing claims block settlement; loss and report days are validated.
 
-Covers [[tests/unit/engine/insurance-claims.test.ts]] with 3 tests.
+Covers [[tests/unit/engine/insurance-claims.test.ts]] with 10 tests.
 
 ## insurance-readiness-fixes
 
@@ -4264,7 +4294,7 @@ Covers [[tests/unit/engine/p0-livestock-integrity.test.ts]] with 10 tests.
 
 Verifies P0 machinery integrity: sell_machine applies condition once through the canonical basis; opening machine disposal has a nonzero book basis and an equipment credit; documented acquisition helpers own the live asset and quote paths.
 
-Covers [[tests/unit/engine/p0-machinery-integrity.test.ts]] with 6 tests.
+Covers [[tests/unit/engine/p0-machinery-integrity.test.ts]] with 7 tests.
 
 ## p0-observation-exposure
 
@@ -4486,7 +4516,7 @@ Covers [[tests/unit/engine/v3-water-irrigation-fixes.test.ts]] with 9 tests.
 
 Verifies dynamic water-filled pore space: derives pore filling from water, not a static saturation constant; transient ponding makes denitrification fire on a warm soil; starting loam can cross the anaerobic onset on a capped rain day.
 
-Covers [[tests/unit/engine/w2-soil-water-nutrient-physics.test.ts]] with 20 tests.
+Covers [[tests/unit/engine/w2-soil-water-nutrient-physics.test.ts]] with 24 tests.
 
 ## w5-crop-environment-wiring
 
@@ -4516,7 +4546,7 @@ Covers [[tests/unit/engine/w9-environmental-externalities.test.ts]] with 12 test
 
 Verifies burst pipe physical irrigation gate: a live burst rejects irrigation at the tool boundary and completion; repair_burst_pipe clears the stamp, posts the outcome cost and irrigation succeeds.
 
-Covers [[tests/unit/engine/water-rights.test.ts]] with 2 tests.
+Covers [[tests/unit/engine/water-rights.test.ts]] with 4 tests.
 
 ## wave-a-observability
 
@@ -4553,3 +4583,33 @@ Covers [[tests/unit/engine/zone-commit-grid-delta.test.ts]] with 3 tests.
 Verifies zoned harvest parity: sclerotinia: a zoned dry-bean stand settles the same sclerotinia value factor as the whole field; sclerotinia protects inside the flowering window and caps grade outside it; no hives keeps the whole-field...
 
 Covers [[tests/unit/engine/zoned-harvest-parity.test.ts]] with 8 tests.
+
+## fish grade C outlet
+
+Verifies fish grade pricing at the outlet: grade C sells at its published discount instead of being refused, grade A still earns more, an unsound grade C lot stays blocked, and the pond status tool discloses the multiplier table.
+
+Covers [[tests/unit/engine/animal-enterprises-fish-grade.test.ts]] with 4 tests.
+
+## final-stand fraction scales yield
+
+Verifies the published final-stand fraction scales settled yield for every crop, not canola only, and that a null fraction is treated as a full stand.
+
+Covers [[tests/unit/engine/crop-completion-final-stand.test.ts]] with 2 tests.
+
+## grid audit fixes
+
+Verifies spatial audit fixes GRID-01..GRID-08: annual water/ET conservation matches the oracle, dirty sources union, fallow Night resets, shard parity, world-scoped deltas, kernel oracle parity, codec hardening and LOD reuse.
+
+Covers [[tests/unit/engine/grid-audit-fixes.test.ts]] with 17 tests.
+
+## herd value and cap fixes
+
+Verifies herd book-value settlement, per-head compaction and cap authorities: deaths never raise value, births do not erase write-offs, terminal rows compact, forecast and movement caps hold, and settlement seams stay validated.
+
+Covers [[tests/unit/engine/herd-value-and-cap-fixes.test.ts]] with 16 tests.
+
+## saved trait-seed relicensing
+
+Verifies relicense_seed licenses a saved trait-seed lot without requiring an unwritten receipt marker.
+
+Covers [[tests/unit/engine/wave2-input-relicense.test.ts]] with 1 test.

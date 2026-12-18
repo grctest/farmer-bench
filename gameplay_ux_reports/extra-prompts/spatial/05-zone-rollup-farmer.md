@@ -1,119 +1,114 @@
 # Zone-rollup farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/05-zone-rollup-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/05-zone-rollup-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Zone board shows per-zone acres, weight share, strip rows and cells, settled quality and burn-adjusted nutrient quality, and the Finance desk reconciles NAV into labelled buckets (`field-desk.tsx:720-1031`, `finance-plan.ts:441-489`), but zone values never reach NAV and no zone action previews its field-quality or NAV delta.
+Partially supported. The Zone board publishes per-zone acres, weight share, settled quality, strip rows/cells, crop stage and GDD in one table, explicitly says "field quality is weighted by acres", and marks zero-acre and zero-cell zones neutrally (`src/_astro/src/components/game/field-desk.tsx:511-640`, `726-979`). The grid drawer repeats quality as acreage-weighted bars (`src/_astro/src/components/game/grid-telemetry.tsx:499-528`), and the layer inventory carries units. What is missing is the arithmetic conversation with money: there is no per-zone crop value in the NAV breakdown, no estimate-versus-settled field/NAV delta preview before a zone action, and no side-by-side uneven-zone comparison. The numbers are legible; their contribution to value is not.
 
 ## What the prompt asks for
 
-- The whole chain visible before acting: per-zone soil and crop state, zone acreage, field quality and the NAV breakdown.
-- Zone quality weighted by worked area or acreage, not a plain average of cells.
-- Uneven zones respected: a small high-quality zone cannot outweigh a large low-quality one.
-- Zone crop value connected to scoring and shown in NAV, not an unused reader.
-- Cause and effect: changing one zone moves field quality and NAV by the weighted amount in the same season.
-- Honesty: an empty zone is neutral, and an unavailable zone reading is never shown as zero.
-- A season report with pass, fail or unavailable for weighting, zone value and settlement.
-- A zone list and quality chips, a field quality gauge, a Holdings NAV breakdown and a Rollup evidence card.
-- Sort control ("weight share", "acres", "quality") with the current sort and direction visible.
-- A treatment picker valid for the zone's crop, with cost and affected acres beside each option.
-- Before commitment: "Harvesting Zone B raises field quality by 0.8 and NAV by about $1,240", with the estimate labelled.
-- After commitment: settled values - "Field quality 71.2 (+0.8). NAV $184,300 (+$1,180)."
-- Warnings such as "Zone A is 4% of the field; its high quality cannot outweigh Zone C's 60%."
-- Never hide an unused zone value, an empty zone, or an unavailable zone reading.
-- A deal block (quality delta, NAV delta, cost, weight share) and an in-dialog receipt with "Compare" and "Close".
-- Progression from a single-zone field to multi-zone fields, then NAV contribution, the uneven-zone comparison and the evidence card.
-- Recovery for a zone unavailable until day close, a crop-less zone, an unchanged field quality and a missing NAV zone value.
-- A crew that harvests zone by zone, with each zone listed once and the settlement repeating the list.
-- Accessibility: number plus word plus shape, weight share as a percentage with acres, keyboard zone rows, a table view, reduced motion, and a first-use definition of "rollup".
+- Per-zone soil and crop state, zone acreage, field quality and NAV breakdown visible before acting.
+- Zone quality weighted by worked area or acreage, not a plain cell average.
+- A small high-quality zone unable to outweigh a large low-quality one.
+- Zone crop value reaching scoring and appearing in NAV rather than an unused reader.
+- Changing one zone moving field quality and NAV by the weighted amount in the same season.
+- Empty zones neutral and unavailable readings never shown as zero.
+- A season evidence card with pass, fail or unavailable for weighting, zone value and settlement.
+- A zone table with sort control, zone detail, an uneven-zone comparison and a NAV breakdown.
+- A treatment picker valid for the zone's crop with cost and affected acres beside each.
+- A preview showing field-quality and NAV deltas, labelled estimate, and an in-dialog receipt with settled values.
+- Keyboard table navigation, quality as number plus word plus shape, and 360 px stacking.
+- No zone id or cell index on the player surface; ids in a details disclosure.
 
 ## Current UX support
 
+Legend: yes = the surface carries the requirement today; partial = a published value or generic surface exists but the core interaction is missing; no = no player-facing affordance.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Zone list with acres and weight share | yes | no | no | `field-desk.tsx:753-855`; weight share computed at `631-633`; shown `806-810`; source data `zoneRows` `557-655` |
-| Settled zone quality | yes | no | no | `field-desk.tsx:842-846` from `qDayByZone` (`protocol.ts:3659-3660`); also `grid-telemetry.tsx:498-527` with acreage-weighted bars |
-| Burn-adjusted nutrient quality per zone | yes | no | no | `field-desk.tsx:847-851`, `nutrientQByZone` (`protocol.ts:3683-3684`) |
-| Strip rows and cells per zone | yes | partial | no | `field-desk.tsx:811-825`, overlay `867-954`; `grid-telemetry.tsx:843-959`; `get_grid_status` strips (`grid.ts:126-129`) |
-| Field quality gauge | partial | no | no | `qDay` is a table cell and a percentage (`grid-telemetry.tsx:441-445`); there is no gauge with a "by acres" label at field level |
-| Weighted-mean claim | partial | no | no | "field quality is weighted by acres" (`field-desk.tsx:747-751`, `963`) and "acreage-weighted" (`grid-telemetry.tsx:501`); the weighting itself is engine-side and not inspectable |
-| Uneven-zone comparison | no | no | no | No compare control; the table is sorted by field then weight share only (`field-desk.tsx:649-654`) |
-| Sort control | no | no | no | Sort order is fixed in code (`field-desk.tsx:649-654`); no select exists |
-| Zone crop value in NAV | no | no | no | NAV buckets come from finance and NAV-like records (`finance-plan.ts:441-489`, `finance-desk.tsx:754-784`); no zone or crop-value bucket is derived from zones |
-| Change one zone with previewed quality/NAV delta | no | no | no | The preview stage is generic (`action-dialog.tsx:467-505`); no zone action projects field quality or NAV |
-| Treatment picker per zone | partial | partial | no | Generic product/treatment inputs exist (`action-fields.ts:544-562`); no zone-scoped picker with cost and acres |
-| Empty zone neutral | yes | no | no | `field-desk.tsx:857-866`, `943-949`; "no cells" badge `812-818`; protocol `neutral` (`protocol.ts:3583-3584`) |
-| Unavailable never zero | yes | partial | no | `field-desk.tsx:842-851` prints "not settled"/"not published"; `grid-telemetry.tsx:523-527` says per-zone quality not published yet |
-| Rollup evidence card | partial | no | no | `season-recap.ts:589-756` has Grid world, checksums, day close and zone strips; no weighting, zone value or NAV rows |
-| In-dialog receipt with Compare | partial | partial | no | Generic receipt `action-dialog.tsx:883-980` has no Compare or previous values |
-
-Legend: yes = the surface carries the requirement today; partial = some published value or a generic surface exists but the requirement's core interaction is missing; no = no player-facing affordance.
+| Zone list with acres and quality | yes | yes | no | `src/_astro/src/components/game/field-desk.tsx:754-857` (field, zone, acres, weight, quality, nutrient); opened via `src/_astro/src/components/game/office-dialog.tsx:267` |
+| Acreage-weight share | yes | partial | no | `field-desk.tsx:632-634` computes `weightSharePct`; rendered at `807-811`; caption at `748-752` says field quality is weighted by acres |
+| Settled zone quality | yes | yes | no | `field-desk.tsx:843-847`; lookup at `grid-telemetry.tsx:170-178`; source `src/_elysia/app/src/protocol.ts:4135-4136` |
+| Uneven-zone visual sizing | partial | no | no | Weight column and header text exist (`field-desk.tsx:748-752`), but zone cards are table rows of equal height, not sized by acres |
+| Field quality gauge | partial | no | no | Per-zone quality bars exist (`grid-telemetry.tsx:290-312`, `499-528`); there is no single large field-quality gauge with a "weighted by acres" label |
+| Zone strip rows/cells and zero-row neutrality | yes | partial | no | `field-desk.tsx:811-826`, `858-867`; zero-cell zones labelled "no cells" and explained as contributing nothing |
+| Empty / unavailable zone state | yes | partial | no | `field-desk.tsx:844-852` prints "not settled"/"not published" rather than 0; `956-960` handles zero-acre zones |
+| NAV headline | yes | yes | no | `src/_astro/src/components/game/farm-summary.tsx:224-226`; `src/_astro/src/game/season-recap.ts:210` |
+| Per-zone crop value in NAV | no | no | no | `src/_astro/src/game/finance-plan.ts:443-476` builds NAV from asset/liability buckets; `src/_astro/src/components/game/finance-desk.tsx:1432-1445` has no zone rows |
+| Field/NAV delta preview before action | no | no | no | Dialog preview is generic changed sections and a digest (`src/_astro/src/components/game/action-dialog.tsx:506-555`); no zone-scoped estimate |
+| In-dialog receipt with settled values | partial | partial | no | Receipt stage exists (`action-dialog.tsx:1061-1129`) but carries money lines, not zone mean/field quality/NAV lines |
+| Treatment picker valid for crop | no | no | no | `src/_astro/src/game/entity-choices.ts:39-110` has no zone or treatment source; `action-fields.ts` has no zone-scoped treatment field |
+| Sort / compare zones | no | no | no | The zone table is unsorted and has no compare control (`field-desk.tsx:754-857`) |
+| Evidence rows for weighting and zone value | partial | no | no | `src/_astro/src/game/season-recap.ts:623-792` has Zone strips and Layer inventory; no weighting or NAV-per-zone row |
 
 ## Gaps
 
-- Zone value stops at quality: no zone contributes a crop value to NAV, and the NAV ledger has no "quality affects value" line (`finance-plan.ts:441-489`, `finance-desk.tsx:774-784`).
-- There is no preview of the effect of acting on a zone; the player cannot see "field quality +0.8, NAV +$1,240" before a treatment or harvest (`action-dialog.tsx:467-505`).
-- The weighting is asserted, not demonstrated: no comparison drawer puts a small high-quality zone beside a large low-quality one, and no weight-share arithmetic is shown beyond a single percentage (`field-desk.tsx:806-810`).
-- There is no sort control; the fixed sort by field then weight share (`field-desk.tsx:649-654`) cannot be changed by the player.
-- The zone table is wide (twelve columns) and horizontally scrolled inside `max-h-80` (`field-desk.tsx:753-755`); at 360 px it does not stack into name/acres/share/contribution rows.
-- The field quality gauge is missing; the settled mean appears only as a table percentage (`grid-telemetry.tsx:441-445`).
-- The evidence card has no weighting, zone value, NAV or settlement rows; a missing zone value is not represented there (`season-recap.ts:589-756`).
-- Zone provenance exists on harvested lots (`protocol.ts:1510-1512`) but is not read back into the zone card, so the chain from zone to lot value is broken in the UI.
-- The treatment path is not zone-aware in the dialog: zone scope is a free-text id (`field-work.ts:240-281`) with no zone picker (`entity-choices.ts:38-178`).
+- **NAV is not connected to zones.** NAV is computed from asset/liability buckets (`finance-plan.ts:443-476`) and rendered as a total (`finance-desk.tsx:1432-1445`); no zone crop value line exists, so the prompt's core "zone value reaches NAV" is unobservable.
+- **No preview of the weighted delta.** A treatment or harvest acts through the generic dialog (`action-dialog.tsx:506-555`), which shows a state digest, not "field quality +0.8, NAV ≈ +$1,240" with an estimate label.
+- **No single field-quality gauge.** The grid drawer shows per-zone bars (`grid-telemetry.tsx:499-528`) but no headline weighted mean with a label and word, so the "small zone barely moves the gauge" first success cannot happen.
+- **No sort or compare.** `field-desk.tsx:754-857` is a fixed table; there is no select for weight share/acres/quality and no two-zone comparison view.
+- **Equal-size rows undercut the mental model.** Weight share is a number in a column (`field-desk.tsx:807-811`), not a visual size; a large low-quality zone and a small high-quality zone look identical in the table.
+- **No treatment picker with cost and affected acres.** `entity-choices.ts:39-110` exposes fields, herds and housing only, and `action-fields.ts` has no zone-scoped treatment family.
+- **Layer names remain raw.** `grid-telemetry.tsx:988-1028` shows engine names like `nitrogenKgHa`; units are inferred by suffix (`layerUnit`, `224-234`), which is a trust risk when a name has no unit.
+- **Evidence states are coarse.** `season-recap.ts:11-23` offers `reported`/`not reported`, so a weighting or zone-value row cannot carry a real pass/fail verdict.
 
 ## Proposed UX
 
-- **Zone table with a sort select:** name, acres, cells, quality, weight share, contribution, nutrient; a select for "weight share | acres | quality" with direction visible. Default to weight share descending.
-- **Weighted field gauge:** a large field-quality number with "weighted by acres" and a small stacked bar showing each zone's share, so the weighting is visible, not just claimed.
-- **Uneven-zone comparison:** a two-column card, "Small zone 4% · quality 82" versus "Large zone 60% · quality 58", with the resulting field mean and a sentence explaining the pull.
-- **Zone contribution inspector:** open a zone to see its cells, its mean and its share of the field mean; the strip overlay already has the geometry (`field-desk.tsx:867-954`).
-- **Action preview for a zone:** treatment or harvest shows field-quality delta, NAV delta, cost and weight share together, with the delta dotted-underlined and labelled "estimate".
-- **Receipt:** previous and new zone mean, field quality and the NAV line side by side, with "Compare" and "Close".
-- **NAV breakdown:** add a crop-value line per zone (or per crop) with a note "quality affects value", and show a residual pass/fail badge (the pattern already exists at `finance-desk.tsx:1317-1324`).
-- **Progressive disclosure:** start with one zone and a simple bar; multi-zone fields then the zone table; NAV contribution and the comparison last.
+- **Zone board upgrade:** add a large field-quality gauge with "weighted by acres" and a word ("fair 71"), keep the existing table (`field-desk.tsx:754-857`), and add a sort select whose current value is always visible. Size a zone's strip band by its weight share, reusing the overlay at `field-desk.tsx:868-955`.
+- **Uneven-zone comparison:** a two-zone view with quality, acres, weight share and contribution side by side plus the sentence "Zone A is 4% of the field; it cannot outweigh Zone C's 60%".
+- **Zone detail drawer:** cells, mean, share of field quality and settled strip rows, with the existing zero-row explanation (`field-desk.tsx:858-867`) kept visible.
+- **NAV breakdown:** reuse the finance desk's NAV panel (`finance-desk.tsx:1432-1445`) and add a per-zone crop-value section sourced from the zone application/quality data; if the engine does not publish it, show "Zone value unavailable — not published" rather than $0.
+- **Act from a zone:** a treatment picker valid for the zone's crop, each option with cost and affected acres, built on the schema-driven form and curated field metadata (`src/_astro/src/game/action-fields.ts:22-27`).
+- **Deal preview:** field-quality delta, NAV delta, cost and weight share in one block, with "estimate" dotted-underlined; Apply disabled when the zone reading is unavailable with the reason beside it.
+- **Receipt:** reuse `action-dialog.tsx:1061-1129` to keep the zone mean, field quality and NAV line beside the previous values, with "Compare" and "Close".
+- **Evidence card:** add weighting, zone value, field quality, NAV and settlement rows to Spatial evidence (`src/_astro/src/components/game/season-recap.tsx:186-194`) with real pass/fail/unavailable states (`season-recap.ts:11-23`).
+- **NAV line semantics:** each zone crop value is marked settled or estimated with the same distinction the money sections already use (`season-recap.tsx:196-211`); an unavailable zone value reads "not published", never $0, and the total says whether it includes an estimate.
+- **Compare states:** the two-zone view shows a neutral dash for a zone with no crop and prints "No cells in this zone — it contributes nothing to the mean" rather than a blank cell; weight shares are visible on both sides so the comparison is about contribution, not raw quality.
+- **Act-from-zone prefill:** the treatment dialog arrives with the zone already selected from the zone card, so no id is typed; cost and affected acres sit beside each option and the current field quality/NAV stay visible while the player decides.
+- **Sort persistence:** the zone-table sort key and direction survive a round trip to the zone detail and back; the current value is always printed in the select label, following the state-preservation expectation for hub-and-spoke navigation.
+- **AI cockpit:** job detail shows rollup calls, returned values and the NAV delta, read-only and level 0-1. No count-up in this mode.
 
 ## Data and server needs
 
-- Publish per-zone crop value or a zone-to-NAV contribution so the NAV line can be attributed; today `NavBreakdownView` is a plain record (`protocol.ts:177`).
-- Include a field-quality and NAV projection in the preview for zone-scoped actions, or a dedicated preview field the zone card can read.
-- Publish the weighting basis (worked area versus acreage) and the per-zone weight the engine used, so the UI can show the share as engine truth rather than recomputing acres/field acres (`field-desk.tsx:631-633`).
-- Carry zone provenance from harvest lots into the zone card (`protocol.ts:1510-1512` already records it).
-- Add a zone choice source for the dialog (id, acres, share, crop) so `zoneId`/`zones` can be picked (`field-work.ts:240-281`).
-- Add Rollup evidence rows (weighting, zone value, field quality, NAV, settlement) to the season recap projection.
+- Publish zone crop value and its contribution to NAV per field/zone; current NAV comes from asset/liability buckets (`src/_elysia/app/src/protocol.ts` NAV types; `src/_astro/src/game/finance-plan.ts:443-476`).
+- Publish a before/after field-quality and NAV delta in the dry-run preview, or a dedicated preview payload the dialog can read; `src/_elysia/app/src/protocol.ts:4652-4668` has no such projection.
+- Publish the weighting rule (worked area vs acres) explicitly so the UI can label it honestly; today the dashboard asserts "weighted by acres" in copy (`field-desk.tsx:748-752`) from `qDayByZone` (`protocol.ts:4135-4136`).
+- Publish per-zone crop and stage as first-class fields, not parsed from a generic record (`field-desk.tsx:604-639`).
+- Publish a zone choice source with name, acres, share and valid treatments so ids need not be typed (`entity-choices.ts:39-110`).
+- No personal data is involved; zone ids belong in a details disclosure with copy, not as bare labels.
 
 ## Accessibility
 
-- Quality needs a number plus a word plus a shape, never colour alone; the current zone quality is a plain percentage (`field-desk.tsx:842-846`).
-- Weight share is a percentage with acres beside it; the table does this, but only after horizontal scroll on narrow screens.
-- Keyboard: zone rows must be focusable and the comparison drawer reachable; the table rows are not interactive today.
-- A table view must offer the same data without the gauge; the table already is the primary view, so the gauge needs the text equivalent.
-- Reduced motion settles the gauge without a sweep; sound is opt-in.
-- At 360 px the zone table must stack (name, acres, share, contribution) with no horizontal overflow; currently it is `overflow-auto` (`field-desk.tsx:753-755`).
-- Axe: the zone table already has a caption and scoped headers (`field-desk.tsx:754-795`); the new gauge and contribution inspector still need labels, and the gauge's accessible name must read "Field quality 71.2, weighted by acres".
-- "Rollup" needs a first-use explanation ("how the field average is built from zones"); there is no glossary entry for it (`glossary.ts:982-1000` covers layer, headland, zone strip only).
+- Quality is a number plus a word plus a shape, never colour alone; `qualityWord` is already used in the grid drawer (`grid-telemetry.tsx:701`) and can drive the gauge label.
+- Weight share is a percentage with acres beside it; the existing table already does this (`field-desk.tsx:804-811`).
+- Keyboard moves through zone rows and a table view offers the same data without the gauge; the current table is focusable but has no sort keyboard path.
+- Reduced motion settles the gauge without a sweep; existing reduced-motion CSS is at `src/_astro/src/styles/global.css:216-235`.
+- "Rollup" gets a first-use explanation: "how the field average is built from zones".
+- At 360 px the zone table becomes stacked rows (name, acres, share, contribution); today `field-desk.tsx:754` uses `overflow-auto`, so the new layout needs explicit reflow.
+- Axe-clean on the field card and zone detail; the gauge's accessible name reads "Field quality 71.2, weighted by acres", matching visible content.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a field has zones of different sizes and that an average can be unfair.
-- **Likely misconception:** "All zones count equally." The correction is the weight-share column and the uneven-zone comparison.
-- **First success:** seeing a small zone's quality barely move the field gauge.
-- **Teaching order:** zone cards, weight share, field gauge, NAV, then comparison.
-- **Safe practice:** a practice field where every change is previewed before commit.
+- **Prerequisites:** the student knows a field has zones of different sizes and that a plain average can be unfair.
+- **Likely misconception:** "All zones count equally." The weight-share column and uneven-zone comparison correct it.
+- **First success:** seeing a small zone's high quality barely move the field gauge.
+- **Teaching order:** zone cards, weight share, field gauge, NAV, comparison.
+- **Safe practice:** a practice field where every change is previewed before commit; the practice badge exists (`src/_astro/src/components/common/session-list.tsx:52-56`).
 
 ## Usability risks
 
-- **An arithmetic mean is read as field quality** - prevention: a "weighted by acres" label and weight shares; recovery: open the breakdown.
-- **A small zone dominates visually** - prevention: zone card size scales with acres; recovery: sort by weight.
-- **Trust risk: NAV changes without a matching zone change** - prevention: NAV breakdown lines per zone; recovery: the evidence card.
-- **An empty zone skews the mean** - prevention: a neutral empty state; recovery: check the zone geometry.
-- **A zone shows quality 0 because the reading is missing** - prevention: "unavailable" with the last known date; recovery: re-open after the day closes.
-- **The NAV delta looks settled while it is an estimate** - prevention: an "estimate" label with a dotted underline on the preview; recovery: the journal receipt shows the settled values.
+- **An arithmetic mean is read as field quality** - prevention: "weighted by acres" label and weight shares (`field-desk.tsx:748-752`); recovery: open the breakdown.
+- **A small zone dominates visually** - prevention: size zone bands by acres and offer sort by weight; recovery: switch the sort.
+- **Trust risk: NAV changes without a matching zone change** - prevention: per-zone NAV lines in the breakdown; recovery: the evidence card.
+- **An empty zone skews the mean** - prevention: neutral empty state (`field-desk.tsx:956-960`); recovery: check zone geometry in the strip table.
+- **A zone shows quality 0 because the reading is missing** - prevention: "not settled"/"not published" text (`field-desk.tsx:843-852`); recovery: re-open after the day closes.
+- **The NAV delta looks settled while it is an estimate** - prevention: dotted "estimate" on preview; recovery: settled values in the journal receipt.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity about the field's weakest part.
-- **During:** reading the zone table and comparing contributions.
+- **During:** reading the zone table and comparing contributions; keep this surface calm (level 0-1).
 - **After:** confidence when the numbers reconcile; suspicion when they do not.
 - **Peak and ending:** the uneven-zone comparison is the peak; the ending is a NAV line you can explain. Remove the feeling that averages hide things.
 
@@ -121,13 +116,14 @@ Legend: yes = the surface carries the requirement today; partial = some publishe
 
 - **Zone inspected** (level 1): the zone's strip lifts slightly; reduced motion: an outline; sound: none.
 - **Field gauge settles** (level 2): the needle moves and the number counts to the settled value; reduced motion: final value; sound: one soft tick.
-- **NAV milestone** (level 3): a ledger line stamps with the delta; reduced motion: static; sound: a coin, opt-in.
+- **NAV milestone** (level 3): a ledger line stamps with the delta; reduced motion: static; sound: a coin, opt-in. Reserve for rare, earned value changes only.
 
 ## Open questions
 
 - Should weight share be visible to new players or only on demand?
-- Is NAV per zone motivating or overwhelming?
-- Which words for quality map cleanly to the numbers?
+- Is NAV per zone motivating or overwhelming at 360 px?
+- Which words for quality map cleanly to the 0-1 numbers, and do students read them correctly?
+- Can the engine publish a zone-value component, or must the UI show "not published"?
 
 ## Acceptance criteria
 
@@ -136,19 +132,18 @@ Legend: yes = the surface carries the requirement today; partial = some publishe
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Zone means are acreage- or worked-area weighted, and the weight share is visible.
 - [ ] A small high-quality zone does not outweigh a large low-quality zone in field quality.
-- [ ] Zone crop value appears in the NAV breakdown and the total.
+- [ ] Zone crop value appears in the NAV breakdown and the total, or says unavailable.
 - [ ] A changed zone moves field quality and NAV by the shown weighted amount in the same run.
 - [ ] Empty zones are neutral and labelled, and unavailable zone values are never shown as zero.
 - [ ] Evidence rows are pass, fail or unavailable.
-- [ ] Zone quality, acres and weight share are bounded numbers with units, and the sort control is a select with a visible current value.
-- [ ] The deal (field-quality delta, NAV delta, cost) is visible before a zone action commits, and the result ends in a receipt with the settled values.
-- [ ] No zone id, cell index or raw field name appears on the zone card or the NAV breakdown; ids live in a details disclosure.
-- [ ] At 360 px the zone table has no horizontal overflow, the controls are 44 px, and axe is clean on the field card.
+- [ ] Zone quality, acres and weight share are bounded numbers with units, and the sort is a select with a visible current value.
+- [ ] The deal (field-quality delta, NAV delta, cost) is visible before a zone action commits, and the result ends in a receipt with settled values.
+- [ ] No zone id, cell index or raw field name appears on the zone card or NAV breakdown; ids live in a details disclosure.
+- [ ] At 360 px the zone table has no horizontal overflow, controls are 44 px and axe is clean on the field card.
 - [ ] A test names the behaviour: halving a zone's acres halves its weight share and its pull on field quality.
 
 ## Core dependencies (out of scope)
 
-- Cell quality, zone weighting and NAV scoring are engine-owned; the UI displays them.
+- Cell quality, zone weighting, zone crop value and NAV scoring are engine-owned; the UI displays them and never recomputes a mean or a value.
 - The zone geometry that defines acreage is engine-owned.
-- A zone-to-NAV contribution needs an engine or scoring projection; the UI cannot invent the split.
 - Missing values keep an honest unavailable state rather than a UI estimate.

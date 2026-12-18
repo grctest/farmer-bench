@@ -1,163 +1,143 @@
 # Dryland water stress - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/11-dryland-water-stress-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/11-dryland-water-stress-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. Soil water, rain and a stress percent are visible, but the ET deficit, the Ky stage weighting, the dry-spell overlap and the rainfed framing are invisible, so a dry week and a dry stage look the same.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/11-dryland-water-stress-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 283 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Soil water, recent rain, ET demand and the dry spell outlook are visible together | gap holds | gap: soil water and rain are shown on separate surfaces and ET demand is not shown anywhere, so the four reads never sit together; etDemandMm, etActualMm, etDeficitMm and etDeficitFactor are all published but no dashboard module reads them, and get_climate carries no soil moisture, ET or dry-spell fields [assertion: Error: expect(locator).toBeVisible() failed] |
-| The daily balance updates from infiltration, ET and drainage rather than a fixed… | gap holds | gap: the Water desk shows a derived stress percent, but no daily balance from infiltration, ET and drainage - and ET deficit is never published to the client; the soil removes ET at reference et0 while the deficit denominator uses et0 * Kc, so a high-Kc stage books a structural deficit even on a well-watered field (D-1) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The deficit is weighted by stage and the sensitive stage is named | gap holds | gap: the stress alert names a stage in engine text, but no Ky band or stage weight is shown and the sensitive stage is never named on the water surface; WATER_STRESS_KY publishes corn at overall 1.3, V6_V12 0.4, VT_R1 1.5 and R2_R5 0.8, and those weights are never rendered [assertion: Error: expect(locator).toBeVisible() failed] |
-| Irrigation is absent and stated as unavailable, never implied as a rescue | gap holds | gap: no surface states that irrigation is unavailable in a rainfed scenario - the Water desk always offers a pass and the rainfed flag is never published; the water-stress alert even tells the player to "check irrigation" in a scenario with no rescue (D-4), and the irrigated counterfactual is a fixed 15% haircut keyed to a boolean (D-3) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The water-stress factor flows into the harvest settlement and the recap explains it | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-11-d-afac3--and-the-recap-explains-it-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-11-d-afac3--and-the-recap-explains-it-/error-context.md) |
-| Every forecast dry run shows uncertainty, and any unpublished Ky value shows an… | gap holds | gap: the run chip carries a length and p(wet tomorrow) but no uncertainty state of its own, and an unpublished Ky value can say nothing because no Ky surface exists; several catalog crops (cover mix, pumpkin) have no Ky table entry at all, so they get no stage weighting [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON or field id appears on the Drought tab or planting wizard;… | gap holds | gap: the Field desk lists the field as the raw engine id F-001, and there is no Drought tab or planting wizard that names it [assertion: Error: the tool name "get_grid_status" must not appear] |
-| Soil water, deficit and rain are mm, the stress factor is decimal and percent, and the… | gap holds | gap: the stress factor appears only as a percent - never as a decimal beside it - and no deficit in mm is published to any surface; the stand field is schema-bounded but the moisture-fit verdict is not shown per date [assertion: Error: expect(locator).toBeVisible() failed] |
-| The planting preview shows moisture fit, early demand and stage risk before Confirm,… | gap holds | gap: the planting preview prints soil water as a bare millimetre figure - no good/marginal/poor fit, no early demand and no stage risk - so the receipt cannot keep them; cropCoefficient also ignores cropId, so the demand behind the fit is stage-only (D-2) [assertion: Error: expect(locator).toBeVisible() failed] |
-| No irrigation control is shown or implied; the note appears once, plainly | gap holds | gap: the irrigation control is always shown and no rainfed note exists, so the scenario implies a rescue it may not have; the alert copy itself suggests irrigation (D-4) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A test names the behaviour: the same deficit at flowering costs more than at emergence… | gap holds | gap: no Ky bands, no stage marker and no harvest water-stress line exist, so the same deficit cannot be shown costing more at flowering; today the Kc asymmetry means a well-watered flowering field books a loss anyway (D-1) [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The water-stress factor flows into the harvest settlement and the recap explains it` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
-
-
-
-### Notes
-
-- The `Season recap` opens only once the session is `completed`; the final day settle takes ~18 s (measured through the API on a 1-day session), which is right at the 20 s expect timeout - the recap assertions time out, so give this wait a longer timeout instead of building a recap.
-<!-- test-run-evidence:end -->
+Partially supported on the water balance, not on the stress lesson. The Field environment board gives a soil-water band with wilting point and field capacity, ponding, drainage retention and season rain against a regional normal (`src/_astro/src/components/game/field-desk.tsx:1034-1064,1128-1136,1233-1284`), and the weather strip labels a dry run with its day count and a farm-level 7-day outlook (`src/_astro/src/components/game/weather-strip.tsx:106-122,172-184`). Irrigation is genuinely absent as a rescue: no irrigation verb is bound to the guided planting flow, and the water desk presents rights and services rather than a rescue action (`src/_astro/src/components/game/water-desk.tsx`, `src/_astro/src/game/water-plan.ts:297-330`). But there is no deficit chart, no stage-weighted Ky band, no sensitive-stage naming, no moisture-fit verdict on the planting date, no one-sentence rainfed note, and no harvest water-stress line. The only "drought" logic in the frontend is a key-matching heuristic (`src/_astro/src/game/water-plan.ts:899-926`), and the season recap reports a farm maximum rain (`src/_astro/src/game/season-recap.ts:393-427`). The central lesson — the same deficit costs more at flowering than at emergence — cannot be shown.
 
 ## What the prompt asks for
 
-- Soil water, recent rain, ET demand and the forecast dry spell in one place.
-- A deficit that accumulates against crop demand day by day, not one flat penalty.
-- The deficit converted to yield loss through a stage-weighted Ky factor, with the sensitive stage visible.
-- Planting date, stand size and crop choice as the levers, since irrigation is deliberately absent.
-- The water-stress factor flowing into harvested bushels and revenue, with the recap explaining the loss.
-- A teaching test: the student can say why the same dry spell cost more at flowering than at emergence.
-- A Drought tab with a soil-water card, an ET demand card, a deficit chart with Ky bands, a dry-spell alert and a harvest water-stress line.
-- A planting moisture fit, a no-irrigation note stated once and plainly, an honest Ky-unavailable state, and a 360 px layout with the sensitive stage named in text.
+- Soil water, recent rain, ET demand and forecast dry spell in one place.
+- Dry spells accumulating a deficit against crop demand day by day, not one flat penalty.
+- Deficit converted to yield loss through a stage-weighted Ky factor, with the sensitive stage visible.
+- Planting date, stand size and crop choice as the levers; irrigation deliberately absent.
+- Water-stress factor flowing into bushels and revenue, explained in the recap.
+- A deficit chart with Ky bands behind each stage and a stage marker.
+- A dry-spell alert with uncertainty, overlapped stages and a plain "this would hit flowering" sentence.
+- A three-word planting moisture-fit verdict and a one-sentence no-irrigation note.
+- Honest unavailable states for Ky and uncertain forecasts; mm/bushel/% units, 360 px chart reflow, 44 px controls, axe clean.
+- Manual field/climate and planting forms and an AI cockpit view of soil-water and stress calls.
 
 ## Current UX support
 
+Legend: yes = dedicated labelled surface; partial = via a generic card/heuristic; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Soil water, rain, ET demand, dry spell together | partial | partial | partial | Soil water and rain are shown (`field-desk.tsx:1232-1283`, `crop-plan.ts:76-88`); the dry run is a weather chip (`weather-strip.tsx:84-113`); ET demand is not shown anywhere |
-| Daily deficit accumulation | partial | partial | no | `water-plan.ts:786-803` converts the deficit factor into a stress percent, shown at `water-desk.tsx:1498-1502` and `water-desk.tsx:1686-1690`; no trend or mm deficit |
-| Ky stage weighting and the sensitive stage | partial | partial | no | The alert names the stage and factor (`observe-alerts.ts:1575-1598`); no Ky bands or chart exist |
-| Dry-spell forecast with uncertainty and stage overlap | partial | partial | partial | `weather-strip.tsx:103-113` shows "dry run day N" and p(wet tomorrow); no overlap with stages |
-| Planting moisture fit | no | partial | no | `season-plan.ts:89-91` prints soil water in mm; no good/marginal/poor verdict and no early-demand line |
-| No-irrigation note, no rescue implied | no | no | no | The Water desk always offers a pass (`water-desk.tsx:1428-1544`) and the wizard always runs (`irrigation-pass-wizard.tsx:517-544`) |
-| Harvest water-stress line with stage attribution | partial | partial | no | The journal alert is the only surface (`observe-alerts.ts:1575-1598`); the harvest card (`crop-desk.tsx:2054-2146`) and the sale ticket carry no stress line |
-| Season recap drought panel | no | no | no | `season-recap.ts:355-415` has rain and regime rows; `season-recap.ts:512-527` has irrigation settlement only |
-| Honest Ky-unavailable state | partial | partial | no | The alert marks the loss advisory-only (`observe-alerts.ts:1591-1595`); no band can say "sensitivity not published" |
-| Units and bounded inputs | partial | partial | no | mm is used consistently; the stress factor appears only as a percent; the stand is a schema-bounded form field |
-
-Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
+| Soil water with band | partial | partial | partial | `src/_astro/src/components/game/field-desk.tsx:1128-1136,1233-1257` — gauge with wilting/field-capacity markers. |
+| Recent rain / ET demand | partial | partial | partial | 24/48 h rain chips (`src/_astro/src/game/crop-plan.ts:78-90`); no ET demand arrow anywhere. |
+| Forecast dry run | partial | partial | partial | `weather-strip.tsx:111-121` shows `dry run · day N` and `p(wet tomorrow)`, with a 7-day estimate outlook (`:172-184`). |
+| Deficit accumulating daily | no | no | no | No deficit line projects; `droughtBand` is a key heuristic (`src/_astro/src/game/water-plan.ts:899-926`). |
+| Ky stage bands / sensitive stage | no | no | no | No Ky value is read in the frontend; `work-window.ts` supports a `shatter` window kind, not a stress weight. |
+| Planting moisture-fit verdict | no | no | no | Plant dialog is generic (`src/_astro/src/components/game/action-dialog.tsx:477-524`); stand rate has bounds (`src/_astro/src/game/action-fields.ts:541-556`) but no fit verdict. |
+| No-irrigation note stated once | no | n/a | n/a | No such note exists; the irrigation wizard is a separate optional surface (`src/_astro/src/components/game/irrigation-pass-wizard.tsx:1-24`). |
+| Water-stress factor at harvest | no | no | no | `attributeLosses` sums loss percentages (`src/_astro/src/game/harvest-attribution.ts:239-289`); no stress factor line. |
+| Recap drought panel | partial | partial | partial | `src/_astro/src/game/season-recap.ts:393-427` gives farm max rain and gap, not stage-by-stage loss. |
+| Forecast uncertainty | partial | partial | partial | Weather cells carry `est.`/settled and temperature bands (`weather-strip.tsx:43-66`); dry-run length has no range. |
+| Unavailable Ky | partial | partial | partial | `NotPublished` exists (`src/_astro/src/components/common/game-ui.tsx:209-219`) but no Ky row to mark. |
+| Units / named fields / 360 px | partial | partial | partial | mm used in the board, raw monospace ids (`field-desk.tsx:1219`); `md:grid-cols-2` wraps (`:1211`); buttons 24-36 px (`src/_astro/src/components/ui/button.tsx:21-31`). |
 
 ## Gaps
 
-- The field publishes `etDemandMm`, `etActualMm`, `etDeficitMm` and `etDeficitFactor` (`observe-views.ts:3895-3917`), and no dashboard module reads them; only the derived stress percent reaches the Water desk.
-- `waterStressKyStage` and `waterStressKy` are published (`observe-views.ts:3883-3894`) and never shown; there is no Ky band, no stage weight and no sensitive-stage label.
-- The water-stress alert carries Ky diagnostics, the deficit factor, the advisory label and the settlement path in `data` (`observe-alerts.ts:1585-1596`), but `AlertRow` renders only the message, the enabling tool and links (`game-ui.tsx:62-134`).
-- The dry-run chip gives a run length and a wet probability (`weather-strip.tsx:103-113`) but never says which stage the run would overlap - the lesson the prompt is built around.
-- The planting preview shows soil water as a bare millimetre figure (`season-plan.ts:89-91`); it has no moisture-fit verdict and no early-demand comparison.
-- No surface states that irrigation is unavailable in a rainfed scenario; the engine has a rainfed-versus-irrigated counterfactual (`agronomy.ts:186-252`) that the UI never uses.
-- The harvest readiness card stops at moisture (`crop-desk.tsx:2054-2146`), and the harvest explain does not list water stress among its limiters (`observe-views.ts:3167-3341`), so the bushel loss is never attributed.
-- The season recap has no per-stage deficit or yield-loss panel (`season-recap.ts:355-415,512-527`).
+- **No deficit or ET chain.** `fieldStress` shows soil water as a chip (`src/_astro/src/game/crop-plan.ts:135-149`) and the board shows a gauge (`src/_astro/src/components/game/field-desk.tsx:1236-1250`), but nothing accumulates a daily deficit against ET demand.
+- **Drought is a client heuristic.** `droughtBand` searches keys for `/pct.?of.?normal/` or `/drought/` and converts them into a 0-100 score and tone (`src/_astro/src/game/water-plan.ts:899-926`); it is not a published water-stress factor.
+- **No stage weighting.** No Ky value, stage band or sensitive-stage name is read anywhere; `work-window.ts` knows a `shatter` window but not a yield sensitivity weight.
+- **The dry run has no overlap story.** `weather-strip.tsx:111-121` reports run length and p(wet tomorrow) but never says which stage the run would overlap.
+- **No rainfed note or fit verdict.** The planting dialog offers no moisture-fit line and no statement that irrigation is unavailable in this scenario (`src/_astro/src/components/game/action-dialog.tsx:477-524`), so a player may hunt for a rescue that does not exist.
+- **No harvest attribution.** `attributeLosses` sums published loss percentages by field (`src/_astro/src/game/harvest-attribution.ts:239-289`) but there is no water-stress factor to attach.
+- **No recap lesson.** `season-recap.ts:393-427` takes a farm maximum rain, hiding a dry field, and has no stage timeline.
+- **Glossary gaps.** No ET, Ky, water stress or dry-spell entries; the glossary has GDD, Vernalization and Trafficable (`src/_astro/src/game/glossary.ts:44-79`).
 
 ## Proposed UX
 
-- Add a **Drought** tab to the Field desk, one field at a time: a soil-water card, an ET-demand card, a deficit chart with Ky bands, a dry-spell alert and the harvest water-stress line.
-- **Soil water card:** the existing band from wilting point to field capacity, recent rain in mm, the ET demand arrow for the day, and the deficit in mm; the sensitive stage is named under it.
-- **Deficit chart:** cumulative deficit as a line, each stage's Ky weight as a labelled band behind it, a stage marker, and the plain sentence "flowering: high sensitivity - the same 20 mm costs more here".
-- **Dry-spell alert:** the forecast run with its uncertainty state, the stages it would overlap and one sentence - "this would hit flowering". When the run is uncertain, show the probability and say the length is a forecast, never a confident day count.
-- **Planting wizard:** a three-word moisture fit (good, marginal, poor) beside stored water and the crop's early demand, with the verdict per date in the picker; a risky date can still be planted with the risk stated.
-- **No-irrigation note:** in a rainfed scenario, one plain line in the Drought tab and the planting receipt - "This scenario is rainfed: irrigation is not available." No disabled control, no tease.
-- **Harvest line:** the settled factor as decimal and percent, the bushels it removed, and the stages that caused it.
-- **Primary flow:** Office -> Fields -> field -> Drought -> read the deficit and Ky band -> "Plant this field" -> compare dates by moisture fit -> Confirm -> receipt keeps the fit, stored water, early demand and the overlapping stage.
-- **Recap panel:** deficit by stage, yield loss, and the dry-spell timeline with the forecast beside the realised run.
+- **Drought tab on the Field desk, built from the environment board.** One block: soil-water band, recent rain, an ET demand arrow for the day, and the dry-run outlook from the weather strip with its uncertainty state. No new desk.
+- **Deficit chart with Ky bands.** A cumulative deficit line with a shaded Ky band behind each stage and a stage marker; the sensitive stage named in text (`flowering: high sensitivity`). Where Ky is unpublished, keep the line and say `sensitivity not published for this stage`.
+- **Dry-spell alert.** Forecast run length with its range or an "uncertain" state, the stages it would overlap, and a plain sentence: `This dry run would hit flowering.` Distinguish forecast from realized in the recap.
+- **Planting wizard moisture fit.** Stand is a bounded stepper (plants/ac, default recommended); the date picker shows a three-word verdict — `good / marginal / poor` — with the stored water and early demand that produced it. The preview names early demand and the stages a forecast dry run would overlap; the receipt repeats them.
+- **No-irrigation note once, plainly:** `This scenario is rainfed: irrigation is not available.` in the dialog description and receipt, never a disabled tease (`src/_astro/src/components/game/action-dialog.tsx:313-315` already has a description slot).
+- **Harvest water-stress line** with settled factor, bushels removed and the causing stages; the recap shows a stage-by-stage loss timeline replacing the farm-max rain line (`src/_astro/src/game/season-recap.ts:393-427`).
+- **Empty state:** `No stress events yet. A dry run during a sensitive stage is what to watch.` linking to the stage chart.
+- **Primary flow:** Field desk → Drought tab → read band and dry run → check stage overlap → plant with fit verdict → watch deficit build → read harvest attribution → review recap.
+- **Reused building blocks and mode treatment:** the Field environment board for soil water, the weather strip for the dry run, `MetricGauge` for the water band, `NotPublished` for an unpublished Ky value, the action dialog with field/crop pickers and a bounded stand stepper for planting, the plan queue and crew panel for the planting work order, the journal/inbox for the stress line, Records for past dry runs and the season recap for the stage-by-stage loss. The one-sentence rainfed note appears in the dialog description and receipt. Guided Farm gets the deficit-chart flow at level 2; Manual exposes field-status and climate forms plus the planting work order at level 1; the AI cockpit shows soil-water, ET and planting calls with returned stress values and rejected codes in its log (`src/_astro/src/components/ai/live-output.tsx:71-99`) at level 0-1. Suggestions may flag a sensitive-stage overlap but never imply an irrigation rescue.
 
 ## Data and server needs
 
-- Surface the already-published `etDemandMm`, `etActualMm`, `etDeficitMm`, `etDeficitFactor`, `waterStressKyStage` and `waterStressKy` (`observe-views.ts:3883-3917`) on the field projection and read them.
-- Project per-stage Ky weights and the stage band series from the yield engine (`yield.ts:190-215` owns the Ky table); the UI must not read the table itself.
-- Add a long-range dry-run uncertainty state to the weather projection; today's run chip only has a length and a wet probability (`weather-strip.tsx:103-113`).
-- Publish the scenario's rainfed flag on the session or field so the UI can state the no-irrigation note truthfully.
-- Attribute the settled water-stress loss at harvest and include it in the recap; the stress factor is an engine value, never recomputed in the UI.
+- Publish ET demand, daily deficit accumulation and a dry-run forecast with range/uncertainty into the field observation (`src/_elysia/app/src/sessions/observation.ts:17-77`).
+- Publish Ky weights per stage, the sensitive-stage name and a `published` flag; do not derive weights from the client `droughtBand` heuristic (`src/_astro/src/game/water-plan.ts:899-926`).
+- Publish a moisture-fit verdict per planting date with stored water and early demand, and include it in the work-order preview and receipt.
+- Add a water-stress factor to the harvest lots linked by field so `attributeLosses` can name it (`src/_astro/src/game/harvest-attribution.ts:239-289`).
+- Replace the farm-max rain recap row with per-field, per-stage rows (`src/_astro/src/game/season-recap.ts:393-427`).
+- Keep seed redaction (`src/_elysia/app/src/sessions/preview-details.ts:8,30`) — note `SEED_KEY = /seed/i` also hides seed-rate keys; use a non-matching name before publishing a rate in previews. Publish display names for fields/crops.
 
 ## Accessibility
 
-- Keyboard path: Office -> Fields -> field -> Drought -> chart -> plant dialog -> Confirm.
-- The Ky bands use labels and hatching as well as shade, and the sensitive stage is named in text.
-- Soil water and deficit are mm; yield loss names bushels and percent; the stress factor is shown as a decimal and a percent.
-- At 360 px the stage labels become a vertical list under the line and the Ky bands text rows; wizard controls are 44 px targets.
-- Reduced motion: the deficit line appears in full and the dry-spell alert never pulses; the no-irrigation note is part of the dialog description for screen readers.
+- Keyboard path: Field desk → Drought tab → chart → planting wizard → confirm; focus/trap in `src/_astro/src/components/game/action-dialog.tsx:282-285` and `src/_astro/src/hooks/use-focus-trap.ts:54-57`.
+- Ky bands use labels and hatching as well as shade; sensitive stage named in text; the no-irrigation note announced in the dialog description.
+- Soil water and deficit in mm; yield loss in bushels and percent; stress factor as decimal and percent; tabular figures.
+- Reduced motion: deficit line appears in full; alert does not pulse (`src/_astro/src/styles/global.css:216-218,263-264`).
+- 360 px: stage labels become a vertical list under the line and Ky bands become text rows; 44 px wizard controls — current buttons are 24-36 px (`src/_astro/src/components/ui/button.tsx:21-31`).
+- Axe serious/critical clean with the planting wizard open; scan the new chart text alternative and dialog description.
+- Add glossary entries for ET demand, Ky / sensitivity, Deficit and Rainfed.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows crops need water and that some stages are more fragile than others.
-- **Likely misconception:** that all dry days are equal. The Ky bands show the same deficit costing more at flowering than at emergence, and the recap replays it.
+- **Prerequisites:** crops need water and some stages are more fragile than others.
+- **Likely misconception:** all dry days are equal. The Ky bands show the same deficit costing more at flowering than at emergence, and the recap replays it.
 - **First success:** planting into a good moisture fit and reaching a sensitive stage with water still in the bank.
-- **Teaching order:** soil water -> ET demand -> deficit -> stage weight -> planting fit -> harvest attribution -> recap.
-- **Safe practice:** Practice mode with a fixed seed; a planting decision can be previewed and compared across dates before confirming.
+- **Teaching order:** soil water → ET demand → deficit → stage weight → planting fit → harvest attribution → recap.
+- **Safe practice:** Practice mode with a fixed seed; planting previewed and comparable across dates before confirming.
 
 ## Usability risks
 
-- **The forecast dry run is read as certain** - prevention: every run shows its uncertainty state; recovery: the alert compares forecast with the realised run.
-- **Yield loss is blamed on the last hot day** - prevention: the harvest line names the stages and the deficit; recovery: the recap timeline shows each stage.
-- **The player hunts for an irrigation rescue that does not exist** - prevention: the rainfed note is stated once and the planting levers are prominent; recovery: the note links to the Drought tab.
-- **Trust risk: the stress factor looks precise** - prevention: it is labelled an engine estimate with its stage inputs; unavailable Ky is stated.
-- **A missing Ky value read as no sensitivity** - prevention: "sensitivity not published for this stage" on the band; recovery: the harvest line names only the stages it published.
+- **Dry run read as certain** - prevention: show its uncertainty state on every run; recovery: alert compares forecast with realized run. Today only run length and p(wet tomorrow) appear (`weather-strip.tsx:111-121`).
+- **Yield loss blamed on the last hot day** - prevention: harvest line names stages and deficit; recovery: recap timeline shows each stage.
+- **Player hunts an irrigation rescue** - prevention: state the rainfed note once and make planting levers prominent; recovery: the note links to the drought tab.
+- **Trust risk: stress factor looks precise** - prevention: label it an engine estimate with stage inputs; unavailable Ky stated. Today no factor is published.
+- **Missing Ky read as no sensitivity** - prevention: `sensitivity not published for this stage` on the band; recovery: harvest line names only published stages.
+- **An irrigation rescue implied by a disabled control** - prevention: show no irrigation control at all, just the one note; recovery: the note points to planting levers.
 
 ## Emotional experience and pacing
 
-- **Before:** resolve - this is a gamble with the sky, but a reasoned one.
+- **Before:** resolve — a gamble with the sky, but a reasoned one.
 - **During:** slow-building tension as the dry run lengthens toward a sensitive stage.
-- **After:** relief when rain arrives in time, or the honest grief of a lost stage with a clear cause.
-- **Peak and ending:** the peak is the sensitive-stage forecast showing rain or none; the ending is the harvest attribution. Remove helplessness: the player always has a lever, even if it is only the next planting.
+- **After:** relief when rain arrives in time, or honest grief at a lost stage with a clear cause.
+- **Peak and ending:** the sensitive-stage forecast showing rain or none; the ending is the harvest attribution. Remove helplessness: the player always has a lever, even if it is only the next planting.
 
 ## Juice and feedback moments
 
-- **Dry run enters a sensitive stage** (level 2): the Ky band brightens under the deficit line and the stage marker moves; reduced motion: static band and marker; sound: one dry wind note, opt-in.
-- **Rain breaks the run** (level 2): the soil-water band rises and the deficit line bends down; reduced motion: final band; sound: a soft rain burst, opt-in.
-- **Harvest stress line** (level 3): the factor settles and the bushel loss counts down to the final number; reduced motion: final numbers; sound: none.
+- **Dry run enters a sensitive stage** (level 2): the Ky band brightens and the stage marker moves; reduced motion: static band/marker; sound: one dry wind note, opt-in.
+- **Rain breaks the run** (level 2): the soil-water band rises and the deficit line bends down; reduced motion: final band; sound: soft rain burst, opt-in.
+- **Harvest stress line** (level 3): factor settles and bushel loss counts to the final number; reduced motion: final numbers; sound: none.
+- Keep the forecast-reading surface at level 1 (`src/_astro/src/game/juice.ts:4-16`); no pulsing alert.
 
 ## Open questions
 
-- Should the Ky weight be shown as a multiplier, a percent, or a plain sensitivity word?
-- Does the planting moisture fit teach better as three words or as a small band with the threshold marked?
+- Should Ky be shown as a multiplier, a percent, or a plain sensitivity word?
+- Does planting moisture fit teach better as three words or a small band with the threshold marked?
 - How early should the sensitive-stage warning appear without making the season feel scripted?
+- Can a yield-stress factor be attributed at harvest without a client-side share calculation?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] A student completes the core task without JSON or a tool name.
+- [ ] Every expensive action has a preview and confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Soil water, recent rain, ET demand and the dry-spell outlook are visible together.
-- [ ] The daily balance updates from infiltration, ET and drainage rather than a fixed moisture.
-- [ ] The deficit is weighted by stage and the sensitive stage is named.
+- [ ] Soil water, recent rain, ET demand and dry-spell outlook are visible together.
+- [ ] The daily balance updates from infiltration, ET and drainage, not a fixed moisture.
+- [ ] Deficit is weighted by stage and the sensitive stage is named.
 - [ ] Irrigation is absent and stated as unavailable, never implied as a rescue.
-- [ ] The water-stress factor flows into the harvest settlement and the recap explains it.
-- [ ] Every forecast dry run shows uncertainty, and any unpublished Ky value shows an unavailable state.
-- [ ] No raw tool name, JSON or field id appears on the Drought tab or planting wizard; fields and crops are named.
-- [ ] Soil water, deficit and rain are mm, the stress factor is decimal and percent, and the stand is bounded and defaulted.
-- [ ] The planting preview shows moisture fit, early demand and stage risk before Confirm, and the receipt keeps them.
-- [ ] A test names the behaviour: the same deficit at flowering costs more than at emergence and the harvest line attributes it to the stage.
+- [ ] The water-stress factor flows into harvest settlement and the recap explains it.
+- [ ] Every forecast run shows uncertainty and unpublished Ky shows an unavailable state.
+- [ ] No raw tool name, JSON or field id appears; fields and crops are named.
+- [ ] Soil water/deficit/rain in mm, stress factor decimal and percent, stand bounded and defaulted.
+- [ ] Planting preview shows fit, early demand and stage risk before Confirm; receipt keeps them.
+- [ ] At 360 px stage labels become a list, controls are 44 px and axe is serious/critical clean.
+- [ ] A test names the behaviour: the same deficit at flowering costs more than at emergence and the harvest line attributes it.
 
 ## Core dependencies (out of scope)
 
-- The soil water balance, evapotranspiration, crop coefficient and stage-weighted Ky factors are engine systems; the UI displays their values.
+- Soil-water balance, evapotranspiration, crop coefficient and stage-weighted Ky factors are engine systems; the UI displays their values.
 - Yield settlement from the water-stress factor remains engine authority.
-- The irrigated flag and the default seed's dormancy are engine concerns; this prompt neither promises nor designs around them.
+- The irrigated flag and default seed dormancy are engine concerns; this design neither promises nor works around them.
+- `droughtBand` and `irrigationEstimate` are client helpers (`src/_astro/src/game/water-plan.ts:297-330,899-926`) and must not fabricate a stress factor or a forecast range.

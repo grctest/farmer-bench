@@ -1,28 +1,69 @@
 # Findings and fixes - one-run leaderboard farmer
 
-Severity-ranked. No gate weakened, no fixture edited.
+Severity-ranked. No gate weakened, no fixture edited. Evidence classes:
+`source-verified`, `runtime-probed`, `historical`.
 
-## F1 - MEDIUM: V10 ranked-attempt count is trusted from evidence when no board is supplied
+## F1 - MEDIUM: a board entry without a valid `runCount` is ignored, so V10 can pass on a malformed board
 
-- Where: `src/farmbench/validity/publish-gate.ts#evidenceFromInput` (`rankedAttemptCount ?? input.rankedAttemptCount ?? 0`) and `#rankedCountFromBoard`; no V10 entry in `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers`.
-- Why it matters: `lat.md/validity.md#Publication gates` calls V10 the small-sample block, but the count is an operator-supplied number unless `--board` is passed. A single-run season can publish by writing `"rankedAttemptCount": 5` into the evidence file. The board path itself is correct (`Math.min` of `runCount`, fail-closed to 0 on malformed input), and mixing a large run with a tiny one yields the tiny count.
-- Fix: make `--board` (or a manifest-derived count) mandatory for `validity`/`publish`, and add `verifyRankedSampleCount` to `ValidityVerifiers` so the gate recomputes rather than trusts the number.
+- **Evidence:** `runtime-probed` + `source-verified`.
+- **Where:** `src/farmbench/validity/publish-gate.ts#readRankedAttemptCount`
+  (`publish-gate.ts:193-209`, especially `201-207`).
+- **Why it matters:** the helper collects only entries whose `runCount` is a
+  safe integer and takes their minimum; an entry with a missing, string,
+  fractional or unsafe count contributes nothing. A board
+  `[{runCount: 10}, {}]` with evidence `rankedAttemptCount: 10` made V10 pass
+  (`rankedAttempts=10; minimum=5; smallRankedSample=false; recomputed=match`).
+  The smallest-run floor is only as trustworthy as the board parser, and a
+  one-run entry that lost its count field is exactly the case the gate should
+  refuse. `runCount` is also not checked for duplicates or model identity;
+  the board is trusted as a list.
+- **Fix:** when the board has at least one entry, treat a missing or invalid
+  `runCount` as `0` (fail closed), or reject the board with a named error.
+  Optionally require every entry to carry a non-empty model key and a
+  non-negative safe-integer count, and take the minimum per model.
+- **Regression scenario:** positive - `[{runCount:10},{}]` fails V10 with
+  `rankedAttempts=0`; negative - `[{runCount:10},{runCount:5}]` still passes at
+  exactly 5.
 
-## F2 - LOW: V10 is not in the mandatory gate set
+## F2 - INFO: V10 stays conditional in `MANDATORY_GATE_IDS`
 
-- Where: `src/farmbench/validity/gates.ts#MANDATORY_GATE_IDS` (V1-V9, V13); `#evaluateValidityGates` emits V10 only when `evidence.v10` exists.
-- Why it matters: `validityEvidenceComplete` can report complete without V10 for callers that do not go through `evaluatePublicationGate` (which force-injects it). That matches the documented "conditional" wording, but it means the small-sample block is only guaranteed on the CLI path.
-- Fix: document that V10 is mandatory for publication (not merely conditional), or add it to the mandatory set and always synthesize it.
+- **Evidence:** `source-verified` (`gates.ts:325-336`, `576-586`;
+  `publish-gate.ts:171-183`).
+- **Why it matters:** library callers of `validityEvidenceComplete` can call an
+  evidence set "complete" without V10, while the validity/publish CLI always
+  injects it. This matches the documented "conditional" wording, but the
+  small-sample block is only guaranteed on the CLI path.
+- **Fix:** document the guarantee per entry point, or make V10 mandatory and
+  always synthesise it (as the CLI already does).
 
-## F3 - LOW: strict profile is opt-in only
+## F3 - INFO: the default publication profile does not require V11/V12
 
-- Where: `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` default `profile = 'default'`; `isStrictReleaseProfile` requires all 13 gates.
-- Why it matters: V11 (nightly) and V12 (disclosure) can be absent in the default profile, so a publication can pass without nightly evidence. That is documented, but the prompt's "evidence parity" claim only holds fully under `profile: 'strict'`.
-- Fix: no code change required; publish the profile used alongside the gate result so a reader cannot mistake a default-profile pass for a strict one.
+- **Evidence:** `source-verified` (`publish-gate.ts:63-68`,
+  `gates.ts:340-361`).
+- **Why it matters:** nightly-harness and disclosure evidence can be absent in
+  the default profile, so a default-profile pass is weaker than a strict one.
+  This is documented; no code change is required, but the profile should be
+  published with the verdict.
+
+## Resolved since the previous report
+
+- The earlier finding that a `rankedAttemptCount` written into the evidence file could
+  publish without a board is **resolved**: V10's verifier is now sourced only from
+  `--board` and returns `null` without one, so the gate fails closed
+  (`publish-gate.ts:87-90`, `gates.ts:632-640`; runtime: no board →
+  `recomputed=unavailable`, V10 fail).
 
 ## Checks that held
 
-- `MIN_RANKED_ATTEMPTS` = 5; one-attempt boards are blocked on the CLI path and by `buildLeaderboard({publication:true})`.
-- All-null fairness knobs fail V1; a mismatched seed commitment fails V1.
-- Missing V1/V3 verifier results fail those gates closed.
-- Malformed or absent board counts fall to 0, never to a passing default.
+- `MIN_RANKED_ATTEMPTS` = 5; a one-attempt board is blocked by V10 and by
+  `buildLeaderboard({publication:true})` (`results.ts:1217-1222`) -
+  `source-verified` + `runtime-probed`.
+- Mixing a large run with a tiny one uses the tiny count -
+  `runtime-probed` (`rankedAttempts=1`).
+- All-null fairness knobs fail V1 - `runtime-probed`.
+- Missing V1/V3 (and other) verifiers fail their gates closed -
+  `runtime-probed` + `source-verified`.
+- `capabilityEnforcementReport({})` fails closed when no tool boundary is
+  supplied - `source-verified`.
+- A board with no usable counts returns 0, never a passing default -
+  `source-verified` (`publish-gate.ts:208`).

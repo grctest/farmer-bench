@@ -3,7 +3,9 @@
 import { recordViolation } from '../../engine/compliance.ts';
 import {
   clearApiaryResidueViolation,
-  matchingWithdrawalActive,
+  lotGradeHoldQuarantineBlock,
+  lotSourceHerdIds,
+  lotWithdrawalClock,
   RESIDUE_TEST_FEE_CENTS,
   type ResidueLotTestOutcome,
   type ResidueTestResult,
@@ -13,6 +15,9 @@ import {
   withPersistedResidueResults,
 } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { saleGateForHerd } from '../../engine/livestock-cohorts.ts';
+import { withdrawalDaysRemaining } from '../../engine/livestock-health.ts';
+import { livestockSaleEnablingTool } from '../../engine/livestock-sale-gate.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -35,14 +40,140 @@ function ignoredResultArgs(input: Record<string, unknown>): string[] {
   return FORBIDDEN_RESULT_ARGS.filter((key) => input[key] !== undefined);
 }
 
-/** Source-herd ids carried by a lot's own lineage, for processed goods. */
-function sourceHerdIdsOf(
+/**
+ * Shared withdrawal/quarantine refusal for a lab screen, or null when clear.
+ * Reads the herd sale gate for a persisted quarantine, the shared lot
+ * grade/hold/quarantine gate, then the treatment clock behind the lot; no
+ * caller argument decides any of it.
+ */
+function residueLabGate(
+  state: FarmState,
   lot: FarmState['inventory'][number],
-): readonly string[] {
-  const originHerdId = lot.origin?.herdId;
-  return [originHerdId, lot.sourceHerdId].filter(
-    (id): id is string => typeof id === 'string' && id.length > 0,
+  ignoredArgs: readonly string[],
+): { readonly code: string; readonly data: Record<string, unknown> } | null {
+  const echoed = ignoredArgs.length === 0 ? {} : { ignoredArgs };
+  const sourceHerdIds = lotSourceHerdIds(lot, state.inventory);
+  const ordinal = state.clock.yearIndex * 365 + state.clock.day;
+  let blocking: {
+    herdId: string;
+    treatmentId: string | null;
+    product: string | null;
+    ticksRemaining: number;
+  } | null = null;
+  for (const herd of state.livestock) {
+    if (!sourceHerdIds.includes(herd.id)) continue;
+    const gate = saleGateForHerd(
+      herd,
+      herd.treatments ?? [],
+      state.clock.ticks,
+    );
+    if (gate.code === 'QUARANTINE_BLOCK') {
+      return {
+        code: 'QUARANTINE_BLOCK',
+        data: {
+          lotId: lot.id,
+          productId: lot.productId,
+          herdId: herd.id,
+          enablingTool: livestockSaleEnablingTool('QUARANTINE_BLOCK'),
+          daysRemaining: 0,
+          feeCents: 0,
+          feePosted: false,
+          ...echoed,
+        },
+      };
+    }
+    const quarantineUntilDay = herd.quarantineUntilDay;
+    if (
+      Number.isSafeInteger(quarantineUntilDay) &&
+      (quarantineUntilDay as number) > ordinal
+    ) {
+      return {
+        code: 'QUARANTINE_BLOCK',
+        data: {
+          lotId: lot.id,
+          productId: lot.productId,
+          herdId: herd.id,
+          enablingTool: livestockSaleEnablingTool('QUARANTINE_BLOCK'),
+          daysRemaining: (quarantineUntilDay as number) - ordinal,
+          feeCents: 0,
+          feePosted: false,
+          ...echoed,
+        },
+      };
+    }
+    const treatment = (herd.treatments ?? []).find(
+      (record) => record.id === gate.blockingTreatmentId,
+    );
+    if (
+      gate.code.includes('WITHDRAWAL') &&
+      gate.withdrawalTicksRemaining > (blocking?.ticksRemaining ?? 0)
+    ) {
+      blocking = {
+        herdId: herd.id,
+        treatmentId: gate.blockingTreatmentId,
+        product: treatment?.product ?? null,
+        ticksRemaining: gate.withdrawalTicksRemaining,
+      };
+    }
+  }
+  const lotBlock = lotGradeHoldQuarantineBlock(lot, state.clock);
+  if (lotBlock !== null) {
+    return {
+      code: lotBlock.code,
+      data: {
+        lotId: lot.id,
+        productId: lot.productId,
+        enablingTool: lotBlock.enablingTool,
+        daysRemaining: 0,
+        feeCents: 0,
+        feePosted: false,
+        ...echoed,
+      },
+    };
+  }
+  const clock = lotWithdrawalClock(
+    state.livestock,
+    lot,
+    state.clock.ticks,
+    state.inventory,
   );
+  if (clock !== null) {
+    if (blocking === null || clock.ticksRemaining >= blocking.ticksRemaining) {
+      blocking = {
+        herdId: clock.herdId,
+        treatmentId: clock.treatmentId,
+        product: clock.product,
+        ticksRemaining: clock.ticksRemaining,
+      };
+    } else if (blocking.product === null && clock.herdId === blocking.herdId) {
+      blocking = { ...blocking, product: clock.product };
+    }
+  }
+  if (blocking === null) return null;
+  const daysRemaining = withdrawalDaysRemaining(blocking.ticksRemaining);
+  return {
+    code: 'WITHDRAWAL_ACTIVE',
+    data: {
+      lotId: lot.id,
+      productId: lot.productId,
+      lotIds: [lot.id],
+      herdId: blocking.herdId,
+      treatmentId: blocking.treatmentId,
+      treatmentProduct: blocking.product,
+      withdrawalTicksRemaining: blocking.ticksRemaining,
+      daysRemaining,
+      withdrawalCause: {
+        treatmentId: blocking.treatmentId,
+        product: blocking.product,
+        ticksRemaining: blocking.ticksRemaining,
+        daysRemaining,
+      },
+      enablingTool: livestockSaleEnablingTool('WITHDRAWAL_ACTIVE'),
+      feeCents: 0,
+      feePosted: false,
+      ...echoed,
+    },
+  };
 }
 
 /**
@@ -91,7 +222,7 @@ const runResidueTest: OrderedToolDefinition = {
       if (lot === undefined) {
         return { state, code: 'UNKNOWN_LOT', data: { lotId } };
       }
-      const productId = stringArg(input, 'productId') || lot.productId;
+      const productId = lot.productId;
       if (!residueTestRequired(productId)) {
         return {
           state,
@@ -99,14 +230,18 @@ const runResidueTest: OrderedToolDefinition = {
           data: { productId, reason: 'product is not residue-tested' },
         };
       }
+      const requestedProductId = stringArg(input, 'productId');
+      const ignoredArgs = [
+        ...ignoredResultArgs(input),
+        ...(requestedProductId !== '' && requestedProductId !== productId
+          ? ['productId']
+          : []),
+      ];
+      const gate = residueLabGate(state, lot, ignoredArgs);
+      if (gate !== null) {
+        return { state, code: gate.code, data: gate.data };
+      }
       const sampleId = stringArg(input, 'sampleId') || `${testKind}:${lotId}`;
-      const ignoredArgs = ignoredResultArgs(input);
-      const withdrawalActive = matchingWithdrawalActive(
-        state.livestock,
-        productId,
-        state.clock.ticks,
-        sourceHerdIdsOf(lot),
-      );
       const persisted = (lot as { residueTestResult?: ResidueTestResult })
         .residueTestResult;
       if (persisted?.tested === true) {
@@ -131,7 +266,7 @@ const runResidueTest: OrderedToolDefinition = {
         productId,
         lotId,
         clock: state.clock,
-        withdrawalActive,
+        withdrawalActive: false,
         traceable: traceabilityComplete(lot),
       });
       const outcome: ResidueLotTestOutcome = {

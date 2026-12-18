@@ -1,10 +1,10 @@
 # Processor counterparty - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-20-processor.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/workers-20-processor.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the Processing desk already reads lines, batches, finished lots, an aging ladder and a read-only sale panel, and the batch wizard previews the deal, but the processor itself is one counterparty row: there is no processor card, no welfare grade, no standing effect, no pickup-day contract, no dated receivable tracker and no single finished-goods shelf.
+Partially supported - the Processing desk now reads lines, batches, finished lots, an aging ladder, a read-only sale panel with lien and salvage states, a packhouse grade shelf and a flower bench, the batch wizard previews the deal, and the processor now has a real standing number behind it (`observe-views.ts:1747-1766`, `:2015-2035`); but the processor is still just a row (`processor`, labelled `Community · reputation` in the directory) with no processor card, no welfare grade (grep finds no `welfareGrade` anywhere), no intake window, no contract preview, no dated pending/collected receivable tracker, no single finished-goods shelf with good/expiring/blocked status and Sell/Dispose per item, and no AI processing job view. Worse, the processor-specific terms the engine computes are filtered out before they reach the browser (`observation.ts:945-954`).
 
 ## What the prompt asks for
 
@@ -25,31 +25,32 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Processor card with standing, welfare grade, intake window | partial | partial | no | One counterparty row `counterparty-panel.tsx:98-130`; standing gauge `:183-215`; plan lines `counterparty-plan.ts:521-532`; no welfare grade or intake window in any view, queue tool only `markets.ts:2091-2099` |
-| Send to processing flow | partial | partial | no | Catalog entry `action-catalog.ts:1188-1193`; engine tool `markets.ts:1391-2020`; generic action form `action-dialog.tsx:422-456`; the value-added wizard is a separate flow `processing-batch-wizard.tsx:288-369` |
-| Contract preview: payout, pickup, standing effect, finished goods, shelf life | partial | partial | no | Engine returns all of it `markets.ts:1962-2015`; preview shows an outcome banner and changed sections only `action-dialog.tsx:467-505`; batch preview `processing-batch-wizard.tsx:241-286` |
-| Processor standing history | partial | no | no | Causes from the bounded community slice `counterparty-plan.ts:364-427`; panel `counterparty-panel.tsx:217-261`; the engine keeps only the latest reason `reputation.ts:476-505` |
-| Welfare-to-price link | partial | no | no | Welfare multiplier in the result `markets.ts:2004-2010`; welfare card is a certification surface `certification-desk.tsx:294-448`; standing authority `reputation.ts:440-456` |
-| Finished goods shelf with status words | partial | partial | no | Batches `processing-desk.tsx:296-396`; packhouse lots `:546-680`; flower lots `florist-bench.tsx:221-318`; no shared good/expiring/blocked status |
-| Spoilage blocks the sale, with salvage and dispose | partial | partial | no | Salvage line `processing-desk.tsx:246-251`; aging ladder `processing-plan.ts:246-293`; expired packhouse exit `processing-desk.tsx:638-675`; the shelf itself offers no Sell/Dispose pair |
-| Dated receivable tracker (pending vs collected) | partial | partial | no | Scheduled processing item `markets.ts:1864-1875`; receivables ledger `:1893`; buyer receivables tab `contract-book.tsx:253-291`; buyer totals `buyer-card.tsx:93-114`; no processor pending/collected view |
-| Rejected lot stays in inventory | yes | yes | n/a | `markets.ts:1736-1755` returns `DELIVERY_REJECTED` before any removal; `outcome-banner.tsx` explains the code |
-| Negotiation with the processor | partial | partial | no | Negotiation room `contract-book.tsx:660-763`; its empty state points to a buyer or supplier card, not the processor `:668-672` |
-| AI processing job view | no | no | partial | Generic decision trace `decision-trace-panel.tsx:163-237`, mounted in `RunDetail.tsx:580`; no lot, pickup, standing or shelf detail |
-| Empty state "Nothing ready for processing" | no | no | no | Only the search result text "No processing records match" `processing-desk.tsx:841-844` |
+| Processor card with standing, welfare grade, intake window | partial | partial | no | Buyer standing card for the `processor` row in Neighbours (`neighbours-desk.tsx:293`, `:720-741`; facts `buyer-card.tsx:39-92`, card `:120-166`), and the counterparty row with standing (`counterparty-panel.tsx:114-128`, `:184-216`). The engine computes processor price/terms/delivery standing (`observe-views.ts:2015-2035`), but the Elysia view forwards only band, blacklist and price multiplier (`observation.ts:945-954`). No welfare grade anywhere; `get_processor_queue` (`markets.ts:2086-2093`) is not in the frontend. |
+| Send to processing flow | partial | partial | no | Catalog entry `action-catalog.ts:1192-1197`; engine tool `markets.ts:1418-2018`; generic action form and wizard `action-dialog.tsx:471-540`; the value-added batch is a separate flow `processing-batch-wizard.tsx:287-370`. |
+| Contract preview: payout, pickup, standing effect, finished goods, shelf life | partial | partial | no | The engine returns pickup, payout, standing before/after, welfare multiplier, grade, capacity and remaining slots (`markets.ts:1954-2015`); the preview shows an outcome banner and changed sections only (`action-dialog.tsx:506-540`); batch preview `processing-batch-wizard.tsx:240-285`. |
+| Processor standing history | partial | no | no | Causes from the community slice (`counterparty-plan.ts:367-430`; panel `counterparty-panel.tsx:218-262`), latest reason kept by the engine (`reputation.ts:461-490`), linked history table (`counterparty-panel.tsx:291-334`). No welfare, delivery or clawback timeline for the processor. |
+| Welfare-to-price link | partial | no | no | Welfare score and multipliers are in the result (`markets.ts:1998-2000`); welfare certification card is a separate surface (`certification-desk.tsx:295-407`); standing writer `reputation.ts:423-458`. Nothing joins the two at the shipment. |
+| Finished goods shelf with status words | partial | partial | no | Batches on line cards (`processing-desk.tsx:297-397`); packhouse graded lots (`:470-692`, list `:547-683`); flower lots (`florist-bench.tsx:217-314`). Each uses its own wording; no shared good/expiring/blocked vocabulary. |
+| Spoilage blocks the sale, with salvage and dispose | partial | partial | no | Salvage value in the sale panel (`processing-desk.tsx:247-252`); aging ladder with text bands (`processing-plan.ts:247-294`); expired packhouse exit with `Dispose`/`Sell for salvage` (`processing-desk.tsx:641-678`). The line-card sale panel is read-only (`:239-293`), so the shelf has no per-item Sell/Dispose pair. |
+| Dated receivable tracker (pending vs collected) | partial | partial | no | Scheduled processing item and receivable posting (`markets.ts:1884-1911`); generic receivables tab with contract, buyer, due, amount and status (`contract-book.tsx:332-397`); buyer totals (`buyer-card.tsx:95-103`). Only outstanding rows are published (`observation.ts:744-766`), so collected receivables vanish; no processor view. |
+| Rejected lot stays in inventory | yes | yes | n/a | `DELIVERY_REJECTED` returns before removal (`markets.ts:1766`, `:1815`); `outcome-banner.tsx` explains the code. |
+| Negotiation with the processor | partial | partial | no | Negotiation room with rounds, band bar, offers, probe ledger and withdraw/reopen (`contract-book.tsx:627-775`); its empty state points to a buyer or supplier card, not the processor (`:817-822`). |
+| AI processing job view | no | no | partial | Generic decision trace grouped by round with errored decisions (`decision-trace-panel.tsx:190-291`), mounted at `RunDetail.tsx:668`; no lot, pickup, standing or shelf detail. |
+| Empty state "Nothing ready for processing" | no | no | no | Only the search miss `No processing records match.` (`processing-desk.tsx:844-847`). |
 
 ## Gaps
 
-- The processor is not a place: it is one row in the counterparty list and one quick-action button, with no card that names its standing, welfare grade or next intake window.
-- The shipment contract is hidden inside a generic form: the engine returns pickup day, payout, carcass grade, welfare score, standing before/after and terms (`markets.ts:1962-2015`), while the receipt renders at most four cents-keyed lines and drops the standing delta, welfare multiplier and pickup day (`action-dialog.tsx:905-934`).
-- The Send to processing preview is not a deal: it shows the outcome banner and changed sections (`action-dialog.tsx:467-505`) rather than lot, processor, standing, payout, pickup and finished goods with shelf life.
-- No single finished-goods shelf exists: value-added batches live in `processing-desk.tsx:296-396`, graded packhouse lots in `:546-680`, flower lots in `florist-bench.tsx:221-318`, and each uses its own wording instead of one status vocabulary.
-- The spoilage clock is informational, not a gate: `agingLadder` warns in words (`processing-plan.ts:246-293`), but the shelf has no per-item Sell/Dispose with the write-off named, and no "blocked" state.
-- No receivable tracker exists: the dated scheduling item and receivables ledger entry (`markets.ts:1864-1893`) surface only through obligations and buyer totals, never as pending versus collected rows for this processor.
-- Processor standing has no history: the cause list is bounded and the engine keeps one latest reason per counterparty (`counterparty-plan.ts:364-427`, `reputation.ts:476-505`), so welfare events and clawbacks cannot be reviewed.
-- The intake window is discovered by refusal: slot capacity is validated inside `send_to_processing` (`markets.ts:1410-1445`), and `get_processor_queue` (`markets.ts:2091-2099`) is not surfaced on any card.
-- No "Improve welfare" recovery exists from a low-payout preview; welfare levers sit in the animal desks and the certification welfare card, disconnected from the shipment.
-- The empty state is a search miss, not a teaching moment; it never says what makes a lot ready or where finished goods go.
+- **The processor is not a place.** There is no processor card: one buyer-standing row (`buyer-card.tsx:120-166`), one counterparty row and quick actions. The row is labelled `Community · reputation` because the reputation slice entry has no kind (`counterparty-plan.ts:175-194`), so even the word "processor" only appears as the id. No welfare grade or intake window exists in any view.
+- **The processor's real standing is computed and then dropped.** `observe-views.ts:2015-2035` projects `processorStandingKey`, price multiplier, terms multiplier, reputation score and delivery standing into `buyerTerms`, but `buyerTermsView` keeps only `standingBand`, `blacklisted` and `priceMultiplier` (`observation.ts:945-954`), so the dashboard shows the generic `processor` reputation row instead of the resolved standing that prices a shipment (`buyer-standing.ts:153-214`). (new)
+- **The shipment contract is hidden inside a generic form.** The engine returns pickup day, payout, carcass grade, welfare score, standing before/after and terms (`markets.ts:1954-2015`), while the receipt renders every settlement-shaped detail (`settlement-preview.ts:37-50`) but still drops the standing delta, welfare multiplier and pickup day because those keys are not settlement-shaped. (partly fixed: more lines than the old four)
+- **The Send to processing preview is not a deal.** It shows the outcome banner and changed sections (`action-dialog.tsx:506-540`) rather than lot, processor, standing, payout, pickup and finished goods with shelf life.
+- **No single finished-goods shelf exists.** Value-added batches live in `processing-desk.tsx:297-397`, graded packhouse lots in `:547-683`, flower lots in `florist-bench.tsx:217-314`, each with its own wording instead of one status vocabulary.
+- **The spoilage clock is informational, not a gate on the line shelf.** `agingLadder` warns in words (`processing-plan.ts:247-294`) and the packhouse expired lot offers Dispose or salvage (`processing-desk.tsx:641-678`), but a line's SalePanel is read-only and there is no per-item Sell/Dispose with a blocked state.
+- **No processor receivable tracker.** The dated scheduled item and receivables posting (`markets.ts:1884-1911`) surface only through obligations and the generic outstanding-receivables tab (`contract-book.tsx:332-397`); collected rows are not published (`observation.ts:744-766`).
+- **Processor standing has no history.** (partly fixed) The panel now shows the latest reason with its day and a linked history table (`counterparty-panel.tsx:218-262`, `:291-334`), but welfare events, deliveries and clawbacks are not a timeline and the engine keeps one reason (`reputation.ts:461-490`).
+- **The intake window is discovered by refusal.** Slot capacity and pickup validation sit inside `send_to_processing` (`markets.ts:1584-1609`), and `get_processor_queue` (`markets.ts:2086-2093`) has no dashboard entry point.
+- **No `Improve welfare` recovery** from a low-payout preview; welfare levers sit in the animal desks and the certification welfare card, disconnected from the shipment.
+- **The empty state is a search miss**, not a teaching moment; it never says what makes a lot ready or where finished goods go.
 
 ## Proposed UX
 
@@ -67,17 +68,18 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Data and server needs
 
-- Project a `processor` slice: standing score, band, price multiplier, terms multiplier, settlement lag, daily capacity, used head, next window and welfare grade, from `getBuyerStanding` (`markets.ts:1400-1414`) and the processor reputation key (`reputation.ts:322-378`).
-- Extend `ValueAddedDeskView` (`protocol.ts:2657-2668`) with per-batch `expiryDay`, `daysLeft`, `status`, `blockedReason`, `disposalCostCents` and the standing attached to each batch.
-- Project scheduled processing receivables (scheduled id, pickup day, amount, collected state) as a typed list instead of leaving them inside obligations (`markets.ts:1864-1875`).
-- Extend `PreviewResult` for `send_to_processing` with contract rows: pickup day, payout labelled estimate, welfare multiplier, standing before/after, terms multiplier and finished-goods forecast.
-- Carry a per-counterparty standing event feed from the reputation record; the latest reason is not a history (`reputation.ts:476-505`).
-- Reuse `/preview` and `get_processor_queue` (`markets.ts:2091-2099`); a read route for the shelf would let expiry refresh without a tool round.
+- Forward the processor standing already computed: extend `BuyerTermsView` and `buyerTermsView` (`observation.ts:945-954`) to carry `processorStandingKey`, price/terms multipliers, reputation score and delivery standing from `observe-views.ts:2015-2035`.
+- Project a `processor` slice: standing score, band, welfare grade, daily capacity, used head and next window, from `getBuyerStanding` (`markets.ts:1426-1436`) and the processor reputation key (`reputation.ts:339-356`).
+- Extend `ValueAddedDeskView` (`protocol.ts:3073-3084`) and `FinishedGoodView` (`:3043-3055`) with per-lot `expiryDay`, `daysLeft`, `status`, `blockedReason` and `disposalCostCents`.
+- Project scheduled processing receivables (scheduled id, pickup day, amount, collected state) as a typed list; today only outstanding contract receivables are published (`observation.ts:744-766`).
+- Extend `PreviewResult` for `send_to_processing` with contract rows: pickup day, payout labelled estimate, welfare multiplier, standing before/after, terms multiplier and finished-goods forecast (`markets.ts:1954-2015` already returns most of it).
+- Carry a per-counterparty standing event feed from the reputation record; the latest reason is not a history (`reputation.ts:461-490`).
+- Reuse `/preview` and `get_processor_queue` (`markets.ts:2086-2093`); a read route for the shelf would let expiry refresh without a tool round.
 
 ## Accessibility
 
-- Expiry is a date, a countdown and a status word, never colour alone - `agingLadder` (`processing-plan.ts:246-293`) is already the pattern.
-- Standing is a number, a band word and a threshold sentence, matching `counterparty-panel.tsx:183-215`.
+- Expiry is a date, a countdown and a status word, never colour alone - `agingLadder` (`processing-plan.ts:247-294`) is already the pattern.
+- Standing is a number, a band word and a threshold sentence, matching `counterparty-panel.tsx:184-216`.
 - Shelf rows reflow to a definition list at 360 px; the table keeps a caption and right-aligned tabular figures.
 - Money and quantities always carry units (`$`, kg, head, days) through the shared `money()` formatter.
 - `Sell` and `Dispose` are separated by layout and by a confirmation; `Dispose` names the charge before the button.
@@ -98,6 +100,7 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 - **Expecting cash on the shipment day** - prevention: the receivable tracker marks `pending` versus `collected` with dates and the settlement lag; recovery: the journal explains a pickup delay and the moved date.
 - **Reading a low welfare payout as a bug** - prevention: the welfare grade and multiplier sit beside the payout with the standing terms; recovery: `Improve welfare` lists the levers and the expected effect.
 - **A pending receivable read as paid** - prevention: the tracker uses the words `pending` and `collected` with dates, never a colour alone; recovery: the journal explains the pickup delay and the moved date.
+- **Trusting the generic standing row as the processor's terms** - prevention: label the resolved processor standing beside the shipment, not the unfiltered reputation row; recovery: show the settlement lag the terms produce. (new)
 - **Dispose mistaken for Sell on the shelf** - prevention: distinct labels, layout and a confirmation, with the write-off cost on `Dispose`; recovery: a disposed item cannot be sold afterwards and the receipt says so.
 
 ## Emotional experience and pacing

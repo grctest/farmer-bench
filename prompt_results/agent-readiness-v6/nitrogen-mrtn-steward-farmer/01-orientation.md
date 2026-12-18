@@ -1,41 +1,32 @@
 # Stage 1 - Orientation
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
+**Evidence basis:** rulesetId `realism_v1`; opening scenario `standard` (opening seed `''`); horizon 365 days / 1,460 ticks; run seed not fixed (source-only audit, no dispatcher probe).
 
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `get_field_status`, `get_soil_status`, `get_soil_report`, `get_nutrient_status`, `get_nitrogen_balance` registered |
-| Reachable | Pass - phase `*` |
-| Executed | Pass (source) |
-| Effective | Pass (source) - soil N/P/K, nitrate, organic matter, pH project from state |
-| Observable/recoverable | Pass |
-| Settled/durable | n/a |
-| Repeatable/economical | Not established |
+**Verdict:** Fully functional (source-verified).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Soil status read registered | `src/farmbench/tools/registry/observability.ts` (`get_soil_status`, line 2295) | SV |
-| Soil report read registered | `src/farmbench/tools/registry/observe.ts` (`get_soil_report`, line 905) | SV |
-| Nitrate vs total N are separate fields | `src/farmbench/engine/soil.ts#nutrientMassBalance`, `SoilState.nitrateNitrogenKgHa` | SV |
-| Mineralisation and denitrification are modelled per day | `src/farmbench/engine/soil.ts#dailyNitrogenMineralizationKgHa`, `#dailyDenitrificationLossKgHa` | SV |
-| pH quality factor is separate from soil-class yield | `src/farmbench/engine/soil.ts#phQualityFactor`; `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier` | SV |
-| Lime staleness has a within-horizon window | `src/farmbench/engine/soil-grading.ts#limeStaleStatus`, `#LIME_STALE_DAYS_WITHIN_HORIZON` | SV |
+| Gate | Evidence | Class |
+| --- | --- | --- |
+| Exposed | `get_field_status` (`src/farmbench/tools/registry/observability.ts`, registry entry in `#observabilityToolEntries`), `get_soil_status` (`observability.ts:2295`), `get_soil_report` (`src/farmbench/tools/registry/observe.ts`, order 20, in `#observeToolEntries`), `get_nutrient_status` (`observability.ts:2565`), `get_nitrogen_balance` (`observability.ts:2655`). All phase `'*'`. | source-verified |
+| Single registration | `src/farmbench/tools/registry.ts#TOOL_BY_NAME` throws on a duplicate at module load; no duplicate entry exists for these names. | source-verified |
+| Provider-visible | `providerVisibleTools()` excludes only `placeholder: true` entries; none of these is a placeholder. `exportToolSchemas()` projects their hand-written/fallback schemas. | source-verified |
+| Reachable | All are in domain `observe`, no `prerequisite`, no `available(state)` predicate, phase `'*'`; the observe domain is not in `DRY_RUN_DOMAINS` so `dry_run` is correctly absent. The canonical opening has one field (`F-001`) so `field_id` resolves. | source-verified |
+| Executed | Handlers run directly over `FarmState` and mutate nothing. | source-verified |
+| Effective | Readouts distinguish: total N/P/K and pH (`get_nutrient_status`), nitrate pool and daily mineralization/denitrification/leaching plus the persisted season ledger (`get_nitrogen_balance`), lime status/staleness and soil-test history with nitrate credit (`get_soil_report`), and field-stage/GDD context (`get_field_status`). | source-verified |
+| Observable | `get_nutrient_status` names `fertilise_field` as the enabling tool; `get_nitrogen_balance` names `get_nutrient_status`; `get_soil_report` publishes `nitrateCredit` with `activeGrowingConditions`. | source-verified |
+| Settled | Read-only; no ledger or NAV effect. | source-verified |
 
 ## Trace
 
-- Tools: read-only, phase `*`.
-- Availability: no prerequisite.
-- Handler mutation: none.
-- Night caller: none.
-- Persisted state: soil pools, pH, organic matter, compaction.
-- Observation: field/soil status.
-- Ledger/NAV: none.
-- Rejection/recovery: unknown ids rejected.
+- Tool entries: `src/farmbench/tools/registry/observe.ts#observeToolEntries`, `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`.
+- Registry filter: `src/farmbench/tools/registry.ts#availableToolsForState`, `#exportToolSchemas`, `#providerVisibleTools`.
+- Handlers: `getFieldStatus`, `getNutrientStatus`, `getNitrogenBalance`, `getSoilReport`.
+- Engine reads: `src/farmbench/engine/soil.ts#waterFilledPoreSpace`, `#dailyNitrogenMineralizationKgHa`, `#dailyDenitrificationLossKgHa`, `#nitrateLeachingKgHa`; `src/farmbench/engine/soil-test.ts#soilTestResultAvailable`, `#soilTestNitrateCredit`, `#soilTestAgeDays`; `src/farmbench/engine/soil-grading.ts#limeStaleStatus`.
+- Persisted truth: `field.soil` (nitrogen/nitrate/ammonium/pH), `field.soilTests`, `field.soil.nitrogenProcessLedger`.
+- No scheduler/Night caller is involved; this stage is perception only.
 
-## Notes
+## Gaps / limits
 
-The reads distinguish nitrate from organic N and publish pH/lime status, which is the prerequisite for a rate decision.
+- `get_nutrient_status` does not itself publish ammonium-N, nitrate-N or organic matter; the nitrate pool arrives through `get_nitrogen_balance` and organic matter through other reads (it is echoed by the MRTN tool when a field is supplied). The information is available across the group, so this is not a defect.
+- Runtime behavior was not re-probed; the verdict is source-only.

@@ -1,10 +1,10 @@
 # Field verification inspector - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-20-field-verification-inspector.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-20-field-verification-inspector.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported: the Contractors desk now projects verification outcomes (pass/issue/pending, source, rework hours, day), lists the check kinds as plain words, prefills only declared ids, and honestly names the tools that own unpublished data - but the gate readings, PASS/ISSUE receipt, rework tracker, $50 credit card and ecosystem-credit panel are still absent, and the panel's two tool buttons are disabled in the only desk that renders it.
+Partially supported: the Contractors desk projects verification outcomes (pass/issue/pending, source, rework hours, day), lists the check kinds as plain words, prefills only declared ids, and honestly names the tools that own unpublished data - but the gate readings, PASS/ISSUE receipt, rework tracker, $50 credit card and ecosystem-credit panel are still absent, and the panel's two tool buttons are disabled in the only desk that renders it. No previously reported gap is fixed this run: the panel still lives in Contractors rather than on the work-order card (`src/_astro/src/components/game/contractor-desk.tsx:661-666`), the Contractors tab still filters by `/contractor|custom|hire|booking|service|quote|capacity/` (`src/_astro/src/components/game/office-dialog.tsx:181-184,700-701`), so both buttons stay disabled with a phase-blame tooltip (`contractor-desk.tsx:288-315`), and no gate preview, receipt, tracker or credit card exists in `_astro`.
 
 ## What the prompt asks for
 
@@ -26,34 +26,35 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Verification outcome history | partial | partial | no | `verificationRows` filters `context.records` and labels PASS / ISSUE_FOUND / pending (`verification-panel.ts:126-151`); rendered as a flat list (`contractor-desk.tsx:243-270`). |
-| Eight check kinds as named rows | partial | partial | no | Chips come from the `verify_field` select options and are title-cased (`verification-panel.ts:153-170`, `contractor-desk.tsx:271-287`); no icon, purpose line or gate chip. |
-| Gate readiness before running | no | no | no | Not in `TurnContext`; the panel says gates are only checked at run time (`verification-panel.ts:226-228`); engine constants `verification.ts:93-95,113`. |
+| Verification outcome history | partial | partial | no | `verificationRows` filters `context.records` and labels PASS / ISSUE_FOUND / pending (`verification-panel.ts:127-152`); rendered as a flat list (`contractor-desk.tsx:243-270`). |
+| Eight check kinds as named rows | partial | partial | no | Chips come from the `verify_field` select options and are title-cased (`verification-panel.ts:155-175`, `contractor-desk.tsx:271-287`); no icon, purpose line or gate chip. |
+| Gate readiness before running | no | no | no | Not in `TurnContext`; the panel says gates are only checked at run time (`verification-panel.ts:226-236`); engine constants `verification.ts:91-95,118`. |
 | PASS / ISSUE receipt with rework hours | partial | partial | no | Aggregate badges plus per-row rework hours and day (`contractor-desk.tsx:238-266`); no verdict card, per-check table or measured vs expected. |
-| Rework tracker and re-verify | no | no | no | `reworkComplete` only changes a label (`verification-panel.ts:103-107`); supersession is engine state (`verification.ts:745-755,884`); no tracker or button. |
-| $50 clean-audit credit card | no | no | no | Credit exists (`verification.ts:691,916-918`); the panel only points at the tool (`verification-panel.ts:229-231`); no card, no blocking gate. |
-| Ecosystem-credit claim with evidence | no | no | no | `verify_ecosystem_credits` takes recordId, fieldId, loggedActions, practice (`advanced-systems.ts:2129-2145`); nothing in `_astro` calls it. |
-| Repeat check does not stack credit | no | no | no | Credit settles once per year (`verification.ts:796-808`); no pre-submit or post-run message exists anywhere. |
-| Work-order entry and prefill | partial | partial | no | Prefill only declared id keys (`verification-panel.ts:176-200`); the panel lives in Contractors (`contractor-desk.tsx:661-666`), while Work Orders offers a generic button without prefill (`work-orders-desk.tsx:254-261,480-492`). |
-| Buttons usable where the panel renders | no | no | no | The Contractors tab filters actions by its own regex (`office-dialog.tsx:169-173,609-616`), so both buttons render disabled (`contractor-desk.tsx:288-315`). |
-| Journal / inbox linkage | no | no | no | No verification entry in the journal; the inbox alert says "call get_verification_status" (`observe-alerts.ts:3024-3036`). |
+| Rework tracker and re-verify | no | no | no | `reworkComplete` only changes a label (`verification-panel.ts:103-110`); supersession is engine state (`verification.ts:772-808,879`); no tracker or button. |
+| $50 clean-audit credit card | no | no | no | Credit exists (`verification.ts:686,912`); the panel only points at the tool (`verification-panel.ts:229-231`); no card, no blocking gate. |
+| Ecosystem-credit claim with evidence | no | no | no | `verify_ecosystem_credits` takes recordId, fieldId, loggedActions, practice (`advanced-systems.ts:2198-2214`); nothing in `_astro` calls it. |
+| Repeat check does not stack credit | no | no | no | Credit settles once per year (`verification.ts:792-808`); no pre-submit or post-run message exists anywhere. |
+| Work-order entry and prefill | partial | partial | no | Prefill only declared id keys (`verification-panel.ts:177-204`); the panel lives in Contractors (`contractor-desk.tsx:661-666`), while Work Orders offers a generic button without prefill (`work-orders-desk.tsx:254-261,480-492`). |
+| Buttons usable where the panel renders | no | no | no | The Contractors tab filters actions by its own regex (`office-dialog.tsx:181-184,700-701`), so both buttons render disabled (`contractor-desk.tsx:288-315`). |
+| Journal / inbox linkage | no | no | no | No verification entry in the journal; the inbox alert says "call get_verification_status" (`src/farmbench/engine/observe-alerts.ts:3020-3036`). |
 | AI decision line on pass/issue | no | no | partial | The trace humanizes tool names and shows errors (`decision-trace-panel.tsx:42-56`); no gate readings, credit state or rework decision. |
 
 ## Gaps
 
 - The panel is in the Contractors desk, not on the work-order card it verifies (`contractor-desk.tsx:661-666`); Work Orders has no verification verb of its own, at best one of six generic action buttons (`work-orders-desk.tsx:254-261,480-492`).
-- Both panel buttons are dead on arrival: the Contractors tab passes only actions matching `/contractor|custom|hire|booking|service|quote|capacity/` (`office-dialog.tsx:169-173,609-616`), and neither verify tool matches, so `view.verifyAction` and `view.statusAction` are undefined (`contractor-desk.tsx:288-315`).
+- Both panel buttons are dead on arrival: the Contractors tab passes only actions matching `/contractor|custom|hire|booking|service|quote|capacity/` (`office-dialog.tsx:181-184,700-701`), and neither verify tool matches, so `view.verifyAction` and `view.statusAction` are undefined (`contractor-desk.tsx:288-315`).
 - The disabled tooltips blame the phase - "verify_field is not available in this phase" (`contractor-desk.tsx:293-297,306-310`) - when the real cause is the desk filter; that is a false explanation on a player surface.
-- No readiness preview: condition, skill and moisture gates are enforced engine-side (`verification.ts:298,350,455-461`) and the panel only says they are checked at run time (`verification-panel.ts:226-228`), so the "too wet to check" lesson cannot happen before spending effort.
-- No result receipt: the list is cumulative history, not the outcome of the check just run; there is no PASS/ISSUE headline, per-check table, affected area or priced effect, although the engine computes reasons and rework hours (`verification.ts:264-586,586,629`).
-- No rework tracker: open issues, hours remaining and `reworkComplete` supersession exist only in engine state (`verification.ts:745-755,884`), so an issue seems to vanish or never clear.
-- No clean-audit credit card: `auditReady`, the $50 and the unmet prerequisites are never shown (`verification.ts:846-906`, `records.ts:91-103`).
-- No ecosystem-credit panel: the required record, field, logged actions and practice (`advanced-systems.ts:2129-2145`) have no picker, attach step or refusal copy.
-- No repeat-check state: "already verified today; no additional credit" does not exist in the codebase; only the yearly settlement guard does (`verification.ts:796-808`).
-- The outcome list is only as good as the generic record projection: `idOf` returns `workOrderId`, so outcomes for one work order collapse to a single record (`records.ts:141-155,273-277`), and the walk stops at `MAX_RECORDS = 800` (`records.ts:13`) with no truncation notice - the panel can silently under-report.
+- No readiness preview: condition, skill and moisture gates are enforced engine-side (`verification.ts:293-461`) and the panel only says they are checked at run time (`verification-panel.ts:226-236`), so the "too wet to check" lesson cannot happen before spending effort.
+- No result receipt: the list is cumulative history, not the outcome of the check just run; there is no PASS/ISSUE headline, per-check table, affected area or priced effect, although the engine computes reasons and rework hours (`verification.ts:259-586,629`).
+- No rework tracker: open issues, hours remaining and `reworkComplete` supersession exist only in engine state (`verification.ts:772-808,879`), so an issue seems to vanish or never clear.
+- No clean-audit credit card: `auditReady`, the $50 and the unmet prerequisites are never shown (`verification.ts:686,841-912`; `records.ts:91-103`).
+- No ecosystem-credit panel: the required record, field, logged actions and practice (`advanced-systems.ts:2198-2214`) have no picker, attach step or refusal copy.
+- No repeat-check state: "already verified today; no additional credit" does not exist in the codebase; only the yearly settlement guard does (`verification.ts:792-808`).
+- The outcome list is only as good as the generic record projection: `idOf` returns `workOrderId`, so outcomes for one work order collapse to a single record (`records.ts:136-155,257-277`), and the walk stops at `MAX_RECORDS = 800` (`records.ts:15`) with no truncation notice - the panel can silently under-report.
 - Check-kind chips expose the raw engine id in a hover title (`contractor-desk.tsx:279`), which the prompt forbids on a player surface.
 - No `language.ts` entries for verification, rework, missing records or unmet prerequisites, and no Guided suggestion or tutorial objective (`suggestions.ts` has none).
 - `AIScreen`/`RunDetail` show a generic trace (`decision-trace-panel.tsx:42-56`); no gate readings, evidence filing or rework decision line.
+- (new) Every outcome row is headed by the raw work-order id in mono (`contractor-desk.tsx:251-254`) instead of a field or crop name, so the list reads like a log file even before the collapsed-record problem hides rows.
 
 ## Proposed UX
 
@@ -66,18 +67,18 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 - **Ecosystem-credit panel:** claim type, the record and practice, an operations-log evidence picker by date and description (entry id only in a hover title), an attach click, and the refusal "Attach the operations log for this work first."
 - **Repeat state:** "This work is already verified for today; no additional credit" shown before the run, not discovered after.
 - **Primary flow:** finish a job -> `Unverified` -> open the checklist -> read gates -> pick a check -> read the deal -> run -> read the receipt -> plan rework -> re-verify -> credit posts -> claim ecosystem credits or move on.
-- Keep the existing honest not-published list (`verification-panel.ts:220-231`) until each item above is projected; delete a line only when its panel exists.
+- Keep the existing honest not-published list (`verification-panel.ts:226-236`) until each item above is projected; delete a line only when its panel exists.
 
 ## Data and server needs
 
-- Project `verificationFieldsFor` (`verification.ts:846-906`) into `TurnContext`: checks, issues, missing records, rework hours, last outcome, operations-log coverage, chain duties complete/total, `auditReady`, the credit cents and `unmetPrerequisites` (`records.ts:88-113`).
-- Replace the generic outcome records with a dedicated projection carrying one record per `(work order, check kind, day)`; the generic walk keys them by `workOrderId` and dedupes (`records.ts:141-155,273-277`) under an 800-record cap (`records.ts:13`).
-- Publish pre-run gate readings (machine condition, crew dig skill, bin moisture) with their thresholds from the same inputs the check consumes (`verification.ts:89-113,298-461`).
-- Publish outcome detail (reasons, measured vs expected, affected area, priced effects) from `evaluateVerificationCheck` (`verification.ts:264-586`) so the receipt can explain the cost.
-- Publish the open-issue set with hours remaining and the later-record supersession that clears it (`verification.ts:745-755,884`).
+- Project `verificationFieldsFor` (`verification.ts:841-912`) into `TurnContext`: checks, issues, missing records, rework hours, last outcome, operations-log coverage, chain duties complete/total, `auditReady`, the credit cents and `unmetPrerequisites` (`records.ts:88-113`).
+- Replace the generic outcome records with a dedicated projection carrying one record per `(work order, check kind, day)`; the generic walk keys them by `workOrderId` and dedupes (`records.ts:136-155,257-277`) under an 800-record cap (`records.ts:15`).
+- Publish pre-run gate readings (machine condition, crew dig skill, bin moisture) with their thresholds from the same inputs the check consumes (`verification.ts:91-118,293-461`).
+- Publish outcome detail (reasons, measured vs expected, affected area, priced effects) from `evaluateVerificationCheck` (`verification.ts:259-586`) so the receipt can explain the cost.
+- Publish the open-issue set with hours remaining and the later-record supersession that clears it (`verification.ts:772-808,879`).
 - Map `unmetPrerequisites` codes to player copy (`no_verification`, `outstanding_issues`, `missing_records`, `operations_log_coverage`, `chain_duties`) at their source (`records.ts:91-103`).
-- Curate `verify_field`, `get_verification_status` and `verify_ecosystem_credits` as actions in the Work Orders (and ecosystem) desks with prefilled work-order ids (`scheduler.ts:120-133,617-639`), or widen the Contractors filter if the panel stays (`office-dialog.tsx:172`).
-- Expose the ecosystem claim requirements and evidence state from the registry (`advanced-systems.ts:2129-2145`) instead of hard-coding them.
+- Curate `verify_field` (`scheduler.ts:620`), `get_verification_status` (`records.ts:82`) and `verify_ecosystem_credits` (`advanced-systems.ts:2198`) as actions in the Work Orders (and ecosystem) desks with prefilled work-order ids, or widen the Contractors filter if the panel stays (`office-dialog.tsx:181-184`).
+- Expose the ecosystem claim requirements and evidence state from the registry (`advanced-systems.ts:2198-2214`) instead of hard-coding them.
 - Add `language.ts` entries for issue, rework, missing record, unmet prerequisite and repeat check, and a Guided suggestion for the first verification.
 
 ## Accessibility
@@ -103,11 +104,11 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 ## Usability risks
 
 - **Running a check that will fail the gate** - prevention: gate chips show condition, skill and moisture against their minimums; recovery: "Field condition is 38 (minimum 50). Wait for it to dry or choose another field."
-- **Expecting an issue to clear on its own** - prevention: the tracker keeps the issue open with hours remaining; recovery: it closes only after a later record with rework complete (`verification.ts:884`).
+- **Expecting an issue to clear on its own** - prevention: the tracker keeps the issue open with hours remaining; recovery: it closes only after a later record with rework complete (`verification.ts:879`).
 - **Claiming ecosystem credits without evidence** - prevention: the panel lists the required record, field, logged actions and practice and greys the claim until attached; recovery: "Attach the operations log for this work first."
-- **Stacking credits by repeating checks** - prevention: a repeat check says no additional credit before the run; recovery: the yearly settlement guard posts nothing (`verification.ts:796-808`).
+- **Stacking credits by repeating checks** - prevention: a repeat check says no additional credit before the run; recovery: the yearly settlement guard posts nothing (`verification.ts:792-808`).
 - **Trust risk - a PASS row read as the credit** - prevention: the credit card lists every gate separately from the row verdicts, and only the ledger line is settled payment.
-- **Trust risk - a silently incomplete history** - prevention: the list states when outcome records were collapsed or truncated; recovery: `get_verification_status` is one click away with the full totals. Today neither the collapse nor the 800-record cap is surfaced (`records.ts:13,141-155,273-277`).
+- **Trust risk - a silently incomplete history** - prevention: the list states when outcome records were collapsed or truncated; recovery: `get_verification_status` is one click away with the full totals. Today neither the collapse nor the 800-record cap is surfaced (`records.ts:15,136-155,257-277`).
 - **A missing measurement read as passing** - prevention: a gate with no reading says "not measured" and blocks the credit; recovery: the check sheet names the missing input.
 
 ## Emotional experience and pacing
@@ -150,6 +151,6 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 ## Core dependencies (out of scope)
 
-- Machine bounds, calibration math, moisture measurement and skill effects are engine-owned (`verification.ts:264-586`); the UX only presents their comparisons.
+- Machine bounds, calibration math, moisture measurement and skill effects are engine-owned (`verification.ts:259-586`); the UX only presents their comparisons.
 - Whether an audit should consume crew capacity is a scheduler question; the UI reflects the configured behaviour.
 - Full precision-agronomy analytics are separate systems; this surface buys a verification outcome, not an agronomy model.

@@ -1,16 +1,23 @@
-# Perennial bearing horizon
+# 01 - Perennial bearing horizon
 
-## What the design promises
+Requirement: the perennial helper must not return an arbitrary years-to-bearing value (`lat.md/crops.md#Orchard and perennial husbandry`).
 
-- `lat.md/crops.md#Orchard and perennial husbandry`: `get_perennial_status` reports years-to-bearing and flags blocks whose payback exceeds the 365-day scored horizon; `perennialBlockView` states the bearing gate as `yearsToBearing` against `horizonYears` (`bearsWithinHorizon`); the horizon is an open product question, not an invented number.
+## Source (source-verified)
 
-## What the code does (source-verified)
+`src/farmbench/engine/perennial-blocks.ts`:
 
-- `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(DAYS_PER_CROP_YEAR / 365)` = 1 - derived from the frozen calendar, not a literal.
-- `perennialBlockView` (1516-1585): `ageYears = yearIndex - establishedYearIndex + 1`; `yearsToBearing = max(0, profile.bearingAgeYears - ageYears)`; `horizonYears = PERENNIAL_RUN_HORIZON_YEARS`; `bearsWithinHorizon = yearsToBearing <= horizonYears`; `nextTool` avoids sending a juvenile block to a guaranteed `NOT_BEARING` rejection.
-- `harvestBlock` refuses with `NOT_BEARING` when `age < profile.bearingAgeYears` (981-986).
-- `PERENNIAL_PROFILES` is a code-level table (apple, grape, peach, cherry, strawberry); the strawberry band is tagged through `FAST_BEARING_PERENNIAL_PROVISIONAL` and the provisional register.
+- `PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(DAYS_PER_CROP_YEAR / 365)` = 1 (110). The horizon is derived from the calendar, not a literal.
+- `PERENNIAL_PROFILES` (113-199) publishes apple 4, grape 3, peach 3, cherry 5 and strawberry 1 `bearingAgeYears`, with establishment/prune/thin cost, yield and price fields. The header calls them "published perennial profiles with provisional management bands".
+- `perennialBlockView` (1524-1602) computes `ageYears = yearIndex - establishedYearIndex + 1`, `yearsToBearing = max(0, bearingAgeYears - ageYears)`, and publishes `horizonYears` plus `bearsWithinHorizon = yearsToBearing <= horizonYears`. The bearing flag is `yearsToBearing === 0`.
+- `harvestBlock` (962-1118) recomputes `age` the same way and refuses with `NOT_BEARING` (981), also refusing the establishment day (982-987) and a second harvest (`ALREADY_HARVESTED`, 977-998).
+- The strawberry profile is the only one registered as provisional: `FAST_BEARING_PERENNIAL_PROVISIONAL` (206-213) and the `perennial-fast-bearing-yield-price` row in `src/farmbench/catalog/source-register.ts` (1425-1438, 1608), with a 50% haircut applied to its first-year lot (1054-1063).
 
-## Verdict
+## Runtime (seed 1, play script)
 
-PASS. The probe's "arbitrary years-to-bearing" does not exist: the value is a profile field minus a clock-derived age, and the horizon question is disclosed as a boolean rather than resolved by inventing a multi-year horizon. A one-year run simply reports `bearsWithinHorizon: false` for blocks that cannot bear in time.
+`get_perennial_profiles` returned `bearingAgeYears` and `yearsToBearing` equal to the profile values (apple 4, grape 3, peach 3, cherry 5, strawberry 1), `inHorizonSaleOutlet: null` and `noMonetizationPath: true` for the four juvenile perennials, and `inHorizonSaleOutlet: "sell_perennial_fruit"`, `noMonetizationPath: false` for strawberry. No arbitrary constant was synthesized; the horizon is reported alongside the bearing age.
+
+`get_perennial_status` on a farm with no blocks returned `{blocks: [], alerts: 0, horizonWarning: null}` - a documented absence, not an invented block.
+
+## Note
+
+The four orchard profiles' bearing ages, yields, prices and costs are engine literals that are not in the source register or calibration bands; only the strawberry constant is disclosed as provisional. See finding F3.

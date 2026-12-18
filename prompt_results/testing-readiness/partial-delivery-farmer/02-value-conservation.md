@@ -1,31 +1,29 @@
-# Value conservation across a delivery
+# Surface 2 - value conservation
 
-Covers `lat.md/finance.md#Ledger` and `lat.md/invariants.md#Livestock and community`
-(committed-artifact) against source (source-verified).
+Design: `lat.md/scoring.md#Settlement trust boundaries` and
+`lat.md/invariants.md#Invariant hub` - a partial delivery cannot mint or destroy value.
 
-## The arithmetic
+## Authority
 
-In `removeHeadAndValue` (`src/farmbench/engine/livestock-value.ts:140`):
+`src/farmbench/engine/livestock-value.ts#removeHeadAndValue` (line 140):
 
-- `startingValue = max(0, herd.valueCents)`;
-- `proportional = round(startingValue × headRemoved / herd.head)`;
-- a full removal takes the whole starting value; otherwise `valueRemoved` is clamped to
-  `[0, startingValue]`;
-- `remainingValue = remainingHead === 0 ? 0 : startingValue − valueRemoved`;
-- the function throws unless `remainingValue` is a safe integer, non-negative, and
-  `valueRemoved + remainingValue === startingValue`.
+- 203-208: `proportional = round(startValue * headRemoved / head)`; the removed value
+  is the whole book value at a full removal, otherwise the clamped proportional share.
+- 231-241: `remainingValue = 0` at zero head else `startValue - valueRemoved`; the
+  function throws unless both sides are safe integers, non-negative and sum exactly to
+  the starting value.
+- `#apportionHead` (line 60) distributes the remaining head over cohorts/batches with a
+  largest-remainder rule and index tie-break, so the split is deterministic and sums
+  exactly.
 
-The largest-remainder apportionment of weaned premium and per-head ids keeps repeated
-partial deliveries deterministic, so a sequence of deliveries cannot mint or destroy cents
-by rounding.
+## Runtime probe (seed 1)
 
-## Downstream
+- H-001: 60 head, 48,000c -> remove 1: removed 800c, remaining 59 head / 47,200c;
+  `800 + 47,200 === 48,000` (true).
+- Full removal: remaining value is forced to 0 and the removed value is the whole book.
+- Zero head: the herd object is returned unchanged.
 
-`applyMortalityWriteDown` and the processor/cull/auction paths reuse this one write-down,
-and `assertLedgerBalanced` guards the postings. `assertStateInvariants` re-checks state after
-the commit, so a corrupt herd value cannot survive the tick.
+## Verdict
 
-## Observed outcome
-
-For every accepted delivery the identity holds exactly; an attempted split that would break
-it throws before returning state.
+Conservation holds exactly on every accepted removal in the probe, and a violation is
+a thrown error rather than a silent imbalance.

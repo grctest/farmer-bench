@@ -1,22 +1,62 @@
 # Stage 2 — World creation
 
-Question: does each run get its own world via the factory rather than the module-global store?
+**Question (prompt §3.2 / §4):** does each run get its own world via the factory rather than the
+module-global store? Find `createGridWorld`'s live caller.
 
-## What works
+## Intended design (committed-doc)
 
-- **source-verified** `runner/dispatcher.ts#createSession` calls `createGridWorld()` for every session (`dispatcher.ts:431`) and stores it on the session (`gridWorld`).
-- **source-verified** `createGridWorld(rollupCache = createRollupCache())` returns a fresh `Map` store, a fresh cache (with a new `world-N` scope) and its own stats array (`grid-tick.ts:339-347`).
-- **source-verified** every grid operation in a session receives `options.world` from the session (e.g. `applyGridTickToState(..., { world })`), so `resolveStore(world)` returns the session store (`grid-tick.ts:349-357`).
-- **source-verified** `lat.md/spatial-realism.md#Grid truth` states each run owns a world keyed by `seed::fieldId` with its own rollup cache.
+- `lat.md/spatial-realism.md#Grid truth`: `GridWorld` and `createGridWorld` give each run an owned
+  world keyed by `seed::fieldId` with its own rollup cache.
+- `lat.md/architecture.md#Run lifecycle`: `createRun` builds opening state; the dispatcher binds a
+  session over that run.
+- `lat.md/design-decisions#Resource discipline`: `createRollupCache` assigns a `world-N` scope so
+  two sessions cannot share stale zone means.
 
-## Gaps
+## Live caller chain (source-verified)
 
-- The module-global `gridStore` remains as a fallback for callers without a world (tests, direct engine calls), and the global cache is used at `grid-tick.ts:1760` when `options.world` is absent.
+```
+runner/dispatcher.ts#createSession (409)
+  → runner/dispatcher.ts:431  const gridWorld = createGridWorld()
+      → engine/spatial/grid-tick.ts#createGridWorld (349-357)
+          → default arg createRollupCache()  (rollup-cache.ts#createRollupCache 44-57)
+              → unique scope world-N, empty entries Map, version 0
+          → store: new Map<string, GridFieldEntry>()  (per-world, not gridStore)
+  → systemOptions.gridWorld = gridWorld (dispatcher.ts:455)
+      → engine/systems.ts#createStandardSystems → engine/agronomy.ts agronomy system
+          → applyGridTickToState(..., { world: options.gridWorld }) (agronomy.ts:2261-2265)
+  → session.gridWorld = gridWorld (dispatcher.ts:460)
+      → toolContext.gridWorld / toolContext.rollupCache (dispatcher.ts:1546-1547)
+```
 
-## Fix
+A second live caller exists for replay: `persistence/grid-snapshots.ts#restoreGridSnapshotsForReplay`
+creates a fresh `createGridWorld()` (`grid-snapshots.ts:238`) and restores entries into it.
 
-- Make `world` required on production entry points (or log/throw when the global fallback is used), keeping it optional only for tests.
+## What works (source-verified)
 
-## Evidence
+- `createGridWorld(rollupCache = createRollupCache())` returns a new object literal with its own
+  `store` Map and its own `rollupCache` (`grid-tick.ts:349-357`). It does **not** touch the
+  module-global `gridStore` (`grid-tick.ts:360`).
+- `createRollupCache()` increments `nextCacheScope` and returns a fresh `entries: Map` with
+  `scope: world-N` (`rollup-cache.ts:44-57`). No `globalRollupCache` reuse on this path.
+- Both session creation and replay allocate through the factory; no production caller bypasses it
+  by calling `ensureFieldGrid`/`applyGridTickToState` with no world except the documented legacy
+  fallback path (see F5).
 
-source-verified.
+## What is broken or missing
+
+- **Global fallback remains reachable.** `resolveStore(world)` returns `world?.store ?? gridStore`
+  (`grid-tick.ts:363-367`) and `applyGridTickToState` falls back to `globalRollupCache` when no world
+  is passed (`grid-tick.ts:1853-1857`). Any caller that omits `world` shares one process-global
+  store and cache. The production dispatcher/agronomy chain always passes it, so this is a latent
+  trap (F5), not an active agent-facing breach.
+- **No explicit construction observability at session start.** See Stage 1: the world/cache identity
+  is not emitted until a raster entry is allocated.
+
+## How to fix
+
+- Make `GridWorld` carry an explicit `id`/`seed` field and require it on all production entry points
+  (remove the `?? gridStore` / `?? globalRollupCache` fallbacks or gate them behind a clearly named
+  `legacyNoWorld` option).
+- Emit the world id/cache scope in session-start telemetry even before the first tick.
+
+**Findings:** F5, F6.

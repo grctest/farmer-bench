@@ -2,22 +2,45 @@
 
 Prompt: `prompts/testing_prompts/55-crash-consistent-wal-replay-probe.md`.
 
-Lens: a hard process death in the middle of a Night pass must replay exactly once from the write-ahead journal. Persona: an operator who kills the process between Night passes and reopens the run; no live provider was invoked.
+Lens: hard process death in the middle of a Night pass, then reopen the run
+directory and replay. Persona: an operator; fixed seed `1`; no live model
+provider was invoked.
 
-**Verdict: PASS WITH NOTES.** Durability is at the phase-commit boundary: one SQLite WAL transaction with `synchronous = FULL` writes the day log, snapshot, transcript and grid rows together, and archive/verify rebuild rather than trust. There is no per-Night-pass journal - a crash mid-Night loses the whole uncommitted Night, which the deterministic engine re-runs - and the WAL checkpoint before archiving is not checked for busy completion.
+**Verdict: PASS WITH NOTES.** Durability is phase-granular: one SQLite WAL
+transaction with `synchronous = FULL` writes the day log, snapshot, transcript
+slice and grid rows together, and a SIGKILL probe showed uncommitted work is
+discarded while committed rows survive. Replay from a persisted mid-day
+snapshot reproduced the uninterrupted run hash exactly. The gaps are that there
+is no per-Night-pass write-ahead journal, transcript rows are not deduplicated
+on re-commit, and the pre-archive WAL checkpoint ignores SQLite's busy result.
+
+**Technical result:** exactly-once holds for day logs, snapshots, ledger and
+event rows (content-addressed); transcript rows duplicate on a re-commit.
+Manifest, snapshot row hash and archive verification all reject tampering.
+
+**Economic result:** a crash cannot half-post a ledger entry or lose a Night
+effect - the Night is either fully committed by the phase transaction or re-run
+deterministically from the prior snapshot. No score drift was observed on
+resume.
 
 ## Documents
 
 | # | Interruption point | Document | Headline |
 |---|---|---|---|
-| 1 | Commit boundary and WAL | [01-atomic-commit-and-wal.md](01-atomic-commit-and-wal.md) | One transaction per phase; FULL sync; no partial rows. |
-| 2 | Replay and exactly-once | [02-replay-and-exactly-once.md](02-replay-and-exactly-once.md) | Recovery granularity is the phase; content-addressed ledger rows converge. |
-| 3 | Chain validity and determinism | [03-chain-validity-and-determinism.md](03-chain-validity-and-determinism.md) | Manifest/row hashes verify; a fresh seed run reproduces state. |
+| 1 | Commit boundary and WAL | [01-atomic-commit-and-wal.md](01-atomic-commit-and-wal.md) | One transaction per phase; FULL sync; kill probe clean. |
+| 2 | Replay and exactly-once | [02-replay-and-exactly-once.md](02-replay-and-exactly-once.md) | Rows converge except transcript; no per-pass journal. |
+| 3 | Chain validity and determinism | [03-chain-validity-and-determinism.md](03-chain-validity-and-determinism.md) | Manifest/row/archive verify; resume hash identical. |
 
 ## Evidence labels
 
-- **source-verified** - `src/farmbench/persistence/run-store.ts`, `archive.ts`, `snapshot-storage.ts`, `run-manifest.ts`, `src/farmbench/engine/tick.ts`, `core/canonical.ts`.
-- **committed-artifact** - `lat.md/persistence.md`, `lat.md/provenance-integrity.md`, `lat.md/finance-night.md`.
-- **runtime-probed** - none: a kill-and-reopen probe needs a full season fixture and a process supervisor; the transaction and recovery code paths were read instead.
+- **source-verified** - `src/farmbench/persistence/run-store.ts`,
+  `snapshot-storage.ts`, `archive.ts`, `run-manifest.ts`, `atomic-write.ts`,
+  `src/farmbench/runner/session-commit.ts`, `src/farmbench/engine/tick.ts`,
+  `src/farmbench/core/canonical.ts`.
+- **runtime-probed** - scratch probe scripts against a temp run store
+  (`/tmp/opencode/probe55.ts`, `/tmp/opencode/probe55-resume.ts`); see
+  [verification.md](verification.md).
+- **committed-artifact** - `lat.md/persistence.md`,
+  `lat.md/provenance-integrity.md`, `lat.md/finance-night.md`.
 
 See [findings-and-fixes.md](findings-and-fixes.md).

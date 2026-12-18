@@ -578,7 +578,9 @@ export function standalonePowerSurplusKwh(
   ) {
     return 0;
   }
-  const capacityKw = power.generatorKw + installedAutomationLoadKw(state);
+  const capacityKw =
+    power.generatorKw * generatorInfrastructureFactor(state) +
+    installedAutomationLoadKw(state);
   const capKwh = capacityKw * 24;
   return Math.max(0, Math.round(Math.min(generatedKwh, capKwh)));
 }

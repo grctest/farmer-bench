@@ -2,20 +2,46 @@
 
 Question: does a breakdown or operator gap create a paused order with a running clock?
 
-## What works
+## What works (source-verified)
 
-- **source-verified** every pause writer stamps `pausedDay`/`pausedYearIndex`:
-  machinery breakdown/fire/grounded/dry-tank/frozen pauses
-  (`engine/machinery-system.ts:526-590`), stop-rule and trafficability pauses
-  (`scheduler/index.ts:644,876-1067`) and the tool pause (`registry/scheduler.ts:482`).
-- **source-verified** `pauseWorkOrder` sets the paused status and, for weather/zone pauses,
-  releases the operator while keeping the machine (work-orders.ts:811-835).
-- **source-verified** the TTL uses absolute run days (`pausedDays`, carry-over.ts:366-385), so a pause spanning the year boundary still ages.
+- `src/farmbench/engine/scheduler/work-orders.ts#pauseWorkOrder` (`:811-834`) is the single
+  pause writer: it sets one of `paused_weather`/`paused_operator`/`paused_zone_blocked`, stores
+  `pausedReason`, and stamps **both** `pausedDay` and `pausedYearIndex` (`:831-832`). Weather
+  and zone pauses release the operator but keep the machine; operator pauses keep both.
+- Breakdown path (the persona's main trigger): `src/farmbench/engine/machinery-system.ts#
+  createMachinerySystem` (`:531-602`) pauses `active`/`reserved` orders on frozen ground,
+  grounded machines, `machine breakdown` (`:563-569`), fire and dry tank, each passing
+  `clock.day`/`clock.yearIndex`.
+- Agent path: `src/farmbench/tools/registry/scheduler.ts#pause_work_order` (`:457-498`) calls
+  `pauseWorkOrder` with the current clock, so a manual operator gap also starts the clock.
+- Weather/zone pauses in the scheduler use the same writer (`engine/scheduler/index.ts:644`,
+  `:870`, `:921`, `:948`, `:980`, `:1029`, `:1056`), so partial coverage is preserved while the
+  TTL ages.
+- `src/farmbench/engine/scheduler/carry-over.ts#pausedDays` (`:366-385`) ages the pause on
+  absolute run days when `pausedYearIndex` is present, so a pause crossing the crop-year
+  boundary cannot reset to zero.
+- `carryOverOwnerPause` (`:451-465`) deliberately keeps the original pause stamp while the
+  owner is unavailable; a recovered owner only clears the reason, so the TTL keeps ageing.
 
-## Gaps
+## What is broken or thin
 
-- The TTL guard requires `pausedDay !== null` (`scheduler/index.ts:2358-2361`); a legacy or hand-built paused order without the stamp would never expire. All current writers stamp, so this is a legacy-data risk only.
+- Nothing blocks pause creation for this lens. Note `queuePreemptedHolder`
+  (`scheduler/index.ts#queuePreemptedHolder`, `:1604-1618`) moves a displaced order to
+  `queued` and clears the pause stamps, so preemption restarts the clock rather than treating
+  the wait as a paused period. That is documented queue behavior, not a TTL defect.
+- `pausedKindForReason` and `isPausedKind` (`carry-over.ts#pausedKindForReason` `:306-315`,
+  `#isPausedKind` `:295-300`) are published exports that map a reason string to the pause
+  kind, but grep over `src/farmbench/**` finds **no live caller** and no public-barrel export;
+  every pause writer passes the kind literally. Dead classification code.
 
 ## Fix
 
-- Backfill a missing `pausedDay` from the order's `lastProgressTick`/creation tick at load, or fail closed with a domain error.
+- Either call `pausedKindForReason` from `pause_work_order` and the machinery recovery paths
+  so reason-derived kinds have one authority, or delete both exports. They are not named in
+  `lat.md`, so deletion is the smaller change.
+
+## Evidence
+
+All source-verified; live-caller chain for pause creation:
+`machinery-system.ts#createMachinerySystem (:563)` → `work-orders.ts#pauseWorkOrder (:811)` →
+`carry-over.ts#pausedDays (:366)` → `scheduler/index.ts#createSchedulerSystem (:2357)`.

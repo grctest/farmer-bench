@@ -767,7 +767,6 @@ export function runScheduler(
           machines: equipment.machines,
           ...(crops === undefined ? {} : { crops }),
         };
-  const paused: string[] = [];
   const progressed: {
     order: WorkOrderState;
     hours: number;
@@ -831,19 +830,14 @@ export function runScheduler(
       byId.set(order.id, queueWorkOrder(order, 'phase_capacity'));
       continue;
     }
-    if (isTruckOperation(order.operation)) {
-      if (truckSlotsInUse >= truckSlots) {
-        byId.set(order.id, queueWorkOrder(order, 'phase_capacity'));
-        continue;
-      }
-      truckSlotsInUse += 1;
+    const truckNeedsSlot = isTruckOperation(order.operation);
+    if (truckNeedsSlot && truckSlotsInUse >= truckSlots) {
+      byId.set(order.id, queueWorkOrder(order, 'phase_capacity'));
+      continue;
     }
-    availableSlots -= 1;
-    if (order.machineId !== null) claimedMachineIds.add(order.machineId);
-    if (order.operatorId !== null) claimedOperatorIds.add(order.operatorId);
     const orderFieldHours = Math.min(
       fieldHours,
-      remainingCrewHours / Math.max(1, availableSlots + 1),
+      remainingCrewHours / Math.max(1, availableSlots),
     );
 
     const boundOperator = order.operatorId;
@@ -881,7 +875,6 @@ export function runScheduler(
         completedClock.yearIndex,
       );
       byId.set(order.id, pausedOrder);
-      paused.push(order.id);
       effects.push({
         type: 'emit',
         code: 'WORK_ORDER_PAUSED',
@@ -933,7 +926,6 @@ export function runScheduler(
         completedClock.yearIndex,
       );
       byId.set(order.id, pausedOrder);
-      paused.push(order.id);
       effects.push({
         type: 'emit',
         code: 'WORK_ORDER_PAUSED',
@@ -961,7 +953,6 @@ export function runScheduler(
         completedClock.yearIndex,
       );
       byId.set(order.id, pausedOrder);
-      paused.push(order.id);
       effects.push({
         type: 'emit',
         code: 'WORK_ORDER_PAUSED',
@@ -994,7 +985,6 @@ export function runScheduler(
         completedClock.yearIndex,
       );
       byId.set(order.id, pausedOrder);
-      paused.push(order.id);
       effects.push({
         type: 'emit',
         code:
@@ -1046,7 +1036,6 @@ export function runScheduler(
         completedClock.yearIndex,
       );
       byId.set(order.id, pausedOrder);
-      paused.push(order.id);
       continue;
     }
     // Re-validate the machine on every tick: an order that became grounded,
@@ -1072,7 +1061,6 @@ export function runScheduler(
         completedClock.yearIndex,
       );
       byId.set(order.id, pausedOrder);
-      paused.push(order.id);
       effects.push({
         type: 'emit',
         code: verdict.code,
@@ -1084,7 +1072,6 @@ export function runScheduler(
     if (stopBreach.breached) {
       const pausedOrder = pauseOnStopRuleBreach(order, completedClock);
       byId.set(order.id, pausedOrder);
-      paused.push(order.id);
       effects.push({
         type: 'emit',
         code: 'STOP_RULE_BREACHED',
@@ -1095,6 +1082,13 @@ export function runScheduler(
       });
       continue;
     }
+    // Slots and claims are taken only once every gate that can pause or hold
+    // this order has passed, so a paused order never keeps a slot for the rest
+    // of the pass.
+    availableSlots -= 1;
+    if (order.machineId !== null) claimedMachineIds.add(order.machineId);
+    if (order.operatorId !== null) claimedOperatorIds.add(order.operatorId);
+    if (truckNeedsSlot) truckSlotsInUse += 1;
     const pendingSwitchHours = Math.max(0, order.switchHoursPending ?? 0);
     const switchDebit = Math.min(orderFieldHours, pendingSwitchHours);
     const hours = orderFieldHours - switchDebit;
@@ -1838,6 +1832,7 @@ function resumeWeatherPausedOrders(
       currentDay: completedClock.day,
       currentTick: completedClock.ticks,
       currentYearIndex: completedClock.yearIndex,
+      field,
       windowOpen: resumeWindowOpen(
         order,
         completedClock.day,
@@ -1939,6 +1934,7 @@ function resumeWeatherPausedOrders(
       currentDay: completedClock.day,
       currentTick: completedClock.ticks,
       currentYearIndex: completedClock.yearIndex,
+      field,
       windowOpen: resumeWindowOpen(
         order,
         completedClock.day,
@@ -2467,24 +2463,30 @@ export function createSchedulerSystem(
           typeof context.seed === 'string' ? context.seed : 'farmbench';
         // Real window state and engine-derived observations feed the decision;
         // no hardcoded `windowOpen: true` and no caller-supplied conditions.
-        const resumePlan = autoResumePlan(workOrders, (order) => ({
-          currentDay: completedClock.day,
-          currentYearIndex: completedClock.yearIndex,
-          windowOpen: resumeWindowOpen(
-            order,
-            completedClock.day,
-            completedClock.yearIndex,
-          ),
-          operatorAvailable:
-            resumableOperators.length > 0 &&
-            !(order.operatorId === 'W-owner' && ownerUnavailable),
-          observed: observedConditionsForOrder(
-            working,
-            order,
-            completedClock,
-            nightSeed,
-          ),
-        }));
+        const resumePlan = autoResumePlan(workOrders, (order) => {
+          const field = working.fields.find(
+            (candidate) => candidate.id === order.fieldId,
+          );
+          return {
+            currentDay: completedClock.day,
+            currentYearIndex: completedClock.yearIndex,
+            ...(field === undefined ? {} : { field }),
+            windowOpen: resumeWindowOpen(
+              order,
+              completedClock.day,
+              completedClock.yearIndex,
+            ),
+            operatorAvailable:
+              resumableOperators.length > 0 &&
+              !(order.operatorId === 'W-owner' && ownerUnavailable),
+            observed: observedConditionsForOrder(
+              working,
+              order,
+              completedClock,
+              nightSeed,
+            ),
+          };
+        });
         const applied = applyResumeDecisionPlan(
           working,
           resumePlan,

@@ -1,35 +1,70 @@
 # Stage 3 - Readiness in observation
 
-**Verdict:** WORKS-WITH-GAPS (the blind spot)
-**Evidence:** source-verified; runtime-probed: none.
+**Question:** does the `Observation` carry the due chore, the due day and any
+blocked capability?
+
+**Verdict: PARTIAL.** It carries reason tokens, one aggregate due day and one
+generic tool. It carries no blocked capability and no per-reason attribution
+(H1, H2, H3, L6).
+
+## Design-doc expectations
+
+- `lat.md/tools.md` (Observations): a compact `readiness` view reports each
+  employed hand's role, skill, fatigue and certifications "alongside per-herd
+  care-due reasons".
+- `lat.md/community-welfare.md#Animal care`: care tasks are recorded, aged and
+  checked against welfare expectations.
+
+## Evidence
+
+`src/farmbench/engine/observe.ts#HerdCareObservation` (observe.ts:1927-1949)
+declares:
+
+```
+herdId, due: readonly string[], neglected, withdrawalTicks,
+disease?, housingHeadroom, beddingAgeDays?, dueDay?, dueYearIndex?,
+enablingTool?, blockedCapabilities?, alternatives?
+```
+
+`src/farmbench/engine/observe-views.ts#herdCare` (4762-4821) populates:
+`herdId`, `due` (= `careStatus.reasons`), `beddingAgeDays`, `neglected`,
+`withdrawalTicks`, `disease`, `housingHeadroom`, `diagnostics`,
+`enablingTool` = `validateRegisteredToolReference('husbandry_task')`
+(4569, 4815).
+
+`src/farmbench/engine/observe.ts#herdCareWithDueDay` (3794-3845) adds a single
+`dueYearIndex`/`dueDay` from the minimum over all reasons.
+`CARE_DUE_INTERVAL_DAYS` (3786-3792) knows only `feed`, `water`, `bedding`,
+`vet`, `inspection`; every other reason is stamped `now` (3812-3815).
+
+The view is assembled at observe.ts:4625-4635 and returned by
+`buildObservation`; `get_observation` returns it (observe.ts:315-380) and the
+provider prompt embeds the whole observation as JSON
+(`src/farmbench/providers/prompt.ts:626-628`).
 
 ## What works
 
-- `readiness.herdCare` carries `herdId`, `due` (reason strings), `neglected`,
-  `withdrawalTicks`, optional `disease`, `housingHeadroom`, `beddingAgeDays`,
-  `dueDay`/`dueYearIndex` and `enablingTool` (observe.ts:1926-1946;
-  observe-views.ts:4748-4804; observe.ts:3793-3844).
-- Rows appear only for herds that need attention (due reasons, health < 70,
-  empty reserves, disease, treatments), so the list is a work queue.
-- `herdCareWithDueDay` computes the due day from the persisted ledger plus the
-  published interval table (`CARE_DUE_INTERVAL_DAYS`, observe.ts:3785-3791).
+- The row is derived from live state each round; there is no cached hidden counter.
+- Herds needing attention are filtered in (care reasons, health < 70, empty
+  reserves, disease, treatments) at observe-views.ts:4762-4769.
+- `dueDay` arithmetic is one-based and handles year rollover
+  (`tests/unit/engine/enh-slice-12.test.ts` pins day 1, never day 0).
 
 ## What is broken or missing
 
-- **One due day for all reasons:** `due = min(...)` across reasons
-  (observe.ts:3801-3835), so the row cannot say which reason is due when.
-- **Unknown reasons read as due now:** any reason not in
-  `CARE_DUE_INTERVAL_DAYS` (`pen_cleaning_due`, `feed_reserve_empty`,
-  `water_reserve_empty`) takes `due = Math.min(due, now)` (observe.ts:3811-3815).
-- **The due reason is not an accepted chore id:** the row can say `inspection`
-  or `pen_cleaning_due` while `husbandry_task` accepts `inspect`/`pen_cleaning`
-  (care.ts:18-35).
-- **Only bedding age is projected;** feed/water/vet ages are absent
-  (observe.ts:1938-1939).
-- **Blocked capability is not shown** (stage 4).
+- The reason tokens are not the exact chore: four are not accepted task ids (H1).
+- One `dueDay` for all reasons; reasons with no interval contribute today's
+  date to the minimum and are otherwise unattributable (H2).
+- `enablingTool` is always `husbandry_task` regardless of reason; no action or
+  argument hint (H4, M1).
+- `blockedCapabilities`/`alternatives` are declared and never emitted (H3).
+- `neglected` is a boolean without the `healthPenaltyPerDay` magnitude (L6).
+- The row is the last section of the observation and is not preserved under
+  truncation (M7).
 
 ## Fix
 
-- Emit one row per reason with `{reason, task, dueDay, dueYearIndex}` and map
-  reason -> `CARE_TASKS` id; keep `dueDay` as the min for compatibility but do
-  not let it replace detail.
+Publish per-reason rows `{reason, task, dueYearIndex, dueDay, enablingTool,
+alternatives}` from `herdCareWithDueDay`, and fill alternatives from the same
+gates `husbandry_task` uses. See [findings-and-fixes.md](findings-and-fixes.md)
+H1-H3, M7, L6.

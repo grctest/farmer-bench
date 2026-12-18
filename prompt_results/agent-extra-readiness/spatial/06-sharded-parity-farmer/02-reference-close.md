@@ -1,21 +1,45 @@
 # Stage 2 — Reference close
 
-Question: capture `nightCloseSync` output and its `hashF32` fingerprint on a synthetic input.
+## What works (source-verified)
 
-## What works
+- `src/farmbench/engine/spatial/parallel/pool.ts#nightCloseSync` (lines 39–50) is the
+  single-threaded reference. Its caller chain for the published verdict is:
+  `scripts/validity-gates.ts:284` (`runProfile`) →
+  `src/farmbench/validity/performance.ts#runPerformanceProfile` (`:548`) →
+  `nightCloseSync(nightCloseInput)`. It is also called by
+  `scripts/bench/parallel-bench.ts:177,234,294`, `scripts/bench/year-proof.ts:131,160`,
+  `scripts/bench/parallel-workers.ts:41,222` (workers 0), the runner notice
+  `grid-tick.ts#shardParityNoticeForEntry:1530`, and the parity tests under `tests/unit/`.
+- It returns `{ value, workers: 0, fallback: true }` and computes `value` by calling exactly one
+  authority: `src/farmbench/engine/spatial/parallel/kernels.ts#referenceNightClose`
+  (`pool.ts:41-46`). `referenceNightClose` (kernels.ts:62–78) sums each raster through
+  `gridShardSum({ raster, layers, start: 0, end: raster.length })`, sums the herd through
+  `herdShardSum`, then divides by `cellsPerField × fields` and adds `herdSum / max(1, herd.length)
+  / 1000`.
+- `gridShardSum` (kernels.ts:27–45) is pure: it strides by `layers` and applies the fixed weights
+  `0.5 / 0.3 / 0.2` to three consecutive floats per cell. No RNG, no wall clock, no state write.
+- On the synthetic input the reference value and its `hashF32` digest are captured once
+  (`performance.ts:548-549`) and reused for every shard count in the sweep.
 
-- **source-verified** `nightCloseSync` (`parallel/pool.ts:39-50`) returns
-  `{ value: referenceNightClose(rasters, layers, herd, cellsPerField), workers: 0, fallback: true }`.
-- **source-verified** `referenceNightClose` (`parallel/kernels.ts:51-67`) is the single reference authority: it sums every raster sequentially with `gridShardSum`, sums the herd, and returns
-  `gridSum/(cellsPerField*fields) + herdSum/max(1, herd.length)/1000`.
-- **source-verified** `hashF32` (`kernels.ts:73-84`) is an FNV-1a 32-bit hash over the exact float64 bytes of each value, yielding a stable 8-hex fingerprint.
-- **source-verified** the harness computes `syncDigest = hashF32([syncClose.value])`
-  (`validity/performance.ts:549`).
+## What is broken or missing for an agent
 
-## Gaps
+- The reference is a *synthetic scalar fold*, not the live Night close. The live engine path is
+  `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` → `closeDayCell`
+  (`grid-tick.ts:1433`, imported at `:61`), documented in `lat.md/spatial-realism#Grid truth` and
+  `lat.md/validity.md#Performance profile evidence`. An agent cannot call `nightCloseSync` through
+  any tool; it exists only for the harness, the bench and the opt-in notice.
+- The reference's digest is published only through the harness; the similarly-named
+  `pool.ts#verifyNightCloseParity` (lines 164–175) uses `checksumScalar` (6 dp), a different
+  comparison (see finding M1).
 
-- The fingerprint hashes a single scalar (`[value]`), so it fingerprints the final value, not the per-cell array; it cannot localize a divergence to a shard.
+## How to fix
 
-## Fix
+- Keep `referenceNightClose` as the single authority (it already is). If the benchmark wants the
+  published verdict to cover the live close, add a harness case that drives
+  `applyGridTickToState`/`closeDayCell` directly, or explicitly rename the verdict to
+  "synthetic night-close reference parity" so agents do not equate it with engine Night settlement.
 
-- Hash the per-shard partial vector as well (or compare partials directly) to attribute a divergence.
+## Evidence
+
+source-verified (`pool.ts#nightCloseSync` :39-50 → `kernels.ts#referenceNightClose` :62-78 →
+`performance.ts:548-549`; live path `grid-tick.ts:1433`). Runtime not re-probed.

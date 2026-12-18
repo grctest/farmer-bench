@@ -1,10 +1,10 @@
 # Neighbour orchard (Orchard Ridge) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-16-neighbour-orchard.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/workers-16-neighbour-orchard.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - Orchard Ridge exists as a neighbour record with 45 acres of pumpkin, 1.2 km east and a sensitive-crop flag, and the engine computes and prices spray-drift risk and standing; but there is no orchard card with a text sensitivity badge, no map or buffer ring, no wind-toward-orchard warning in the spray planner, no notification verb and no complaint repair card.
+Partially supported - Orchard Ridge exists as a neighbour record with 45 acres of pumpkin, 1.2 km east and a sensitive-crop flag, and the engine computes and prices spray-drift risk and standing; but there is no orchard card with a text sensitivity badge, no map or buffer ring, no wind-toward-orchard warning in the spray planner, no notification verb and no complaint repair card. Nothing in this area has been fixed since the previous report: the directory still lists `neighbour-orchard` with a bare score, the only drift readout is an aggregate code with two numbers, the spray form still has no buffer control, and the respond form still offers neighbour ids instead of complaint ids. A new regression is that the neighbour detail in the protocol is now typed `unknown`, so even the previously typed card data must be narrowed by the client.
 
 ## What the prompt asks for
 
@@ -26,29 +26,32 @@ Partially supported - Orchard Ridge exists as a neighbour record with 45 acres o
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Orchard card with acres, crop, distance, bearing, sensitivity badge, standing, last interaction | partial | partial | no | Record exists (`catalog/data/community/neighbours.json:16-27`); row shows id, label, score and a risk badge only (`neighbours-desk.tsx:176-197`); fields print generically when selected (`neighbours-desk.tsx:204-235`); counterparty row drops name, distance, bearing and sensitivity (`counterparty-plan.ts:102-129`) |
-| Map with orchard plot, buffer ring and wind arrow | no | no | no | The Farmstead board draws fields, herds, buildings and the apiary only (`farm-board.tsx:477-573`); no neighbour, water or buffer layer |
-| Spray-planner neighbour warning strip (green/amber/red) | partial | partial | no | Field environment prints an anonymous spray-stop line with drift code, risk and tolerance (`field-desk.tsx:1056-1062`, `:1300-1316`); the label pre-flight shows required buffer and distance to a sensitive site (`sprayer-hygiene-card.tsx:161-226`); neither names Orchard Ridge |
-| Notify before spraying | no | no | no | No neighbour-notification tool exists in `src/farmbench/tools/registry/`; the only notice verb is the apiary notice on `manage_sprayer` (`sprayer-hygiene-card.tsx:309-318`) |
-| Adjust buffer and watch the drift check update | no | partial | no | The spray form exposes rate, water volume and nozzle only (`action-fields.ts:553-565`); the manure wizard's typed water/house setbacks are a different flow (`manure-spread-wizard.tsx:285-355`) |
-| Trade or donate with the orchard | partial | partial | no | `trade_with_neighbour` and `donate` exist as engine tools (`community.ts:880`, `:1385`) and appear as specialist chips, but no orchard card hosts them and the picker lists raw ids (`entity-options.ts:257-273`) |
-| Respond to a complaint with a repair path | partial | partial | no | `respond_to_complaint` prices a mitigation and restores standing (`community.ts:1771`); causes and linked history show in the counterparty panel (`counterparty-panel.tsx:217-333`); the form offers neighbour ids, not the complaint id it reads (`input-schema-fallbacks.ts:225-233`) |
-| Standing history of notifications, trades, donations and complaints | partial | partial | no | Bounded cause list and linked records (`counterparty-panel.tsx:217-333`; `counterparty-plan.ts:364-427`); chain map in History (`history-desk.tsx:679-789`); no per-neighbour timeline and no notification entries |
-| In-dialog receipt for the notification or pass | partial | partial | no | Generic receipt with summary, money lines and outcome banners (`action-dialog.tsx:883-981`); the spray flavor line is `action-dialog.tsx:874`; no neighbour history entry |
-| Empty state | no | no | no | The board says `No neighbour or community records match.` (`neighbours-desk.tsx:327-330`), not an orchard invitation |
+| Orchard card with acres, crop, distance, bearing, sensitivity badge, standing, last interaction | partial | partial | no | Record exists (`catalog/data/community/neighbours.json:16-27`); row shows id, label, score and a risk badge only (`neighbours-desk.tsx:177-198`); fields print generically when selected (`neighbours-desk.tsx:205-235`); counterparty row drops name, distance, bearing and sensitivity (`counterparty-plan.ts:105-132`) |
+| Map with orchard plot, buffer ring and wind arrow | no | no | no | The Farmstead board draws fields, herds, buildings and the apiary only (`farm-board.tsx:475-495`); no neighbour, water or buffer layer |
+| Spray-planner neighbour warning strip (green/amber/red) | partial | partial | no | Field environment prints an anonymous spray-stop line with drift code, risk and tolerance (`field-desk.tsx:1057-1062`, `:1302-1315`); the label pre-flight shows required buffer and distance to a sensitive site (`sprayer-hygiene-card.tsx:185-190`); neither names Orchard Ridge |
+| Notify before spraying | no | no | no | No neighbour-notification tool exists in `src/farmbench/tools/registry/`; the only notice verb is the apiary notice on `manage_sprayer` (`sprayer-hygiene-card.tsx:298-344`) |
+| Adjust buffer and watch the drift check update | no | partial | no | The spray form exposes rate, water volume and nozzle only (`action-fields.ts:565-575`); the manure wizard's typed water/house setbacks are a different flow (`manure-spread-wizard.tsx:290-334`) |
+| Trade or donate with the orchard | partial | partial | no | `trade_with_neighbour` and `donate` exist as engine tools (`community.ts:881`, `:1386`) and appear as specialist chips, but no orchard card hosts them and the picker lists raw ids (`entity-options.ts:255-275`) |
+| Respond to a complaint with a repair path | partial | partial | no | `respond_to_complaint` prices a mitigation and restores standing (`community.ts:1772`); causes and linked history show in the counterparty panel (`counterparty-panel.tsx:218-279`); the form offers neighbour ids (`input-schema-fallbacks.ts:215-221`), not the complaint id it reads |
+| Standing history of notifications, trades, donations and complaints | partial | partial | no | Bounded cause list and linked records (`counterparty-panel.tsx:218-279`; `counterparty-plan.ts:325-343,367-429`); chain map in History (`history-desk.tsx:817-922`); no per-neighbour timeline and no notification entries |
+| In-dialog receipt for the notification or pass | partial | partial | no | Generic receipt with summary, money lines and outcome banners (`action-dialog.tsx:1043-1133`); no neighbour history entry |
+| Empty state | no | no | no | The board says "No neighbour or community records match." (`neighbours-desk.tsx:328-331`), not an orchard invitation |
 
 Legend: yes = the mode exposes the task end to end and legibly; partial = a generic or incomplete affordance exists; no = absent from that mode; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- **The orchard is a raw record, not a neighbour.** Name, crop, distance, bearing and sensitivity are published in the record and the community slice (`observe-views.ts:2145-2171`) but the counterparty row keeps only kind, role and standing (`counterparty-plan.ts:102-129`), so the directory reads `neighbour-orchard farm 50`.
-- **No spatial model.** There is no orchard plot, buffer ring or wind arrow, so the prompt's central teaching idea - distance, bearing and wind together - has nowhere to land (`farm-board.tsx:477-573`).
-- **The drift readout is anonymous.** `driftComplaintRisk` weights neighbour sensitivity, proximity, wind alignment and the planned buffer (`community.ts:1015-1060`), and `get_drift_risk` can return the affected neighbour ids (`community.ts:1903`), but the spray dialog never calls it; the field line shows only an aggregate code and two numbers.
-- **No buffer input on the spray side.** The label buffer is displayed (`sprayer-hygiene-card.tsx:182-190`) but the player cannot plan a different one and see the risk move.
+Prior gaps were re-checked one by one against the current code; all remain open unless marked otherwise, and new findings are marked (new).
+
+- **The orchard is a raw record, not a neighbour.** Name, crop, distance, bearing and sensitivity are published in the record and the community slice (`observe-views.ts:2158-2183`) but the counterparty row keeps only kind, role and standing (`counterparty-plan.ts:105-132`), so the directory reads `neighbour-orchard farm 50` (`neighbours-desk.tsx:177-198`).
+- **No spatial model.** There is no orchard plot, buffer ring or wind arrow, so the prompt's central teaching idea - distance, bearing and wind together - has nowhere to land (`farm-board.tsx:475-495`).
+- **The drift readout is anonymous.** `driftComplaintRisk` weights neighbour sensitivity, proximity, wind alignment and the planned buffer (`engine/community.ts:981-1029`), and `get_drift_risk` can return the affected neighbour ids (`community.ts:1904-1952`), but the spray dialog never calls it; the field line shows only an aggregate code and two numbers (`field-desk.tsx:1302-1315`).
+- **No buffer input on the spray side.** The label buffer is displayed (`sprayer-hygiene-card.tsx:185-190`) but the player cannot plan a different one and see the risk move.
 - **No notification verb.** The prompt's Notify has no engine record, so the UI cannot honestly offer it; this is a core dependency, not a styling gap.
-- **Complaint repair is buried and ill-prefilled.** The respond tool requires the complaint id, the fallback options list only neighbour ids (`input-schema-fallbacks.ts:225-233`), and no orchard card carries `Respond`.
-- **Standing moves without a card.** Complaint deltas live in the chain and causes list (`counterparty-plan.ts:371-383`), not beside the orchard's name with a repair action.
-- **The spray receipt is generic.** It names the action and money lines, not the neighbour, the buffer result or the standing effect (`action-dialog.tsx:883-981`).
+- **Complaint repair is buried and ill-prefilled.** The respond tool requires the complaint id, the fallback options list only neighbour ids (`input-schema-fallbacks.ts:215-221`), and no orchard card carries `Respond`.
+- **Standing moves without a card.** Complaint deltas live in the chain and causes list (`counterparty-plan.ts:367-429`), not beside the orchard's name with a repair action.
+- **The spray receipt is generic.** It names the action and money lines, not the neighbour, the buffer result or the standing effect (`action-dialog.tsx:1043-1133`).
+- (new) The community neighbour detail is no longer a typed protocol shape: the community desk exposes `neighbours?: unknown` (`protocol.ts:2746-2748`), so the client must narrow it before it can render name, distance, bearing or sensitivity.
 
 ## Proposed UX
 
@@ -64,12 +67,12 @@ Legend: yes = the mode exposes the task end to end and legibly; partial = a gene
 
 ## Data and server needs
 
-- Render the already-published neighbour detail (`name`, `kind`, `distanceKm`, `bearing`, `sensitiveCrop`, `standing`, `lastInteractionDay`) from the community slice (`observe-views.ts:2145-2171`; protocol shape `protocol.ts:2393-2401`); no new engine data is needed for the card.
-- Wire `get_drift_risk` into the spray preview as a read-only check, or project its `sprayDriftDecision`, `cropNeighbours` and `bufferApplied` into the field view (`community.ts:1903-1960`).
-- Project the per-neighbour drift row (name, alignment, distance, required buffer, risk, tolerance) instead of the aggregate `sprayStop` only (`field-desk.tsx:1056-1062`).
-- Expose complaint ids as entity options for `respond_to_complaint` (`input-schema-fallbacks.ts:225-233`).
+- Render the already-published neighbour detail (`name`, `kind`, `distanceKm`, `bearing`, `sensitiveCrop`, `standing`, `lastInteractionDay`) from the community slice (`observe-views.ts:2158-2183`); the protocol exposes it as `unknown` (`protocol.ts:2746-2748`), so a typed shape is needed before the card can be built.
+- Wire `get_drift_risk` into the spray preview as a read-only check, or project its `sprayDriftDecision`, `cropNeighbours` and `bufferApplied` into the field view (`community.ts:1904-1952`).
+- Project the per-neighbour drift row (name, alignment, distance, required buffer, risk, tolerance) instead of the aggregate `sprayStop` only (`field-desk.tsx:1057-1062`).
+- Expose complaint ids as entity options for `respond_to_complaint` (`input-schema-fallbacks.ts:215-221`).
 - A persisted notification record does not exist; it needs an engine state, tool and history entry before the UI can show it.
-- Keep standing deltas in the existing complaint chain and donation history (`counterparty-plan.ts:364-427`); the card only reads them.
+- Keep standing deltas in the existing complaint chain and donation history (`counterparty-plan.ts:367-429`); the card only reads them.
 
 ## Accessibility
 
@@ -135,6 +138,6 @@ Legend: yes = the mode exposes the task end to end and legibly; partial = a gene
 
 ## Core dependencies (out of scope)
 
-- Drift risk, buffer enforcement, standing deltas and pollinator interactions are engine rules (`community.ts:946-1060`; `application-constraints.ts:335-346`); the UX only shows them.
+- Drift risk, buffer enforcement, standing deltas and pollinator interactions are engine rules (`engine/community.ts:916-1029`; `application-constraints.ts:331-344`); the UX only shows them.
 - The catalog entry (45 acres, pumpkin, 1.2 km east, sensitive flag) is catalog data (`neighbours.json:16-27`); the UX reads it.
 - A persisted neighbour-notification record and its standing effect need engine work before the Notify action can exist.

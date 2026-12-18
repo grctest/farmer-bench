@@ -2,7 +2,11 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { UnknownRecord } from 'type-fest';
-import { calendarDateFromRunDay } from '../core/calendar.ts';
+import {
+  absoluteRunDay,
+  calendarDateFromRunDay,
+  DAYS_PER_CROP_YEAR,
+} from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { PHASE_WINDOWS } from '../engine/clock.ts';
 import { assertStateInvariants } from '../engine/state/invariants.ts';
@@ -59,14 +63,20 @@ const MANIFEST_REFERENCE_YEAR = 2026;
 /**
  * Clock-derived ISO timestamp for a manifest: `YYYY-MM-DDTHH:00:00.000Z`. The
  * date comes from the persisted run clock through the same fixed calendar and
- * reference year as the observation surface, the hour from the opening phase
- * window, so identical states write identical bytes.
+ * reference year as the observation surface, with the crop year's January and
+ * February falling in the following calendar year, and the hour from the
+ * opening phase window, so identical states write identical bytes.
  */
 export function manifestTimestampFromClock(state: FarmState): string {
   const { clock } = state;
-  const date = calendarDateFromRunDay(clock.day);
+  const absoluteDay = absoluteRunDay(clock.yearIndex, clock.day);
+  const date = calendarDateFromRunDay((absoluteDay % DAYS_PER_CROP_YEAR) + 1);
   const hour = PHASE_WINDOWS[clock.phase].startHour;
-  return `${MANIFEST_REFERENCE_YEAR + clock.yearIndex}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00.000Z`;
+  const calendarYear =
+    MANIFEST_REFERENCE_YEAR +
+    Math.floor(absoluteDay / DAYS_PER_CROP_YEAR) +
+    (date.month < 3 ? 1 : 0);
+  return `${calendarYear}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00.000Z`;
 }
 
 /** Writes a manifest with the current state hash and clock-derived timestamp. */

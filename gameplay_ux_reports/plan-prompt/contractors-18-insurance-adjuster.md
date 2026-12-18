@@ -1,10 +1,10 @@
 # Insurance adjuster - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-18-insurance-adjuster.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-18-insurance-adjuster.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported: the claims engine is complete - 72-hour notice, 7-day adjuster hold, prevented planting, a 60-day appeal with four outcomes and non-crop policies - and the dashboard offers a guided claim wizard, a policies table and disaster deadline rows, but the three clocks, the claim tracker, the prevented-planting picker, the appeal composer and the settlement card are all missing, so the claim timeline never becomes a story the player can follow.
+Partially supported. The claims engine is complete - 72-hour notice, 7-day adjuster hold, prevented planting, a 60-day appeal with four outcomes and non-crop policies - and the dashboard offers a guided claim wizard, a policies table with a detail drawer and disaster deadline rows, but the three clocks, the claim tracker, the prevented-planting picker, the appeal composer and the settlement card are all still missing, so the claim timeline never becomes a story the player can follow. No previously reported gap is fixed this run: the policies table still leads with raw record ids (`src/_astro/src/components/game/finance-desk.tsx:2016-2123`), the wizard still loses the chosen cause into a prefill that only carries policy, acres and note (`src/_astro/src/components/game/insurance-claim-wizard.tsx:58-73`), its policy options still print the raw record id in mono (`insurance-claim-wizard.tsx:138`), its action matcher can still open the wrong claim tool (`insurance-claim-wizard.tsx:17,46-49`), and its deadline warnings are still computed against `Date.now()` rather than the farm clock (`src/_astro/src/game/insurance-plan.ts:112-119,188-196`). The disaster card still shows the notice deadline only after a filing exists (`src/_astro/src/components/game/disaster-desk.tsx:91-109`).
 
 ## What the prompt asks for
 
@@ -23,33 +23,38 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Policy overview and enroll/renew | partial | partial | partial | Policies table and detail drawer (`finance-desk.tsx:1881-1972`); `Enroll insurance` (`action-catalog.ts:1357-1361`); non-crop enroll/renew (`insurance.ts:1270,1405`). |
-| Coverage calendar | no | no | no | Deadlines are scattered across obligations and the finance calendar (`finance-desk.tsx:1544-1560,1647`); no insurance season strip. |
-| Report a loss | partial | partial | partial | Guided claim wizard opened from Finance (`finance-desk.tsx:1015-1026`; `insurance-claim-wizard.tsx:18-199`); `report_crop_loss` (`insurance.ts:419-692`). |
-| 72-hour notice clock | partial | no | no | `CROP_CLAIM_NOTICE_DAYS = 3` (`insurance-engine.ts:1030`); the wizard shows no hours left, only deadline rows if a policy field carries one (`insurance-plan.ts:187-195`). |
-| 7-day adjuster hold and decision day | no | no | no | `CROP_ADJUSTER_HOLD_DAYS = 7` (`insurance-engine.ts:1033`); hold and decision day appear only in a notice message (`insurance.ts:663-664`). |
-| Prevented-planting picker | no | partial | no | `claim_prevented_planting` (`insurance.ts:693`); eligible events `PREVENTED_PLANTING_EVENT_IDS` (`insurance-engine.ts:97-105`); the catalog action is a raw form (`action-catalog.ts:1350-1355`). |
-| Appeal with evidence | no | partial | no | `appeal_insurance_denial` (`insurance.ts:948-1113`); policy text exists (`insurance-engine.ts:170-196`) but is never shown. |
-| Four appeal outcomes explained | no | no | no | `accepted / late / insufficient_evidence / not_denied` (`insurance-engine.ts:522-525`); no UI distinguishes them. |
-| Settlement card (indemnity, premium, net, NAV) | no | no | no | Indemnity appears only as a muted estimate line (`insurance-plan.ts:208-221`); no settled view. |
-| Adjuster identity | partial | no | no | `INSURANCE_ADJUSTER_SERVICE` (`insurance-engine.ts:71-95`) via `get_insurance_status` (`observe.ts:1191`); never rendered. |
-| Disaster banner and countdown | partial | no | no | Disaster desk shows filed acres, notice deadline and documents (`disaster-desk.tsx:108-170`); no countdown ring or report button. |
-| AI decision line on deadlines | no | no | partial | Generic trace rows (`decision-trace-panel.tsx:44-60`). |
+| Policy overview and enroll/renew | partial | partial | partial | Policies table and detail drawer (`src/_astro/src/components/game/finance-desk.tsx:2016-2123`); `Enroll insurance` (`src/_astro/src/game/action-catalog.ts:1361-1366`); non-crop enroll/renew (`src/farmbench/tools/registry/insurance.ts:177,1266,1401`). |
+| Coverage calendar | no | no | no | Deadlines are scattered across the obligations panel and the policy drawer (`finance-desk.tsx:1679-1782`); no insurance season strip. |
+| Report a loss | partial | partial | partial | Guided claim wizard opened from Finance (`finance-desk.tsx:1141-1159`; `src/_astro/src/components/game/insurance-claim-wizard.tsx:19-201`); `report_crop_loss` (`src/farmbench/tools/registry/insurance.ts:415-687`). |
+| 72-hour notice clock | partial | no | no | `CROP_CLAIM_NOTICE_DAYS = 3` (`src/farmbench/engine/insurance-engine.ts:1003`), notice check at `insurance-engine.ts:1102`; the wizard shows no hours left, only deadline rows if a policy field carries one (`src/_astro/src/game/insurance-plan.ts:188-196`). |
+| 7-day adjuster hold and decision day | no | no | no | `CROP_ADJUSTER_HOLD_DAYS = 7` (`src/farmbench/engine/insurance-engine.ts:1006,1110`); hold and decision day appear only in a notice message (`src/farmbench/tools/registry/insurance.ts:659-675`). |
+| Prevented-planting picker | no | partial | no | `claim_prevented_planting` (`src/farmbench/tools/registry/insurance.ts:689`); eligible events `PREVENTED_PLANTING_EVENT_IDS` (`src/farmbench/engine/insurance-engine.ts:97-113`); the catalog action is a raw form (`src/_astro/src/game/action-catalog.ts:1354-1359`). |
+| Appeal with evidence | no | partial | no | `appeal_insurance_denial` (`src/farmbench/tools/registry/insurance.ts:944-1100`); policy text exists (`src/farmbench/engine/insurance-engine.ts:158-183`) but is never shown. |
+| Four appeal outcomes explained | no | no | no | `accepted / late / insufficient_evidence / not_denied` (`src/farmbench/engine/insurance-engine.ts:517-520,824-850`); no UI distinguishes them. |
+| Settlement card (indemnity, premium, net, NAV) | no | no | no | Indemnity appears only as a muted estimate line (`src/_astro/src/game/insurance-plan.ts:209-222`); no settled view. |
+| Adjuster identity | partial | no | no | `INSURANCE_ADJUSTER_SERVICE` (`src/farmbench/engine/insurance-engine.ts:71`) via `get_insurance_status` (`src/farmbench/tools/registry/observe.ts:1192,1257`); never rendered. |
+| Disaster banner and countdown | partial | no | no | Disaster desk shows filed acres, notice deadline and documents (`src/_astro/src/components/game/disaster-desk.tsx:67-156`); no countdown ring or report button. |
+| AI decision line on deadlines | no | no | partial | Generic trace rows (`src/_astro/src/components/game/decision-trace-panel.tsx:48-57`). |
 
 ## Gaps
 
-- The guided claim wizard stops at "open the claim form": its cause chips are frontend-invented (`insurance-plan.ts:47-56`) and are not carried into the prefill, which only picks policy, acres and note (`insurance-claim-wizard.tsx:59-72`), so the incident choice silently evaporates.
-- No hours-left clock: the 72-hour window exists as a tool description (`insurance.ts:424`) and a late code in the result (`insurance.ts:662-669`), but neither before nor after reporting does a student see hours remaining or the deadline date.
-- No adjuster-hold tracker: the 7-day hold and decision day are engine facts (`insurance-engine.ts:1033`) that appear nowhere; a waiting player has no state to read and may think the claim vanished.
-- No appeal window countdown or composer: `INSURANCE_APPEAL_POLICY` (`insurance-engine.ts:170-196`) is never shown, and the appeal action is a raw form with free-text evidence.
+- The guided claim wizard stops at "open the claim form": its cause chips are frontend-invented (`src/_astro/src/game/insurance-plan.ts:48-57`) and are not carried into the prefill, which only picks policy, acres and note (`src/_astro/src/components/game/insurance-claim-wizard.tsx:58-73`), so the incident choice silently evaporates.
+- No hours-left clock: the 72-hour window exists as a tool description (`src/farmbench/tools/registry/insurance.ts:420`) and a late flag in the result (`insurance.ts:659-672`), but neither before nor after reporting does a student see hours remaining or the deadline date.
+- No adjuster-hold tracker: the 7-day hold and decision day are engine facts (`src/farmbench/engine/insurance-engine.ts:1006,1110`) that appear nowhere; a waiting player has no state to read and may think the claim vanished.
+- No appeal window countdown or composer: `INSURANCE_APPEAL_POLICY` (`src/farmbench/engine/insurance-engine.ts:158-183`) is never shown, and the appeal action is a raw form with free-text evidence.
 - The four appeal outcomes are indistinguishable in the UI, so a student cannot tell "never denied" from "late" from "insufficient evidence" from "accepted".
-- No prevented-planting picker: `claim_prevented_planting` is a raw form and the eligible event set (`insurance-engine.ts:97-105`) is not surfaced, so ineligible events are only rejected on submit.
+- No prevented-planting picker: `claim_prevented_planting` is a raw form and the eligible event set (`src/farmbench/engine/insurance-engine.ts:97-113`) is not surfaced, so ineligible events are only rejected on submit.
 - No coverage calendar: the sales-closing, acreage-report, premium-due and December cutoff dates are not gathered into one season strip with today's marker.
 - No settlement card: indemnity, premium, net and the NAV note never appear together, so a claim's payout cannot be compared with the policy's cost.
-- `get_insurance_status` is not a curated action, so the adjuster descriptor, policy detail and claim state are reachable only as a specialist read-only tool (`observe.ts:1191`).
+- `get_insurance_status` is not a curated action, so the adjuster descriptor, policy detail and claim state are reachable only as a specialist read-only tool (`src/farmbench/tools/registry/observe.ts:1192`).
 - No disaster-to-policy link: a weather event banner is not tied to an insured field, so the "hail on a Tuesday" moment has no hook.
-- No duplicate-filing message ("Already filed - see claim X") and no specific blocked-claim copy beyond the generic `INSURANCE_CLAIM_BLOCKED` line (`language.ts:231-232`).
-- The policy table shows a claim-status badge (`finance-desk.tsx:1937-1950`) but no claim id, hold day, appeal deadline or outcome history.
+- No duplicate-filing message ("Already filed - see claim X") and no specific blocked-claim copy beyond the generic `INSURANCE_CLAIM_BLOCKED` line.
+- The policy table shows a claim-status badge (`src/_astro/src/components/game/finance-desk.tsx:2086-2091`) but no claim id, hold day, appeal deadline or outcome history.
+- The wizard's policy list labels each option with the raw record id in mono (`src/_astro/src/components/game/insurance-claim-wizard.tsx:138`), so the "pickers over ids" rule is violated on the first step.
+- The wizard picks its claim action by regex over tool name and label and takes the first available match (`src/_astro/src/components/game/insurance-claim-wizard.tsx:17,46-49`), so a non-crop claim or another insurance tool can be opened instead of `report_crop_loss`.
+- Deadline warnings are computed with `Date.now()` for string deadlines (`src/_astro/src/game/insurance-plan.ts:112-119,188-196`), mixing wall-clock time with the farm's day clock; a warning can be wrong or never fire regardless of the run day.
+- The disaster card's notice deadline appears only after a filing exists (`src/_astro/src/components/game/disaster-desk.tsx:91-109`), so it cannot help the player decide whether to file.
+- (new) The Policies table itself uses the raw record id as the primary row label and the drawer title (`src/_astro/src/components/game/finance-desk.tsx:2060-2067,2094-2098`), so the violation the wizard shows is repeated on the main policy surface, not just in the wizard.
 
 ## Proposed UX
 
@@ -66,11 +71,11 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 ## Data and server needs
 
-- Project `get_insurance_status` (`observe.ts:1191`) into `TurnContext`: policies with coverage, deductible, premium, status and acreage; the adjuster descriptor; deadlines; premium totals; and each claim's state, notice day, hold-until day, decision, appeal deadline and outcome.
+- Project `get_insurance_status` (`src/farmbench/tools/registry/observe.ts:1192`) into `TurnContext`: policies with coverage, deductible, premium, status and acreage; the adjuster descriptor; deadlines; premium totals; and each claim's state, notice day, hold-until day, decision, appeal deadline and outcome.
 - Publish the notice deadline as a date plus hours left computed server-side from `CROP_CLAIM_NOTICE_DAYS` and the observed loss day, so the UI never recomputes a clock.
-- Carry the chosen event type and field from the wizard into the claim action prefill; source event options from the engine authority rather than a frontend list.
+- Carry the chosen event type and field from the wizard into the claim action prefill; source event options from the engine authority rather than the frontend `claimCauses` list.
 - Expose prevented-planting eligibility per event and per crop from `PREVENTED_PLANTING_EVENT_IDS` and the policy's final-planting dates.
-- Add typed claim and settlement views to `protocol.ts`, and map `INSURANCE_CLAIM_LATE`, `INSURANCE_CLAIM_BLOCKED`, `APPEAL_DENIED` and `ALREADY_FILED` to player copy with the next action.
+- Add typed claim and settlement views to `src/_elysia/app/src/protocol.ts`, and map `INSURANCE_CLAIM_LATE`, `INSURANCE_CLAIM_BLOCKED`, `APPEAL_DENIED` and `ALREADY_FILED` to player copy with the next action.
 - Carry the four appeal outcome reasons into the data so the card can explain them.
 
 ## Accessibility
@@ -98,8 +103,9 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 - **Assuming the hold is a denial** - prevention: the tracker shows Adjuster hold (7 days) as its own step with the decision day; recovery: the decision card explains the outcome and the appeal window.
 - **Appealing without evidence** - prevention: the composer lists evidence items with strength hints; recovery: the insufficient-evidence outcome is distinct and the appeal can be retried inside 60 days.
 - **Choosing an ineligible event for prevented planting** - prevention: the picker greys out ineligible events with a reason; recovery: the note explains what qualifies.
-- **Trust risk - the incident choice lost between wizard and form** - prevention: the chosen cause is carried into the prefill and repeated in the confirmation summary; recovery: the claim detail shows the recorded event type.
+- **Trust risk - the incident choice lost between wizard and form** - prevention: the chosen cause is carried into the prefill and repeated in the confirmation summary (`src/_astro/src/components/game/insurance-claim-wizard.tsx:58-73`); recovery: the claim detail shows the recorded event type.
 - **Trust risk - the estimated loss read as the payout** - prevention: the report form labels the figure "your estimate - the adjuster revises it" and the decision card shows the settled indemnity separately; recovery: the settlement card puts estimate beside actual.
+- **Trust risk - a deadline warning computed from the browser clock** - prevention: compute remaining time from the farm clock server-side (`src/_astro/src/game/insurance-plan.ts:112-119`); recovery: label the source of every countdown.
 
 ## Emotional experience and pacing
 
@@ -141,6 +147,6 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 ## Core dependencies (out of scope)
 
-- Loss estimation, coverage math, weather triggers and adjuster timing are engine-owned (`insurance-engine.ts`); the UX presents their results.
+- Loss estimation, coverage math, weather triggers and adjuster timing are engine-owned (`src/farmbench/engine/insurance-engine.ts`); the UX presents their results.
 - A named adjuster character and portrait would be provider/catalog content; the current model is a code-driven claims desk.
 - Full insurance product design (new policy types, subsidies) is core/catalog work, not a frontend change.

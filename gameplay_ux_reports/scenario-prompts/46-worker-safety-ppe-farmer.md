@@ -1,148 +1,145 @@
-# Worker safety and PPE - gameplay UX analysis
+# Worker-safety and PPE farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/46-worker-safety-ppe-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/46-worker-safety-ppe-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Not supported - the People desk is a strong crew, certification, payroll and coverage surface, but the safety programme has no home: there is no Safety desk or crew safety board, no PPE store (only a `buy_ppe` catalog action and a rejection message), no heat card, no bin-entry checklist, no incident or workers' comp record on the desk, and no season safety record.
+**Partially supported.** The People desk is a real safety read: worker cards show readiness, fatigue band, blocked capabilities with alternatives, overtime, no-show probability, certifications and withheld pay (`src/_astro/src/components/game/people-desk.tsx:291-483`, `src/_astro/src/game/crew-plan.ts:954-1061`); `workerOptions` groups hands as Available/Tired/Off shift/Off today/Unavailable with a written reason and disables unavailable ones (`src/_astro/src/game/entity-options.ts:34-139`); a coverage-gap list names injured/ill/time-off/fatigued/low-morale gaps with a suggested response (`src/_astro/src/components/game/people-desk.tsx:486-705`); employer obligations show penalties and unfiled markers (`src/_astro/src/components/game/people-desk.tsx:897-992`). Certification and payroll are surfaced. Missing are the dedicated Safety desk, a PPE store with hazard coverage and shortfall quantity, heat rotation/rest controls, and a bin-entry checklist with an explicit "unmeasured" state. Injury rolls and gates are engine truth.
 
 ## What the prompt asks for
 
-- See the crew's safety in one place: certifications, coverage, incidents, PPE stock, fatigue, heat, filing deadlines and bin-entry hazards.
-- Certify the work: know who may spray, haul, run equipment or enter a bin, and what each certificate unlocks.
-- Stock PPE: respirators, gloves, goggles and hearing protection that measurably reduce injury risk, with stock and cost visible.
+- See crew safety: certifications, coverage, incidents, PPE stock, fatigue, heat, filing deadlines and bin-entry hazards in one place.
+- Certify the work: who may spray, haul, run equipment or enter a bin, and what each certificate unlocks.
+- Stock PPE: respirators, gloves, goggles and hearing protection with measurable risk reduction, stock and cost.
 - Manage heat and strain: schedule, rotate and rest before exposure becomes injury.
-- Gate bin entry: oxygen, crust, harness and observer checks, with a refusal that is never talked around.
-- Keep employment current: file the paperwork, pay payroll, fund workers' comp.
-- Reconcile the season: certification, PPE and compliance spend against injuries, lost labour, claims, cash and NAV.
-- Screens: Safety desk with crew safety board, PPE store, heat card, bin-entry checklist and compliance calendar; map badges for hot fields and tired crews; journal and inbox results.
-- Feedback: cost, unlocked work and reduced hazard before commitment; certificate, coverage and posting after; warnings for heat, fatigue, missing certificate, empty PPE, filing deadline and expired gear.
-- Never hide why a worker may not do a task, or that injury is probabilistic.
-- In-dialog receipt for each certification, PPE purchase and filing, with a "Do another"; a denied bin entry shows every gate and the retest path in the same dialog.
-- Accessibility: heat as a number and a word, chips with icons plus text, a keyboard-navigable checklist that reads each gate aloud, short plain emergency copy, reduced motion, 360 px stacking and full accessible names.
+- Gate bin entry: oxygen, crust, harness and observer checks and a refusal that is never talked around.
+- Keep employment current: file paperwork, pay payroll, fund workers' comp.
+- Reconcile the season: certification/PPE/compliance spend against injuries, lost labour, claims, cash and NAV.
+- Deal visible before commitment: fee/cost, work unlocked, hazard covered and cash before/after.
+- In-dialog receipt with "Do another"; a gated task names the missing certificate, fee and course in words.
+- Accessibility: keyboard path, non-color heat/PPE/chip states, 360 px, 44 px, axe-clean; names match visible chip text.
 
 ## Current UX support
 
+Legend: **yes** = surface exists and is named for this feature; **partial** = reachable only through a generic tool form, a flat fact or a raw slice; **no** = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Crew safety in one place | partial | partial | no | Worker cards with Injured/Ill badges, fatigue band, overtime, span, morale (`people-desk.tsx:310-368`); certification badges (`:450-461`); coverage gaps (`:1573-1581`) |
-| Certifications and what they unlock | partial | partial | no | Certification ledger lists badges per worker (`people-desk.tsx:1169-1207`); exam attempts and retry day (`:374-387`); `train_worker` catalog action (`action-catalog.ts:680-686`) |
-| PPE stock, coverage and cost | no | partial | no | `buy_ppe` is only a catalog action (`action-catalog.ts:1506-1511`); the only PPE copy is the `PPE_REQUIRED` rejection (`language.ts:237`); no store, stock or coverage |
-| Heat and strain management | partial | partial | no | Fatigue out of 100 with a band, day ring and span (`people-desk.tsx:340-357`; `fatigueBand` at `crew-plan.ts:900`); no temperature, heat band, strain hours or rotation control |
-| Bin-entry gating | no | no | no | No dashboard surface records oxygen, crust, harness or observer, or shows unmeasured as blocking |
-| Employment current: payroll, filings, comp | yes | yes | partial | Employer obligations (`people-desk.tsx:898-993`), payroll board (`:995-1167`), payroll deadline and hold (`crew-plan.ts:740-804`); workers' comp is a glossary term (`glossary.ts:816`) |
-| Incident record and comp claim | no | partial | no | Injury is a badge plus a coverage-gap detail (`people-desk.tsx:316-321`; `crew-plan.ts:601-610`); `respond_to_incident` exists in the catalog (`action-catalog.ts:1527-1534`) but incidents surface only on Security/Disaster desks |
-| Season safety reconciliation | no | no | no | No certification/PPE/compliance spend versus injury, claims or NAV in `season-recap.ts` |
-| Safety suggestions | no | no | no | `crew-rest` exists (`suggestions.ts:401`); no heat, PPE or certification suggestion |
-| Empty state | no | no | no | No safety-first empty state anywhere |
-
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+| Crew safety board (certs, coverage, fatigue, heat) | partial | partial | no | Worker cards show certifications, fatigue band, blocked capabilities; no heat band (`src/_astro/src/components/game/people-desk.tsx:291-483`). |
+| Certify worker + skill gate | partial | yes | no | `train_worker`/`manage_workforce` actions; crew card shows cert attempts/retry day (`src/_astro/src/game/action-catalog.ts:678-690`, `src/_astro/src/components/game/people-desk.tsx:375-388`). |
+| PPE store (stock, cost, hazard, shortfall) | partial | partial | no | `buy_ppe` action exists; no store card with hazard coverage or shortfall (`src/_astro/src/game/action-catalog.ts:1528-1533`). |
+| Heat card + rotation/rest | no | no | no | No heat exposure surface; fatigue band only (`src/_astro/src/game/crew-plan.ts:901-908`). |
+| Bin-entry checklist with gates | no | no | no | No bin-entry surface; glossary covers quarantine but not O2/crust gates (`src/_astro/src/game/glossary.ts:214-236`). |
+| Unavailable worker with visible reason | yes | yes | no | Worker options group and disable with reasons (`src/_astro/src/game/entity-options.ts:74-119`). |
+| Coverage gaps with next action | yes | yes | no | `coverageGaps` with `GAP_RESPONSE` mapping on People desk (`src/_astro/src/components/game/people-desk.tsx:486-705`). |
+| Incidents / workers' comp in record + cash | partial | partial | no | Payroll board shows withheld pay; employer obligations show penalties (`src/_astro/src/components/game/people-desk.tsx:994-1165`, `:897-992`). |
+| Payroll + filing deadlines / penalties | yes | yes | no | Payroll board due-badge and employer penalties (`src/_astro/src/components/game/people-desk.tsx:994-1065`). |
+| "Not published" honesty | yes | yes | no | Payroll caption: "a dash means the engine did not publish that value" (`src/_astro/src/components/game/people-desk.tsx:1066-1071`). |
+| Receipt in the dialog | yes | yes | no | Shared step/preview/receipt stages (`src/_astro/src/components/game/action-dialog.tsx:115`, `:492-506`). |
+| AI cockpit safety job view | no | no | partial | Decision trace lists calls/rejections only (`src/_astro/src/components/game/decision-trace-panel.tsx:30-48`). |
 
 ## Gaps
 
-- No Safety desk. Safety is scattered across People (fatigue, certifications, payroll), the `PPE_REQUIRED` copy (`language.ts:237`) and generic action forms (`buy_ppe`, `train_worker`, `quarantine_herd`).
-- PPE is an action without a store: `buy_ppe` (`action-catalog.ts:1506-1511`) opens a schema form, and nothing shows stock, hazard coverage, unit cost or which crew members are short.
-- No heat card. Fatigue is a 0-100 badge with a band (`people-desk.tsx:340-345`), but there is no live temperature, heat band, strain hours, rest recommendation or rotation control.
-- No bin-entry checklist. The engine owns the bin-entry gate, but the dashboard never records oxygen, crust, harness or observer, and never displays an unmeasured gate as blocking.
-- Certifications are chips, not gates. The ledger lists badges (`people-desk.tsx:1169-1207`) and the card lists attempts (`:374-387`), but no certificate names the work it unlocks, its fee or its prerequisite; unavailable courses are not listed with a reason.
-- Incidents have no log. An injured worker is a badge (`people-desk.tsx:316-321`) and a line in the coverage gap (`crew-plan.ts:637`), with no cause, recovery or claim state; the `respond_to_incident` action has no safety home (`action-catalog.ts:1527-1534`).
-- Workers' comp is not a card. The glossary defines it (`glossary.ts:816`), but no surface shows a pending claim estimate against the posted amount.
-- No season safety record and no zero-incident milestone.
+- **No Safety desk or PPE store.** `buy_ppe` is a generic action (`src/_astro/src/game/action-catalog.ts:1528-1533`); nothing shows respirator/glove/goggle stock, hazard coverage or crew shortfall.
+- **No heat or strain surface.** `fatigueBand` exists (`src/_astro/src/game/crew-plan.ts:901-908`) but there is no heat card, rotation control or rest action.
+- **No bin-entry checklist.** No oxygen/crust/harness/observer gates and no "unmeasured" state; a blank cannot block entry because there is no checklist.
+- **Certificates lack named work unlocks in the UI.** The crew card lists certifications as bare strings and blocked capabilities as names, but not the exact task a certificate unlocks or the course that closes a gap (`src/_astro/src/components/game/people-desk.tsx:451-462`, `:407-414`).
+- **Raw ids on a player surface.** Worker cards print a `font-mono` id (`src/_astro/src/components/game/people-desk.tsx:324`), and coverage gaps show `workerId` (`src/_astro/src/components/game/people-desk.tsx:696-698`).
+- **Injury outcome is probabilistic but not labeled as such** on the card; no "reduces risk, not immunity" copy for PPE or vaccine.
+- **No season reconciliation** of certification/PPE/compliance spend against injuries and claims.
 
 ## Proposed UX
 
-- **Safety desk on the farmstead map (or a Safety tab of People):** a header strip - crew covered, certificates missing, PPE short, heat band ("31 C, high"), filing due, open incidents - then the crew safety board, one row per worker.
-- **Crew safety board row:** name, role, certificate chips with icon plus text, PPE coverage chip ("respirator: 2 of 3"), fatigue hours, heat band, injury/comp state and the next gating task. Selecting a row opens a worker page rather than expanding everything inline.
-- **Certification card:** the certificate, the exam fee, the skill gate and the exact work it unlocks; unavailable courses stay listed with "skill too low" or "prerequisite missing" and a link to the course that closes the gap. The exam is a confirm with a kept pass/fail result.
-- **PPE store:** item rows with hazard covered, stock, unit cost and crew members short; quantity is a bounded whole number defaulted to the shortfall, with total and cash after beside the button. The receipt says what posted and what coverage changed.
-- **Heat card:** live temperature with a word, heat band, strain hours, rest recommendation and a rotation control; hours are bounded by the shift limit with the remaining hours shown.
-- **Bin-entry checklist (modal):** lot picker; oxygen reading with % O2, crust, harness and observer each pass, fail or unmeasured; unmeasured blocks entry. A denied entry is recorded with every gate shown and the retest path in the same dialog.
-- **Incident log:** who, what, when, cause, cost and recovery; a comp claim is marked pending with an estimate and the posted amount appears after settlement, reconciled in the receipt.
-- **Compliance calendar:** filing rows with deadline, penalty and one action each.
-- **Season record:** certification, PPE and compliance spend against injuries, lost labour, claims, cash and NAV.
-- **Primary flow:** certify -> buy PPE -> manage heat -> gate bin entry -> file -> read the season record.
-- **Empty state:** "No crew yet. Hiring your first hand opens the safety board; the first certification comes before the first spray."
+Reuse the People desk, shared `ActionDialog`, `Receipt`, `MetricGauge`, plan queue, inbox and the crew panel — no new desk; present as a Safety tab/stack inside People.
+
+- **Crew safety board** extends worker cards with certificate chips (with a "what it unlocks" tooltip/expander), PPE coverage, fatigue band with hours, a heat band word, and the next gating task; group unavailable hands with reasons already provided by `workerOptions` (`src/_astro/src/game/entity-options.ts:74-119`).
+- **Certification card** reuses the `train_worker`/`manage_workforce` actions with fee, skill gain, exam pass odds labeled published/unknown, the exact work it unlocks and a result card that keeps pass/fail and retry day (`src/_astro/src/components/game/people-desk.tsx:375-388`).
+- **PPE store** as a card: item rows with hazard covered, stock, unit cost and the crew short of it; Buy PPE opens a dialog with bounded quantity defaulted to shortfall, total and cash after, ending on the shared in-dialog receipt (`src/_astro/src/game/action-catalog.ts:1528-1533`).
+- **Heat card**: temperature with a word ("31 °C, high"), strain hours, rest recommendation and Rotate/Rest controls feeding the plan queue; use the fatigue band vocabulary already defined (`src/_astro/src/game/crew-plan.ts:901-908`).
+- **Bin-entry checklist**: lot picker, then oxygen (% O2), crust, harness and observer each shown as pass/fail/**unmeasured**; an unmeasured gate stays unmeasured and blocks entry, and the same dialog shows every gate state and the ventilate/retest path (`src/_astro/src/game/action-dialog.tsx:492-506`).
+- **Incident log + compliance calendar** reuses payroll/employer obligations: who/what/when/cost/recovery, filing deadlines and penalties, and a "claim pending · estimate" state until posted (`src/_astro/src/components/game/people-desk.tsx:897-1065`).
+- **Season reconciliation**: certification/PPE/compliance spend vs injuries, lost labour, claims, cash and NAV, with honest unavailable lines.
+- **AI cockpit strip**: `certification/PPE/incident call · worker · gate reason · rejected code`.
+
+**Mode standard.** Guided Farm treats safety as competence, not nagging: level 2 when a certificate lands or a bin entry clears (a steady, confirmatory beat), level 1 on the PPE, heat and checklist decision surfaces so the player reads every gate calmly, and a deliberately quiet, non-celebratory level 2 card for an incident. Manual is level 1 — a foreman can certify, buy gear and file paperwork with focus, bounded inputs and no sound. The AI cockpit is level 0–1: certification, PPE and incident calls appear with the worker, gate reason and rejected code, with no risk theater and no anthropomorphizing the injury roll. In all three modes a gated task names the missing certificate and the course that closes the gap in words, the bin-entry "unmeasured" state is itself a visible token, and injury outcomes are always framed as probabilistic risk reduction rather than guaranteed immunity.
 
 ## Data and server needs
 
-- Project a safety slice per worker: certificates with the operations they unlock, PPE stocked versus assigned, heat exposure hours, fatigue band and the next gating task; the readiness crew projection already feeds the card (`crew-plan.ts:986`).
-- Expose PPE inventory and hazard coverage as a desk view, and make `buy_ppe` preview unit cost, total, cash after and the shortfall default (`action-catalog.ts:1506-1511`).
-- Publish live temperature, heat band, strain hours and shift limit with the rotation effect; if heat is not modelled for workers, show "not measured" rather than a guessed band.
-- Record bin-entry gates (lot, oxygen %, crust, harness, observer) as pass/fail/unmeasured plus the denial record, and never default an unmeasured gate to pass.
-- Surface incident records with cause, cost and recovery, and comp claims as pending estimate then posted amount.
-- Carry filing deadlines and penalties from the labour desk and `payrollDeadline` (`crew-plan.ts:740-752`).
-- Add a season aggregation of safety spend versus injury, lost labour and claims for the record.
+- Project a labour/safety view (mounted at `src/_elysia/app/src/sessions/observation.ts:3781`) with worker readiness, certifications, PPE stock and coverage, fatigue/heat, incidents and filing deadlines.
+- Publish the certificate→work mapping and the course that closes a skill/certificate gap, with exam odds labeled published or unknown.
+- Publish PPE item: hazard covered, stock, unit cost and the crew members short of it.
+- Publish bin-entry readings per lot with units (% O2) and a distinct "unmeasured" state; never default an unmeasured gate to pass.
+- Publish incident records with cost, claim state (pending/settled) and posted amount; keep payroll/comp postings in the ledger.
+- Keep injury rolls, hazard factors, heat effects, certification allowlists and bin-entry physics in the engine; the UI surfaces inputs and results.
+- Redaction/privacy: worker ids are farm-internal; lead with names, ids only as disambiguators (`src/_astro/src/components/game/people-desk.tsx:324`).
 
 ## Accessibility
 
-- Keyboard path: map -> Safety desk -> worker row -> dialog -> confirm; trap and restore focus as the People desk's buttons already do.
-- Heat is a number and a word ("31 C, high"), never a colour; PPE and certificate chips carry an icon plus text.
-- The bin checklist is keyboard-navigable and each gate is announced as pass, fail or unmeasured.
-- Emergency copy is short, plain and never styled as a joke.
-- Reduced motion removes the warning pulse; the text remains. Sound is opt-in.
-- At 360 px the board, store and checklist stack without horizontal overflow, rows and steppers keep 44 px targets, and axe reports no serious/critical violations in each dialog.
-- Every worker row's accessible name reads in full ("Jordan, spray certificate missing, 6 hours in heat"), matching the visible chip text.
+- Keyboard path: People desk → worker row → Safety tab → checklist → dialog → confirm; focus trapped and restored (`src/_astro/src/components/game/action-dialog.tsx:264-271`).
+- Heat is a number+word ("31 °C, high"); PPE/certificate chips carry icon + text; bin gates read aloud as pass/fail/unmeasured (`src/_astro/src/components/game/people-desk.tsx:340-369`).
+- Units everywhere: `% O2`, `h`, `°C`, `$`, `head`; tabular figures via the card's `tabular-nums` classes.
+- Fatigue/no-show/heat have text equivalents; tables are sortable and keyboard-navigable.
+- Reduced motion removes warning pulses; text remains.
+- Emergency copy is short, plain, never styled as a joke; 8th-grade terms explained on first use.
+- At 360 px the crew board, PPE store and bin checklist stack with no horizontal overflow; rows/steppers ≥44 px, accessible names match visible chip text ("Jordan, spray certificate missing, 6 hours in heat"), axe clean in each dialog.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows farm work can hurt people and that gear and training reduce risk.
-- **Likely misconception:** that PPE is a badge, or that one pair covers everyone. Stock, fit and the hazard factor must be visible, and certification must gate specific work.
-- **First success:** certifying a hand and seeing a spray task unlock.
-- **Teaching order:** certify -> buy PPE -> manage heat -> gate bin entry -> file.
+- **Prerequisites:** farm work can hurt people; gear and training reduce risk.
+- **Likely misconception:** PPE is a badge, or one pair covers everyone; stock, fit and hazard must be visible, and certification gates specific work.
+- **First success:** certifying a hand and watching a spray task unlock.
+- **Teaching order:** certify → buy PPE → manage heat → gate bin entry → file.
 - **Safe practice:** practice mode and safety drills; no real injury occurs in practice.
 
 ## Usability risks
 
-- **Fatigue is ignored until injury** - prevention: the fatigue chip with hours and a rest action; recovery: reassign from the crew row.
-- **A worker is blamed for a system skip** - prevention: the skip reason names capacity or certification, not the person; recovery: the queue shows what was skipped and why.
-- **PPE is bought but not worn** - prevention: coverage shows stocked versus assigned; recovery: assign it.
-- **Bin entry is treated as a door** - prevention: the checklist requires every reading; recovery: ventilate and retest.
-- **An injury is read as bad luck** - prevention: show the hazard factors and the protective actions taken; recovery: the incident log names the cause.
-- **A certificate option is disabled with no reason** - prevention: unavailable courses stay listed with the reason written under them; recovery: the gap links to the course that closes it.
-- **A bin gate reads as pass because it is blank** - prevention: unmeasured is its own blocking state; recovery: the checklist says what to measure and offers retest.
-- **A pending comp claim is read as a settled cost** - prevention: the row marks it pending with an estimate; recovery: the receipt reconciles estimate and posting.
+- **Fatigue ignored until injury** — prevention: fatigue chip with hours and rest action; recovery: reassign from crew row.
+- **Worker blamed for a system skip** — prevention: skip reason names capacity/certification, not the person (`src/_astro/src/components/game/people-desk.tsx:486-492`); recovery: queue shows what was skipped.
+- **PPE bought but not worn** — prevention: coverage shows stocked vs assigned; recovery: assign it.
+- **Trust risk — pending comp claim read as settled** — prevention: mark pending with estimate; recovery: receipt reconciles posted amount.
+- **Disabled-option risk** — an unavailable training course stays listed with "skill too low" / "prerequisite missing"; recovery: link to the closing course.
+- **Bin gate reads pass because blank** — prevention: "unmeasured" is its own blocking state; recovery: checklist says what to measure and offers retest.
 
 ## Emotional experience and pacing
 
-- **Before:** responsibility - these are people, not resources.
+- **Before:** responsibility — these are people, not resources.
 - **During:** watchful care, especially in heat and around bins.
 - **After:** relief when the crew is safe; a sober pause when someone is hurt.
-- **Peak and ending:** the peak is a zero-incident month with a fully covered crew; the ending is the season safety record. Remove the feeling of nagging - precautions should feel like competence, not scolding.
+- **Peak and ending:** a zero-incident month with a fully covered crew is the peak; the season safety record is the ending. Remove nagging — precautions should feel like competence.
 
 ## Juice and feedback moments
 
-- **Certification earned** (level 2): the certificate chip lands on the worker row and the gated task lights up; reduced motion: static chip; sound: one warm chime, opt-in.
-- **PPE delivered** (level 1): the stock number rises and the coverage chip fills; reduced motion: final number; sound: none.
-- **Bin entry cleared** (level 2): each gate ticks "pass" in order and the entry records; reduced motion: static checklist; sound: one steady tone, opt-in.
-- **Incident recorded** (level 2): a calm card states who, what and the cost - never celebratory; reduced motion: static card; sound: none.
-- **Zero-incident season** (level 3, milestone): the season record seal appears with coverage and avoided injuries; reduced motion: static seal; sound: one warm chime, opt-in.
+- **Certification earned** (level 2): chip lands and gated task lights; reduced motion: static chip; sound: warm chime, opt-in.
+- **PPE delivered** (level 1): stock rises and coverage chip fills; reduced motion: final number; sound: none.
+- **Bin entry cleared** (level 2): gates tick "pass" in order; reduced motion: static checklist; sound: steady tone, opt-in.
+- **Incident recorded** (level 2): calm card states who/what/cost, never celebratory; reduced motion: static; sound: none.
 
 ## Open questions
 
 - How much injury realism is right for a student audience?
-- Should the player see injury odds or only the contributing factors?
+- Should the player see injury odds or only contributing factors?
 - How do we teach bin-entry danger without gore or fear-mongering?
+- Should an "unmeasured" bin gate be discoverable before the first attempted entry?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Each certificate names the work it unlocks and is enforced at the task.
-- [ ] PPE stock and hazard coverage are visible and change injury risk.
-- [ ] Heat exposure shows a rotation or rest action before injury.
-- [ ] Bin entry requires every gate and records a denied entry honestly.
-- [ ] Incidents and workers' comp claims appear in the record and in cash.
-- [ ] Payroll and filings show deadlines and penalties.
-- [ ] Workers, certificates, PPE items and lots are pickers with human labels; no raw id or tool name appears on the safety board, store or bin checklist.
-- [ ] PPE quantity is bounded and defaulted to the shortfall, with unit cost, total and cash after shown before confirm.
-- [ ] An unmeasured bin-entry gate is shown as unmeasured and blocks entry - it never defaults to pass.
-- [ ] A gated task names the missing certificate, the fee and the course that closes the gap in words.
-- [ ] At 360 px there is no horizontal overflow, axe reports no serious/critical violations, and a test names the refused bin entry with its failed gate.
+- [ ] A student completes the core task without reading JSON or a tool name.
+- [ ] Expensive/irreversible actions have preview and confirmation (`src/_astro/src/components/game/action-dialog.tsx:194-219`).
+- [ ] Result is visible in journal/inbox and inspectable.
+- [ ] Each certificate names work unlocked and is enforced at the task.
+- [ ] PPE stock/hazard coverage are visible and change injury risk.
+- [ ] Heat shows a rotation/rest action before injury.
+- [ ] Bin entry requires every gate; an unmeasured gate blocks and is labeled.
+- [ ] Incidents/claims appear in record and cash; payroll/filings show deadlines.
+- [ ] Workers/certificates/PPE/lots are pickers with human labels; no raw id on the safety surface.
+- [ ] PPE quantity bounded/defaulted to shortfall with cost and cash after before confirm.
+- [ ] A gated task names the missing certificate, fee and course in words.
+- [ ] A test names the refused bin entry with its failed gate.
+- [ ] At 360 px no overflow, axe clean, focus trap/restore on the dialog.
 
 ## Core dependencies (out of scope)
 
-- Injury rolls, hazard factors and heat effects are engine models; the UI shows their inputs and results.
-- Certification exams, allowlists and task gates are engine rules.
-- Bin-entry oxygen and safety physics, workers' comp and payroll settlement are engine/Night truth.
+- Injury rolls, hazard factors, heat effects and task allowlists are engine models; the UI shows inputs and results.
+- Certification exams and bin-entry oxygen/crust safety physics are engine rules.
+- Workers' comp and payroll settlement are engine/Night truth.
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.

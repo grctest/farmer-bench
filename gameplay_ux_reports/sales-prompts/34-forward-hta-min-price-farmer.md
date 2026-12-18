@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the Contract book already shows signed forward/HTA/basis/min-price rows with variant, delivered and remaining quantity, shortfall, receivable, settlement and moisture cap, and the engine prices every variant with a published fee-band menu; but there is no forward offer board, no four-variant compare with rise/fall outcomes, no pre-signing fee or shortfall confirmation, and the variant cannot be chosen as cards at all.
+**Partially supported** - the Contract book now shows signed forward/HTA/basis/min-price rows with variant, delivered and remaining quantity, shortfall, receivable, settlement and moisture cap, plus a signed-book variant comparison and the published fee-band menu; but there is no forward offer board, no four-variant compare with rise/fall outcomes, no pre-signing fee or shortfall confirmation, and the variant cannot be chosen from the generated form at all, so the player signs the default forward.
 
 ## What the prompt asks for
 
@@ -27,32 +27,34 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Four variants visible with a formula before signing | partial | partial | partial | The signed book groups variants with count, remaining and price range, and says no live quote per variant is published (`contract-book.tsx:31-111`); there is no variant picker - `entity-options.ts` defines no option list for `type` (`entity-options.ts:159-169`) and the generated schema keeps only arguments the description names (`registry.ts:363-384`). |
-| Fees disclosed at signing and on the receipt | partial | partial | partial | The fee-band menu is published in the book footer and the buyer board (`contract-book.tsx:237-244`, `market-depth.tsx:383-397`, `marketing-contracts.ts:50-92`); the signing confirm repeats no fee, and the settlement receipt shows no fee lines (`market-depth.tsx:543-618`). |
-| Compare rise/fall outcomes | no | no | no | No compare drawer or slider exists; the only forward help is the variant table range (`contract-book.tsx:67-104`) and store-or-sell carry (`market-teach.ts:324-354`). |
-| Moisture gate reprices or rejects with a fix | partial | partial | partial | The card shows `maxMoisturePct` (`contract-book.tsx:199-206`) and the engine enforces it lot by lot at settlement (`marketing-contracts.ts:470-483`, `:831-1050`); the contract card offers no drying cost or fix action, and the general sale gate is a separate surface (`sale-estimate.ts:188-299`). |
-| Shortfall posts a real buyback, visible | partial | partial | partial | The card shows shortfall quantity in red (`contract-book.tsx:179-186`) and the penalty is a published per-unit value (`marketing-contracts.ts:137-140`); no payable estimate appears before settlement, and the receipt does not itemize it. |
-| Final settled price matches the variant formula | partial | partial | partial | `settlementCents` appears on the card (`contract-book.tsx:193-198`), and `get_contract_settlement` returns variant, shrink, drying, shortfall and receivable (`quotes.ts:781-850`); the card shows no formula or attribution line. |
-| Player cannot set a contract price | partial | partial | partial | A caller price is rejected with "prices are engine-set" (`markets.ts:494-510`), and a floor or basis the chosen type does not consume is reported in `ignoredArgs` (`markets.ts:620-630`), while a basis contract clamps a typed basis to the engine cap (`marketing-contracts.ts:565-580`); the generated form still shows price and basis fields with no explanation (`action-fields.ts:1137-1140`, `entity-options.ts:159-169`). |
-| Journal/inbox links to the contract and receipt | partial | partial | partial | Inbox entries carry `entityRefs` and `raw` (`manager.ts:197-228`); no contract receipt is linked from the book. |
-| No raw tool name, variant code or JSON on the offer card | partial | partial | no | Variant badges print the stored code (`contract-book.tsx:86`, `:135`), contract headings are raw ids (`:134`), and the outcome banner prints raw keys and codes (`outcome-banner.tsx:592-614`). |
-| Quantity bounded, unit-labelled, defaulted; unpublished fee blocks signing | partial | partial | no | Quantity comes from the tool schema; there is no compare slider to bound; no "fee not published" state exists because fees are a fixed menu, and min-price fee is computed only at invoke (`marketing-contracts.ts:615-640`). |
-| Signing confirm shows fee, formula, shortfall and rise/fall | no | no | no | The generic confirm shows only a field summary and the dry-run details (`action-dialog.tsx:457-511`). |
-| In-dialog receipt for sign and settle; test names formula | partial | partial | no | The generic receipt exists (`action-dialog.tsx:883-981`); the prompt's e2e cases are `test.fixme` stubs (`ux_playwright/specs/sales-prompts/34-forward-hta-min-price-farmer.e2e.ts:17-24`). |
+| Four variants visible with a formula before signing | partial | partial | partial | The signed book groups variants with count, remaining and price range, and says no live quote per variant is published (`contract-book.tsx:40-120`); there is no variant picker - `type` is not named in the `sign_marketing_contract` description, so the generated schema drops it (`registry.ts:392-413`), and `entity-options.ts` defines no option list for it (`entity-options.ts:175-211`). |
+| Fees disclosed at signing and on the receipt | partial | partial | partial | The fee-band menu is published in the book footer and the market desk (`contract-book.tsx:284-291`, `market-depth.tsx:692-706`, `marketing-contracts.ts:57-90`); the signing confirm repeats no fee and the settlement receipt shows no fee lines (`market-depth.tsx:856-924`). |
+| Compare rise/fall outcomes | no | no | no | No compare drawer or slider exists; the only forward help is the signed variant range (`contract-book.tsx:40-120`) and store-or-sell carry (`market-teach.ts:248-313`). |
+| Moisture gate reprices or rejects with a fix | partial | partial | partial | The card shows `maxMoisturePct` (`contract-book.tsx:209-216`) and the engine skips wet lots lot by lot (`marketing-contracts:1204-1225`) and applies shrink/drying at settlement (`:1234-1274`); the contract card offers no drying cost or fix action. |
+| Shortfall posts a real buyback, visible | partial | partial | partial | The card shows shortfall quantity in red (`contract-book.tsx:189-196`); the engine prices the buyback at spot plus a standing-scaled adder and posts or accrues it (`marketing-contracts.ts:1335-1366`); no payable estimate appears before settlement and the receipt does not itemize it. |
+| Final settled price matches the variant formula | partial | partial | partial | `settlementCents` appears on the card (`contract-book.tsx:203-208`), and `get_contract_settlement` returns pricing variant, price, shrink, drying, shortfall, receivable and status (`quotes.ts:778-812`); the card shows no formula or attribution line. |
+| Player cannot set a contract price | partial | partial | partial | A caller price is rejected with "prices are engine-set" (`markets.ts:504-522`), a min-price floor is clamped to a band around the offer (`marketing-contracts.ts:580-591`) and a basis is clamped to the engine cap (`:592-598`) with `ignoredArgs` reported (`markets.ts:636-657`); no copy explains the clamps in the form. |
+| Journal/inbox links to the contract and receipt | partial | partial | partial | Results render in the receipt and banner (`action-dialog.tsx:1080-1109`); no contract receipt is linked from the book. |
+| No raw tool name, variant code or JSON on the offer card | partial | partial | no | Variant badges print the stored code (`contract-book.tsx:95`, `:148`), contract headings are raw ids (`:147`) and crop ids (`:163`), and the outcome banner prints raw keys and codes (`outcome-banner.tsx:596-615`). |
+| Quantity bounded, unit-labelled, defaulted; unpublished fee blocks signing | partial | partial | no | Quantity comes from the tool schema; there is no compare slider to bound; fees are a fixed menu, and the min-price premium is computed only at invoke (`marketing-contracts.ts:623-630`). |
+| Signing confirm shows fee, formula, shortfall and rise/fall | no | no | no | The generic confirm shows only a field summary and the dry-run details (`action-dialog.tsx:506-529`). |
+| In-dialog receipt for sign and settle; test names formula | partial | partial | no | The generic receipt exists and ends with "Do another" (`action-dialog.tsx:1043-1133`); the e2e spec asserts engine behaviour and marks the UI expectations as expected failures (`ux_playwright/specs/sales-prompts/34-forward-hta-min-price-farmer.e2e.ts`). |
 | Axe, 360 px, variant radio group | no | no | no | There is no variant selector to be a radio group; no axe or 360 px coverage exists for the book or dialog. |
 
 ## Gaps
 
-- No forward offer board exists, and no forward offers are projected at all: the marketing slice carries plan status, advice signal and forecasts only (`protocol.ts:1226-1231`, `observation.ts:552-570`). The sign tool prices from spot, so "offers" are a core market concept, not just a missing panel.
-- There is no variant picker: `type` has no option list (`entity-options.ts:159-169`) and is not named in the tool description, so the generated form cannot offer it (`registry.ts:363-384`); the player signs the default forward.
+- No forward offer board exists, and no forward offers are projected at all: the marketing slice carries plan status, advice signal and forecasts only (`protocol.ts:1333-1338`, `observation.ts:612-630`). The sign tool prices from spot, so "offers" are a core market concept, not just a missing panel.
+- There is no variant picker: `type` is not named in the tool description, so the generated form cannot offer it (`registry.ts:392-413`); the player signs the default forward and never sees HTA/basis/min-price in the form.
 - No compare drawer or slider, so the certainty/upside/protection trade-off is not visible before signing.
-- Fees are elsewhere on the desk and never repeated in the signing confirm; the minimum-price premium is charged at signing (`marketing-contracts.ts:615-640`) without a pre-signing number.
-- The HTA lock action (`price_hta`) is not in the action catalog (`markets.ts:662-690`); it is reachable only through the Manual tool index, and the one-shot lock rule (`marketing-contracts.ts:750-765`) is not explained in the UI.
-- The moisture gate has no fix path on the contract card: the engine rejects or skips wet lots, but no drying cost, storage action or repriced option is shown beside the contract.
-- The shortfall is a quantity with no buyback amount until settlement; the penalty and fee bands exist in the engine (`marketing-contracts.ts:111-148`).
-- The settlement receipt for contracts is a single net figure; fee, shrink, drying and shortfall lines are not itemized even though `get_contract_settlement` returns them (`quotes.ts:781-850`).
-- The Contract book is embedded in the Market card only; there is no Contracts portfolio screen or route (`market-desk.tsx:1019`).
-- Basis contracts accept a bounded caller basis (`marketing-contracts.ts:565-580`) while the UI offers no explanation of when basis is the player's choice versus the market's.
+- Fees are elsewhere on the desk and never repeated in the signing confirm; the minimum-price premium is charged at signing (`marketing-contracts.ts:623-630`) without a pre-signing number.
+- The HTA lock action (`price_hta`) is not in the action catalog (no match in `action-catalog.ts`); it is reachable only through the Manual tool index, and the one-shot lock rule (`marketing-contracts.ts:750-762`) is not explained in the UI.
+- The moisture gate has no fix path on the contract card: the engine silently `continue`s wet lots (`marketing-contracts.ts:1204-1225`), so the delivered quantity simply falls short, and no drying cost or repriced option is shown beside the contract.
+- The shortfall is a quantity with no buyback amount until settlement; the adder and payable posting exist in the engine (`marketing-contracts.ts:1335-1366`).
+- The settlement receipt for contracts is a single net figure; fee, shrink, drying and shortfall lines are not itemized even though `get_contract_settlement` returns them (`quotes.ts:794-810`).
+- The Contract book is embedded in the Market card only; there is no Contracts portfolio screen or route (`market-desk.tsx:1309`).
+- Basis contracts accept a bounded caller basis (`marketing-contracts.ts:592-598`) while the UI offers no explanation of when basis is the player's choice versus the market's.
+- New: `get_contract_terms` promises "prospective roll/cancel fees" in its description (`quotes.ts:730-731`) but returns only the band menu and an enabling tool (`quotes.ts:744-752`), so the promise is not backed by data.
+- New: the book's variant comparison uses the stored variant code as its badge (`contract-book.tsx:95`) and the per-contract heading is the raw contract id (`:147`), so the "human variant name" the prompt wants never appears.
 
 ## Proposed UX
 
@@ -66,12 +68,13 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Data and server needs
 
-- Forward offers per buyer and crop as typed rows (variant, formula inputs, fee, window), which do not exist in the projection today (`protocol.ts:1226-1250`).
-- A live per-variant quote or an explicit "not published" state; the book already names the missing comparison (`contract-book.tsx:105-108`).
-- Contract settlement line items (price basis, shrink, drying, shortfall, fee, net) from `get_contract_settlement` (`quotes.ts:781-850`) surfaced in the receipt.
-- The min-price premium and service fee computed before signing, from the published fee-band menu (`marketing-contracts.ts:50-92`).
-- Moisture-gate thresholds and the drying cost/time from the grain-handling profile and storage drying action.
-- The HTA lock state and one-shot rule on the contract card (`marketing-contracts.ts:750-765`).
+- Forward offers per buyer and crop as typed rows (variant, formula inputs, fee, window), which do not exist in the projection today (`protocol.ts:1333-1338`).
+- A live per-variant quote or an explicit "not published" state; the book already names the missing comparison (`contract-book.tsx:114-117`).
+- Contract settlement line items (price basis, shrink, drying, shortfall, fee, net) from `get_contract_settlement` (`quotes.ts:778-812`) surfaced in the receipt.
+- The min-price premium and service fee computed before signing, from the published fee-band menu (`marketing-contracts.ts:57-90`, `:623-630`).
+- Moisture-gate thresholds and the drying cost/time from the grain-handling profile and storage drying action (`marketing-contracts.ts:1204-1274`).
+- The HTA lock state and one-shot rule on the contract card (`marketing-contracts.ts:750-762`).
+- A prospective roll/cancel fee actually returned by `get_contract_terms`, as its description already promises (`quotes.ts:730-752`).
 
 ## Accessibility
 
@@ -79,7 +82,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - The compare slider is an arrow-key operable number input with a unit and a visible value; the compare table has a text summary matching its values.
 - Prices and fees use tabular figures with units; moisture is a number beside its threshold.
 - Reduced motion disables the contract-stamp animation and keeps the badge change.
-- Escape closes the signing dialog with a discard guard when fields are dirty.
+- Escape closes the signing dialog with a discard guard when fields are dirty (`action-dialog.tsx:446-462`).
 - At 360 px the four cards stack in one column and the compare table becomes a per-variant list (rise, fall, fee); Sign and the fee chip stay 44 px in a sticky footer.
 - Axe-clean offer board and signing dialog.
 
@@ -99,6 +102,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Reading compare outcomes as promises** - prevention: the drawer is labelled hypothetical with a slider; recovery: the receipt shows the realized outcome.
 - **A missing fee read as zero** - prevention: an unpublished fee says "fee not published" and blocks Sign; recovery: the offer names which variant's fee is pending.
 - **A disabled variant with an invisible reason** - prevention: an unavailable variant stays visible, greyed, with the reason ("requires a delivery window"); recovery: the compare suggests a valid variant.
+- **Silently signing the default forward** - prevention: the variant group is visible and defaults to the last used or Locked with its formula; recovery: the receipt names the variant that was signed.
 - **Estimate dressed as settled** - prevention: gate repricing and shortfall buyback are marked "(estimate)" until the receipt posts them.
 
 ## Emotional experience and pacing

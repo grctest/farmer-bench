@@ -1,18 +1,43 @@
 # Stage 5 — Zero-row neutrality
 
-Question: squeezed to a tiny share, does a zone contribute zero cells and stay neutral in rollups instead of crashing or skewing?
+**Question (prompt §3.5).** Squeeze one zone to a tiny share: does it contribute zero cells and stay
+neutral in rollups instead of crashing or skewing?
 
-## What works
+## What works (source-verified)
 
-- **source-verified** a zone allocated zero rows gets `out[zone.id] = []` (`grid-tick.ts:620-623`), not an absent key.
-- **source-verified** `spatial/layers.ts#zoneMean` returns 1 when a strip has no cells (`count === 0` → neutral, :269), and `qDayRollup` treats an empty cell list as neutral 1 (`spatial-nutrients-spray-health.ts:1214-1218`).
-- **source-verified** the zone index builder initializes every zone id to `[]` and only appends cells for existing strips (`grid-tick.ts:1298-1318`), so a zero-row zone remains present and empty.
-- **source-verified** `assertFieldZones` allows 1..6 zones with acres within tolerance, so a zero-acre zone is not rejected outright, and nothing divides by `zone.rows`.
+- `src/farmbench/engine/spatial/grid-tick.ts#zoneStripsForField` handles a zero-row zone without
+  crashing: with `weightTotal > 0` but `exact[i] < 1`, `allocation[i] = 0` and the zone's output is
+  `[]` (`:680–684`). It also handles `weightTotal <= 0` (all zones zero) by setting
+  `usableRows = 0` and returning all `[]` (`:650–659`, `:681–684`); no division by zero occurs
+  because `exact` is guarded by `weightTotal > 0`.
+- `src/farmbench/engine/spatial/layers.ts#zoneMean` returns `1` when a strip list yields no cells
+  (`:257–270`, empty case at `:269`). `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup`
+  sets a zone mean of `1` for `cells.length === 0` (`:1213–1218`) — the documented neutral value
+  (`lat.md/spatial-realism.md#Parallel determinism and caching` :37,
+  `lat.md/spatial-internals.md#Cell nutrient and spray health` :69).
+- `closeNightChunks` also defaults the nutrient mean to `1` for an empty zone cell list
+  (`grid-tick.ts#closeNightChunks` :1483–1487), and its per-zone `qDayByZone` carries the neutral
+  `1` into `state.gridQuality` (`grid-tick.ts` :1733–1740). No crash, no `NaN`.
 
-## Gaps
+## What is broken / missing for the agent
 
-- A zero-row zone still counts in the field rollup denominator only through `zoneAcres` (acres, not rows), so a zone with acres but zero rows (possible when `usableRows` is small relative to its share) contributes its acres with a neutral mean of 1 in `qDayRollup`, slightly inflating the field mean.
+- A squeezed zone that got **zero rows but positive acres** still contributes `1 × zoneAcres` to
+  the field mean in `qDayRollup` (`:1219–1225`): the field mean is diluted toward the neutral 1,
+  which is optimistic relative to genuinely poor worked zones. Per-zone means are neutral (correct),
+  but the field mean is not strictly "neutral with respect to removed cells" — it reweights by
+  configured acres that have no cells. This is the documented design ("defaulting empty inputs to 1"),
+  so it is ranked Low; the prompt's suspected seam ("silently drops from rollups") does **not**
+  occur — the zone is present and neutral, not dropped.
+- There is no agent-facing notice when a positive-acre zone receives zero rows, so an agent cannot
+  tell whether a neutral `zoneMoistureMm`/`qDayByZone` value means "no cells" or "healthy cells".
 
-## Fix
+## How to fix
 
-- Weight zone means by covered cells or by `min(zoneAcres, stripArea)` rather than nominal acres, or warn when a zone gets zero rows despite positive acres.
+Either weight `qDayRollup`'s field mean by covered rows/cells (and keep zone acres only for
+scoring), or add an explicit `zeroRowZones` list to `liveGridSummary` (and to the Night stats)
+so a squeezed zone is distinguishable from a healthy one. No change to `zoneMean`/empty `[]`
+behaviour is needed.
+
+**Docs:** `lat.md/spatial-realism.md#Parallel determinism and caching` (:37),
+`lat.md/spatial-internals.md#Cell nutrient and spray health` (:69).
+**Runtime:** not re-probed.

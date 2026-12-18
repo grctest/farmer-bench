@@ -1,19 +1,56 @@
 # Stage 4 - Daily bunch capacity
 
-- Status: **works**.
-- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
-- Symbols inspected: `direct-channels.ts#directCapacityRemaining` (110), `#directSalesCounterKey` (16), `market-channels.ts` capacity gate (`:933-960`, `:1145`, `:1374`), `src/farmbench/tools/registry/logistics.ts:422`.
+**Status: works.**
 
-## What works
+The channel's `daily_capacity_units` must cap bunches sold per day, and an over-capacity
+attempt must be rejected rather than silently filled.
 
-- `soldToday` is read from the persisted per-day counter keyed `channel:crop:unit` (`marketSalePaths.directSales` with `directSalesDay`/`directSalesYearIndex`), reset on a new day.
-- `directCapacityRemaining(capacity, soldToday)` must cover the requested quantity or the call returns `CAPACITY_EXCEEDED` with requested and remaining amounts (`market-channels.ts:946-960`). An over-capacity attempt is rejected, not silently filled.
-- On success the counter is incremented by the sold quantity and `remainingCapacity` is returned.
+## Probe P4 (on top of P0)
 
-## What is broken
+```sh
+bun -e "$(cat <<'EOF'
+# ...P0...
+const s = createSession({ ...run, state: { ...run.state, structures: [...run.state.structures, cooler],
+  inventory: [...run.state.inventory, mkLot('FL-CAP', 65000)] } });
+const first = await invokeTool(s, 'sell_direct', { channel: 'florist_direct', crop: 'cut_flowers', quantity: 10, lotId: 'FL-CAP' });
+console.log('FIRST', JSON.stringify({ ok: first.ok, remaining: first.data?.remainingCapacity }));
+const over = await invokeTool(s, 'sell_direct', { channel: 'florist_direct', crop: 'cut_flowers', quantity: 2391, lotId: 'FL-CAP' });
+console.log('OVER', JSON.stringify({ ok: over.ok, code: over.code, data: over.data }));
+EOF
+)"
+```
 
-No defect: the cap is enforced at the writer and read by the same helper.
+## Observed (seed `1` and `2`)
 
-## Fix
+```
+FIRST {"ok":true,"remaining":2390}
+OVER  {"ok":false,"code":"CAPACITY_EXCEEDED","data":{"channel":"florist_direct",
+       "crop":"cut_flowers","requested":2391,"remaining":2390}}
+```
 
-None.
+Ledger delta: the accepted sale posts +5,900c cash (6,500c gross - 600c labour); the
+rejected attempt posts nothing and leaves the lot unchanged.
+
+## Source symbols inspected
+
+- `src/farmbench/engine/direct-channels.ts#directCapacityRemaining` (`:110-121`) -
+  `max(0, dailyCapacity - soldToday)`, with finite/positive guards.
+- `src/farmbench/tools/registry/market-channels.ts#sell_direct` - day-scoped counter
+  (`:933-939`, reset unless both day and year match), explicit refusal (`:946-960`),
+  write-back of sold + quantity (`:1107-1110`, `:1322-1325`), remaining-capacity readout
+  (`:1142-1145`, `:1371-1374`).
+- `src/farmbench/engine/direct-channels.ts#directSalesCounterKey` - one
+  `channel:crop:unit` key shared by the sale writer and the read model.
+- `src/farmbench/tools/registry/quotes.ts#getMarketChannels` - reads the same counter
+  (`:312-329`) so the readout cannot disagree with the gate.
+- `src/farmbench/tools/registry/logistics.ts:420` - the same helper also bounds the
+  elevator daily cap, so it is not a flower-only helper.
+
+## Caveat (Low)
+
+Capacity is counted per `channel:crop:unit`, not per channel. `florist_direct` declares
+2,400 bunches/day, but a farmer selling both `cut_flowers` and `sunflower_flowers` gets
+2,400 bunches of each (two buckets). The unfiltered `get_market_channels` read sums the
+buckets, so it will report 2,400 remaining until the combined total hits the cap while the
+sale gate would still admit a second crop. Either key the cap by channel alone or publish
+the per-crop split explicitly.

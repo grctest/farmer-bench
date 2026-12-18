@@ -561,8 +561,8 @@ export function createMarketSystem(
         let heatingLossCents = 0;
         // T4: prep-gated Night shrink. A fresh prep record (swept/baited in the freshness window) cuts spoilage in every ruleset, including `standard`; absent, stale or partial prices as unprepped.
         // Wet bins take the hourly wet-bin helper with the prep multiplier, unprepped lots calibrated grain-quality decay, and staged lots outside a bushel bin open-air exposure loss.
-        // Warm-grain predicate: the lot's bin-entry temperature is the authority when recorded; otherwise use the provisional assumption.
-        const PROVISIONAL_WARM_GRAIN_TEMP_C = 25;
+        // Warm-grain predicate: one lot-temperature authority shared with the
+        // sale-side storage readout.
         const structuresById = new Map(
           next.structures.map((structure) => [structure.id, structure]),
         );
@@ -656,7 +656,7 @@ export function createMarketSystem(
             typeof lot.moisturePct === 'number' &&
             siloHeatingRisk(
               lot.moisturePct,
-              lot.grainTemperatureC ?? PROVISIONAL_WARM_GRAIN_TEMP_C,
+              lot.grainTemperatureC ?? PROVISIONAL_GRAIN_TEMPERATURE_C,
               lot.wetHoldingHours ?? 0,
               lot.storageQuality?.handlingClass === 'oilseed',
             );
@@ -993,6 +993,13 @@ export function createMarketSystem(
 /** Published per-bushel cash penalty for a missed delivery window. */
 export const DELIVERY_MISS_PENALTY_CENTS_PER_BU = 8;
 
+/**
+ * Grain temperature assumed when a lot has recorded none. Purpose: the silo
+ * heating Night pass and the sale-side storage readout must score the same
+ * lot at the same temperature. Owner: market-system.
+ */
+export const PROVISIONAL_GRAIN_TEMPERATURE_C = 25;
+
 /** Funds key recording unpenalized missed bushels for a buyer. */
 export function deliveryMissKey(buyer: string): string {
   return `delivery_miss:${buyer}`;
@@ -1057,14 +1064,11 @@ export function applyDeliveryWindowMisses(
     });
   }
   const missedIds = new Set(missed.map((item) => item.id));
-  const missFunds = { ...(state.programsState?.funds ?? {}) };
   let penaltyCents = 0;
   for (const item of missed) {
-    const buyer = item.rankedBuyerId ?? item.productId ?? 'elevator';
-    const key = deliveryMissKey(buyer);
-    const bushels = item.quantity ?? 0;
-    penaltyCents += Math.round(bushels * DELIVERY_MISS_PENALTY_CENTS_PER_BU);
-    missFunds[key] = (missFunds[key] ?? 0) + bushels;
+    penaltyCents += Math.round(
+      (item.quantity ?? 0) * DELIVERY_MISS_PENALTY_CENTS_PER_BU,
+    );
   }
   const posted = postMarketRealizedLoss(
     state,
@@ -1074,16 +1078,9 @@ export function applyDeliveryWindowMisses(
     'cash',
   );
   const ledger = posted.ledger;
-  const settledFunds = { ...missFunds };
   for (const item of missed) {
-    const buyer = item.rankedBuyerId ?? item.productId ?? 'elevator';
-    const key = deliveryMissKey(buyer);
     const amount = Math.round(
       (item.quantity ?? 0) * DELIVERY_MISS_PENALTY_CENTS_PER_BU,
-    );
-    settledFunds[key] = Math.max(
-      0,
-      (settledFunds[key] ?? 0) - (item.quantity ?? 0),
     );
     const noticeIndex = notices.findIndex(
       (notice) =>
@@ -1107,10 +1104,6 @@ export function applyDeliveryWindowMisses(
     ledger,
     finance: posted.finance,
     scheduled: state.scheduled.filter((item) => !missedIds.has(item.id)),
-    programsState: {
-      applications: state.programsState?.applications ?? [],
-      funds: settledFunds,
-    },
     notices,
     extendedSystems: {
       ...state.extendedSystems,
@@ -2015,8 +2008,26 @@ export function settleExpiredFutures(
     // rejection and no fabricated mark-to-market cash. Owner: market Night.
     const ornamental = bushelOnlyCropBlock(position.crop);
     if (ornamental !== null) {
+      const marginCents = Math.max(0, Math.round(position.marginCents ?? 0));
+      const ledger =
+        marginCents > 0
+          ? postLedgerEntry(
+              next.ledger,
+              clock,
+              `Futures margin release: ${position.id}`,
+              futuresSettlementEntries(marginCents, 0),
+            )
+          : next.ledger;
       next = {
         ...next,
+        ledger,
+        finance:
+          marginCents > 0
+            ? {
+                ...next.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              }
+            : next.finance,
         notices: [
           ...next.notices,
           {
@@ -2028,7 +2039,7 @@ export function settleExpiredFutures(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: ornamental.code,
-            message: `Futures ${position.id} rejected: ${ornamental.reason}`,
+            message: `Futures ${position.id} rejected: ${ornamental.reason}; ${marginCents}c margin released`,
           },
         ],
       };

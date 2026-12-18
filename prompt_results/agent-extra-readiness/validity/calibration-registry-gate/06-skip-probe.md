@@ -1,39 +1,89 @@
-# Stage 6 - Skip probe
+# Stage 6 — Skip probe
 
-## Probe
+Omit the artifact one path consumes and see whether the other path still publishes.
 
-Omit the artifact one path consumes and see whether the other path still
-publishes. No provider/model call is involved; this is a source trace
-(source-verified).
+The probe is done statically (no season run). There are two artifacts in play:
 
-## Probe A - omit band observations
+| Path | Artifact | Consumer |
+| --- | --- | --- |
+| Band acceptance | `dist/calibration-evidence.json` (`--evidence-out`) | `validity:gates --collect --calibration-evidence` → V8 |
+| Claim registry | **none** — only the process exit code | `scripts/release.ts#RELEASE_COMMANDS` step ordering |
 
-`buildDefaultCalibrationObservations` reads the checked-in
-`scripts/data/calibration-evidence.json` at module load. If a band has no
-observation, `evaluateCalibrationBand` returns `missing-observation`
-(calibration.ts:1306-1313), and `calibrationAcceptanceGate` blocks
-(calibration.ts:1426-1433). The registry path is unaffected but `ok` is false.
-Result: **both paths cannot publish**.
+## Probe 1 — omit the band artifact
 
-## Probe B - omit the registry evidence (V8 export)
+`scripts/validity-gates.ts#runCollection` without `--calibration-evidence` passes no
+`calibration` into `collectAutomatedValidityEvidence` (line 670), so `evidence.v8` is
+absent. `validity/gates.ts#evaluateValidityGates` maps an absent V8 section to
+`missing()` (lines 554-558), which fails.
 
-`validity:gates --collect --calibration-evidence <file>`: if the file is
-omitted, `v8` is absent, `evaluateValidityGates` renders V8 as `missing()`
-(gates.ts:548-553), and publication fails. The registry path alone cannot
-publish.
+**Result: fails closed.** The registry path cannot publish on its own through
+`validity:gates`.
 
-## Probe C - registry rejects, band passes
+## Probe 2 — omit the registry artifact
 
-Set `catalogGate.ok = false` by marking one claim low-confidence with no
-`--accept-provisional`: `ok` is false and the script exits 1
-(calibration-report.ts:1442-1447), so the release stops even though
-`acceptanceGate.ok` could be true. **The weaker path does not win.**
+There is no registry artifact to omit. The only carrier is the exit code of
+`scripts/calibration-report.ts#runCalibrationReport`:
 
-## Probe D - band rejects, registry passes
+```
+const reportOnly = argv.includes('--report-only');
+if (!reportOnly && !release.ok) { console.error(release.reason); return 1; }
+return 0;                                     // lines 1442-1446
+```
 
-`acceptanceGate.ok = false` makes `ok` false. Again both must pass.
+`--report-only` returns 0 even when the registry gate and the band gate are both
+blocked, and the `--evidence-out` file is written *before* this check
+(lines 1387-1407). A caller can therefore get a band artifact from a blocked tree and
+feed it to V8. No live caller passes `--report-only` today (`package.json` and
+`scripts/release.ts` do not; only tests do), so this is a latent bypass rather than a
+live one.
 
-## Verdict
+**Result: exit 0 with a blocked artifact under `--report-only`.**
 
-Within the script, neither path can publish while the other rejects. The only
-asymmetry is downstream: only the band verdict reaches the V8 evidence.
+## Probe 3 — supply a stale or hand-made artifact
+
+`validity/evidence.ts#parseCalibrationEvidence` accepts any JSON with a `metrics`
+array of `{ id: string, withinBand: boolean, waived?: true }`. It does not check
+provenance, freshness, an `asOf`, or the artifact's own `acceptanceGate`. V8 then:
+
+- requires exactly one metric per `CALIBRATION_BANDS` id,
+- blocks registered blocker ids,
+- passes any out-of-band metric with `waived: true` (gates.ts:1033-1041).
+
+So an artifact captured before a review expired, or one with `withinBand` flipped to
+true, is accepted; V8 recomputes nothing from engine state. The `acceptanceGate`
+object in the same file is ignored by the parser.
+
+**Result: the band path publishes on stale/tampered evidence; the recomputed
+acceptance gate would block.** This is H-1.
+
+## Probe 4 — weaken the registry gate
+
+`buildCalibrationRelease(['--accept-provisional'])` makes `calibrationReleaseGate`
+return ok for low-confidence-only blockers (land-auctions test lines 329-334) but
+does not touch `calibrationAcceptanceGate`. The combined `ok` stays false while any
+band is blocked (calibration-report test lines 58-74).
+
+**Result: the band path still holds the combined release. Works.**
+
+## Findings
+
+- **H-1 (High)** Stale/tampered band artifact can pass V8 while acceptance would
+  block.
+- **M-2 (Medium)** `--report-only` suppresses the registry gate's exit code while
+  still producing the evidence artifact.
+
+## What works
+
+- A missing band artifact fails V8 closed.
+- `--accept-provisional` cannot weaken the band gate or the combined release.
+
+## Probe substitute (live-caller chain)
+
+```
+validity-gates.ts#runCollection
+  → (no --calibration-evidence) → no v8 → evaluateValidityGates → V8 missing() → fail
+
+calibration-report.ts#runCalibrationReport --report-only --evidence-out <path>
+  → writes v8 metrics (1387-1407) → returns 0 (1442-1446)
+  → validity-gates.ts --collect --calibration-evidence <path> → V8 evaluates stale metrics
+```

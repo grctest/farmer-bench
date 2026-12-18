@@ -1,28 +1,50 @@
 # Stage 2 - Input parse
 
-## Are NAV and finalHash treated as claims to verify?
+## Contract (docs)
 
-**By the recomputed gate, yes; by the parser, they are just data
-(source-verified).**
+`lat.md/validity-evidence.md#Baselines` (line 11): "Supplied evidence is parsed by
+`parseBaselineGateInput` and independently recomputed by
+`evaluateRecomputedBaselineReleaseGate` before it can pass." The supplied NAV/finalHash must be
+claims to verify, not authorities.
 
-`parseBaselineGateInput` (baselines.ts:147-203):
+## What the code does
 
-- requires a `baselines` array and a `survivalistNavBySeed` object;
-- per row, requires `driverId` to be `null` or `cash_out` (after an audited
-  cast), non-empty `seed`, finite `navCents`, string `finalHash`, string
-  `outcome`;
-- per seed, requires a finite survivalist NAV;
-- otherwise throws `TypeError` (fail closed).
+`src/farmbench/validity/baselines.ts#parseBaselineGateInput` (lines 147-203) is a shape check,
+not a trust decision:
 
-It does not validate hash format, sign of NAV, or that the seed is one the
-engine supports. `evaluateRecomputedBaselineReleaseGate` re-runs the drivers and
-compares the supplied values with measured ones, so a malformed-but-parseable
-claim fails there (see stages 3-5) rather than being trusted.
+- requires a JSON object with a `baselines` array and a `survivalistNavBySeed` object (lines
+  151-166);
+- per row, accepts only `driverId` `null`/`cash_out`, a non-empty string `seed`, a finite number
+  `navCents`, a string `finalHash` and a string `outcome` (lines 167-192);
+- accepts any finite heuristic NAV per seed (lines 193-202).
 
-## The bypass surface
+The function returns the values verbatim. It never consults
+`COMMITTED_BASELINE_GATE_INPUT`, never checks that `finalHash` is 64 hex characters, never checks
+that `outcome` is a known outcome, and accepts duplicate `(driverId, seed)` rows and extra keys.
+That is acceptable **only because** the consumer reruns:
 
-`evaluateBaselineReleaseGate` (baselines.ts:210-237) accepts the same input and
-only checks `heuristicNav > baseline.navCents`. It is exported on the ops
-validity barrel (`src/farmbench/public/ops-validity.ts`), so a consumer can
-still get a pass from supplied numbers without any rerun. Its only in-repo
-caller is the recomputed gate (baselines.ts:281).
+- `scripts/validity-gates.ts#runCollection` (lines 632-653) parses `--baseline committed` or a
+  file and immediately calls `evaluateRecomputedBaselineReleaseGate(parsed)`;
+- `scripts/validity-gates.ts#runSelfCheck` (lines 406-408) passes the committed constant;
+- `scripts/baseline-emit.ts` (lines 68-71, 83) parses an artifact, then recomputes it with
+  `evaluateRecomputedBaselineReleaseGate(parsed, { days })`.
+
+The parse itself is therefore a claim boundary and not an authority, which matches the doc.
+
+## Verdict
+
+**Works as a claim parser; fail-open by itself.** Nothing in the parse path can pass a baseline,
+and every production caller feeds it to the recompute. The residual risk is that a consumer
+treating the parsed object as evidence (for example a future dashboard or a script) would see
+caller-chosen NAVs and hashes as valid input.
+
+## Findings
+
+- **L3** (Low): `parseBaselineGateInput` does not validate the `finalHash` shape or the
+  `outcome` vocabulary, and does not reject duplicate rows; only the later rerun rejects them.
+
+## Fix
+
+In `parseBaselineGateInput`, require `finalHash` to match `/^[0-9a-f]{64}$/`, constrain
+`outcome` to the published `FarmOutcome` set, and reject duplicate `(driverId, seed)` pairs. This
+turns a malformed claim into an immediate `TypeError` instead of a later mismatch string.

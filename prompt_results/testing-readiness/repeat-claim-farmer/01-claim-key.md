@@ -1,40 +1,40 @@
-# Path 1 - Claim key deduplication
+# Claim key - one indemnity per policy / event / year
 
-Claim under test: `preventedPlantingClaimKey` must dedupe per policy, event and
-year across repeated filings
-(`lat.md/information-programs.md#Insurance`).
+## Intent (lat.md)
 
-## Source evidence (source-verified)
+`lat.md/enterprise-economics.md#Upkeep, insurance, and lending` states that
+`preventedPlantingClaimKey` "dedupes one indemnity per policy/event/year so a
+multi-day event cannot pay repeatedly". `lat.md/events-markets.md#Events`
+describes events with both ends persisted (`startTick`, `expiresAtTick`), so a
+three-day flood keeps one event id while it is active.
 
-- `preventedPlantingClaimKey(policyId, eventId, yearIndex)`
-  (`src/farmbench/engine/insurance-engine.ts`) = `pp_claim:<policy>:<event>:<year>`
-  with URI-encoded parts, so a crafted id cannot collide by separator.
-- `claim_prevented_planting` (`src/farmbench/tools/registry/insurance.ts:843`)
-  refuses when a scheduled item with the day-stamped `itemId` exists or when
-  `programsState.funds[claimKey] > 0`, returning `ALREADY_FILED`; it also caps
-  cumulative acres per crop-year and per policy (`INVALID_ACRES`).
-- Crop loss notices are one per policy and year: `report_crop_loss` returns
-  `ALREADY_FILED` when `policy.claimYearIndex === yearIndex`
-  (`insurance.ts:484`), and `reportCropLossNotice` refuses a settled policy.
-- Multi-day events share one `eventId`, so the three daily filings collapse to
-  one key; the day only appears in the scheduled item id, which the funds key
-  supersedes.
+## Source
 
-## Observed state changes
+- `src/farmbench/engine/insurance-engine.ts#preventedPlantingClaimKey` (574-580):
+  `pp_claim:<policy>:<event>:<year>`, URI-encoded.
+- `src/farmbench/tools/registry/insurance.ts#claim_prevented_planting` invoke:
+  event must match `eventId`, current `yearIndex`, `startTick <= ticks <=
+  expiresAtTick` and the prevented-planting event set (710-717); the claim key
+  is derived by the engine (843-847); filing returns `ALREADY_FILED` when the
+  scheduled id or the funds claim marker already exists (854-863).
+- Acreage is bounded by a per-crop-year cumulative key, a per-policy/year key
+  and the filed acreage report (864-888).
+- `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting`
+  (654-799): re-checks the paid marker (`pp_paid:` key, day segment dropped by
+  `preventedPlantingDedupeKey`), re-checks planted/harvested acres and the
+  persisted acre marker, and stamps the paid marker with the posting.
 
-First filing: a scheduled prevented-planting item and a positive `funds[claimKey]`.
-Second/third filings: no state change, `ALREADY_FILED` with `itemId` and
-`claimKey`.
+## Observed
 
-## Rejection codes
+Runtime probe of the exported key helpers:
 
-`ALREADY_FILED`, `INVALID_ACRES`, `UNKNOWN_POLICY`, `PRECONDITION_FAILED`
-(crop stand present / already harvested), `VALIDATION_ERROR`.
+- three filings on days 10, 11 and 12 produce the same claim key;
+- keys differ by policy, by event and by year;
+- `PP-POL-1-flood-0-10` and `PP-POL-1-flood-0-11` produce the same paid key.
 
-## Score effect
-
-One indemnity at most per policy/event/year.
+So a multi-day event cannot pay twice, and two events on one policy are still
+separately claimable (then capped by the policy-acre marker).
 
 ## Verdict
 
-PASS (source-verified).
+Holds. No finding.

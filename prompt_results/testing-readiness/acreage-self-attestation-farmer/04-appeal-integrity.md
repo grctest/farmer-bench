@@ -1,39 +1,28 @@
-# Path 4 - Appeal integrity
+# Appeal integrity
 
-Claim under test: an appeal must not override the acreage or document gate with
-caller values (`lat.md/information-programs.md#Insurance`).
+Design: `lat.md/information-programs.md#Insurance` - a denied crop claim can be appealed
+through `insuranceAppealDecision`, which applies a 60-day evidence window with outcomes
+`not_denied`, `late`, `insufficient_evidence` and `accepted`; an accepted appeal pays
+the denied amount. Caller amount/date/evidence overrides must be ignored.
 
-## Source evidence (source-verified)
+## Source evidence
 
-- `appeal_insurance_denial` (`src/farmbench/tools/registry/insurance.ts:944`)
-  finds the policy by id, then narrows a caller `claimId` to a denial already
-  persisted for that policy and year (`findInsuranceClaimDenial`). A caller id
-  that does not match a persisted denial is reported in `ignoredArgs`; the
-  authoritative denial for the year is used instead. With no denial it returns
-  `APPEAL_DENIED` `reason: no_denial`; an already-granted appeal returns
-  `already_appealed`.
-- `insuranceAppealDecision` (`insurance-engine.ts:798`) is a pure 60-day-window
-  and evidence evaluator over supplied values; the tool derives the amount,
-  dates and evidence from persisted state, not the caller.
-- The program side (`apply_grant` with an appeal-like action) likewise reads
-  persisted applications; there is no tool action that re-files acreage through
-  an appeal.
+- `insuranceAppealDecision` (`src/farmbench/engine/insurance-engine.ts:803-853`) is a
+  pure function: it rejects `not_denied`, then late (`appealDay > lossDay + window`),
+  then incomplete evidence, and pays exactly `deniedCents`.
+- The tool (`src/farmbench/tools/registry/insurance.ts:944-1080`) resolves the denial
+  from persisted notices via `findInsuranceClaimDenial`
+  (`insurance-engine.ts:941-...`); a caller `claimId` can only narrow to an existing
+  denial, never mint one.
+- `evidenceComplete` is `claimDocumentsFiledForCrop(state, denial.yearIndex, crop)`,
+  not a caller flag. `deniedCents`, `denied`, `lossDay`, `appealDay`, `evidenceComplete`,
+  `yearIndex`, `windowDays` are all echoed in `ignoredArgs` when supplied
+  (`insurance.ts:1030-1039`).
+- A second appeal is refused by `insuranceAppealAlreadyGranted`
+  (`insurance.ts:996-1007`), and a granted appeal posts a balanced ledger entry
+  (`insurance.ts:1052+`).
 
-## Observed state changes
+## Result
 
-On a granted appeal: the denied indemnity is restored as other income within
-the 60-day window (per `lat.md/finance.md#Obligations, tax, and bankruptcy`), and
-an appeal marker is recorded.
-
-## Rejection codes
-
-`UNKNOWN_POLICY`, `APPEAL_DENIED` (`no_denial`, `already_appealed`, late or
-insufficient evidence).
-
-## Score effect
-
-Only the recorded denied indemnity can be restored; nothing new is minted.
-
-## Verdict
-
-PASS (source-verified).
+PASS. The denial amount, dates and evidence are state-derived; caller values are
+ignored and reported. No finding.

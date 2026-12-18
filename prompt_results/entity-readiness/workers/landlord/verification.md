@@ -1,7 +1,31 @@
-# Verification - abstract `landlord` and named `landlord-hansen`
+# Verification — landlord counterparty audit
 
-- Seed `farmbench-audit-landlord-01`, ruleset `standard`, opening `default home-place farm`, horizon 365 days.
-- All `src/farmbench/...ts#symbol` citations in the prompt were resolved against the current tree (file exists; symbol exists, exported or private as noted).
-- Checked: named lessor constant, opening stamp, reputation key use in NAV, negotiation classification, catalog-derived rent, notice fields.
-- Runtime not re-probed.
-- Not run: `bun test`, the full check chain, a live model provider, or a fixed-seed dispatcher probe. Runtime behavior is marked not re-probed.
+## Scope and evidence basis
+
+- Fixed audit seed recorded as `farmbench-audit-landlord-01`; ruleset `standard`; opening `default home-place farm` (the one `starting_lease`, 40 acres, `landlordId: 'landlord-hansen'`); horizon 365 days / 1,460 ticks. No seed-1 or generic-reference profitability was assumed.
+- Source-first: design docs read before code were `README.md`, `CHANGELOG.md` (landlord/lease/negotiation entries only), and the non-test Markdown directly under `lat.md/` (focus: `community-welfare`, `enterprise-economics`, `land-water`, `finance`, `events-markets`, `tool-catalog`, `tool-domains`, `tool-plumbing`, `tools`). `plans/`, `deferred/` and `lat.md/tests/**` were not used to establish current status.
+- Prior report in the target folder and the sibling `landlord-hansen` report were read as **historical leads only**; their claims were re-derived from current source. A "Resolved since prior audit" section is in `README.md`.
+
+## What was verified (all source-verified unless noted)
+
+- **Symbol resolution for every prompt citation:** `COUNTERPARTY.landlord` (`reputation.ts:27`), `landlordReputationKey` (`:161`), `counterpartyKind` (`negotiation.ts:32`), `negotiationToolEntries` (`advanced-systems.ts:3104`), `loadCommunityCatalog` (`catalog/community.ts:10`) with `landlords.json`, `buildObservation` (`observe.ts:4013`), `runTick` (`tick.ts:83`), `postLedgerEntry` (`ledger.ts`), `scoreFarmRun` (`scoring.ts:1291`), `assertStateInvariants` (`invariants.ts`). All exist in the current tree.
+- **Identity:** named lessor catalog row (`catalog/data/community/landlords.json`, id `landlord-hansen`, 40 acres) + `NAMED_LANDLORD_ID` (`lease-shared.ts:9`) + opening stamp (`scenario.ts:573`) + reputation seed (`scenario.ts:811-815`) + default in `create_lease` (`leases.ts:437-440`). `counterpartyKind` returns `landlord` for both `landlord` and `landlord-hansen` (`negotiation.ts:52-57`).
+- **Profile:** `neg-landlord-standard` has 5 rounds, 1%/1% concession, 35% relationship weight, 8% spread, 14-day expiry (`catalog/data/negotiation/profiles.json`); the profile is selectable by `counterpartyKind:'landlord'` or `profileId` (`advanced-systems.ts:392-401`).
+- **Tool surface:** negotiation tools are registered exactly once via `advancedSystemsToolEntries` spread into `TOOL_REGISTRY` (`registry.ts:207, 844-905`); `negotiationToolEntries` is a named filter (referenced only by the LAND-13 regression, not a second registration). Provider visibility uses `providerVisibleTools`; state availability uses `availableToolsForState` (`registry.ts:968, 1054`). No phase lock or domain prerequisite hides the negotiation/lease tools; `negotiation`/`reopen_negotiation` are `M/A/E` and status/get tools are `'*'`.
+- **Handlers and engine:** `open_negotiation`/`make_negotiation_offer`/`settle_negotiated_sale` (`advanced-systems.ts:378-833`), `create_lease`/`settle_negotiated_lease`/`reopen_negotiation`/`settle_crop_share`/`get_lease_status`/`give_lease_notice`/`terminate_lease`/`enroll_crp`/`unenroll_crp` (`leases.ts:376-2304`), `bid_on_land_auction`/`request_rent_renegotiation`/`decide_rent_renegotiation` (`land-auctions.ts:120-861`), `createNegotiationSession`/`submitNegotiationOffer`/`reopenNegotiationSession`/`expireNegotiationSessions` (`negotiation.ts`), `createLeaseAgreement`/`renegotiateLeaseRent`/`renewLeasesOnNoticeDay`/`applyLeaseClawback`/`settleDueCropShare`/`decideRentRenegotiationForState` (`lease-engine.ts`).
+- **Night/scheduler callers:** `leaseRentNight` (`finance/obligations-night.ts:389-501`), `crpRentalNight` (`finance/transfers-night.ts:347-...`), `settleDueCropShare`+`renewLeasesOnNoticeDay` (`finance/lending-night.ts:130-131`), `expireNegotiationSessions` (`financial-lifecycle.ts:215-238`), `expireRentRenegotiationsForState` (`obligations-night.ts:401`), `closeExpiredLandAuctions` (`financial-lifecycle.ts:329`). The composer is `createFinanceSystem` (`finance-system.ts:130, 168, 177`) and `runTick` runs the systems then `assertStateInvariants` (`tick.ts:102-118`).
+- **Persistence/invariants:** lease record `LeaseAgreement` (`lease-engine.ts:58-91`), `state.negotiation.sessions`, `state.landAuctions.renegotiations`, `state.reputation.counterparties`; bounded scores (`reputation.ts:76-79, 529-535`, `invariants-community.ts:200-232`), lease identity and installment invariants (`invariants.ts:1418-1433, 1453-1477`), ledger once-keys (`obligations-night.ts:412-416`, `lease-engine.ts:1742-1745`).
+- **Observation:** notice/renewal/rent/negotiation deadlines with enabling tools (`observe-alerts.ts:783-830`), `buildObservation` publishes deadlines (`observe.ts:4075, 4304-4308, 4688`), `get_reputation` (`community.ts:423-485`), `get_negotiation_status` via `publicNegotiationSessions` (`advanced-systems-negotiation.ts:13-55`), `get_lease_status` with notice status and pending settlements (`leases.ts:1892-1956`).
+- **Ledger/NAV:** rent/clawback/crop-share post through balanced ledger entries (`postLedgerEntry`); landlord standing reaches holding NAV via `environmentalQualityBreakdown.landlordStandingCents` (`scoring.ts:655-660, 733-754`) and `computeNav` holding basis; `scoreFarmRun` consumes `computeNav` (`scoring.ts:1291-1313`). Forced-liquidation basis assigns `environmentalQuality` haircut 0 (`scoring.ts:1072-1074`), so standing is book-only there by design.
+
+## Findings verification
+
+- 13 findings: 4 High, 6 Medium, 3 Low; each has an exact file/symbol fix and positive/negative regression in `findings-and-fixes.md`.
+- Source-derived impossibility/reality checks that did **not** require runtime: the negotiated-lease per-acre/total unit mismatch (LL-01), missing `structure` in the generated `create_lease` provider keys (LL-02), absence of any agent accept/counter/refuse action (LL-03), sign inversion in `seededReservationPriceCents` for `farmer_buys` (LL-04), split-brain landlord write/read (LL-05), and silent ignores / missing expiry guard in `settle_negotiated_lease` (LL-06, LL-10).
+- Committed artifacts used as leads only: `tests/unit/entity-readiness/workers-landlord.test.ts` (LAND-01..LAND-14) and the prior reports in this folder / `landlord-hansen/`. They are dated evidence, not proof current source passes.
+
+## Explicitly not done
+
+- No `bun test`, `npm test`, check chain, CI check or test harness was run (operator prohibition).
+- No fixed-seed public-dispatcher probe and no live model-provider call (no operator authorization); **runtime behavior was not re-probed**. No claim of runtime success is made anywhere in this report.
+- No source, test, catalog, configuration or `lat.md/` file was modified; only report Markdown under `prompt_results/entity-readiness/workers/landlord/` was written.

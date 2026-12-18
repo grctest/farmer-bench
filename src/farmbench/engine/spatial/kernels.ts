@@ -23,6 +23,14 @@ export interface WaterCellInput {
   readonly tile01: number;
   /** 0..1 raster: compaction penalty on infiltration. */
   readonly compaction01: number;
+  /** Event length for the oracle's `hoursScale` drainage scaling. */
+  readonly hours?: number;
+  /** Oracle `drainageRetentionFactor` (0..0.9) held back from gravity drainage. */
+  readonly drainageRetentionFactor?: number;
+  /** Oracle infiltration capacity for the event; defaults to the 50 mm cap. */
+  readonly infiltrationCapacityMm?: number;
+  /** Oracle tile drainage request for the event (mm). */
+  readonly tileDrainageMm?: number;
 }
 
 /** Structured water cell result exchanged between kernels callers. */
@@ -36,26 +44,49 @@ export interface WaterCellResult {
 
 /**
  * Per-cell soil water step with the same op sequence as `updateSoilWithFlux`:
- * capped infiltration, excess drainage, ET bounded by plant-available water,
- * clamp at wilting point; tile and compaction modifiers are neutral at legacy input.
+ * capped infiltration, gravity drainage scaled by retention and hours, tile
+ * drainage floored at the oracle's tile floor, ET bounded by plant-available
+ * water, clamp between wilting point and field capacity; the compaction
+ * modifier is neutral at legacy input.
  */
 export function waterCellTick(input: WaterCellInput): WaterCellResult {
   const tile = Math.max(0, Math.min(1, input.tile01));
   const compaction = Math.max(0, Math.min(1, input.compaction01));
-  const rawInfiltrated = Math.min(input.precipMm, 50);
+  const hours = input.hours;
+  const hoursScale =
+    hours === undefined ? 1 : Math.min(1, Math.max(0, hours) / 24);
+  const rawInfiltrated = Math.min(
+    input.precipMm,
+    input.infiltrationCapacityMm ?? 50,
+  );
   const infiltrated = rawInfiltrated * (1 - 0.5 * compaction);
   const runoff = input.precipMm - infiltrated;
-  const rawDrainage = Math.max(
+  const retention = Math.max(
+    0,
+    Math.min(0.9, input.drainageRetentionFactor ?? 0),
+  );
+  const excessWaterMm = Math.max(
     0,
     input.waterMm + infiltrated - input.fieldCapacityMm,
   );
-  const drainage = rawDrainage * (1 + tile);
+  const gravityDrainage = excessWaterMm * (1 - retention) * hoursScale;
+  const tileFloorMm =
+    input.wiltingPointMm + 0.6 * (input.fieldCapacityMm - input.wiltingPointMm);
+  const tileAvailableMm = Math.max(
+    0,
+    input.waterMm + infiltrated - gravityDrainage - tileFloorMm,
+  );
+  const tileDrainage =
+    input.tileDrainageMm === undefined
+      ? Math.min(excessWaterMm * tile, tileAvailableMm)
+      : Math.max(0, Math.min(input.tileDrainageMm, tileAvailableMm));
+  const drainage = gravityDrainage + tileDrainage;
   const waterAfterDrain = input.waterMm + infiltrated - drainage;
   const et = Math.min(waterAfterDrain - input.wiltingPointMm, input.et0Mm);
   const evapotranspiration = Math.max(0, et);
-  const waterMm = Math.max(
-    input.wiltingPointMm,
-    waterAfterDrain - evapotranspiration,
+  const waterMm = Math.min(
+    input.fieldCapacityMm,
+    Math.max(input.wiltingPointMm, waterAfterDrain - evapotranspiration),
   );
   return {
     waterMm,
@@ -261,6 +292,9 @@ export function closeDayCell(
   weight: Record<string, number>,
   sensitivities: Record<string, number>,
 ): number {
+  if ((weight['plain'] ?? 0) <= 0 && (weight['thermalCount'] ?? 0) <= 0) {
+    return 1;
+  }
   const plainW = Math.max(1e-9, weight['plain'] ?? 0);
   const channels = [
     'water',

@@ -7,6 +7,12 @@ export interface HotkeyHandlers {
   readonly onRest?: () => void;
   readonly onHelp?: () => void;
   readonly onTray?: (tab: TrayTab) => void;
+  /**
+   * True while a submission is in flight. Advance and rest stay ignored so a
+   * held key cannot stack a second round on top of the pending one; help and
+   * tray navigation still work.
+   */
+  readonly inFlight?: boolean;
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -17,14 +23,16 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /**
- * Single-key game shortcuts. Ignored while typing or while a modal dialog is
- * open, so `n` never advances the clock behind an open form.
+ * Single-key game shortcuts. Ignored while typing, while a modal dialog is
+ * open, on key repeat, and - for advance and rest - while a submission is in
+ * flight, so `n` never advances the clock behind an open form or a pending turn.
  */
 export function useHotkeys(handlers: HotkeyHandlers): void {
   const ref = useRef(handlers);
   ref.current = handlers;
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
+      if (event.repeat || event.isComposing) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTyping(event.target)) return;
       if (document.querySelector('[aria-modal="true"]') !== null) return;
@@ -34,10 +42,12 @@ export function useHotkeys(handlers: HotkeyHandlers): void {
         return;
       }
       if (event.key === 'n') {
+        if (ref.current.inFlight === true) return;
         ref.current.onAdvance?.();
         return;
       }
       if (event.key === 'r') {
+        if (ref.current.inFlight === true) return;
         ref.current.onRest?.();
         return;
       }

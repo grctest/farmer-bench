@@ -10,17 +10,19 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
 import {
-  lotConsumptionBlock,
   type LotConsumptionBlock,
+  lotConsumptionBlock,
 } from './food-safety.ts';
 import { workerAvailable } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { applyWoolClip, fleeceConditionGrade } from './livestock-husbandry.ts';
+import { fishLienSaleGuard } from './lender.ts';
 import {
   AQUACULTURE_SEASON_CHAIN,
   POND_SEASON_END_DAY,
   POND_SEASON_START_DAY,
 } from './lifecycle-chains.ts';
+import { applyWoolClip, fleeceConditionGrade } from './livestock-husbandry.ts';
+import { applyStructureConditionWrite } from './machinery.ts';
 import { gradeMultiplier, settledLotPriceCents } from './market-sale-paths.ts';
 import { createWorkOrder } from './scheduler/work-orders.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
@@ -415,10 +417,7 @@ export function fishPondStatus(pond: FishPondState, clock: SimClock) {
     lateHarvestMortalityEstimatePct: Math.max(
       0,
       Math.round(
-        100 *
-          (1 -
-            (1 - FISH_DAILY_MORTALITY_RATE) **
-              daysPastMaturity),
+        100 * (1 - (1 - FISH_DAILY_MORTALITY_RATE) ** daysPastMaturity),
       ),
     ),
   };
@@ -730,7 +729,13 @@ export function repairFishPond(
     ],
   );
   const structures = [...state.structures];
-  structures[index] = { ...structure, condition: condition + restore };
+  // Single condition-write authority: resale is recomputed from the stable
+  // full-condition basis alongside condition, so a repair cannot mint NAV and
+  // NAV keeps equalling the structure's resale quote.
+  structures[index] = applyStructureConditionWrite(
+    structure,
+    condition + restore,
+  );
   const ponds = (state.extendedSystems?.aquaculture?.ponds ?? []).map(
     (entry) =>
       entry.id === pondId
@@ -1000,7 +1005,7 @@ export function advanceAquacultureNight(
     );
     return structure.condition === condition
       ? structure
-      : { ...structure, condition };
+      : applyStructureConditionWrite(structure, condition);
   });
   const pondsWithCondition = ponds.map((pond) => {
     const structure = structures.find((entry) => entry.id === pond.id);
@@ -1054,10 +1059,7 @@ export function advanceAquacultureNight(
     // have no bid, so a zero-value lot would only brick sell_fish behind the
     // refusal-only DEAD_FISH_NOT_SALEABLE guard.
     const openedWith = (pond.fingerlings ?? 0) + deaths;
-    if (
-      openedWith > 0 &&
-      deaths / openedWith >= POND_MASS_MORTALITY_SHARE
-    ) {
+    if (openedWith > 0 && deaths / openedWith >= POND_MASS_MORTALITY_SHARE) {
       addNotice(
         'POND_MORTALITY',
         `${pond.id} suffered mass mortality overnight (${deaths} of ${openedWith} lost): dead stock is not saleable`,
@@ -1242,8 +1244,11 @@ export function stockFishPond(
     { accountId: 'cash', direction: 'credit', amountCents: costCents },
   ]);
   const stocked = [...ponds];
-  const { maturedYearIndex: _maturedYear, maturedDay: _maturedDay, ...unmatured } =
-    pond;
+  const {
+    maturedYearIndex: _maturedYear,
+    maturedDay: _maturedDay,
+    ...unmatured
+  } = pond;
   void _maturedYear;
   void _maturedDay;
   stocked[index] = {
@@ -1526,24 +1531,17 @@ export function careForFishPond(
 }
 
 /**
- * Fish-grade consumption gate: the shared food-safety gate is authoritative,
- * and the lot grade stamped at harvest is enforced here. Later pond changes
- * cannot retroactively alter a harvested lot; refusal codes are stable, so a
- * repeated call publishes the same code and never mutates state.
+ * Fish lot consumption gate: the shared food-safety gate is authoritative.
+ * Grade C is saleable at the published FISH_GRADE_MULTIPLIER discount rather
+ * than refused, and later pond changes cannot retroactively alter a harvested
+ * lot; refusal codes are stable, so a repeated call publishes the same code and
+ * never mutates state.
  */
 export function fishLotConsumptionBlock(
   lot: InventoryLotState,
   clock: SimClock,
 ): LotConsumptionBlock | null {
-  const shared = lotConsumptionBlock(lot, clock, {
-    requireTraceability: false,
-  });
-  if (shared !== null) return shared;
-  if (lot.productId !== 'fish') return null;
-  if (lot.grade === 'C') {
-    return { code: 'UNSOUND_LOT', enablingTool: 'manage_fish_pond' };
-  }
-  return null;
+  return lotConsumptionBlock(lot, clock, { requireTraceability: false });
 }
 
 /** Sells fish lots at the published price. Sole lawful fish outlet. */
@@ -1558,6 +1556,16 @@ export function sellFish(
   const lots = state.inventory.filter(
     (lot) => lot.productId === 'fish' && lot.unit === 'lb',
   );
+  const lien = fishLienSaleGuard(state.programsState?.applications ?? [], lots);
+  if (!lien.allowed) {
+    return {
+      ok: false,
+      code: 'SALE_REQUIRES_LIEN_RELEASE',
+      ...(lien.enablingTool === undefined
+        ? {}
+        : { enablingTool: lien.enablingTool }),
+    };
+  }
   const available = lots.reduce((total, lot) => total + lot.quantity, 0);
   if (
     available > 0 &&

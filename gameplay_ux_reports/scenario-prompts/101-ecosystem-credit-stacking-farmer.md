@@ -1,126 +1,133 @@
-# Ecosystem-credit stacking farmer (credits as the enterprise) - gameplay UX analysis
+# Ecosystem-credit stacking farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/101-ecosystem-credit-stacking-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/101-ecosystem-credit-stacking-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - ecosystem records reach the Programs and Certification desks (`programs-desk.tsx:453-791`, `certification-desk.tsx:16-17`), a `Settle ecosystem credits` action exists (`action-catalog.ts:1282-1287`), and easement clawback previews are already projected (`protocol.ts:1941-1953`), but there is no Credits desk, claim map, evidence timeline, verification wizard, permanence ledger or credit payment receipt.
+Partially supported. The Programs desk is a solid record-and-evidence viewer: a Guided application wizard, a financials section that already books clawback as a debit and marks remaining amounts as estimates, a dated timeline with consequences, spot-check and audit sections, and a NAV delta (`src/_astro/src/components/game/programs-desk.tsx:110-423,448-786`). `programPlan` even warns when two programs cover the same field — "avoid stacking two programs" (`src/_astro/src/game/program-plan.ts:168-184`). What is absent is the *stacking* UX itself: no three program cards with completeness rings, no practice-by-program claim map that makes double-claiming visually impossible, no dated evidence timeline with stale chips, no verification wizard returning a receipt, no permanence reserve ledger with reversals, and no re-enroll action. The programs desk is reached from Office → Programs (`office-dialog.tsx:223-228`), not from a farmstead map card.
 
 ## What the prompt asks for
 
-- Enroll deliberately: join the carbon, water-quality and biodiversity programs and see what each pays and demands.
-- Map every practice to exactly one program: a claim map that makes stacking visible and impossible to fudge.
-- Keep evidence current: dated records tied to real field actions, a completeness ring and an expiry warning per program.
-- Verify once per program-year: a deadline-driven verification that returns a receipt, not a vague "submitted".
-- Get paid once: one credit payment per verified program-year, with no duplicate across programs.
-- Respect permanence: keep a reserve against a later reversal, and see a clawback as a debit - not a surprise.
+- Enroll in carbon, water-quality and biodiversity programs, seeing what each pays and demands.
+- Map every practice to exactly one program; a claim map makes stacking visible and double-claiming impossible.
+- Keep dated evidence tied to real field actions, with a completeness ring and an expiry warning per program.
+- Verify once per program-year, returning a receipt rather than a vague "submitted".
+- Receive one credit payment per verified program-year, with no duplicate across programs.
+- Respect permanence: hold a reserve against reversal and see a clawback as a visible debit.
 - Re-enroll cleanly: a second season starts fresh without carrying last year's payment forward.
-- A Credits desk with three program cards, a claim map, an evidence timeline, a verification wizard, a permanence ledger and a payment receipt; suggestion cards for missing or stale evidence; journal and inbox lines for every verification and clawback.
-- The claim map as a real keyboard table; icon-plus-word evidence states; full dates plus relative age; reduced-motion ring; 8th-grade explanations of permanence, clawback and program-year.
+- A Credits desk with three program cards, claim map, evidence timeline, verification wizard, permanence ledger and payment receipt; suggestion cards and journal/inbox lines for verification and clawback.
+- The verification wizard's Review step restates program-year, exact cited records, estimated credit range, deadline and permanence window; a receipt ends in-dialog.
+- Claim map as a real keyboard-navigable table with frozen practice column at 360 px; no colour-only status; full dates and ages; glossary for permanence, clawback and program-year.
 
 ## Current UX support
 
+Legend: yes = reachable and complete; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Credits desk with three program cards | no | n/a | no | No Credits desk (`office-dialog.tsx:64-230,252-281`); the Programs desk lists records grouped by kind (`programs-desk.tsx:453-791`) and the Certification desk filters `ecosystem` records too (`certification-desk.tsx:16-17`) |
-| Claim map with one owner per action | no | no | no | No component reads a program owner for a practice; no grid and no duplicate-claim visual |
-| Evidence timeline with status and age chip | no | partial | no | Program timeline entries come from `programTimeline` (`program-plan.ts:364-...`, rendered `programs-desk.tsx:163-216`); they are dates and consequences, not evidence rows, and carry no age chip |
-| Evidence completeness ring | partial | partial | no | Expected/missing records are text in the audit section (`program-plan.ts:476-553`, `programs-desk.tsx:275-374`); no ring or per-program meter |
-| Verification wizard that cites exact records | partial | partial | partial | `Settle ecosystem credits` is a generic action with Field and Credit record inputs (`action-catalog.ts:1282-1287`, `action-fields.ts:897-900`); `ActionDialog` previews the engine result (`action-dialog.tsx:460-500`) but never lists the records a verification will cite |
-| Payment receipt with settled lines | partial | partial | partial | Program financials group payment, AGI, limit, premium and clawback and mark a derived remaining as an estimate (`program-plan.ts:256-305`, `programs-desk.tsx:115-160`); the settlement ticket board renders sale receipts only (`market-depth.tsx:468-528`); no credit receipt |
-| Permanence reserve and clawback debit | no | no | no | `LandEnterpriseDeskView` publishes `clawbackPreviews` and band `earlyExitClawbackShare` (`protocol.ts:1941-1953`) but only an easement count is rendered (`office-dialog.tsx:421-436`); no reserve ledger |
-| Expected range versus settled credit | partial | partial | no | `sales.ecosystem` is `unknown` (`protocol.ts:1418`) shown as a generic `EngineSlice` (`market-desk.tsx:1069-1073`); `MoneyValue` supports estimate/settled states (`game-ui.tsx:226-250`) but no credit line uses them |
-| Duplicate-claim refusal naming the owning program | partial | partial | partial | The engine rejects and `explainCode` turns codes into a sentence (`language.ts:377-393`); without a claim map the owning program is not visible before or after |
-| Stale evidence refused with a next action | partial | partial | partial | Engine-side refusal plus the journal line and inbox result; no age chip and no re-log shortcut |
-| One payment per program-year, clean re-enrollment | no | partial | no | No program-year concept in the UI; re-enrolling means the generic application form (`program-application-wizard.tsx:42-234`) |
-| Warnings: stale record, duplicate claim, window closing, reversal | partial | partial | no | Nearest deadline badge and desk deadline lists (`programs-desk.tsx:681-727`); no credits-specific cards |
-| Journal/inbox line per verification and clawback | partial | partial | partial | Turn results append to the localStorage journal (`language.ts:553-586`) and the Inbox tab reads entries; no program-year grouping and no clawback card |
-| Claim map as a keyboard table | no | no | no | Nothing to operate; the pattern exists for layer tables (`grid-telemetry.tsx:320`) |
-| Glossary for permanence, program-year, price basis | partial | partial | partial | `Clawback` (`glossary.ts:721`) and `Reserve` (`:831`) exist; no permanence, program-year or price-basis entry |
-
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+| Programs desk reached from Office | yes | n/a | no | `office-dialog.tsx:223-228` Programs tab; `programs-desk.tsx:448-786`; no farmstead tile in `farm-board.tsx:480-585` |
+| Guided application wizard with program picker and evidence checklist | yes | partial | n/a | `program-application-wizard.tsx:53-140`; `program-plan.ts:115-212` checklist `:187-192` |
+| Three program cards with payment range, completeness and deadline | partial | partial | no | `programs-desk.tsx:549-554` only counts applications/certs/leases/deadlines; `TimelineSection` `:158-210` carries day tone; no ring/payment-range card |
+| Claim map (practice × program, single owner) | no | partial | no | `program-plan.ts:168-184` warns about stacking on the same field but no grid; no claim-map component anywhere in `src/_astro/src/components/game` |
+| Evidence timeline with stale/missing status and age chip | partial | partial | no | `program-plan.ts:187-192` evidence checklist from record keys; `programs-desk.tsx:556-597` hints with enabling tool; no dated row timeline |
+| Verification wizard with receipt | no | partial | no | `program-application-wizard.tsx:90-140` verifies via a generic action form; `action-dialog.tsx:115,492` receipt is generic, not credit-specific |
+| Payment receipt with gross/fees/net and settled lines | partial | partial | n/a | `programs-desk.tsx:110-156` (`FinancialsSection`) with payment/premium credit and clawback debit `:128-132`; no price basis or credit quantity |
+| Clawback shown as a debit with reason | yes | partial | no | `programs-desk.tsx:128-132` maps `/^clawback|repay/` to `debitCents`; `program-plan.ts:230` clawback group; `glossary.ts:722-728` |
+| Permanence reserve ledger / reversals | no | no | no | No reserve component; `glossary.ts:832-838` "reserve" is a financial reserve, not a permanence hold |
+| Re-enroll action | no | no | no | No re-enroll verb surfaced in `programs-desk.tsx:656-681` quick actions beyond catalog filtering |
+| Avoid double-claim across programs | partial | partial | no | `program-plan.ts:168-184` warning "avoid stacking two programs"; no structured refusal surfaced in the desk UI |
+| Unverified program shows "not estimated yet", never $0 | partial | partial | n/a | `programs-desk.tsx:145-150` "No payment… reported"; `FinancialsSection` marks estimates `:116-123` |
+| Suggestion cards for missing/stale evidence | partial | n/a | no | `programs-desk.tsx:556-597` program hints with enabling tools; `suggestions.ts:436-446` generic deadline card only |
+| Glossary for permanence, program-year, stack | no | no | no | `glossary.ts` has `clawback` `:722` and `reserve` `:832` but no `permanence` or `program-year` entry |
+| AI credits view of verify calls and cited evidence | no | no | partial | AI cockpit is a job/log stream (`job-list.tsx:26-71`); no credit-specific grouping |
 
 ## Gaps
 
-- No Credits desk exists; the enterprise is split across two generic record browsers and one settle action, so a player cannot see the three programs as three things.
-- The claim map is absent, which means the single most important lesson - one action, one program - is only taught by a refusal after the fact.
-- Evidence is not first-class: `programTimeline` renders deadlines and consequences (`program-plan.ts:364-...`), not the dated evidence rows with complete/missing/stale state the prompt requires.
-- `sales.ecosystem` is untyped (`protocol.ts:1418`) and dumped as a nested engine slice (`market-desk.tsx:1069-1073`); credits issued, price basis and payment lines are not turned into a receipt.
-- Permanence is invisible: the clawback projection exists for easements (`protocol.ts:1941-1953`) but no component reads it, and no reserve ledger exists for credits.
-- Estimates and settled credits are not visually distinct because no credit surface exists; the settlement board's estimate marker (`market-depth.tsx:468-528`) is the pattern to reuse.
-- Program-year is not a UI concept: nothing groups evidence, verification and payment by year, so a second payment or a re-enrollment cannot be reasoned about.
-- `Settle ecosystem credits` asks for a Field and a Credit record (`action-fields.ts:897-900`) with no evidence review step, so the player commits without seeing what will be cited.
-- No glossary entries for permanence or program-year (`glossary.ts` has `Clawback` `:721` and `Reserve` `:831`).
+- `src/_astro/src/components/game/programs-desk.tsx:549-554` — only four count chips are shown; there are no per-program cards with an enrolled-acres figure, completeness ring, expected payment range or permanence window.
+- `src/_astro/src/game/program-plan.ts:168-184` — the "avoid stacking" warning is computed from overlapping field ids in `programPlan`, but the desk never renders it as a claim map or refusal; the player cannot see which program owns an action.
+- `src/_astro/src/components/game/programs-desk.tsx:110-156` — `FinancialsSection` shows payment, AGI, limit, premium and clawback from a record's own fields; it has no credit quantity, price basis or per-program-year settlement receipt.
+- `src/_elysia/app/src/protocol.ts` — `DeskViews` has no typed `credits`/`programs` slice; program records arrive as generic `EntityRecordView`s with `unknown`-shaped fields, so a structured claim map cannot be rendered without a projection.
+- `src/_astro/src/components/game/program-application-wizard.tsx:53-140` — the wizard is Program → evidence checklist → review and opens a generic form (`confirmLabel="Open application form"` at `:105`); it is not a three-step verify wizard and returns no credit receipt.
+- `src/_astro/src/components/game/programs-desk.tsx:604-613` — the record search matches id/kind/label only; there is no dated evidence timeline filterable by program.
+- `src/_astro/src/components/game/action-dialog.tsx:115,492` — the receipt stage is generic; a verification receipt with seal, credit quantity, price basis, gross/fees/net and settled markers is not implemented.
+- `src/_astro/src/game/suggestions.ts:103-459` — no "evidence stale" or "verification window closes in N days" card; the program hints at `programs-desk.tsx:556-597` are the closest but are not in the global suggestion tray.
+- `src/_astro/src/game/glossary.ts` — no `permanence`, `program-year` or `stacking` entry; the prompt's first-use teaching is unavailable.
+- No re-enroll or reserve verb is surfaced at `programs-desk.tsx:656-681`; whether one exists in the catalog would need a data projection before the UI could offer it.
 
 ## Proposed UX
 
-- **Credits desk (one Office tab):** three program cards at the top - Carbon, Water quality, Biodiversity - each with practice, enrolled acres, a completeness ring with a number, verification status, next deadline, expected payment range (marked estimate) and permanence window. One card expands; the other two stay summary rows.
-- **Claim map:** a real table, practices down the side and programs across the top. A claimed cell names the field and date; an unclaimed cell says "available"; a second claim is impossible because the other cells in that row become disabled with the reason "owned by Water quality". Arrow keys move cells and a cell announces "practice, program, claimed or available".
-- **Evidence timeline:** newest first, each row with full date, field, practice, claiming program, status icon plus word (Complete / Missing / Stale), and an age chip ("41 days old"). Stale rows sort first and carry a Re-log button.
-- **Verification wizard:** three steps - confirm program-year, review the exact cited records with their dates, submit - with a deadline countdown. Submit returns a receipt with each line settled, not a toast.
-- **Payment receipt:** program, program-year, verified practice, credit quantity, price basis, gross, fees, net, cash delta and NAV delta, each line marked settled or estimate.
-- **Permanence ledger:** verified credits still at risk, reserve held, reversals detected and clawback posted; a reversal is a persistent amber card with the reason and program-year, never a toast.
-- **Re-enrollment:** a program card for the new year reads "2025 paid - start 2026" and resets with the old receipt archived.
-- **Primary flow:** enroll -> log one practice -> attach evidence -> verify -> read the receipt -> add a second program and meet the claim map -> permanence review.
+- **Credits desk header:** three program cards — Carbon, Water quality, Biodiversity — each with enrolled acres, a completeness ring (number plus label, not colour alone), verification status, next deadline, expected payment range labelled "estimate", and a permanence window. Reuse the `MetricGauge` and `DateWindow` patterns from `programs-desk.tsx:197-205`.
+- **Claim map:** a real `<table>` with practices as rows and the three programs as columns. A claimed cell shows field + date + "owned by Carbon"; an unclaimed cell shows "available"; two owners in one row is structurally impossible because the log form preselects the single owner. Arrow keys move cells; the frozen practice column keeps the table readable at 360 px. This is a new card in the Credits desk, not a new desk.
+- **Evidence timeline:** newest first, each row with full date, field, practice, owning program, status (complete / missing / stale) and an age chip ("41 days old"). The "attach evidence" verb opens the existing action dialog with a picker; a stale or hand-built record is refused with a reason and a re-log link.
+- **Verification wizard:** three steps — Confirm program-year → Review cited records → Submit. Review restates program, year, exact records, credit range (estimate), deadline and permanence window. Submit ends in the in-dialog receipt with seal, credit quantity, price basis, gross, fees, net and cash/NAV deltas, each marked settled, plus "Verify another". Reuse `ChoreWizard` (`program-application-wizard.tsx:90-140`) and the `action-dialog.tsx` receipt stage (`:115,492`).
+- **Permanence ledger:** verified credits still at risk, reserve held, reversals detected, clawback posted as a debit with reason and program-year. A reversal is a persistent card, never a toast.
+- **Re-enroll:** one button per program card that starts a fresh year and archives the old receipt; no payment carries forward.
+- **Primary flow:** Credits desk → program card → log practice (single owner) → attach dated evidence → verify → receipt → reserve → next program → claim map lesson.
 - **Empty state:** "No programs yet. Enrolling in one program is enough to start; the claim map will keep each action to a single claim."
+- **Suggestions + glossary:** add stale-evidence and verification-window cards in `suggestions.ts`; add glossary entries for permanence, program-year and stacking.
 
 ## Data and server needs
 
-- Type `sales.ecosystem` (`protocol.ts:1418`) into an `EcosystemDeskView`: program cards (practice, acres, evidence counts, status, deadline, expected range, permanence window), evidence rows (date, field, practice, program, status, age), and receipts (quantity, price basis, gross, fees, net, cash/NAV).
-- Publish the claim owner per logged action, or a practice-by-program matrix, so the claim map is engine truth rather than a UI guess.
-- Expose the permanence reserve, pending reversals and posted clawbacks as structured rows, reusing the land-enterprise clawback shape (`protocol.ts:1941-1953`).
-- Add program-year to the enrollment record and to every evidence, verification and payment row.
-- Render `LandEnterpriseDeskView` (`protocol.ts:1941-1953`) in the Land desk, not just its count in a KPI (`office-dialog.tsx:421-436`).
-- Extend `PreviewResult.details` for verification with the cited record ids and the settled credit so the Review stage can show them before confirm (`action-dialog.tsx:983`).
-- Add guided verbs for enroll, log practice, attach evidence and verify with field/practice pickers (`action-catalog.ts:2657-2688`), instead of the single settle action (`:1282-1287`).
-- Keep `redactSeeds`; program ids, dates, credits and cents must survive redaction.
+- Add a typed `credits` (or typed `programs`) slice to `DeskViews` (`protocol.ts:2735-2839`) with three program cards, claim-map rows (practice, field, date, owning program), evidence rows with status/age, verification state and permanence ledger rows.
+- Project per-program-year: credit quantity, price basis, gross, fees, net, cash and NAV delta; mark each line settled or estimate.
+- Publish the reserve amount, verified-credit value at risk, reversals and clawback debits as structured rows; `programs-desk.tsx:128-132` already knows how to render a clawback as a debit once the data is typed.
+- Surface the overlap warning from `program-plan.ts:168-184` as a structured refusal code with the owning program named, so the journal can explain a duplicate claim.
+- Add re-enroll and reserve verbs (or confirm they exist in the catalog) with program-year pickers labelled by program and receipt date; player-facing labels through `toolLabel` (`tool-labels.ts:51-67`).
+- Keep `redactSeeds` applied (`observation.ts:269-278,5474`); dates, acres, credits and cents must survive, RNG seeds must not.
+- No new desk is required — the Programs desk and the shared action dialog are sufficient once the data is projected.
 
 ## Accessibility
 
-- The claim map is a real table: arrow keys move cells, each cell has a header relationship to its practice row and program column, and a cell announces "practice, program, claimed or available". `grid-telemetry.tsx:320` shows the table-first pattern the dashboard already uses.
-- No colour-only status: complete, stale and missing each carry an icon and a word, matching the storage flags (`storage-desk.tsx:296-320`).
-- Units everywhere: credits, acres, dates and dollars, with tabular figures on the receipt.
-- Dates are written in full ("12 Mar 2026") and relative age as text ("41 days old").
-- Reduced motion removes the ring animation; the completeness number is final (`juice.ts:8-12`).
-- 360 px: the claim map keeps its table inside a scroll container with a frozen practice column, and the program cards stack without page overflow.
-- 8th-grade copy; "permanence", "clawback" and "program-year" get first-use glossary entries.
+- Keyboard path: Office → Programs → program card → evidence row → Attach → dialog → Confirm; focus trapped and restored by `use-focus-trap.ts:7-58` and `action-dialog.tsx:312-313`.
+- Claim map is a real table: arrow keys move cells, a cell announces "practice, program, claimed or available"; this exceeds the current desk's record-button list (`programs-desk.tsx:604-613`).
+- No colour-only status: complete, stale and missing each carry icon and word; the `dayTone`/`timelineTone` helpers (`programs-desk.tsx:95-108`) currently return tone only.
+- Units everywhere: credits, acres, dates and dollars with tabular figures (`LedgerTable` already tabular at `programs-desk.tsx:152`).
+- Dates written in full ("12 Mar 2026") with relative age text ("41 days old"), matching the `TimelineSection` at-text pattern (`programs-desk.tsx:165-172`).
+- Reduced motion removes the ring animation; the completeness number appears final (`juice.ts:4-16`).
+- 360 px: claim map stays in a scroll container with a frozen practice column; program cards stack without page overflow; targets ≥44 px.
+- 8th-grade copy; glossary entries for permanence, clawback and program-year before first use.
+- Names match visible content: "Verify program-year", not `verify_program_year`; raw ids in font-mono (`programs-desk.tsx:577,645`) are acceptable in the record inspector but not on program cards.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a credit is paid for a verified practice, and that records have dates.
-- **Likely misconception:** that doing a good practice earns money automatically, or that one action can be sold to several programs. The claim map and the evidence timeline correct both: money needs a record, a verification and a single owner.
-- **First success:** logging one action and watching it claim exactly one program.
-- **Teaching order:** enroll, log one practice, attach evidence, verify, read the receipt, then add the second program and meet the claim map, then permanence.
-- **Safe practice:** practice mode with one program; evidence rows are editable until verification, and a verification can be previewed without submitting.
+- **Prerequisites:** a credit is paid for a verified practice; records have dates; the same action cannot be sold twice.
+- **Likely misconception:** doing a good practice earns money automatically, and one action can fund three programs. The claim map and evidence timeline correct both: money needs a record, a verification and a single owner.
+- **First success:** log one action and watch it claim exactly one program — make the claim stamp visible immediately (juice 1, `juice.ts:11-15`).
+- **Teaching order:** enroll → log one practice → attach evidence → verify → read receipt → add second program and meet the claim map → permanence.
+- **Safe practice:** practice mode with one program; evidence rows editable until verification; verification previewable without submitting (`action-dialog.tsx:194-198`).
 
 ## Usability risks
 
-- **One action is believed to fund three credits** - prevention: the claim map assigns a single owner and the log form shows the claim before commit; recovery: the duplicate refusal names the owning program.
-- **A stale record is accepted as current** - prevention: an age chip on every row and a stale refusal; recovery: re-log with a fresh dated record.
-- **An expected payment is treated as cash** - prevention: program cards say "estimated range" and only receipts say "settled"; recovery: the receipt and NAV delta show the truth.
-- **Trust risk: NAV includes credits that may be clawed back** - prevention: the permanence ledger lists at-risk value beside NAV; recovery: a reversal card shows exactly what was debited.
-- **An unverified program shows a $0 payment range** - prevention: "not estimated yet" with the reason (no verification), never $0; recovery: the verify step shows what will be measured.
-- **The reserve field accepts more than the verified credit value** - prevention: bounded input with the verified value and program minimum shown as helper text; recovery: the inline message names the bound and the ledger explains it.
+- **One action believed to fund three credits** - prevention: claim map assigns a single owner and the log form shows it before commit; recovery: duplicate refusal names the owning program (data already computed at `program-plan.ts:168-184`).
+- **Stale record accepted as current** - prevention: age chip on every row and a stale refusal; recovery: re-log with a fresh dated record.
+- **Expected payment treated as cash** - prevention: program cards say "estimated range"; only receipts say "settled" (pattern at `programs-desk.tsx:140-145`); recovery: receipt and NAV delta show the truth.
+- **Trust risk — NAV includes credits that may be clawed back** - prevention: permanence ledger lists at-risk value beside NAV; recovery: reversal card shows exactly what was debited (`programs-desk.tsx:128-132`).
+- **Unverified program shows a $0 payment range** - prevention: "not estimated yet" with reason; recovery: verify step shows what will be measured.
+- **Reserve field accepts more than verified credit value** - prevention: bound with verified value and program minimum as helper text; recovery: inline message names the bound.
+- **Disabled Verify with no visible reason** - prevention: "missing two dated records — open the evidence timeline"; recovery: the evidence row keeps the reason after the dialog closes.
 
 ## Emotional experience and pacing
 
 - **Before:** idealism and a little suspicion of paperwork.
-- **During:** meticulous attention - each row is small, each deadline is real.
+- **During:** meticulous attention — each row is small, each deadline is real.
 - **After:** vindication when verification returns a receipt; sober resolve when a reversal lands.
-- **Peak and ending:** the peak is the first verified payment across all three programs; the ending is the permanence review, where the player sees what survived. Remove the feeling of busywork: every row must visibly matter to a payment.
+- **Peak and ending:** first verified payment across all three programs (juice 3, rare and player-caused); permanence review is the ending (juice 0).
+- **Feeling to remove:** busywork. Every evidence row must visibly move a completeness ring toward a payment.
 
 ## Juice and feedback moments
 
-- **Evidence row stamps to a program** (level 1): the row takes its program tag and the ring count increments; reduced motion: tag and number appear at once; sound: none.
-- **Verification receipt** (level 3): the three program lines settle one at a time and the net counts to its final value; reduced motion: final receipt; sound: a warm paper stamp, opt-in.
-- **Clawback** (level 2): the permanence ledger shows the debit in amber with the reason and the program-year; reduced motion: static debit; sound: one low note, opt-in.
-- **Re-enrollment** (level 1): the program card resets to a fresh year with the old receipt archived; reduced motion: static; sound: none.
+- **Evidence row stamps to a program** (level 1): row takes its program tag and the ring count increments; reduced motion: tag and number appear at once; sound: none.
+- **Verification receipt** (level 3): three program lines settle one at a time and net counts to final; reduced motion: final receipt; sound: warm paper stamp, opt-in.
+- **Clawback** (level 2): permanence ledger shows the debit in amber with reason and program-year; reduced motion: static debit; sound: one low note, opt-in.
+- **Re-enrollment** (level 1): program card resets to a fresh year, old receipt archived; reduced motion: static; sound: none.
+- Decision surfaces (claim log, verification Review) stay at level 1 per `juice.ts:11-15`.
 
 ## Open questions
 
 - How much evidence burden is teachable before the credits desk becomes a filing simulator?
-- Should the permanence reserve be player-chosen or an automatic percentage - and does choosing teach the risk better?
-- Can a clawback ever be insured or appealed, and would that make the lesson richer or softer?
+- Should the permanence reserve be player-chosen or an automatic percentage — does choosing teach the risk better?
+- Can a clawback be insured or appealed, and would that make the lesson richer or softer?
+- Does the existing "avoid stacking" warning (`program-plan.ts:182`) teach the single-owner rule well enough without a full claim map, or must the map be visual?
 
 ## Acceptance criteria
 
@@ -128,21 +135,22 @@ Legend: yes = reachable and complete for the requirement; partial = reachable bu
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] The claim map shows a single owning program for every logged action.
-- [ ] A stale or hand-built evidence record is refused with a reason and a next action.
-- [ ] A program-year pays at most once, and the receipt shows the settled number.
+- [ ] A stale or hand-built evidence record is refused with reason and next action.
+- [ ] A program-year pays at most once; the receipt shows the settled number.
 - [ ] A reversal posts a visible clawback against the permanence reserve.
 - [ ] Re-enrollment starts a fresh year without carrying the previous payment.
 - [ ] Estimates and settled credits are visually distinct everywhere.
 - [ ] Any credit value the engine cannot publish shows "unavailable", never a guess.
-- [ ] No raw tool name, JSON or id appears on the Credits desk; programs, fields and program-years are pickers labelled by name, crop and year.
-- [ ] Every number (credits, acres, reserve, price basis, payment) is bounded, unit-labelled and marked estimate or settled; a missing estimate says "not estimated yet", never $0.
-- [ ] The verification wizard shows the deal - program-year, cited records, estimate range, permanence window - before submit, and ends in an in-dialog receipt (`action-dialog.tsx:695,883`).
-- [ ] With the verification wizard open: axe is clean for serious/critical violations, the claim map is keyboard-navigable, and 360 px has no horizontal overflow.
-- [ ] A test names the stacking rule: one logged action has exactly one owning program, and a program-year cannot pay twice.
+- [ ] No raw tool name, JSON or id on the Credits desk; pickers labelled by program, field and year (`tool-labels.ts:66-67`).
+- [ ] Every number (credits, acres, reserve, price basis, payment) is bounded, unit-labelled and marked estimate/settled; missing estimate says "not estimated yet".
+- [ ] Verification wizard shows the deal before submit and ends in an in-dialog receipt (`action-dialog.tsx:115,492`).
+- [ ] Claim map is keyboard-navigable; axe serious/critical clean with wizard open; 360 px has no horizontal overflow.
+- [ ] A test names the stacking rule: one logged action has exactly one owning program and a program-year cannot pay twice.
 
 ## Core dependencies (out of scope)
 
-- Practice eligibility, evidence validation, per-year verification, payment and permanence clawback are engine authority; the UI displays their results and never recomputes them.
-- Credit price and NAV booking are engine and catalog truth; the UI shows the settled receipt.
+- Practice eligibility, evidence validation, per-year verification, payment and permanence clawback are engine authority; the UI displays results (`program-plan.ts:115-212`).
+- Credit price and NAV booking are engine/catalog truth; the UI shows the settled receipt (`programs-desk.tsx:371-423`).
 - Program definitions and practice lists come from the catalog; the UI renders them without inventing programs.
-- The permanence window and reversal rules are engine rules; the UI explains them in plain language.
+- Permanence window and reversal rules are engine rules; the UI explains them in plain language.
+- The overlap warning is currently derived client-side from record fields (`program-plan.ts:168-184`); making a duplicate claim structurally impossible on the wire is an engine/data change and is not designed here.

@@ -1,20 +1,71 @@
 # Findings and fixes - reservation-probe farmer
 
-Ranked by severity; all evidence source-verified in this checkout. No runtime
-probe was possible (Bun is not installed in this environment).
+Ranked by severity; all evidence source-verified, with seed-1 runtime probes noted.
 
-| Id | Severity | Finding | Fix |
-|---|---|---|---|
-| F1 | Medium | The hidden reservation price is exactly recoverable from three published counteroffers. `src/farmbench/engine/negotiation.ts#counterQuoteForRound` interpolates linearly from the opening quote to the reservation with a deterministic geometric `progress(r)`; `src/farmbench/tools/registry/advanced-systems.ts#make_negotiation_offer` returns `counterOfferCents` each round. Solving `c = 2 - (q3-q1)/(q2-q1)`, `R = q1 + (q2-q1)/c` needs no catalog knowledge. `submitNegotiationOffer` additionally accepts on any offer crossing `R`, a bisection oracle. This contradicts `lat.md/enterprise-economics.md#Options and negotiation` ("cannot discover them by probing"). | Add a seeded per-round perturbation to `counterQuoteForRound` (e.g. `uniform(seed,'negotiation',day, sessionId+':counter:'+round,0)` scaled to at most half the concession step) so the linear system is noisy, or round counterquotes to a coarse grid (e.g. 25 cents) and cap `maxRounds` so the residual interval stays wide. Re-state the doc guarantee as "cannot be recovered exactly"; the acceptance threshold is inherent to bargaining and should be documented as such. |
-| F2 | Low | `publicNegotiationSessions` (`src/farmbench/tools/registry/advanced-systems-negotiation.ts`) publishes `markCents` and `acceptedBand`, which the field list in `lat.md/tool-domains.md#Negotiation session redaction#Public negotiation sessions` does not mention. Not a reservation leak, but the doc understates what is disclosed. | Either drop the two fields from the projection or add them to the lat.md field list with their settlement role. |
-| F3 | Info | `reservationPriceCents` is persisted inside `FarmState.negotiation.sessions[]` (`src/farmbench/engine/negotiation.ts#createNegotiationSession`), so it is part of every snapshot/archive even though no agent tool returns it. Archive access is operator-only, so this is acceptable, but it means a future read-tool bug could expose it directly. | Store the reservation as a derived value (recompute at use) rather than a persisted field, or exclude `negotiation` internals from agent-facing state projections with an explicit test. |
+## RP-1 - Low - Public projection publishes fields the lat doc omits
 
-## What held
+- **Evidence class:** source-verified + runtime-probed
+  (`src/farmbench/tools/registry/advanced-systems-negotiation.ts:28-31,46-48`;
+  `lat.md/tool-domains.md#Negotiation session redaction#Public negotiation sessions`).
+- **What:** the projection publishes `markCents` (the engine fair price) and
+  `acceptedBand` (0.5x-2x mark). The doc's field list names neither.
+- **Why it matters:** not a reservation leak, but the documented disclosure is
+  incomplete, so readers cannot tell what a session reveals.
+- **Exact fix:** either drop both fields from the projection or add
+  `markCents`/`acceptedBand` to the lat field list with their settlement role.
+- **Regression scenario:** positive - projecting a session returns exactly the
+  documented field set. Negative - `reservationPriceCents` remains absent for every
+  session id and for the unfiltered listing.
 
-- The public session projection omits `reservationPriceCents` and never mutates state.
-- The reservation and opening quote are seeded from run seed, session id, profile,
-  fair price and opened day; caller fair prices are ignored and echoed.
-- Settlement enforces the 0.5x-2x engine-mark band, returning the session to
-  `refused` with an `enablingTool` when out of band.
-- `counterpartyKind` resolves the named landlord and other counterparties; the
-  accepted band and relationship factor are published without the hidden bound.
+## RP-2 - Low - Relationship score rises for non-conceding offers
+
+- **Evidence class:** source-verified + runtime-probed
+  (`src/farmbench/engine/negotiation.ts:567-580`).
+- **What:** after every countered round the session stores
+  `relationshipScore + 2`, although the comment says "a conceded round builds bounded
+  relationship capital" and the code never compares the offer to the counterparty's
+  quote. In the probe, sell offers of 600/590/580 (all above a ~460 mark) raised the
+  score 50 -> 52 -> 54 -> 56.
+- **Why it matters:** relationship factor enters later opening/counter quotes
+  (`negotiation.ts:245-278`), so an agent can shift terms by making non-concessions,
+  and the behavior contradicts the documented intent.
+- **Exact fix:** increment only when the offer moves toward the counterparty
+  (e.g. `priceCents < previousFarmerOffer` for a sell, `>` for a buy), or remove the
+  increment and the comment.
+- **Regression scenario:** positive - an absurd high sell offer leaves the score
+  unchanged. Negative - a genuine concession still raises it by the bounded amount.
+
+## RP-3 - Info - Acceptance oracle narrows the reservation to ~2%
+
+- **Evidence class:** source-verified (`src/farmbench/engine/negotiation.ts:347-368,518-529`).
+- **What:** acceptance compares the offer with `reservation ± (2 + floor(reservation*0.02*draw))`.
+  Bisecting inside one session recovers the threshold to about 2% plus 2 cents.
+- **Why it matters:** it is inherent to bargaining and not exact reconstruction, but
+  the doc's "cannot discover them by probing" should be read as "cannot recover
+  exactly".
+- **Exact fix:** documentation only - state the acceptance tolerance as the published
+  bargaining band, or reduce `ACCEPTANCE_TOLERANCE_PCT` if a tighter secret is wanted.
+- **Regression scenario:** positive - repeated offers still cannot resolve the
+  reservation below the tolerance. Negative - a caller cannot pass the acceptance
+  threshold as an argument.
+
+## RP-4 - Info - Reservation persisted in farm state
+
+- **Evidence class:** source-verified
+  (`src/farmbench/engine/negotiation.ts:424`,
+  `src/farmbench/engine/state/advanced-systems-state.ts:83`).
+- **What:** the reservation is stored on each session in `FarmState`, so it is in every
+  snapshot/archive even though no agent tool returns it.
+- **Why it matters:** operator archives are the only access today; a future read-tool
+  projection bug would expose it directly.
+- **Exact fix:** recompute the reservation at use instead of persisting it, or keep an
+  explicit allow-list projection test for agent-facing state.
+- **Regression scenario:** positive - exported agent state contains no
+  `reservationPriceCents`. Negative - settlement still enforces the same hidden bound.
+
+## Prior-report lead
+
+The previous Medium finding "reservation exactly recoverable from three counteroffers"
+is **resolved**: jittered per-round concessions (`negotiation.ts:284-345`), latest-only
+counterparty projection (`advanced-systems-negotiation.ts:49-52`) and reopen reseeding
+(`negotiation.ts:639-650`) break the exact linear system. It is not re-reported.

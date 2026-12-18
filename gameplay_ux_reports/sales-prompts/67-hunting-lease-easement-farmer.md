@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the engine already publishes both bands with per-acre rates and duties, enrolls acres with a prorated payment, books it to the named accounts, tracks the day-90/day-120 duty, claws back on breach or early exit and projects a complete `landEnterprise` desk slice with clawback previews; but the dashboard reduces it to one count chip in the Land tab, one generic enroll form with a bare field picker, and an easement table row that only matches the conservation kind, with no offer comparison, no committed-acre view in the field or crop planner, no duty calendar and no termination flow.
+**Partially supported** - the engine publishes both bands with per-acre rates, cropping restriction and duty days (`src/farmbench/engine/land-enterprises.ts:58-103`), enrols a field with a prorated payment (`:197-331`), claws back on early exit and on a missed duty with the unpaid remainder carried to `accounts_payable` (`:379-474`, `:548-654`), and the served desk slice now carries bands, duties, alerts, clawback previews and per-field enrolled/croppable acres (`src/_elysia/app/src/sessions/observation.ts:2057-2185`); but the dashboard still reduces it to one count chip in the Land tab (`src/_astro/src/components/game/office-dialog.tsx:433-448`), one generic enroll form with a bare field-id picker (`src/_astro/src/game/action-fields.ts:951-960`; `src/_astro/src/game/entity-options.ts:176`), a season-recap row (`src/_astro/src/game/season-recap.ts:1127-1156`) and no enterprise detail, duty action or termination flow.
 
 ## What the prompt asks for
 
@@ -27,33 +27,36 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Two bands with rate, term, duties | no | partial | no | Bands are published in the engine (`land-enterprises.ts:63-107`) and projected (`observation.ts:1928-1950`), but the Land tab prints only the count (`office-dialog.tsx:421-436`). |
-| Land-enterprise card / entry point | no | partial | no | No card exists; the only entry is the generic `enroll_land_enterprise` action (`action-catalog.ts:1336-1342`) and the raw tool index. |
-| Field picker with acres and current use | no | partial | no | `fieldId` is a select of field ids (`action-fields.ts:924-932`; `entity-options.ts:176`); there is no field detail enroll action and no acres or use shown in the option. |
-| Committed acres leave the crop planner | no | no | no | The engine excludes them from cropping (`land-enterprises.ts:38-59`; `agronomy.ts:1243-1253`; `zone-fanout.ts:45-67`), but no UI reads `enrolledAcres` or `enterpriseUse` (`field-state.ts:242`). |
-| Duty obligations in calendar / inbox | partial | partial | no | Duties are projected (`observation.ts:1875-1895`) and alerts merge into the journal (`observe-views.ts:5080`; `land-enterprises.ts:610-647`), with the honour tool as the alert chip (`journal-panel.tsx:488-560`); the duty is not a work order and is on no deadline strip. |
-| Early-exit clawback preview | no | partial | no | The engine publishes previews (`land-enterprises.ts:675-724`) and the terminate tool echoes them (`registry/land-enterprises.ts:79-91`), but `terminate_land_enterprise` is not in the action catalog. |
-| Payment in named ledger accounts | partial | partial | no | Enrollment posts to `gov_payments`/`other_income` and cash (`land-enterprises.ts:229-246`); the ledger desk exists (`office-dialog.tsx:310`) but has no per-enterprise view. |
-| Renew / switch at term end | no | no | no | Expiry is silently swept (`land-enterprises.ts:301-338`); there is no renew action or end-of-term choice. |
-| Empty state | partial | no | no | The Land desk easement table says "No easement records reported." (`land-desk.tsx:501-502`); no enterprise-specific empty state exists. |
-| In-dialog receipt | partial | partial | no | The generic receipt prints up to four `*Cents` result keys (`action-dialog.tsx:883-981`); it has no schedule, duty dates or acres-removed lines. |
-| AI cockpit enterprise job view | no | no | partial | The decision trace groups the `enroll_land_enterprise` call with its rejection (`decision-trace-panel.tsx:120-278`); no duty or income summary exists. |
+| Two bands with rate, term, duties | no | partial | no | Bands are published in the engine (`src/farmbench/engine/land-enterprises.ts:58-103`) and projected into the desk slice (`src/_elysia/app/src/sessions/observation.ts:2130-2152`), but the only band text in play is `"2 published band(s)"` in the Land tab (`src/_astro/src/components/game/office-dialog.tsx:443-447`). |
+| Land-enterprise card / entry point | no | partial | no | No card exists; the entry is the generic `Enroll an easement` catalog action (`src/_astro/src/game/action-catalog.ts:1339-1345`) and the More Tools index. |
+| Field picker with acres and current use | no | partial | no | `fieldId` renders a select of field ids (`src/_astro/src/game/entity-options.ts:176`); the option labels carry no acres, crop or commitment, and no field detail panel has an Enroll action. |
+| Committed acres leave the crop planner | no | no | no | The engine excludes `enrolledAcres` from cropping (`src/farmbench/engine/land-enterprises.ts:35-56`; `src/farmbench/engine/zone-fanout.ts:45-67`), but no frontend component reads `enrolledAcres` or `enterpriseUse` (`src/farmbench/engine/state/field-state.ts:120,237`); the served `enrolledAcresByField` (`src/_elysia/app/src/protocol.ts:2122`) is consumed by nothing. |
+| Duty obligations in calendar / inbox | partial | partial | no | Duties appear as alerts (`src/farmbench/engine/land-enterprises.ts:672-693`; `src/farmbench/engine/observe-views.ts:5057`) with an `honour_land_enterprise_duty` chip on the alert (`src/_astro/src/components/game/journal-panel.tsx:762-784`); there is no land duty in `namedDeadlines` (`src/farmbench/engine/observe-alerts.ts:590`), no work order and no countdown strip. |
+| Early-exit clawback preview | no | partial | no | The engine publishes previews (`src/farmbench/engine/land-enterprises.ts:722-737`, `:755-758`), but `clawbackPreviews` is read by no component; the terminate tool exists only in the raw registry (`src/farmbench/tools/registry/land-enterprises.ts:66-98`), not the guided action catalog. |
+| Payment in named ledger accounts | partial | partial | no | Enrollment credits `gov_payments` (easement) or `other_income` (hunting) and debits cash (`src/farmbench/engine/land-enterprises.ts:258-275`); the ledger desk exists (`office-dialog.tsx` Finance tab) but has no per-enterprise view. |
+| Renew / switch at term end | no | no | no | Expired enrollments are silently swept and their field flags freed (`src/farmbench/engine/land-enterprises.ts:333-371`); there is no renew action or end-of-term choice. |
+| Empty state | partial | no | no | The Land desk says "No easement records reported." (`src/_astro/src/components/game/land-desk.tsx:503-504`); no enterprise-specific empty state exists. |
+| In-dialog receipt | partial | partial | no | The dialog now has a receipt stage, but it is the shared tool receipt plus settlement lines (`src/_astro/src/components/game/action-dialog.tsx:1043-1090`); it has no duty dates, acres-removed or schedule lines. |
+| Payment preview before commit | partial | partial | no | The action dialog is a Details -> Review wizard and operations accept dry run (`src/_astro/src/components/game/action-dialog.tsx:475-488`; `src/farmbench/tools/registry.ts:235-247`), so Review shows changed farm sections and settlement lines (`action-dialog.tsx:516-560`) - but not the band comparison, duty date or clawback. |
+| AI cockpit enterprise job view | no | no | partial | The decision trace maps `enroll_land_enterprise` into the market group (`src/_astro/src/game/decision-trace.ts:89`); there is no duty or income summary. |
 
 Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic tool form, a flat fact or a raw slice; no = nothing in the dashboard.
 
 ## Gaps
 
-- The action is titled "Enroll an easement" although it also enrolls hunting leases (`action-catalog.ts:1336-1342`), and the three other enterprise verbs (`terminate_land_enterprise`, `honour_land_enterprise_duty`, `get_land_enterprise_status`) exist in the registry (`registry/land-enterprises.ts:19-140`) but not in the guided catalog.
-- Enrolling commits immediately with no preview: the form shows kind, field and acres (`action-fields.ts:924-932`) while the payment is prorated by remaining days (`land-enterprises.ts:204-207`) and posted in full on the spot (`:229-246`) - the player cannot predict the number they will see on the receipt.
-- `acres` has `min: 1` and no maximum or default (`action-fields.ts:930`), so typing more than the field holds fails only after submit with `VALIDATION_ERROR` (`land-enterprises.ts:186-188`).
-- The field picker lists ids only (`entity-options.ts:141-157`), with no acres, current crop, existing commitment or "best corn ground" signal, and a committed field is not disabled with a reason.
-- The committed-acre consequence is invisible everywhere: the field record's first fourteen scalar fields never reach `enrolledAcres` or `enterpriseUse` (`records.ts:217-233`), the crop desk shows no exclusion, and the Farmstead board has no overlay.
-- Duties have no calendar entry (no land duty in `namedDeadlines`, `observe-alerts.ts:570-1095`), no work order, and a free-text `dutyCode` field (`registry/land-enterprises.ts:103-120`); a student who loses the alert cannot retype the exact code.
-- The Land tab count is labelled "Easements" even when it counts hunting leases (`office-dialog.tsx:425-435`), and the Land desk easement table only matches a declared `conservation_easement` kind, so a hunting lease never appears there (`land-plan.ts:49, 205-232`).
-- The clawback is published but nowhere shown: `clawbackPreviews` in the desk slice (`protocol.ts:1985`) is read by no component, and the terminate confirmation (exact amount) does not exist.
-- The payment schedule in the prompt does not match the engine: the payment is a single posting at enrollment, not an annual schedule with a due day (`land-enterprises.ts:229-246`); `paymentDueDay` is metadata only.
-- The hunting lease does not restrict cropping (`land-enterprises.ts:73-81`), so the prompt's "committed acres disappear" lesson is true only for the easement; the UI never distinguishes the two.
-- No opportunity or suggestion mentions land enterprises (`suggestions.ts`, `hints.ts` have no entry), so the feature is only found by browsing tools.
+- The action is titled "Enroll an easement" although it also enrolls hunting leases (`src/_astro/src/game/action-catalog.ts:1339-1345`), and the three other enterprise verbs - `terminate_land_enterprise`, `honour_land_enterprise_duty`, `get_land_enterprise_status` - exist in the registry (`src/farmbench/tools/registry/land-enterprises.ts:19-140`) but not in the guided catalog.
+- The new Review step is generic: it dry-runs the tool and lists changed sections plus settlement-shaped detail keys (`src/_astro/src/components/game/action-dialog.tsx:516-560`; `src/_astro/src/game/settlement-preview.ts:44-60`), so the player sees that fields and the ledger change but not which acres leave cropping, which duty is created, or the clawback they now carry.
+- `acres` has `min: 1` and no maximum or default (`src/_astro/src/game/action-fields.ts:959`), so typing more than the field holds fails only after submit with `VALIDATION_ERROR` (`src/farmbench/engine/land-enterprises.ts:210-212`).
+- The field picker lists ids only (`src/_astro/src/game/entity-options.ts:176`), with no acres, current crop, existing commitment or "best corn ground" signal, and a committed field is not disabled with a reason.
+- The committed-acre consequence is invisible everywhere: `enrolledAcres` is a `FieldState` field (`src/farmbench/engine/state/field-state.ts:120`) that no view reads, the crop desk shows no exclusion, the Farmstead board has no overlay, and the season recap only sums enrollment acres as text (`src/_astro/src/game/season-recap.ts:1127-1156`).
+- Duties have no calendar entry - no land duty appears in `namedDeadlines` (`src/farmbench/engine/observe-alerts.ts:590-...`) - no work order, and the honour tool takes a free-text `dutyCode` (`src/farmbench/tools/registry/land-enterprises.ts:103-120`); a student who loses the alert cannot retype the exact code.
+- A missed duty now costs money: the night sweep claws back 20% of the annual payment per breach, pays from cash and books the rest to `accounts_payable` (`src/farmbench/engine/land-enterprises.ts:548-654`). Nothing in the UI says what a miss costs before the due day; the breach notice is also mapped to `enroll_land_enterprise` as its enabling tool (`src/farmbench/engine/observe-alerts.ts:4481`) even though the duty alert itself points at `honour_land_enterprise_duty` (`src/farmbench/engine/land-enterprises.ts:688-690`).
+- The Land tab count is labelled "Easements" even when it counts hunting leases (`src/_astro/src/components/game/office-dialog.tsx:433-448`), and the Land desk easement table only matches easement/conservation/right-of-way record kinds (`src/_astro/src/game/land-plan.ts:51`, `:207-233`), so a hunting lease never appears there.
+- The clawback is published but nowhere shown: `clawbackPreviews` in the desk slice (`src/_elysia/app/src/protocol.ts:2100-2127`) is read by no component, and the terminate confirmation (exact amount) does not exist.
+- The payment is a single posting at enrollment, prorated by remaining days (`src/farmbench/engine/land-enterprises.ts:233-236`, `:258-275`); `paymentDueDay` is stored metadata only. There is no annual schedule with a due day as the prompt imagines.
+- The hunting lease does not restrict cropping (`src/farmbench/engine/land-enterprises.ts:69-77`) and sets no field commitment at all (`:276-292`), so the prompt's "committed acres disappear" lesson is true only for the easement; the UI never distinguishes the two.
+- The land-enterprise opportunity now exists in the opportunity list (`src/farmbench/engine/profit-opportunities.ts:214-219`) but its relevance is 25 only once an enrollment exists and 0 otherwise (`:795-800`); the pre-enrollment helper `landEnterpriseOpportunityRelevance` (`src/farmbench/engine/land-enterprises.ts:802-814`) is defined and unused, so a new player is never nudged.
+- No end-of-term choice: expiry is swept silently (`src/farmbench/engine/land-enterprises.ts:333-371`).
 
 ## Proposed UX
 
@@ -61,22 +64,23 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 - **Offer comparison** inside the enroll dialog as two rows, not a separate screen: `Hunting lease - $25/acre - duty day 90 - keeps the field croppable` and `Conservation easement - $65/acre - duty day 120 - removes the field from cropping`; the higher payment is preselected and the trade-off line is the differentiator.
 - **Field step** with a real picker: each row `Field 4 - 40 ac - corn last year - hunting lease committed?`, the best-corn-ground row carrying a "best corn ground" chip and the forgone-crop line `corn margin last year $520/ac (estimate)`, and committed fields disabled with `already in hunting lease until year end`.
 - **Acres step**: a stepper bounded by the field (default the whole field) with `acres 40 of 40`, and a live `payment $1,000.00 = 40 ac x $25.00/ac x 219/365 days` line that names the proration instead of hiding it.
-- **Review step**: band, field, acres removed from cropping (`0` for a hunting lease, `40` for an easement), duty date, clawback if ended early `$200.00`, and `cash $4,120 -> $5,120`; the field is untouched until `Confirm`.
+- **Review step** ahead of the generic dry-run ticket: band, field, acres removed from cropping (`0` for a hunting lease, `40` for an easement), duty date, clawback if ended early `$200.00`, and `cash $4,120 -> $5,120`; the field is untouched until `Confirm`.
 - **Receipt** in the dialog: `Hunting lease on Field 4 - $1,000.00 paid today - duty due day 90 - 0 acres removed`, with `View enterprise` and `Done`.
-- **Enterprise detail** as a drawer from the card or the receipt: band, field, acres, enrolled day, payment, duty checklist (one row with state `due day 120`, `honoured day 118` or `breached - clawback posted`), the clawback preview and a `Terminate` button.
-- **Duty action** as one row with a `Honour duty` button that opens a short confirm (`Mark the day-90 safety walk done? This clears the clawback.`), not a free-text code field; the duty also appears on the plan tray as a task with its due day.
-- **Terminate dialog**: `End early and repay $200.00? Cash pays $200.00; the field returns to cropping.` with the exact clawback and a cancel; the confirmation is required.
+- **Enterprise detail** as a drawer from the card or the receipt: band, field, acres, enrolled day, payment, duty checklist (one row with state `due day 120`, `honoured day 118` or `breached - $200.00 clawed back`), the clawback preview and a `Terminate` button.
+- **Duty action** as one row with a `Honour duty` button that opens a short confirm (`Mark the day-90 safety walk done? This clears the 20% clawback.`), not a free-text code field; the duty also appears on the plan tray as a task with its due day.
+- **Terminate dialog**: `End early and repay $200.00? Cash pays $200.00; the field returns to cropping.` with the exact clawback, the accounts-payable remainder when cash is short, and a cancel.
 - **Field commitment overlay**: a hatch plus label on committed fields in the Farmstead board and a greyed field row in the crop planner with `committed to conservation easement - 40 ac`.
 - **Refusal cards** that keep the chosen field: already committed -> `View enterprise`; duty missed -> `Complete now`; acres too high -> the field's acres shown beside the input.
 - **Manual and AI cockpit**: the raw form keeps its exact arguments but its header carries the band terms and the clawback line, and the cockpit strip reads `land - hunting lease - Field 4 - $1,000 - duty day 90 - honoured`.
 
 ## Data and server needs
 
-- The typed desk slice already carries everything for a first version - bands, enrollments, duties, alerts, clawback previews and enrolled/croppable acres per field (`protocol.ts:1966-1987`) - and only needs a component to read it.
-- Add the field commitment (enrolled acres, enterprise use, enterprise id) to the field projection so the field card and crop planner can read it without inferring from the enrollment list (`field-state.ts:242`).
-- Add `terminate_land_enterprise`, `honour_land_enterprise_duty` and `get_land_enterprise_status` to `action-catalog.ts` with curated fields (`enrollmentId`, `dutyCode`) so the guided surfaces have actions to open.
-- Publish the duty due day as a named deadline with `enablingTool: honour_land_enterprise_duty`, so the journal deadlines tab and finance calendar carry it beside insurance and lease dates (`observe-alerts.ts:570-1095`).
-- Keep the per-acre bands, clawback share, duty timing and ledger accounts engine-owned; the UI displays them (`land-enterprises.ts:63-113`).
+- The typed desk slice already carries the first version - bands, enrollments, duties, alerts, clawback previews and enrolled/croppable acres per field (`src/_elysia/app/src/protocol.ts:2060-2127`) - and only needs a component to read it.
+- Add the field commitment (enrolled acres, enterprise use, enterprise id) to the field projection so the field card and crop planner can read it directly (`src/farmbench/engine/state/field-state.ts:120,237`).
+- Add `terminate_land_enterprise`, `honour_land_enterprise_duty` and `get_land_enterprise_status` to `src/_astro/src/game/action-catalog.ts` with curated fields (`enrollmentId`, `dutyCode`) so the guided surfaces have actions to open.
+- Publish the duty due day as a named deadline with `enablingTool: honour_land_enterprise_duty`, so the journal deadlines tab and finance calendar carry it beside insurance and lease dates (`src/farmbench/engine/observe-alerts.ts:590`).
+- Feed the existing pre-enrollment relevance helper into the opportunity ranking so the feature can surface before the first enrollment (`src/farmbench/engine/land-enterprises.ts:802-814`; `src/farmbench/engine/profit-opportunities.ts:795-800`).
+- Keep the per-acre bands, clawback share, duty timing and ledger accounts engine-owned; the UI displays them (`src/farmbench/engine/land-enterprises.ts:58-109`).
 
 ## Accessibility
 
@@ -90,7 +94,7 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a field grows crops, that an idle field still has an opportunity cost, and that a contract can carry an obligation.
-- **Likely misconception:** an enrolled field can still be cropped. That is true of a hunting lease but not of a conservation easement (`land-enterprises.ts:73-81`), so the band row must state the difference before enrollment.
+- **Likely misconception:** an enrolled field can still be cropped. That is true of a hunting lease but not of a conservation easement (`src/farmbench/engine/land-enterprises.ts:69-77`), so the band row must state the difference before enrollment.
 - **First success:** enroll one low-value field in a hunting lease, see the payment post, then honour the day-90 duty and watch the checklist clear.
 - **Teaching order:** read the two bands, notice the acres trade-off, enroll, read the duty, honour it, then meet the clawback preview.
 - **Safe practice:** the first offer is pitched on a field that is not planted, and the tutorial does not terminate an enterprise until the clawback concept has been shown.
@@ -98,11 +102,12 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 ## Usability risks
 
 - **Enrolling the best corn ground** - prevention: the field row carries the best-corn-ground chip and the forgone crop estimate beside the payment; recovery: review keeps the field unchanged until confirm.
-- **Missing the day-90/day-120 duty** - prevention: the duty is a deadline and a plan-tray task before it is due; recovery: the breach alert offers `Honour now` only while it can still be honoured, and otherwise names the posted clawback.
+- **Missing the day-90/day-120 duty** - prevention: the duty is a deadline and a plan-tray task before it is due, with the 20% clawback posted on a miss stated up front; recovery: the breach alert names the posted clawback and the payable remainder.
 - **Terminating without seeing the clawback** - prevention: the terminate dialog shows the exact amount and the cash effect; recovery: cancel leaves the enterprise and field untouched.
 - **Expecting the payment twice** - prevention: the receipt says `paid today` and the detail shows one posting under one account; recovery: the ledger row reconciles to the published annual amount.
 - **Typing more acres than the field holds** - prevention: the stepper caps at the field's acres; recovery: the error names the field size.
-- **Trust risk: reading the desk "Easements" count as easements** - prevention: the count is named `enterprises` with a breakdown; recovery: the detail lists each kind.
+- **Trust risk: reading the Land tab "Easements" count as easements** - prevention: the count is named `enterprises` with a breakdown; recovery: the detail lists each kind.
+- **Disabled field with no reason** - prevention: a committed field row says which enterprise and until when.
 
 ## Emotional experience and pacing
 
@@ -130,8 +135,8 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 - [ ] The two bands show their per-acre rate, duty date and cropping restriction before enrollment.
 - [ ] Committed acres are visible on the field and in the crop planner, with the reason.
 - [ ] The payment shown in review equals the posted amount, including proration.
-- [ ] The duty appears in the inbox and on a calendar before it is due.
-- [ ] Early termination shows the exact clawback before confirmation.
+- [ ] The duty appears in the inbox and on a calendar before it is due, and a miss states its cost before it happens.
+- [ ] Early termination shows the exact clawback before confirmation, including the accounts-payable remainder when cash is short.
 - [ ] The payment appears once under a named ledger account and a second posting is impossible.
 - [ ] A missed duty is visible with its clawback and a recovery path where one exists.
 - [ ] No raw tool name, JSON or enrollment id appears on the card or dialogs; fields are named and the enterprise is described by band and field.

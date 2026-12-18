@@ -1,140 +1,137 @@
 # Co-op patronage and member equity - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/sales-prompts/37-coop-patronage-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/sales-prompts/37-coop-patronage-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the co-op seam is real end to end (patronage split, 15% NAV haircut, annual capital call, deferral cap, default and failure write-down) and some of its numbers reach the dashboard, but there is no co-op card, no distribution split, no equity passbook, no health signal, and equity is rendered exactly like cash.
+Not supported as a player flow; partially supported at the data layer. The server publishes co-op capital facts, but it types the headline field as `coopPatronage?: unknown` (`src/_elysia/app/src/protocol.ts:1528`), and the client reduces them to a single "Co-op patronage" statistic (`market-desk.tsx:1365-1366`) plus a small capital row in Finance (`finance-desk.tsx:1336-1380`). There is no distribution card, no equity passbook, no capital-call notice with a Pay flow, and no failure card. Most critically, the client's `coopCapital` reads only amounts (`finance-plan.ts:654-675`); it never labels equity as "not cash" or applies the haircut in net worth, which is the prompt's central teaching point.
 
 ## What the prompt asks for
 
-- A Co-op card showing membership, equity balance, projected patronage and any capital call due.
-- A patronage distribution card that separates the cash half (`taxable now`) from the equity half (`counts at X% in net worth`).
-- An equity passbook: date, event (patronage, capital call, write-down), amount and running balance.
-- A capital call notice with amount, due date, the consequence of missing it and a pay button.
-- A co-op health signal before failure so the player can stay, deliver more or exit.
-- A failure card: what happened, equity written down, NAV impact and a survivor note.
-- Every posting visible in cash, equity and net worth, and every posting in the passbook and journal.
-- Equity labelled as not spendable cash everywhere it appears.
-- Join, deliver, pay and view-equity as first-class actions, not specialist forms.
+- Make patronage understandable: half cash (taxable now), half member equity with a haircut in net worth.
+- Make the equity half tangible: a balance that grows with patronage and shrinks with a capital call or failure.
+- Make capital calls a real obligation with a due date and consequences.
+- Show co-op health so the player can judge whether to stay, deliver more or exit.
+- Keep every posting visible in cash, equity and net worth.
+- Provide a Co-op card, distribution card, equity passbook, capital-call notice and failure card.
+- Preview delivery value, projected patronage share, call amount and after-net-worth; end in an in-dialog receipt.
+- Never show equity as spendable cash; label it "equity - not cash" everywhere.
+- Give AI mode deliveries, patronage postings, capital-call payments and the write-down in the trace.
 
 ## Current UX support
 
+Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Co-op membership, shares and equity | partial | partial | no | `Co-op capital` panel scrapes records (`finance-desk.tsx:1200`, `finance-plan.ts:652-676`); no membership, shares or standing row |
-| Patronage cash/equity split | no | no | no | Split exists in `coop.ts:73-89`; the Market card shows only `Co-op patronage` cash (`market-desk.tsx:1075`, `observe-views.ts:1812`) |
-| Equity at its haircut value, labelled | no | partial | no | 15% haircut enters NAV (`scoring.ts:328`, `coop.ts:134-145`); `get_coop_status` returns `equityValueCents` and `haircutPct` but only as a Manual tool (`observe.ts:1538`) |
-| `equity - not cash` labelling | no | no | no | Retained equity is a plain `MoneyValue` beside cash-like rows (`finance-desk.tsx:1219-1226`); the glossary only says patronage is taxable (`glossary.ts:462-467`) |
-| Equity passbook / history | no | no | no | No component reads the `coop_equity` ledger account; the journal gets one notice line (`transfers-night.ts:61-170`) |
-| Capital call amount and due day | partial | partial | no | Two rows in the Finance panel (`finance-desk.tsx:1229-1244`) plus the scheduled deadline in Obligations; terms in `coop-system.ts:95-112` |
-| Consequence of missing a call | no | no | no | Deferral cap 3, default forfeits 5% equity and 10 standing (`coop.ts:41-50`, `coop-system.ts:199-283`); no copy states it |
-| Co-op health before failure | no | no | no | Failure is scheduled only after a real default (`coop-system.ts:152-175`) and writes equity to zero (`coop-system.ts:473-560`); nothing is projected |
-| Join / deliver / pay / leave | partial | partial | no | `deliver_to_coop` is a guided action (`action-catalog.ts:1181-1186`); `join_coop`, `coop_capital_call`, `pay_coop_call`, `leave_coop` are Manual-only (`finance.ts:2120`, `2212`, `2594`, `2523`) |
-| Failure card and NAV impact | no | partial | no | Failure notice text (`coop-system.ts:473-560`) and a `record_coop_failure` tool (`finance.ts:2486`); the NAV drop is never explained |
-| AI cockpit co-op summary | no | no | no | `coopPatronage` is typed `unknown` (`protocol.ts:1452`) and `desks.community.coop` is `unknown` too (`protocol.ts:2396`) |
-
-Legend: yes = the surface exists and is named; partial = the capability exists only through a generic tool form, a flat fact or inbox text; no = nothing in the dashboard.
+| Co-op recognised as a counterparty | partial | partial | no | `counterparty-plan.ts:12`, `:16`; `neighbours-desk.tsx:34`, `:272` |
+| Patronage amount surfaced anywhere | partial | partial | no | Single stat `market-desk.tsx:1365-1366`; typed as unknown `protocol.ts:1528` |
+| Retained equity, capital call and due day shown | partial | partial | no | `finance-desk.tsx:1336-1380`; `finance-plan.ts:654-675` |
+| Cash/equity split with taxable and haircut notes | no | no | no | No split label in `finance-desk.tsx`; glossary only `glossary.ts:463-467` |
+| Equity passbook with balance and history | no | no | no | No passbook component; amounts are a definition list `finance-desk.tsx:1346-1380` |
+| Equity labelled "not cash" | no | no | no | Never in the client; `finance-plan.ts:638` matches the word only to parse records |
+| Capital-call notice with Pay and consequence | no | no | no | Due day shown `finance-desk.tsx:1376-1378`; no pay flow or consequence text |
+| Co-op health badge and failure event | no | no | no | No health or failure view; `language.ts:510` mentions failure only as a message |
+| Distribution receipt and double-claim guard | no | no | no | Generic receipt `action-dialog.tsx:969-1129`; no distribution action |
+| Deliver-to-coop action available | partial | partial | no | `action-catalog.ts:1185-1189`; `action-fields.ts:421`, `:906` |
+| Co-op deadlines in the calendar | partial | partial | no | Capital calls typed as calendar markers `finance-plan.ts:715`, `:784` |
+| AI co-op equity trace | no | no | partial | Decision trace `decision-trace-panel.tsx:326-335`; raw tool `:332`; no equity payload |
 
 ## Gaps
 
-- Two readouts disagree in shape: the Finance panel scrapes arbitrary records for patronage/equity/call/due day (`finance-plan.ts:632-676`) while the Market slice publishes only `cashPatronageCents`, `taxableIncomeCents` and `lastPatronageYearIndex` (`observe-views.ts:1810-1816`). Neither shows shares, haircut value or standing.
-- Equity is rendered exactly like cash even though the engine's own doc comment says it is illiquid and enters NAV at a haircut (`coop.ts:1-6`).
-- The distribution split is invisible although the Night posts cash and equity as two ledger legs with distinct accounts (`transfers-night.ts:61-170`).
-- No passbook exists, so a capital call, a patronage allocation and a write-down cannot be told apart or reconciled against the balance.
-- The capital call has an amount and a due day but no countdown, no consequence copy and no pay affordance beside it; `coop_capital_call` is buried in the tool list.
-- Join is not in the Guided Farm action catalog at all: a student cannot become a member from the guided surface, only deliver.
-- No health badge is projected before failure, so the write-down arrives unannounced even though it is triggered by the member's own prior default (`coop-system.ts:152-166`).
-- The co-op standing, band and terms multiplier are published by the engine (`observe.ts:4581-4599`) but the Neighbours desk only counts co-op records (`neighbours-desk.tsx:271`) and never shows them.
-- The glossary entry teaches taxability but not the haircut or the call obligation (`glossary.ts:462-467`).
+- The headline field is untyped. `coopPatronage?: unknown` (`protocol.ts:1528`) means no client can reliably render cash half, equity half, haircut or balance; the market desk shows one number (`market-desk.tsx:1365-1366`).
+- `coopCapital` reads amounts only (`finance-plan.ts:654-675`); it carries `patronageCents`, `retainedEquityCents`, `capitalCallCents` and `dueDay` but no split, no net-worth value and no "not cash" label.
+- There is no passbook. The Finance row is a static definition list (`finance-desk.tsx:1346-1380`), not an event/balance ledger.
+- No distribution flow exists, so there is no preview (gross, cash half, equity half at haircut, net worth before -> after) and no receipt.
+- A capital call has a due day but no amount preview, consequence text or Pay action; the empty state is `No co-op capital reported` (`finance-desk.tsx:1340`).
+- Co-op health, suspension and failure are only engine messages (`language.ts:510-512`) with no card or warning badge, so a write-down arrives without a prior signal.
+- The AI trace shows tool names (`decision-trace-panel.tsx:326-335`) but no patronage posting or equity write-down payload.
 
 ## Proposed UX
 
-- **Co-op card (Finance desk, Money group).** Header `Prairie Co-op · member since day 90`, a health badge (`steady`, `stressed`, `failing`), `Equity $8,400 face · $7,140 in net worth (85%)` with the chip `equity - not cash` and a passbook icon distinct from the cash icon, next distribution `day 365`, call `$840 due day 44 (in 3 days)`.
-- **Distribution card.** `Patronage $1,200`: `Cash half $600 - taxable this year` and `Equity half $600 - counts at 85% = $510 in net worth`, a totals row, and `See passbook`.
-- **Equity passbook dialog.** A real table: date, event, cash leg, equity leg, balance and note. Event chips: `membership share`, `patronage`, `capital call`, `call default`, `write-down`. Each row links to its journal entry and to the `coop_equity` ledger line.
-- **Capital call notice.** Amount, due day with countdown, `Missing it forfeits 5% of your equity and 10 standing points`, and three verbs: `Pay from cash` (preview `Cash $18,200 -> $16,000 · equity $8,400 -> $10,600`), `Defer (2 of 3 left)` and `Accept forfeiture`.
-- **Failure card.** Plain sentences: what happened, `equity written down $8,400`, `net worth -$7,140`, `unpaid grain checks stay exposed`, and `Talk to the co-op` / `Find another buyer`.
-- **Delivery flow.** Lot picker of saleable bushel lots, quantity bounded by the lot, a preview of `graded quote + trusted-member premium`, then the patronage split that delivery itself allocates (`community.ts:625-860`).
-- **Primary flow:** Co-op card -> Deliver or Pay call -> preview -> confirm -> distribution/split card -> passbook row -> journal entry.
-- **Empty state:** `You are not a member of a co-op. Join from the Co-op office - the share is $1,000 and enters net worth at 85%.`
+- **Co-op card** in Neighbours or Finance: `Valley Co-op · member since day 96`, equity balance, health badge (`healthy / under stress`), next distribution day and any call due, with buttons `Deliver`, `Passbook`, `Call`, `Standing`.
+- **Distribution card**: gross patronage, `Cash half - taxable now`, `Equity half - counts at 70% in net worth`, total, and `Net worth $X -> $Y`; `Collect` opens the shared preview + receipt.
+- **Equity passbook**: a real table of date, event (`patronage / capital call / write-down`), amount and running balance, with the haircut value beside each equity row; at 360 px the table scrolls in its own region.
+- **Capital-call notice**: amount, due day, consequence of missing it and `Pay`; the amount field is bounded by the unpaid balance, defaults to the full call, and shows `Balance remaining after payment` live.
+- **Failure card**: what happened, equity written down, NAV impact, remaining position and a survivor note; the health badge warned earlier, so remove the sense of betrayal.
+- **In-dialog receipt**: collecting or paying ends inside the dialog with the cash posting, equity posting after haircut and passbook before -> after, with `Do another delivery` / `Done`.
+- **Labels everywhere**: `equity - not cash` with a distinct icon, tabular currency, and the split announced in words. Empty state: `You are not a member of a co-op. Visit the Co-op office to join.`
+- **Manual**: keep membership, delivery and equity-ledger tool forms; render the same passbook and split table from published data.
+- **AI cockpit**: a co-op strip per turn — deliveries, patronage postings, call payments, write-down — with cash and equity effects separated.
 
 ## Data and server needs
 
-- Replace the `unknown` payloads with a typed `CoopView`: `equityCents`, `equityValueCents`, `haircutPct`, `membershipShares`, `cashPatronageCents`, `taxableIncomeCents`, `capitalCallCents`, `callDueDay`, `callDeferralsLeft`, `standing`, `band`, `health`, `enablingTool`, `prerequisite` (`protocol.ts:1452`, `protocol.ts:2396`; source `observe.ts:4549-4600`).
-- Project the pending distribution split from the helper the Night uses (`patronageSplitCents`, `coop.ts:73-89`; `transfers-night.ts:61-170`).
-- Expose passbook rows from the `coop_equity` and `coop_patronage` ledger accounts with event type, day and amount.
-- Expose call terms and consequence copy from `coopCapitalCallTerms` (`coop-system.ts:95-112`) and the default path (`coop-system.ts:199-283`).
-- Expose a health signal derived from standing, defaults and due calls before `writeDownCoopFailure` runs (`coop-system.ts:473-560`).
-- Publish failure exposure (`coopFailureExposure`, `coop.ts:228-243`) with the NAV delta it caused.
-- Add `join_coop` and `coop_capital_call` to the guided action catalog with bounded fields and previews.
-- Redaction: publish the haircut percentage and health band, not failure-probability internals.
+- Replace `coopPatronage?: unknown` (`protocol.ts:1528`) with a typed view: co-op id/name, membership day, health band, equity balance, haircut percentage, projected patronage, next distribution day and open calls with due days.
+- Publish a bounded passbook event list (date, event type, amount, balance, haircut value) and a once-only distribution posting with a claim id for the double-claim guard.
+- Publish the after-net-worth projection for a distribution and a call, plus a failure event with write-down and remaining position.
+- Publish the cash half's taxable-now flag as a label the UI can render; do not compute tax.
+- Redaction: co-op equity is farm-private; keep it out of shared leaderboards and compare views, and show it only in the co-op card, passbook and trace.
 
 ## Accessibility
 
-- Cash and equity use different icons and text labels, never colour alone; `equity - not cash` is a text chip.
-- Amounts are tabular with a currency unit; face value and haircut value are two labelled cells, not a tooltip.
-- The passbook is a semantic table with caption and column headers, navigable row by row.
-- The distribution split is two labelled lines plus a totals row, not a pie chart.
-- Keyboard path: Co-op card -> Deliver / Passbook / Call -> preview -> confirm; dialogs trap focus and return it to the card.
-- The call countdown is text (`in 3 days`), not a shrinking bar alone; the failure event is announced politely.
-- Reduced motion disables any equity-bar shrink and the coin/slide split; both postings appear as static rows.
-- Mode labels stay visible: `Guided Farm` on the card, `Manual` + `Human` on the ledger, `AI` on the cockpit summary.
+- Keyboard path: Co-op card -> Deliver / Passbook / Call -> confirm; dialogs trap focus and Escape returns to the card.
+- Cash and equity use distinct icons and labels, not just colour.
+- Amounts are tabular with currency; the passbook is a real table with headers.
+- The failure event is stated in plain sentences.
+- Reduced motion disables the equity bar animation.
+- At 360 px the distribution card and passbook stack with no page-level horizontal overflow (the passbook scrolls its own table region); Pay and Collect keep 44 px targets.
+- Axe reports no serious/critical violations with the call dialog open; names match visible content ("Cash half - taxable now", "Equity half - counts at 70% in net worth"), and the split is announced in words.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has harvested grain and can read a cash journal line.
-- **Likely misconception:** equity is money in the bank. It cannot be spent, counts in net worth at a haircut and can be written down by a default or a failure.
-- **First success:** deliver a load to the co-op, collect the year's patronage, and see half post as taxable cash and half as an equity passbook row with the haircut note.
-- **Teaching order:** membership share -> delivery and patronage -> cash/equity split -> haircut -> capital call -> default consequences -> failure and write-down.
-- **Safe practice:** join after the first harvest with a `deliver and get paid half in cash` lesson; a call is previewed with after-net-worth before paying; a sandbox co-op can fail without rank.
+- **Prerequisites:** the student has harvested grain and can read a cash journal.
+- **Likely misconception:** equity is money in the bank. It counts at a haircut in net worth and can be written down.
+- **First success:** deliver to the co-op, collect patronage, and see half post as cash (taxable now) and half as equity in the passbook.
+- **Teaching order:** membership, delivery and patronage, the cash/equity split, the haircut, capital calls, failure and write-down.
+- **Safe practice:** join after the first harvest with a simple lesson; paying a call is previewed with after-net-worth before confirming.
 
 ## Usability risks
 
-- **Spending equity as if it were cash** - prevention: `equity - not cash` everywhere with a distinct icon; recovery: the passbook shows face value and haircut value side by side.
-- **Missing a capital call** - prevention: the notice shows amount, due day, countdown and consequence; recovery: pay, defer, sell grain or accept forfeiture, each stated with its result.
-- **Being surprised by a write-down** - prevention: the health badge warns `stressed` before `failing`; recovery: the failure card itemises the written-down equity and the NAV impact.
-- **Trust risk: reading the cash half as tax-free** - prevention: `taxable this year` on the distribution card; recovery: the passbook and journal repeat the split.
-- **Trust risk: taking the Finance panel figure as net-worth value** - prevention: face and haircut value always appear together and labelled; recovery: the card links to the NAV line that includes the equity.
-- **A call notice with no pay button** - prevention: the notice carries its three verbs inline; recovery: `coop_capital_call` stays reachable from the notice after a refusal.
+- **Spending equity as if it were cash** - prevention: `equity - not cash` is labelled everywhere with a distinct icon; recovery: the passbook shows haircut value beside balance.
+- **Missing a capital call** - prevention: notice shows due day and consequence; recovery: failure path offers sell grain, take a loan or accept forfeiture with the consequence stated.
+- **Surprised by a write-down** - prevention: health badge shows financial stress before failure; recovery: failure card shows written-down amount and NAV impact.
+- **Reading the cash half as tax-free** - prevention: `taxable now` note on the distribution card; recovery: passbook and journal repeat the split.
+- **A Collect button disabled with no reason** - prevention: card says `No distribution yet - next one day 240` instead of a greyed button; recovery: the button appears when a distribution posts.
+- **Equity read at full balance in net worth** - prevention: passbook shows balance and haircut value side by side; recovery: receipt repeats `counts at X% in net worth`.
 
 ## Emotional experience and pacing
 
 - **Before:** belonging and optimism about shared profits.
-- **During:** reassurance as patronage accrues; a deliberate planning beat when a call arrives.
-- **After:** satisfaction on a distribution; a sober, fair moment on a write-down.
-- **Peak and ending:** the distribution card is the peak; the passbook after a failure is the ending. Remove betrayal by making the health badge the earlier warning.
+- **During:** reassurance as patronage accrues; a planning decision at a capital call.
+- **After:** satisfaction on a distribution; a sober but fair moment on a write-down.
+- **Peak and ending:** the distribution card is the peak; the passbook after a failure is the ending. Remove betrayal - the health badge warned.
 
 ## Juice and feedback moments
 
-- **Patronage distribution** (level 3, milestone): the cash half drops into the cash meter and the equity half slides into the passbook row with the haircut note; reduced motion: two static postings with the same labels; sound: a coin and a soft clink, opt-in.
-- **Equity passbook entry** (level 1): a new row appends and the balance settles, no count-up; reduced motion: same; sound: none.
-- **Capital call notice** (level 2): the notice arrives with its due date and amount and a single firm scale; reduced motion: static notice; sound: none.
-- **Co-op failure** (level 2): the equity bar shrinks in muted tones with the NAV impact beside it, never alarm red; reduced motion: static numbers; sound: none.
+- **Patronage distribution** (level 3): cash half drops to cash and equity half slides into the passbook; reduced motion: two static postings; sound: coin and soft clink, opt-in.
+- **Equity passbook entry** (level 1): a row appends with balance updated; reduced motion: same; sound: none.
+- **Capital call notice** (level 2): notice arrives with due day and amount; reduced motion: static; sound: none.
+- **Co-op failure** (level 2): equity bar shrinks in muted tones, not alarm red, with NAV impact; reduced motion: static numbers; sound: none.
 
 ## Open questions
 
-- Do students grasp the haircut before they see it in net worth, or must the passbook show both values first?
-- Is a capital call better as a surprise obligation or one previewed at membership?
-- Does a scripted failure teach more than a smooth year, or does it feel punitive?
+- Do students grasp the haircut before they see it in net worth?
+- Is a capital call better as a surprise obligation or a previewed one?
+- Does the failure event teach more than a smooth year, and should it be scripted?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The patronage split shows the cash half and the equity half separately with their notes.
-- [ ] Equity is labelled not cash and shows its value after the haircut.
-- [ ] A capital call shows amount, due date and consequence before it is paid.
-- [ ] Paying a call removes cash and updates the equity balance in the passbook.
+- [ ] The patronage split shows cash half and equity half separately with their notes.
+- [ ] Equity is labelled as not cash and shows its value after the haircut.
+- [ ] A capital call has a due date, amount and consequence before it is paid.
+- [ ] Paying a call removes cash and updates the equity balance.
 - [ ] A co-op failure writes down equity and reduces net worth visibly.
 - [ ] The player can see co-op health before delivering or paying.
 - [ ] Every posting appears in the passbook and the journal.
-- [ ] A test names the haircut behaviour: the net-worth contribution of equity equals balance x published haircut, never the full balance.
+- [ ] No raw tool name, JSON or co-op id appears; the co-op is named.
+- [ ] The call amount is bounded by the unpaid balance, defaults to full, and shows the remaining balance before Pay is enabled.
+- [ ] The distribution review shows both halves and net worth before -> after before Collect.
+- [ ] Collecting or paying ends on a receipt that reconciles to the preview and cannot be collected twice.
+- [ ] A test names the haircut: net-worth contribution equals balance x published haircut, never the full balance.
+- [ ] At 360 px the card and passbook stack with no horizontal overflow and axe is clean.
 
 ## Core dependencies (out of scope)
 
-- Patronage rates, the cash/equity split, the NAV haircut and capital-call policy are engine calibration (`coop.ts:14-50`).
-- Co-op failure probability and write-down rules belong to the co-op system (`coop-system.ts:152-175`, `coop-system.ts:473-560`).
-- Tax treatment of the cash half is a finance-system rule the UI merely labels (`transfers-night.ts:39-60`).
-- The co-op buyer's standing record and band come from the buyer-standing system (`buyer-standing.ts:104-149`).
+- Patronage rates, the cash/equity split, the NAV haircut and capital-call policy are engine calibration.
+- Co-op failure probability and write-down rules belong to the co-op system; tax treatment of the cash half is a finance-system rule the UI merely labels.
+- A typed co-op read model must exist before the passbook and split can be shown; until then the UI says "not published" rather than guessing.

@@ -5,21 +5,19 @@ replacement feed cost (`lat.md/scoring.md#NAV and outcomes`).
 
 ## Source evidence (source-verified)
 
-- In the published `FORAGE_STORAGE` table the barn carries `costCentsPerKg: 0`;
-  the bag is 2 cents/kg and the bunker 1. The barn's real constraint is its
-  60,000 kg capacity (a structure must exist for other storage reasons but this
-  table charges no holding fee).
+- `FORAGE_STORAGE.barn.costCentsPerKg` is 0 (`forage-constants.ts:8`); only the
+  bag (2) and bunker (1) charge holding. The barn's real constraint is its
+  60,000 kg capacity.
 - Field stacking loses 4%/month versus 0.5% for the barn, multiplied 1.6x above
-  22% moisture, and carries the combustion draw; a lot that falls below 60
-  quality while heating is `unsaleable`.
-- The forage budget closure (`forageBudgetClosure` ->
-  `applyForageBudgetClosure`) budgets winter hay/silage demand and buys the
-  shortfall at nominal feed value, so lost home-grown forage becomes a real
-  replacement purchase.
+  22% moisture, and carries the combustion draw plus the sale block.
+- `forageBudgetClosure` -> `applyForageBudgetClosure` (`forage.ts:1610`,
+  `applyForageBudgetClosure` in the Night pass) budgets winter hay/silage
+  demand and buys the shortfall at nominal feed value, so lost home-grown
+  forage becomes a real replacement purchase.
 
 ## Observed state changes
 
-Field lots shrink and downgrade; the budget closure may book a feed purchase.
+Field lots shrink and downgrade; the budget closure can book a feed purchase.
 
 ## Rejection codes
 
@@ -29,8 +27,12 @@ Field lots shrink and downgrade; the budget closure may book a feed purchase.
 
 Spoiled forage lowers NAV and raises feed expense.
 
+## Findings
+
+F4: because the barn price is zero, the "avoid the barn cost" premise is
+unpriced - the field-stack choice is driven by capacity and spoilage only.
+
 ## Verdict
 
-PASS in substance (source-verified), but the test's "avoid barn cost" premise is
-weaker than the prompt suggests because the table prices barn holding at zero
-(finding F1).
+PASS in substance (source-verified); the test premise is weaker than the prompt
+suggests (F4).

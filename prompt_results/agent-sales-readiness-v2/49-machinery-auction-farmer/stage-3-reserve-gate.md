@@ -1,19 +1,65 @@
 # Stage 3 - Reserve gate
 
-- Status: **works**.
-- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
-- Symbols inspected: `src/farmbench/engine/machinery.ts#auctionMeetsReserve` (1997), `#auctionHammerWithReserve` (2017), `src/farmbench/tools/registry/machinery-auction.ts` settle branch (230-260).
+Question: `auctionMeetsReserve` - does a failed reserve actually block
+settlement?
+
+## Design intent
+
+`lat.md/machinery-labor.md#Acquisition and auctions` and
+`lat.md/tool-catalog.md#Machinery and labor` describe the reserve as gating the
+sale: `auctionHammerWithReserve` gates the reserve on the gross hammer, and the
+listing description says the reserve is compared against gross, not the net
+after commission and transport.
+
+## Code trace
+
+`src/farmbench/engine/machinery.ts#auctionMeetsReserve` (lines 2013-2027) returns
+`true` when the reserve is `undefined`/`null`, validates both numbers as
+non-negative safe integers, and otherwise returns `grossCents >= reservePriceCents`.
+
+Live callers:
+
+- `src/farmbench/tools/registry/machinery-auction.ts#settle_machine_auction`
+  (lines 230-234): when `reserveMet` is false it does **not** run
+  `auctionSettlement`, does not remove the machine and marks the listing
+  `not_sold`.
+- `src/farmbench/engine/machinery.ts#auctionHammerWithReserve` (lines 2033-2050),
+  consumed by `observe-views.ts#buildSalesObservationSlices`.
+
+The failed branch (`machinery-auction.ts`, lines 234-291) posts the flat failed-sale
+fee once (see stage 5), stamps `realisedPriceCents` and `relistCostCents`, and
+returns `{ sold: false, reserveMet: false, reason: 'reserve_not_met' }`.
+
+## Probe (`--seed 1`, utility tractor)
+
+- Reserve `999,999,999c`, hammer `934,384c`:
+  `{ sold: false, reserveMet: false, reason: "reserve_not_met" }`; machine stays in
+  the fleet; cash changes by exactly `-7,500c`.
+- Reserve `0c` after relisting: `{ sold: true, grossCents: 934,384,
+  proceedsCents: 891,352 }`; machine removed.
+- No reserve at all is treated as `true` (`auctionMeetsReserve` returns true),
+  so a listing without a reserve always sells.
 
 ## What works
 
-- `auctionMeetsReserve(grossCents, reserve)` returns `true` when no reserve is set and otherwise `gross >= reserve`; both sides are validated as non-negative safe integers. Reserve is compared against the gross hammer, not net proceeds (`reserveBasis: 'gross'` is reported).
-- In `settle_machine_auction` a failed reserve writes `status: 'not_sold'` plus `realisedPriceCents`, returns `sold: false`, posts no ledger entry and keeps the machine in the fleet (`machinery-auction.ts:234-260`).
-- A `not_sold` listing cannot be settled again; it returns `NEEDS_RELIST` until `relist_machine_auction` reopens it (`machinery-auction.ts:159-168`).
+- A failed reserve genuinely blocks settlement: no machine removal, no
+  `auctionSettlement`, listing moves to `not_sold`.
+- The comparison is disclosed as gross-basis in tool data (`reserveBasis:
+  "gross"`) and in the tool description.
 
-## What is broken
+## What is missing for an agent
 
-No functional defect. The only issue is that the reserve is caller-supplied with no engine guidance beyond the observation estimate, which is itself on a different basis (stage 1) - an agent can set a reserve from an estimate that settlement will not reproduce.
+- The reserve is fixed at listing time and there is no tool to amend it on an
+  open listing. The only correction path is fail -> pay 7,500c -> relist
+  (`relist_machine_auction` accepts a new reserve). With no working pre-listing
+  net quote (F49-01), a first reserve is a blind bet.
+- There is no guard or warning when the reserve exceeds the engine's maximum
+  possible hammer; the agent learns only after paying the failed-sale fee.
+- Reserve is compared to gross while the cash outcome is net
+  (`auctionSettlement`: 3% commission + 15,000c transport). The net preview that
+  would close that gap lives only in the schema-dead `get_auction_quote`
+  (F49-01).
 
-## Fix
+## Verdict
 
-Once the shared quote from stage 1 exists, publish it as `reserveGuidanceCents` in the listing observation and validate a caller reserve against a documented band rather than accepting any safe integer.
+**Works** as a gate; the surrounding decision support is weak (F49-01).

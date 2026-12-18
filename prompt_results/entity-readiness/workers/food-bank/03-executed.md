@@ -1,22 +1,26 @@
-# Stage 3 - Executed
+# Gate roll-up — Executed
 
-**Gate:** dispatcher validation, normalization and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+Persona/seed: food-bank donor, `farmbench-audit-foodbank-01`, `standard`, 365-day/4-phase horizon. Source-only; not re-probed. This is a roll-up of the 13 stage documents, not an additional stage.
 
-## Evidence matrix
+## Result: Partial
 
-| Check | Evidence | Class |
+| Check | Result | Evidence |
 |---|---|---|
-| Replay-safe id | `deriveDonationTransferId` = `donation-<year>-<day>-<neighbour>-<sourceId>` (`community.ts:265`) | source-verified |
-| Invariant caps seam | `assertFoodBankIntake` caps receipts at 10,000 and requires the published daily cap (`src/farmbench/engine/state/invariants-community.ts`; `lat.md/community-welfare.md`) | source-verified (documented) |
-| No cash for produce gifts | donation is non-cash; only cash gifts post to `charity` (`lat.md/community-welfare.md`) | source-verified (documented) |
+| Dispatcher validation/normalization/idempotency routes to real handler | Pass | `invokeToolCore` → `donate.invoke`; `normalizeToolArgKeys`; transfer-id replay guard |
+| Synchronous actions mutate state | Pass | inventory debit, standing/receipt write, charity cash debit |
+| Safety gate executes | Pass | `lotConsumptionBlock`/`neighbourSaleBlock` before mutation |
+| Product alias reaches handler | Fail | FB-M1: `productId`/`product_id` advertised but not read; can fall into cash branch |
+| Reservation gate executes | Fail | FB-M2: no `haulReservedQuantity`/`cropShareReservedQuantity` call in `donate` |
+| Receipt write is bounded | Fail | FB-M3: unbounded append vs 10,000-row invariant |
+| Scheduler/Night systems run | Pass | `communityComplaintsNight` → `resetFoodBankIntake` each Night |
 
-## Trace
+## Trace summary
 
-- Persisted: `FoodBankIntakeState`
-- Ledger: none for produce; `charity` for cash gifts
-- Symbols: `deriveDonationTransferId`, `assertFoodBankIntake`
-- Class: source-verified
+- Handler: `tools/registry/community.ts#donate` (1385–1612), `#donationPreconditions` (274–338), `#commitDonation` (347–400), `#disposeRefusedLotForDonation` (226–265).
+- Engine: `engine/community.ts#resolveDonationLot` (303–318), `#deriveDonationTransferId` (265–271), `#neighbourSaleBlock` (372–440).
+- Missing callers: `engine/market-sale-paths.ts#haulReservedQuantity`/`#cropShareReservedQuantity` have no `donate` caller.
+- Evidence matrix: see [05-assignment-and-delegation.md](05-assignment-and-delegation.md) and [11-failure-modes.md](11-failure-modes.md).
 
-## Assessment
+## Findings
 
-Pass: a donation cannot mint cash.
+FB-M1 (High), FB-M2 (High), FB-M3 (Critical), FB-M4 (Medium). Exact fixes in [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,10 +1,10 @@
 # Field cultivator (15 ft) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-18-field-cultivator-15ft.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/equipment-18-field-cultivator-15ft.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the engine computes a real seedbed quality from depth and passes and feeds it into planting establishment, but the dashboard never shows it: the cultivator shares the generic `till` form with the plow and subsoiler, so the player cannot see the seedbed score, the weed trade-off or whether the field is ready to plant.
+**Partially supported** - the engine computes a real seedbed quality from depth and passes and feeds it into planting establishment, and it publishes weed pressure per field (`observe-views.ts:3537-3554`), but the dashboard never shows the seedbed: the cultivator shares the generic `till` form with the plow and subsoiler, so the player cannot see the seedbed score, the weed trade-off or whether the field is ready to plant. The only planting preview that mentions windows and plant-back is the crop-season wizard (`crop-season-wizard.tsx:47-104`); seedbed quality is not among its lines.
 
 ## What the prompt asks for
 
@@ -24,30 +24,32 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Cultivator as a distinct machine | partial | partial | no | Catalog row: 150 hp, 4.6 m, $12,000 new (`equipment.json:331-356`); dealer list and buy buttons (`shop-dialog.tsx:245-311,400-423`) |
-| Seedbed quality shown to the player | no | no | no | Engine computes `seedbedQuality` from `tillPassQuality(depth, passes)` and stamps `seedbedPrepared` at depth >= 10 cm (`crop-operations.ts:1573-1585,1860-1902`); no UI reads it |
-| Seedbed affects the next planting | partial | partial | no | Establishment uses `seedbedPrepared`/`seedbedQuality` (`crop-interventions.ts:62-120`); the planting form only hints "the field needs a seedbed" (`action-fields.ts:1112`; `hints.ts:5-6`) |
-| Depth and passes preview | partial | partial | no | `till` action carries `depthCm` and `passes` (`action-catalog.ts:165-175`); bounds validated 0-20 cm and 1-3 (`registry-work-orders.ts:546-581`); dry-run preview exists but no seedbed line (`action-dialog.tsx:427-530`) |
-| Weed effect of cultivation | partial | partial | no | Engine lowers the weed seedbank by `tillWeedMultiplier` (`crop-operations.ts:1874-1878`); weed pressure is read in the pest planner and field record (`field-pass-planner.tsx:120-180`; `pest-plan.ts:1542`) |
-| Weed-flush interval as a modelled number | no | no | no | No germination-interval model exists in the engine; only a teaching card could be honest if labelled as guidance |
-| No-till refusal with alternative | no | partial | no | Engine returns `TILLAGE_SYSTEM_CONFLICT` (`registry-work-orders.ts:531-545`); policy table (`tillage-policy.ts:74-110`); banner shows policy after the fact (`outcome-banner.tsx:487-511`) |
-| Wet/frozen refusal | partial | partial | no | Trafficability on the environment board (`field-desk.tsx:1204-1317`); frozen and moisture warnings in machine/pest contexts (`machine-dossier.ts:1253-1350`); not pre-checked in the form |
-| Cultivator wear, service, repair, lay-up | partial | partial | no | Dossier, calibration (depth gauge), repair quote, resume, service marker and auction in the machinery desk (`equipment-desk.tsx:560-760,1662-1830`; `machine-dossier.ts:442-443,795-873`) |
-| Cultivation log per field | no | no | no | Work orders listed generically (`work-orders-desk.tsx:240-360`); no cultivation history |
-| Retry without double charge | no | partial | no | Engine settles once per order; the plan tray shows staged entries but no retry state (`plan-tray.tsx:22-127`) |
+| Cultivator as a distinct machine | partial | partial | no | Catalog row: 150 hp, 4.6 m, $12,000 new (`equipment.json:330-357`); dealer list and buy buttons (`shop-dialog.tsx:139-174`, `:543-573`) |
+| Seedbed quality shown to the player | no | no | no | Engine computes `seedbedQuality` from `tillPassQuality(depth, passes)` and stamps `seedbedPrepared` at depth >= 10 cm (`crop-operations.ts:1576-1593`, `:1871-1913`); no `_astro` or `_elysia` source reads a seedbed field (grep) |
+| Seedbed affects the next planting | partial | partial | no | Establishment uses `seedbedPrepared`/`seedbedQuality` for a same-year credit (`crop-interventions.ts:61-64`, `:108-125`); the season wizard previews window and plant-back but not seedbed (`crop-season-wizard.tsx:47-104`); hints stay generic (`hints.ts:6-7`) |
+| Depth and passes preview | partial | partial | no | `till` action carries `depthCm` and `passes` (`action-catalog.ts:168-178`); bounds validated 0-20 cm and 1-3 (`registry-work-orders.ts:413-458`); dry-run preview exists but shows no seedbed line (`action-dialog.tsx:506-588`) |
+| Weed effect of cultivation | partial | partial | no | Engine lowers the weed seedbank by `tillWeedMultiplier` (`crop-operations.ts:1589-1593`, `:1881-1888`); weed pressure is published and read in the weed screen (`observe-views.ts:3537-3554`; `pest-plan.ts:1526-1556`; `field-pass-planner.tsx:135-165`) |
+| Weed-flush interval as a modelled number | no | no | no | No germination/flush interval model for cultivation in the engine (grep: germination hits are seed lots and harvest quality); only guidance text would be honest |
+| No-till refusal with alternative | no | partial | no | Engine returns `TILLAGE_SYSTEM_CONFLICT` (`registry-work-orders.ts:967-977`); policy table (`tillage-policy.ts:19-110`); banner shows policy after the fact (`outcome-banner.tsx:492-511`) |
+| Wet/frozen refusal | partial | partial | no | Trafficability and reason on the environment board (`field-desk.tsx:1223-1231`, `:1296-1300`); frozen and moisture warnings in the machine condition card (`machine-dossier.ts:1250-1274`, `:1307-1321`); not pre-checked in the form |
+| Cultivator wear, service, repair, lay-up | partial | partial | no | Dossier, power check, delivery, service, calibration (depth gauge), repair quote, resume, parts, bookings and auction in the machinery desk (`equipment-desk.tsx:1420-1970`; `machine-dossier.ts:442-443`, `:783-858`) |
+| Cultivation log per field | no | no | no | Work orders listed generically (`work-orders-desk.tsx:226-320`); no cultivation history |
+| Retry without double charge | no | partial | no | Engine settles once per order; the plan tray shows staged entries but no retry state (`plan-tray.tsx:36-127`) |
 
 Legend: yes = the mode exposes the task end to end; partial = an action or readout exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- The seedbed score is invisible. The engine gates planting quality on it (`crop-interventions.ts:112-116`) but no projection exposes it, so the player plants into a rough seedbed with no warning and sees only a vague stand result later.
-- The cultivator has no identity in the form. `till` is one definition (`action-catalog.ts:165-175`) shared by the plow, cultivator and subsoiler; the depth range, the goal and the recommended band never change with the implement.
-- Depth and passes are plain numbers with schema bounds (`action-catalog.ts:2232-2253`); there is no recommended band, no "this depth reaches the layer" marker and no seedbed delta in the preview.
-- Weed timing is taught nowhere. The engine reduces the seedbank (`crop-operations.ts:1874-1878`), the pest planner reads weed pressure (`field-pass-planner.tsx:120-180`), but no surface connects a cultivation pass to the next planting or explains a germination interval. Because the interval is not modelled, the UI must not invent a countdown.
-- No reason on a disabled field: field options are plain id/label rows (`entity-options.ts:141-157,175-180`) while no-till and wet fields are only refused on submit (`registry-work-orders.ts:531-545`).
-- The planting readiness card does not reflect a prepared seedbed. The plant hint is generic (`action-fields.ts:1112`; `hints.ts:5-6`) and no chip says "seedbed good - ready to plant".
-- The machinery desk is a deep single page (`equipment-desk.tsx:560-760,1662-1830`); the one calibration line that matters for depth (`machine-dossier.ts:442-443`) is buried far from the depth control.
-- No cultivation log and no field soil/weed panel; the field desk shows water and microclimate (`field-desk.tsx:1204-1317`) and the stand card shows emergence (`field-stand-card.tsx:397-560`), not the seedbed.
+- The seedbed score is invisible. The engine stamps it and gates planting establishment on it (`crop-operations.ts:1871-1913`; `crop-interventions.ts:108-125`) but no projection exposes it, so the player plants into a rough seedbed with no warning and sees only a vague stand result later.
+- The cultivator has no identity in the form. `till` is one definition (`action-catalog.ts:168-178`) shared by the plow, cultivator and subsoiler; the depth range, the goal and the recommended band never change with the implement.
+- Depth and passes are plain numbers with schema bounds (`registry-work-orders.ts:413-458`); there is no recommended band, no "this depth reaches the layer" marker and no seedbed delta in the preview.
+- Weed timing is taught nowhere. The engine reduces the seedbank (`crop-operations.ts:1881-1888`), the weed screen reads the published pressure (`pest-plan.ts:1526-1556`), but no surface connects a cultivation pass to the next planting or explains a germination interval. Because the interval is not modelled, the UI must not invent a countdown.
+- No reason on a disabled field: field options are plain id/label rows (`entity-options.ts:141-157`, `:171-196`) while no-till and wet fields are only refused on submit (`registry-work-orders.ts:967-977`).
+- The planting readiness card does not reflect a prepared seedbed. The season wizard previews planting window and plant-back (`crop-season-wizard.tsx:47-104`) and the hints are generic (`action-fields.ts:1140-1143`; `hints.ts:6-7`); no chip says "seedbed good - ready to plant".
+- The machinery desk is a deep single page (`equipment-desk.tsx:1420-2031`); the one calibration line that matters for depth (`machine-dossier.ts:442-443`) is buried far from the depth control.
+- No cultivation log and no field soil/weed panel; the field desk shows water, microclimate, trafficability and spray stop (`field-desk.tsx:1198-1327`) and the stand card shows emergence and crust (`field-stand-card.tsx:426-622`), not the seedbed or weed seedbank.
+- (new) Residue, compaction and rooting depth are now published (`observe-views.ts:3414-3434`) alongside weed pressure, but none of them is drawn on the field desk, so the data needed for a seedbed panel is already on the wire with no consumer.
+- (new) The till form's depth is in centimetres (`registry-work-orders.ts:418-438`) while the planter's depth is in inches (`action-fields.ts:558-563`), so the seedbed conversation changes units between the two steps.
 
 ## Proposed UX
 
@@ -65,8 +67,8 @@ Legend: yes = the mode exposes the task end to end; partial = an action or reado
 
 ## Data and server needs
 
-- Project `seedbedPrepared`, `seedbedQuality` and the seedbed day into `TurnContext.fields` so the planner, plant form and field card read one number.
-- Publish weed seedbank or weed pressure per field (already partly present as `weedPressure`, `pest-plan.ts:1542`) with its basis, so the weed row is honest.
+- Project `seedbedPrepared`, `seedbedQuality` and the seedbed year into `TurnContext.fields` so the planner, plant form and field card read one number.
+- Weed pressure is now published from the seedbank (`observe-views.ts:3537-3554`); keep its basis line so the weed row stays honest.
 - Add a typed till preview payload: seedbed delta, residue delta, weed note, fuel, hours, cost, and the wet/frozen/no-till verdicts.
 - Return `TILLAGE_SYSTEM_CONFLICT` and moisture refusals as structured dry-run data with the alternative and next window.
 - Expose `depthCm` and `passes` as first-class inputs with engine bounds, recommended band and defaults per implement.

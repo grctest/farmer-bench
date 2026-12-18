@@ -1,130 +1,137 @@
 # Paid-information-portfolio farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/110-paid-information-portfolio-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/110-paid-information-portfolio-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Information desk already lists sensors, coverage, subscriptions, advice reads with bands, forecast skill and strip trials, but there is no portfolio table with a band before and after, no freshness strip, no decision ledger, no trial-to-decision link and no value-of-information readout, so the player can see the parts but not what any purchase changed.
+Partially supported, and the information *honesty* is arguably the best in the batch. The Information desk publishes an installed-sensor table with status/last-read/life-left, a coverage matrix, a subscription shelf with cost/term/noise multiplier/coverage, expiry warnings with days left, a source catalog with accuracy/bias/cost/lag, an advice inbox whose each row is marked "estimate" with an Evidence drawer that states "the field truth behind this tip is not published" (`src/_astro/src/components/game/info-desk.tsx:1424-1550,1551-1788,1793-2005,2206-2386`), a forecast-skill audit and strip-trial intervals (`info-desk.tsx:2050-2173`). The wire types `desks.transplants` but leaves `desks.information` as `unknown` (`src/_elysia/app/src/protocol.ts:2788`, bounded at `observation.ts:3782`). Missing: no band-before/after comparison card, no decision ledger linking a purchase to the decision it informed, no explicit value-of-information "unavailable" line, and no purchase preview with expected narrowing and cash-after readout.
 
 ## What the prompt asks for
 
-- Buy and bind information: sensors and feeds cost real cash, attach to a field or source, and never take a price from the player.
-- Tighten only what you cover: each asset narrows the band it owns and never discloses the hidden truth.
-- Test forecasts: submit a prediction, publish its horizon, and score it against what happened.
-- Run a strip trial that returns a confidence interval usable in a real input decision.
-- Mind freshness: expired feeds and stale advice say so and point at renewal.
-- Settle the cost: information spending posts once, reconciles with NAV, and any value-of-information figure appears only if the engine can price it.
-- An Information desk with a portfolio table, a band-comparison card, a freshness strip, a forecast scorecard, a trial card, a decision ledger and an empty state.
-- Suggestion cards when a feed expires or a band stays wide; journal and inbox lines for purchases and scores.
-- A purchase preview: cash cost, coverage, expected narrowing labelled an estimate, expiry, and the decisions it could inform, with cash after beside the price.
-- An in-dialog receipt with the asset row, its id, the band before and after and the renewal date, plus "Add another" and "Link to a decision".
-- Warnings for an expired feed, a duplicate active sensor on one field, an inconclusive trial and a forecast whose horizon passed unscored.
-- Never hide that a band is an estimate, that the hidden truth is never shown, or that a subscription renews.
-- Manual: an info-economy group with field and source pickers. AI cockpit: purchases, multipliers in force, stale-feed refusals and rejected calls with codes.
-- Accessibility: bands as numbers plus a sentence, no colour-only freshness, units, text explanations beside scores, reduced motion, 8th-grade explanations of confidence interval, fidelity and value of information.
+- Buy sensors and feeds with real cash, attach to a field or source, never taking a price from the player.
+- Tighten only what an asset covers; never disclose the hidden truth.
+- Submit a forecast and have it scored against what happened, with the horizon published.
+- Run a strip trial returning a confidence interval usable in a real input decision.
+- Mark expired feeds and stale advice with a renewal path.
+- Settle information cost once, reconcile with NAV, and show value-of-information only if the engine can price it.
+- An Information desk with portfolio table, band-comparison card, freshness strip, forecast scorecard, trial card, decision ledger and empty state.
+- Purchase preview: cost, coverage, expected narrowing (estimate), expiry and decision it could inform, with cash after beside price; in-dialog receipt with asset row, band before/after and renewal date.
+- Bands drawn as ranges but always carrying numbers and a sentence; no colour-only freshness; glossary for confidence interval, fidelity and value of information.
+- 360 px stacked portfolio rows, 44 px renew/cancel, axe-clean, names matching visible content.
 
 ## Current UX support
 
+Legend: yes = reachable and complete; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Portfolio of assets with coverage and cost | partial | partial | no | Sensors table (`info-desk.tsx:1427-1501`), coverage matrix (`:1506-1548`), subscriptions (`:1619-1687`); no single portfolio row per asset with band and cost |
-| Band with before/after comparison | partial | no | no | Read bands per analyte (`info-desk.tsx:1356-1409`; `readBands` `sensor-plan.ts:444-492`); no "without asset" band |
-| Freshness as word plus age | partial | no | no | Expiring banner only at 14 days (`info-desk.tsx:1622-1660`); sensor life in the table (`:1478-1495`); no green/amber/stale strip |
-| Subscription terms and renewal | partial | partial | no | Shelf with cost, term, noise multiplier (`info-desk.tsx:1550-1617`); status with expiry and lag reduction (`sensor-plan.ts:305-343`) |
-| Forecast submission and scoring | partial | partial | no | `submit_forecast` card (`action-catalog.ts:838-842`); skill audit by topic (`info-desk.tsx:2049-2119`; `forecastSkill` `sensor-plan.ts:547-588`) |
-| Strip-trial interval and confidence | partial | partial | no | Results table (`info-desk.tsx:2120-2170`; `stripTrial` `sensor-plan.ts:504-537`); no spans-zero sentence or decision link |
-| Decision ledger linking asset to outcome | no | no | no | Nothing links an information asset to a sale or input decision |
-| Value of information | no | no | no | `get_value_of_information` exists (`info-value.ts:80`) but no component reads it |
-| Source catalog with accuracy, bias, lag | yes | partial | no | Table at `info-desk.tsx:1689-1790`; `adviceSourceRows` (`sensor-plan.ts:260-286`) |
-| Advice with confidence, basis, expiry | partial | partial | no | Advice reads (`info-desk.tsx:1820-1975`) show `estimate`, error band, age and expiry; the "based on" line is not a brief quote |
-| Purchase preview and receipt | partial | partial | no | Generic action dialog and `ChoreWizard`; no in-dialog portfolio receipt |
-| Duplicate sensor refusal at the field | no | partial | no | `buy_sensor` returns a code (`info-economy.ts:274`), but the sensor purchase is only a generic form |
-| Empty state | partial | no | no | "No sensors installed. Buy one from the Shop..." (`info-desk.tsx:1433-1438`); no portfolio explanation |
-| Suggested next asset | no | no | no | `buildSuggestions` (`suggestions.ts:100`) has no information branch |
-
-Legend: yes = a dedicated, complete surface exists; partial = the capability exists but only through generic records, forms or a fragment; no = nothing in the dashboard.
+| Information desk reached from Office | yes | n/a | no | `office-dialog.tsx:170-173,290`; `info-desk.tsx:1111-2389`; no farmstead tile |
+| Portfolio table with asset, coverage, cost, freshness, expiry | partial | partial | no | `info-desk.tsx:1424-1499` sensors; `:1620-1688` subscriptions; `:1793-2005` advice; no single portfolio table |
+| Band before/after comparison card | no | partial | no | `info-desk.tsx:1355-1409` read-bands table shows value + band + status, not a with/without pair |
+| Hidden truth never shown | yes | partial | no | `info-desk.tsx:1931-1935` "Withheld: the field truth… is not published"; `:2315-2317` same in drawer; bands only at `:522-533` |
+| Freshness with word + age and renew action | partial | n/a | no | `info-desk.tsx:1628-1649` expiry warning with days left and "Renew from the subscription shelf"; `:1841-1859` age badge |
+| Sensor buy/place with cash cost and field binding | partial | partial | no | `info-desk.tsx:1431-1435` "Buy one from the Shop"; subscribe action `:1168-1170,1591-1614`; no cost/narrowing preview |
+| Subscription term defaults to shortest renewal | no | partial | no | `sensor-plan.ts:214-233` publishes cost/noise/duration; no default term selection in the UI |
+| Forecast scorecard with horizon and skill | partial | partial | no | `info-desk.tsx:2050-2118` forecast-skill audit with counts and mean error; `:1943-1969` settlement check per forecast; no explicit horizon column |
+| Strip trial with interval and "spans zero" | partial | partial | no | `info-desk.tsx:2121-2173` interval/confidence/replicates table; no "spans zero" text or "use in a decision" link |
+| Duplicate active sensor refused | no | partial | no | No refusal surfaced in `info-desk.tsx`; acceptance criterion in the prompt but not implemented |
+| Information cost reconciles with NAV | partial | partial | no | `info-desk.tsx:1500-1505` "Sensor residual in NAV … worth at most what you paid"; `:1177-1195` residual sum; no full reconciliation |
+| Value-of-information shown only if published | partial | partial | no | No VOI figure anywhere; `info-desk.tsx:1500-1505` gives an honest cap instead of a guess |
+| Decision ledger linking asset → decision → result | no | no | no | No decision ledger component; `decision-trace-panel.tsx` is a separate concern and is not wired here |
+| In-dialog purchase receipt with band before/after | no | n/a | n/a | Generic `action-dialog.tsx:115,492`; no asset-row receipt |
+| Glossary for confidence interval, fidelity, value of information | no | no | no | `glossary.ts:925-939` rumour/reliability-band/knowledge-flag; no confidence-interval, fidelity or VOI entry |
+| AI information view of purchases and stale refusals | no | no | partial | AI cockpit raw job/log stream (`job-list.tsx:26-71`) |
 
 ## Gaps
 
-- The desk is a set of tables rather than a portfolio: no row joins an asset to its cost, its band, its freshness and the decision it informed (`info-desk.tsx:1427-1501`).
-- No band-comparison card. `readBands` renders one published band per analyte (`sensor-plan.ts:444-492`), so the player never sees "wide without the sensor, narrower with it".
-- No freshness strip with words and age; the only proactive notice is a 14-day expiry banner (`info-desk.tsx:1622-1660`), and a stale feed's advice is marked only by an age badge.
-- No decision ledger, so "did this information pay?" is unanswerable; `get_value_of_information` (`info-value.ts:80`) is dead data in the UI.
-- The trial table gives an interval and confidence but no "spans zero" sentence and no "use in a decision" path (`info-desk.tsx:2120-2170`).
-- Forecast rows are aggregated by topic; a single forecast's horizon, realised outcome and explanation is not shown (`sensor-plan.ts:547-588`).
-- The purchase is a generic form: no coverage line, no estimated narrowing, no expiry, no "cash after" beside the price, and no receipt with the band change.
-- Duplicate-sensor refusal is a raw tool code in a generic form, not surfaced on the field card.
-- No suggestion card for an expired feed or a wide band, and no empty state that explains the portfolio.
+- `src/_elysia/app/src/protocol.ts:2788` — `desks.information?: unknown` keeps the desk untyped on the wire; `observation.ts:3782` uses `putBounded`, so the UI parses defensively (`info-desk.tsx:1153-1174`), which limits a structured portfolio/band view.
+- `src/_astro/src/components/game/info-desk.tsx:1355-1409` — the read-bands table shows a value and a band, but there is no "without the asset / with the asset" pair, so the prompt's central "watch a fuzzy number tighten" fantasy is only half delivered.
+- `src/_astro/src/components/game/info-desk.tsx:2206-2386` — the Evidence drawer withholds the truth well but contains no purchase receipt, band before/after, renewal date or "Add another / Link to a decision" footer.
+- `src/_astro/src/game/sensor-plan.ts:84-172,214-233` — `sensorRows` and `subscriptionPlans` publish noise multipliers, coverage and cost, but no expected narrowing figure is projected, so a purchase preview cannot show "estimated narrowing".
+- `src/_astro/src/components/game/info-desk.tsx:1591-1614` — the Subscribe button opens the generic action with only `subscription_id`; there is no cash-after readout or term default in the desk.
+- `src/_astro/src/components/game/info-desk.tsx:2121-2173` — strip trials show an interval and confidence but not whether it spans zero or which decision it can inform.
+- No decision ledger exists tying an information asset to a sale/input decision and realized result; `decision-trace-panel.tsx` is not used by `InfoDesk`.
+- `src/_astro/src/game/glossary.ts` — no `confidence-interval`, `fidelity` or `value-of-information` entry.
+- `src/_astro/src/game/suggestions.ts:103-459` — no "feed expired" or "band is wide" card; `info-desk.tsx:1628-1649` expiry warning is desk-local.
+- `src/_astro/src/components/game/info-desk.tsx:1223-1230` — the tabs are Inbox, Notebook, Sources & plans, Skill & value, Desk settings; there is no portfolio-first tab, so the "small portfolio" mental model is spread across three tabs.
 
 ## Proposed UX
 
-- **Information desk header**: cash spent on information this season, active assets, stale count, and a one-line "what information is for" sentence. The Town board stays below as ambient context.
-- **Portfolio table**: one row per asset - name and id, what it covers, band before -> after (both labelled estimates), cost, purchased day, freshness word and age, renewal date, and a `Link to a decision` verb. Sort by freshness, filter by field.
-- **Band-comparison card** on selection: the same field value drawn as a wide band without the asset and a narrower band with it, each with numbers, unit and the sentence "estimate - the true value is not shown". Never a point value.
-- **Freshness strip**: "Fresh · 2 days", "Ageing · 9 days", "Stale · 21 days" as words plus icons, with a Renew button beside each stale entry.
-- **Forecast scorecard**: per forecast - target, horizon, your value with its range, realised outcome, error and a plain sentence ("you were 12 bu low; the range covered the outcome").
-- **Trial card**: treatment versus check, the interval, "spans zero - no clear winner" when true, replicates needed, and `Use in a decision` that prelinks an input or sale action.
-- **Decision ledger**: asset, the decision it informed, date, and the realised result. If the engine cannot price the payoff, the row says "value unavailable" and shows only what was spent.
-- **Purchase flow**: preview (cost, coverage, estimated narrowing, expiry, decisions it could inform, cash after) -> confirm -> in-dialog receipt (asset id, band before/after, renewal) with `Add another` and `Link to a decision`.
-- **Empty state**: "No information assets. A sensor on one field is the cheapest first purchase; a feed adds market context."
-- **Progressive disclosure**: header, portfolio, then the selected asset's band card, then skill and trials. No more than one detail card open.
+- **Portfolio table (new, default tab):** one row per asset — sensor or feed — with type, what it covers, band before and after (both labelled estimates), cost, purchase date, freshness word + age, expiry and a Renew/Cancel action. Replace the current "Desk settings" default (`info-desk.tsx:1115,1223-1230`) with this table; keep settings as a tab.
+- **Band-comparison card:** for the selected field/value, show two ranges side by side — "without this asset: 45–55%" and "with this asset: 48–52%" — both labelled "estimate", with a sentence "the hidden truth is never shown". Reuse `bandText` (`info-desk.tsx:522-533`) and `readBands` (`sensor-plan.ts:444-488`).
+- **Purchase preview:** extend the `ChoreWizard` pattern (`program-application-wizard.tsx:90-140`) with Asset → Field/source → Review; Review shows cash cost, coverage, estimated narrowing, expiry and the decision it could inform, with cash-after beside price. Confirm opens the generic action form (`action-dialog.tsx:115,492`).
+- **Receipt:** in-dialog asset row with id, band before/after, renewal date, "Add another" and "Link to a decision" (`action-dialog.tsx:115,492`).
+- **Freshness strip:** word + age for each advice line; expired feeds keep "stale" on the advice itself and offer Renew beside the portfolio row — the existing expiry warning at `info-desk.tsx:1628-1649` becomes the strip.
+- **Forecast scorecard:** keep the skill audit (`:2050-2118`) and add the forecast horizon and realized outcome column from the settlement check (`:1943-1969`).
+- **Trial card:** keep the interval table (`:2121-2173`) and add "spans zero — no significant difference" text and a "Use in a decision" link that opens the input decision form.
+- **Decision ledger (new tab):** information asset → decision it informed → date → realized result, with a value-of-information figure only when the engine publishes one; otherwise "unavailable". Reuse `LedgerTable`/`LedgerRow` patterns (`programs-desk.tsx:110-156`).
+- **Duplicate-sensor refusal:** when an active sensor already covers the field, highlight that row and refuse with a reason, keeping the entered choice.
+- **Empty state:** "No information assets. A sensor on one field is the cheapest first purchase; a feed adds market context."
+- **Glossary + suggestions:** add confidence interval, fidelity and value-of-information entries; add "feed expired — renew" and "band is wide" suggestions that open the portfolio row.
 
 ## Data and server needs
 
-- A typed `InformationDeskView` instead of `information?: unknown` (`protocol.ts:2405`): portfolio rows, freshness, renewal, band before/after, decision links, trial decisions and value-of-information availability.
-- Expose the narrowing per asset from the engine's fidelity multipliers, and the hidden truth never at all; the band is already computed server-side.
-- Surface `get_value_of_information` (`info-value.ts:80`) when it prices a decision, or publish `unavailable: true` with a reason.
-- Carry the duplicate-sensor refusal to the field card, keyed by field id, not only as a tool error code (`info-economy.ts:274`).
-- Publish subscription renewal day and advice lag with each advice line, so "stale" is a fact rather than a badge guess (`sensor-plan.ts:305-343`).
-- Return trial interval, confidence and a spans-zero flag, plus the decision target, from `run_strip_trial` / `get_trial_results` (`info-economy.ts:864`, `:1060`).
-- Post the purchase cost once and reconcile it to NAV at the year boundary (`info-economy.ts:274`).
+- Type `desks.information` (`protocol.ts:2788`) with structured portfolio rows: asset id, type, field/source coverage, band before/after, cost, purchase day, freshness, expiry and renewal/cancel verbs.
+- Publish `expectedNarrowing` as an estimate for a proposed sensor/feed purchase, with the basis and expiry; keep the truth withheld (`info-desk.tsx:1931-1935`).
+- Publish a decision ledger of asset → informed decision → realized result; publish a VOI figure only if the engine can price it, else an explicit "unavailable" reason.
+- Publish forecast horizon and realized outcome per forecast (the settlement check at `info-desk.tsx:1943-1969` already reads an outcome), and trial "spans zero" logic with a decision link.
+- Publish duplicate-active-sensor refusal codes so the UI can highlight the existing row rather than silently accepting a second sensor.
+- Keep the honest NAV cap (`info-desk.tsx:1500-1505`) — "a device is worth at most what you paid" — and reconcile information spend at the year boundary from the ledger.
+- Apply `redactSeeds` (`observation.ts:269-278,5474`); cents, days, % and band bounds survive, seeds do not.
+- No new desk is required — the Information desk, Shop and shared action dialog are the surfaces.
 
 ## Accessibility
 
-- Bands are ranges with numbers and a sentence ("45-55% moisture, estimate"), never a colour field or a needle alone.
-- Freshness is a word plus an icon plus an age, never green/amber/red alone.
-- Units everywhere: % moisture, $/bu, days and dollars, with tabular figures.
-- Forecast and trial scores carry a text explanation beside the number.
-- Reduced motion removes the band easing; the new numbers appear at once.
-- At 360 px the portfolio becomes one stacked row per asset with no horizontal overflow; Renew and Cancel are 44 px targets.
-- Axe: the Information desk and purchase dialog are clean, freshness is text, and names match visible content ("Subscribe", not "Go").
+- Keyboard path: Office → Information → Portfolio → asset → purchase dialog → Confirm; focus trapped and restored by `use-focus-trap.ts:7-58` and `action-dialog.tsx:312-313`.
+- Bands are ranges but always carry numbers and a sentence; `bandText` (`info-desk.tsx:522-533`) and the `estimate` marker at `:1860-1862` are the model.
+- No colour-only freshness: word + age + icon, matching `reliabilityBand` (`info-desk.tsx:598-606`) and the expiry badge (`:1846-1859`).
+- Units everywhere: % moisture, $/bu, days, dollars with tabular figures; read-bands table at `:1355-1407` uses `tabular-nums`.
+- Forecast and trial scores have text explanations beside the number (`:2113-2116` already says a small sample is noisy).
+- Reduced motion removes band easing; new numbers appear at once (`juice.ts:4-16`).
+- 360 px: portfolio becomes one stacked row per asset, bands are numbers plus a sentence, renew/cancel ≥44 px.
+- Axe-clean with Information desk and purchase dialog open; names match visible content ("Subscribe", not `subscribe`) via `toolLabel` (`tool-labels.ts:42,66-67`).
+- 8th-grade copy; glossary entries for confidence interval, fidelity and value of information before first use.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a measurement is not the truth, and advice can be out of date.
-- **Likely misconception:** that more information always means more profit, or that a sensor reveals the exact value. The band card and the decision ledger correct both - information narrows a range and pays only if a decision uses it.
-- **First success:** seeing a band narrow and making one better-timed sale with it.
-- **Teaching order:** one sensor, read the band, make a decision, then a feed with lag, then a forecast, then a trial.
-- **Safe practice:** practice mode with a cheap sensor and a forgiving market; subscriptions can be cancelled before renewal.
+- **Prerequisites:** a measurement is not the truth; advice can be out of date; information only pays if a decision uses it.
+- **Likely misconception:** more information always means more profit, or a sensor reveals the exact value. The band card and decision ledger correct both: information narrows a range and only pays if a decision uses it — the current Evidence drawer already withholds the truth (`info-desk.tsx:2315-2317`).
+- **First success:** seeing a band narrow and making one better-timed sale — today the "Read bands" table (`:1355-1409`) shows the band but not the before/after delta.
+- **Teaching order:** one sensor → read the band → make a decision → a feed with lag → a forecast → a trial.
+- **Safe practice:** practice mode with a cheap sensor and forgiving market; subscriptions cancelled before renewal (`info-desk.tsx:1591-1614` subscribe action; cancel verb to be surfaced).
 
 ## Usability risks
 
-- **The band is read as the true value** - prevention: every band is labelled an estimate and the truth is never displayed; recovery: the explainer shows why a range remains.
-- **A subscription renews unnoticed** - prevention: the expiry date sits on the row with a renewal warning before it; recovery: cancel before the date.
-- **A trial is over-read** - prevention: the interval and "spans zero" are shown in words; recovery: the trial explainer.
-- **Trust risk: cost is settled but value is not** - prevention: the ledger separates spend from estimated value and shows "unavailable" when the engine cannot price it; recovery: the ledger lists what the information informed.
-- **A stale feed keeps producing fresh-looking advice** - prevention: every advice line from it says "stale" and gives the age; recovery: Renew sits beside it.
-- **The expected narrowing is read as a promise** - prevention: "estimated narrowing" with a range, never a point; recovery: the portfolio table shows the actual band after purchase.
+- **Band read as true value** - prevention: every band labelled estimate and truth never displayed (`info-desk.tsx:1931-1935,2315-2317`); recovery: explanation shows why a range remains.
+- **Subscription renews unnoticed** - prevention: expiry date on row and warning before it (`:1628-1649`); recovery: cancel before date.
+- **Trial over-read** - prevention: interval and "spans zero" in words; recovery: trial explainer.
+- **Trust risk — cost settled but value not** - prevention: ledger separates spend from estimated value and says "unavailable" when the engine cannot price it; recovery: decision ledger lists what information informed.
+- **Stale feed produces advice that looks fresh** - prevention: every advice line sourced from it carries "stale" and age; recovery: portfolio row offers Renew.
+- **Expected narrowing read as a promise** - prevention: "estimated narrowing" with a range, never a point; recovery: portfolio table shows actual band after purchase.
+- **Duplicate sensor accepted silently** - prevention: highlight existing active sensor on the same field and refuse; recovery: keep entered choice and explain the block.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity and a budget.
-- **During:** analytical focus; each purchase is a small bet on a future decision.
+- **During:** analytical focus — each purchase a small bet on a future decision.
 - **After:** justification when a decision improves; buyer's remorse when a feed expires unused.
-- **Peak and ending:** the peak is the first decision that visibly improves because of information; the ending is the season review of spend against outcomes. Remove spreadsheet fatigue - every row must lead to a decision.
+- **Peak and ending:** first decision that visibly improves because of information (juice 1–2); season review of spend vs outcomes is the ending (juice 0).
+- **Feeling to remove:** spreadsheet fatigue. Every row must lead to a decision.
 
 ## Juice and feedback moments
 
-- **Band tightens** (level 1): the range shrinks to its new width and the numbers settle; reduced motion: final numbers; sound: none.
-- **Forecast scores** (level 2): the score counts in and the outcome line appears; reduced motion: final score; sound: a soft tick, opt-in.
-- **Trial concludes** (level 2): the interval draws once and the decision link lights; reduced motion: static interval; sound: one low confirming note, opt-in.
-- **Subscription expires** (level 1): the row turns stale with its age, no animation; reduced motion: same; sound: none.
+- **Band tightens** (level 1): range shrinks to its new width with numbers settling; reduced motion: final numbers; sound: none.
+- **Forecast scores** (level 2): score counts in and outcome line appears; reduced motion: final score; sound: soft tick, opt-in.
+- **Trial concludes** (level 2): interval draws once and decision link lights; reduced motion: static interval; sound: low confirming note, opt-in.
+- **Subscription expires** (level 1): row turns stale with age, no animation; reduced motion: same; sound: none.
+- Decision surfaces (purchase Review) stay at level 1 (`juice.ts:11-15`).
 
 ## Open questions
 
-- How many information assets can a student manage before the portfolio needs a filter?
-- Should the game show a value-of-information number if the engine can only estimate it?
-- Does a strip trial teach statistics better than a forecast score, or the other way round?
+- How many information assets can a student manage before the portfolio needs a filter? The desk currently slices the first 200 records (`info-desk.tsx:1128-1136`).
+- Should the game show a value-of-information number if the engine can only estimate it? The prompt says no; the current UI shows an honest NAV cap instead (`:1500-1505`).
+- Does a strip trial teach statistics better than a forecast score, or the other way round? Both tables exist today (`:2050-2118`, `:2121-2173`).
+- Should "band before/after" be computed client-side from published noise multipliers (`sensor-plan.ts:214-233`) or projected by the engine? Client-side computation risks presenting an estimate as settled.
 
 ## Acceptance criteria
 
@@ -132,21 +139,23 @@ Legend: yes = a dedicated, complete surface exists; partial = the capability exi
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] Purchases post real cash and create one bound asset with an id.
-- [ ] The hidden truth is never displayed; only bands and their labels.
-- [ ] An expired feed's advice is marked stale and points at renewal.
-- [ ] A duplicate active sensor on the same field is refused at the field.
-- [ ] Information costs reconcile with NAV at the year boundary.
-- [ ] A value-of-information readout appears only if the engine publishes it, otherwise "unavailable".
+- [ ] Hidden truth never displayed; only bands and labels (`info-desk.tsx:1931-1935`).
+- [ ] Expired feed advice marked stale and points at renewal.
+- [ ] Duplicate active sensor on same field refused.
+- [ ] Information costs reconcile with NAV at year boundary (`:1500-1505`).
+- [ ] VOI appears only if published, otherwise "unavailable".
 - [ ] A trial cannot be replayed for a second, different conclusion.
-- [ ] No tool name, JSON or feed id on the desk; the asset reads "Soil moisture sensor - Field A".
-- [ ] Every number is bounded and unit-labelled: cost in dollars, moisture %, $/bu and days, with the forecast value clamped and the term defaulted.
-- [ ] The deal is visible before commitment: cost, coverage, estimated narrowing, expiry and the decision it informs.
-- [ ] The purchase ends in-dialog with the asset row and band change.
-- [ ] 360 px has no horizontal overflow and axe is clean; a test names that a duplicate sensor is refused at the field.
+- [ ] No tool name, JSON or feed id on the desk; asset reads "Soil moisture sensor — Field A".
+- [ ] Every number bounded and unit-labelled: cost, moisture %, $/bu, days; forecast value clamped, term defaulted.
+- [ ] Deal visible before commitment: cost, coverage, estimated narrowing, expiry, decision informed.
+- [ ] Purchase ends in-dialog with asset row and band change; axe clean; 360 px no horizontal overflow.
+- [ ] A test names that a duplicate sensor is refused at the field.
 
 ## Core dependencies (out of scope)
 
-- Sensor, subscription and advice fidelity multipliers are engine rules; the UI shows the resulting bands and never the hidden truth.
-- Purchase prices, renewal dates and lag are engine and catalog authority; the UI displays them.
-- Forecast scoring and strip-trial statistics are engine models; the UI presents their published results.
-- Information cost posting and NAV are engine authority; the UI reconciles the ledger.
+- Sensor, subscription and advice fidelity multipliers are engine rules; the UI shows resulting bands, never the hidden truth (`sensor-plan.ts:214-233`).
+- Purchase prices, renewal dates and lag are engine/catalog authority; the UI displays them.
+- Forecast scoring and strip-trial statistics are engine models; the UI presents published results (`info-desk.tsx:2050-2173`).
+- Information cost posting and NAV are engine authority; the UI reconciles the ledger (`info-desk.tsx:1177-1195,1500-1505`).
+- Expected narrowing and value of information are not published today (`protocol.ts:2788`); showing them as settled numbers would require an engine/server projection and is not designed here.
+- A true "band before/after" pair needs published bands for both states; computing one from noise multipliers in the UI would silently invent an engine estimate.

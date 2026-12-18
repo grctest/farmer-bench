@@ -1,26 +1,40 @@
-# Dry-down and moisture farmer - readiness audit (v6)
+# Agent readiness audit — The grain dry-down and moisture farmer
 
-Prompt: `prompts/scenario-prompts/31-drydown-moisture-farmer.md`
+Audit prompt: `prompts/scenario-prompts/31-drydown-moisture-farmer.md`
+Report folder: `prompt_results/agent-readiness-v6/drydown-moisture-farmer/`
+Audit mode: **source-only, source-verified** (no tests, no live model provider, no runtime dispatcher probe).
 
-Run configuration: `seed` 1 (illustrative; no run executed), `rulesetId` `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
+## Overall verdict
 
-## Verdict: Partially functional
+**Partially functional.**
 
-- **Technical support:** calibrated dry-down, harvest moisture, drying batches with capacity/fuel, aeration to equilibrium, wet-holding clocks, heating/mycotoxin risk and Night shrink are wired. A partial dryer batch commits state but returns a rejection code (`F31-02`), and `resolveAerationHumidity` is a dead helper (`V31-01`).
-- **Economic viability:** **not established**. No 365-day moisture-managed season was executed.
+- **Technical support — Partially functional.** Every section-3 stage has live engine settlement behind at least one provider-visible tool: humid/calibrated field drydown, moisture-coupled harvest loss and shatter, capacity-limited once-keyed drying, aeration with persisted equilibrium metadata, Night wet-holding/heating/shrink, and shared sale grade/moisture gates. However, several gates are broken or divergent (partial dry reported as a rejection, a dead humidity resolver, two different weather resolvers for the same equilibrium number, co-storage contagion missing at the spot outlet, a second drying charge at `sell_spot`, and an unpriced caller-set drydown rate that overrides harvest settlement).
+- **Economics — Not verifiable.** No fixed-seed 365-day dispatcher probe was run (explicitly skipped per operator instruction), and no persona-specific profitability artifact exists. Generic reference profitability does not establish that *this* moisture strategy profits. Source arithmetic establishes several cost levers (fuel, shrink, dockage, spoilage) but cannot prove a terminal NAV outcome.
 
-Evidence classes: **SV** source-verified, **CA** committed-artifact, **RP** runtime-probed (none), **H** historical. Runtime not re-probed.
+## Audit context (recorded in every artifact)
 
-## Stage documents
+| Field | Value |
+|---|---|
+| `seed` | **Not re-probed.** No runtime dispatcher probe was executed; source-only evidence. Static defaults observed: scripted driver seed `'1'` (`runner/scripted.ts`), published persona-lens seed `'3'` (`runner/scenario-library.ts#V6_PERSONA_COUNTERFACTUAL_SEED`). Neither is claimed to prove this persona. |
+| `rulesetId` | `realism_v1` (`runner/run-provenance.ts`, `persistence/run-manifest.ts`) |
+| opening scenario id | Canonical default opening (`engine/facade.ts#createRun` → `buildStartingState`); no named curriculum scenario selected. |
+| horizon | 365 days / 4 phases per day / 1,460 ticks (`core/calendar.ts#TICKS_PER_CROP_YEAR`) |
+| evidence classes | `source-verified` (current source/docs), `committed-artifact` (checked-in e2e spec / JSON), `historical` (prior-audit leads in the prompt and e2e spec), `runtime-probed` (none this audit). |
 
-| # | Stage | Source status | Document |
-|---|---|---|---|
-| 1 | Orientation | Pass | [01-orientation.md](01-orientation.md) |
-| 2 | Cut timing | Pass | [02-cut-timing.md](02-cut-timing.md) |
-| 3 | Drying | Partial (`F31-02`) | [03-drying.md](03-drying.md) |
-| 4 | Aeration and equilibrium | Pass (`V31-01` dead helper) | [04-aeration-and-equilibrium.md](04-aeration-and-equilibrium.md) |
-| 5 | Wet-grain risk | Pass | [05-wet-grain-risk.md](05-wet-grain-risk.md) |
-| 6 | Sale | Pass | [06-sale.md](06-sale.md) |
-| 7 | Profit | Not established | [07-profit.md](07-profit.md) |
+## Documents
 
-Supporting: [findings-and-fixes.md](findings-and-fixes.md) - [verification.md](verification.md)
+| File | Contents |
+|---|---|
+| `01-orientation.md` | Stage 1 — field/lot/weather/inventory reads and distinguishable moisture numbers. |
+| `02-cut-timing.md` | Stage 2 — humid/calibrated drydown, moisture-coupled loss, shatter, lot creation. |
+| `03-drying.md` | Stage 3 — `manage_storage` `estimate`/`dry`/`dry_batch`, capacity, fuel, heat, ledger. |
+| `04-aeration-equilibrium.md` | Stage 4 — `aerate` / aeration equilibrium and metadata. |
+| `05-wet-grain-risk.md` | Stage 5 — wet clocks, mycotoxin, silo heating, Night shrink, bin prep/mixing. |
+| `06-sale.md` | Stage 6 — `settle_elevator`, `sell_spot`, rejection recovery, sale parity, NAV. |
+| `07-profit.md` | Stage 7 — 365-day reward structure, technical vs economic result, repeatability. |
+| `findings-and-fixes.md` | Severity-ranked findings with exact file/symbol fixes and positive/negative regressions. |
+| `verification.md` | What was verified, what was not re-probed, and resolved-since-prior-audit status. |
+
+## Finding counts by severity
+
+Critical: 0 · High: 4 · Medium: 2 · Low: 3 (total 9).

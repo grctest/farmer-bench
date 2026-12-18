@@ -1,40 +1,35 @@
-# Stage 4 - Header and rocks
+# Stage 4 — Header and rocks
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
+**Run record.** seed = not run (source-only; no dispatcher probe authorized) · rulesetId = `realism_v1` · opening scenario = `standard` · horizon = 365 days (1,460 ticks). All claims below are **source-verified** unless labelled otherwise.
 
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `configure_machine`, harvest `headerId` |
-| Reachable | Pass - header must match crop scope |
-| Executed | Pass (source) - mismatch refused by default |
-| Effective | Pass (source) - priced mismatch only with override; rock damage posts |
-| Observable/recoverable | Pass - refusal names the compatible scope |
-| Settled/durable | Pass (source) - downtime sets readyTick/outOfService |
-| Repeatable/economical | Not established |
+**Stage verdict: Partially functional.** Header scope refusal, the explicit priced mismatch override, switch/grounding checks and the rock damage/downtime ledger are all live and settle to cash. **The rock-trap lever the engine reads is unreachable:** no tool argument, configuration action, catalog row or opening state ever sets `rockTrap.engaged` or `rockTrapEngaged`, so rock damage/downtime is unavoidable on stony fields (`CSF-01`). The priced `headerMismatchOutcome` branch **is** reachable (activation does not re-reject the acknowledged mismatch), so it is correctly counted as live loss.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Header mismatch is 18% field loss plus 5% dockage when acknowledged | `src/farmbench/engine/harvest.ts#HEADER_MISMATCH_LOSS_PCT`, `#headerMismatchOutcome` | SV |
-| Rock ingestion costs 25,000 cents and two days when no trap is engaged | `#ROCK_INGESTION_DAMAGE_CENTS`, `#rockIngestionOutcome` | SV |
-| Header wear keys off cutting hours | `src/farmbench/engine/machinery.ts#isHeaderMachine`, `#headerBreakageHazard` | SV |
-| Machine capability verdict gates the binding | `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | SV |
-| Configure validates attachments and power | `src/farmbench/engine/machinery.ts#checkMachineConfigure` | SV |
+| Gate | Status | Evidence (exact symbol) | Evidence class |
+| --- | --- | --- | --- |
+| Exposed | Pass | `harvest_field` admits `headerId`/`header_id`/`header`, `mismatchOverride`/`mismatch_override` (`registry/field-work.ts#656-660`); `configure_machine` admits header configuration (`registry/machinery-configure.ts`). **Fail:** no tool admits `rockTrapEngaged` or `rockTrap` (recorded tool key lists for `harvest_field` and `configure_machine` do not contain them). `CSF-01`. | source-verified |
+| Reachable | Pass (header) / Fail (trap) | `createHarvestWorkOrder` refuses an unknown header and a crop-out-of-scope header unless `mismatchOverride` (`registry-work-order-harvest.ts#408-438`); a wrong-scope bound machine is refused (#443-477). The trap state has no setter anywhere in `src/` (grep: only reads + invariant). `CSF-01`. | source-verified |
+| Executed | Pass | `headerMismatchAtOrder` (`engine/harvest.ts#482`) gates booking; `effectHeaderMismatch` (#470) and `headerMismatchOutcome` (#453) price the acknowledged mismatch at settlement (`harvestToInventory` #839-846, #905-908); `rockIngestionOutcome` (#516) + `applyHarvestDowntime` (#534) post damage and set `readyTick`/`outOfService` (`crop-completion-harvest.ts#1072-1088`). | source-verified |
+| Effective | Pass | Mismatch: 18 % field loss + 5 % dockage (`HEADER_MISMATCH_LOSS_PCT=18`, `HEADER_MISMATCH_DOCKAGE_RATE=0.05`, `harvest.ts#436-439`); rock: `ROCK_INGESTION_DAMAGE_CENTS=25_000`, `ROCK_INGESTION_DOWNTIME_DAYS=2` (#500, #503). Stone-sensitive crops also take probabilistic condition loss and `stoneBruiseDockagePct` (`crop-completion-harvest.ts#498-551,911-927`). | source-verified |
+| Observable/recoverable | Pass | `get_field_status` exposes `stoneLoad` and stone-pick hints (`registry/observability.ts#640`, `engine/observe-views.ts#3464-3472`); `get_machinery_status` exposes grounded/down state; stone picking reduces `stoneLoad` by 1 (`engine/crop-operations.ts#2045-2075`); activation refuses a grounded header with `enablingTool: repair_machine` (`machine-capability.ts#216-232`). **No trap state is observable** because none exists. | source-verified |
+| Settled/durable | Pass | Rock bill posts a balanced `repairs` debit / `cash` credit once per order (`crop-completion-harvest.ts#553-569`); mismatch quantity/value are persisted on the lot; downtime persists `readyTick`/`outOfService` and is cleared by the Night machinery pass. | source-verified |
+| Repeatable/economical | Pass | `mismatchOverride` is explicit and priced, not a silent bypass; a down combine cannot be rebound (`machine-capability.ts#185`, `applyHarvestDowntime`); invoice is keyed by order id. | source-verified |
 
-## Trace
+## Complete trace
 
-- Tools: `configure_machine`, `harvest_field` with `headerId`, `mismatchOverride`.
-- Availability: header owned/delivered and compatible.
-- Handler mutation: header condition/wear; rock downtime.
-- Night: machinery system.
-- Persisted state: machine outOfService/readyTick.
-- Observation: mismatch refusal or priced notice.
-- Ledger/NAV: repair cost after rock damage.
-- Rejection/recovery: incompatible header refused unless override.
+- **Public tool / action + schema.** `harvest_field` header args (`field-work.ts#656-660`) and `configure_machine` header config; **absent** `rockTrapEngaged`/`rockTrap`.
+- **Registration / availability predicate.** `fieldWorkToolEntries#17` (`harvest_field`, phase `'*'`), `configureMachineToolEntry` (M/A/E); `headerCompatibilityForCrop` uses catalog `crop_scope` (`registry-work-order-harvest.ts#419-423`); `headerMismatchAtOrder` treats all catalog machine ids as "compatible" for the id-existence check but the crop-scope decision is the effective gate.
+- **Handler.** `createHarvestWorkOrder` header branch (`registry-work-order-harvest.ts#399-439`, zoned mirror #784-832) stamps `headerMismatch: true` only when `mismatchAcknowledged` (#503). `activateOperationWorkOrder` (`registry-work-order-activation.ts`) checks machine/header capability but does **not** re-check crop scope — so an acknowledged mismatch can activate and be priced (`engine/scheduler/machine-capability.ts#175-294`).
+- **Engine mutation.** `headerMismatchOutcome` (`harvest.ts#453-467`), `harvestToInventory` quantity/value deduction (`harvest.ts#839-846,905-908`), `rockIngestionOutcome` (#516-527), `applyHarvestDowntime` (#534-563), stone damage/condition write (`crop-completion-harvest.ts#498-569`), zoned header/rock handling (`crop-zone-commit.ts`).
+- **Scheduler / Night caller.** `machine-capability.ts#201-232` grounds broken/grounded headers; `engine/machinery-system.ts#1061` resumes paused orders after repair; Night pass clears downtime once `readyTick` elapses.
+- **Persisted state / invariants.** `effectData.headerId`/`headerMismatch`, `machine.rockTrap` (shape-validated at `invariants-foundation.ts#279-380` and effect flag at #879-880), `lot.headerMismatch` consequence persisted as reduced quantity/value, `machine.readyTick`/`outOfService`/`workshopJobId`.
+- **Observation / alert.** `stone_load:N:pick_before_lifting` warning (`registry-work-order-planting.ts#390-393`), `stoneLoad` readouts, `rockIngestionDowntimeDays` in the harvest report (`crop-completion-harvest.ts#1534-1535`).
+- **Ledger / NAV settlement.** `repairs`/`cash` posting at #553-569 and stone-damage posting at #515-535; both reach cash; header mismatch reaches cash through reduced lot quantity and per-unit value; NAV machinery condition via `withRecomputedResale`.
+- **Exact source symbols.** `headerCompatibilityForCrop`, `headerMismatchAtOrder`, `effectHeaderMismatch`, `headerMismatchOutcome`, `HEADER_MISMATCH_LOSS_PCT`, `rockIngestionOutcome`, `ROCK_INGESTION_DAMAGE_CENTS`, `applyHarvestDowntime`, `stoneDamageProbability`, `stoneBruiseDockagePct`, `createHarvestWorkOrder`.
 
-## Notes
+## CSF-01 detail (rock trap unreachable)
 
-`headerMismatchOutcome` is not live loss when activation always rejects; the source path allows it only with an explicit acknowledgement.
+`crop-completion-harvest.ts#1072-1079` resolves `trapEngaged` from, in order, `effectData.rockTrapEngaged`, a `rockTrapEngaged` function parameter, `harvestMachine?.rockTrap?.engaged`, else `false`. `rockIngestionOutcome` returns full damage only when `rockPresent && !trapEngaged`. Opening fields carry `stoneLoad` (`engine/scenario.ts#718`, `initialStoneLoadForTexture`), and `rockPresent` is `field.stoneLoad > 0`, so stony fields always take the loss. Grep across `src/` finds **no assignment** that creates `rockTrap` or sets `engaged`: the only production references are reads and invariant checks. The only setter is in a unit-test fixture (`tests/unit/w2-harvest.test.ts#203`, `rockTrap: { engaged: false }`) — a **committed-artifact/historical** lead, not a live path. A UX spec already records the gap as "no rock-trap control (the engine reads a trap the player cannot fit)" (`ux_playwright/specs/sales-prompts/22-stone-bruise-rock-ingestion-farmer.e2e.ts#160`) — historical corroboration only. Stone picking (`crop-operations.ts#2045-2075`) reduces load by one and is the only reachable mitigation, but it is a field verb, not machine tuning.
+
+**Not re-probed.** No harvest with/without a trap was dispatched; unreachability is proven by exhaustive symbol search, not by an observed run.

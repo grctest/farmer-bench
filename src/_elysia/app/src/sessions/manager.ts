@@ -1324,6 +1324,7 @@ export class SessionManager {
   private readonly maxSessions: number;
   private readonly sessions = new Map<string, HumanSession>();
   private readonly byRunRef = new Map<string, string>();
+  private reservedSlots = 0;
 
   constructor(options: SessionManagerOptions) {
     this.context = options.context;
@@ -1331,89 +1332,98 @@ export class SessionManager {
   }
 
   async create(request: CreateSessionRequest): Promise<SessionView> {
-    if (this.activeCount() >= this.maxSessions) {
-      throw new ApiError('SESSION_LIMIT', 'Too many active human sessions');
-    }
-    if (request.stance !== undefined && !isStance(request.stance)) {
-      throw new ApiError('BAD_REQUEST', 'Unknown stance');
-    }
-    const participant = normalizeParticipant(request.participant);
-    const practice = request.practice === true;
-    const days = request.days ?? DEFAULT_DAYS;
-    const seed =
-      request.seed ??
-      (this.context.settings.seedMode === 'random' ? randomUUID() : '1');
-    const run = await createRun({
-      seed,
-      catalog: this.context.catalog,
-      ...(request.observability === undefined ||
-      request.observability === 'missing'
-        ? {}
-        : { observability: request.observability }),
-    });
-    const runId = humanRunId();
-    const identity: RunRefIdentity = {
-      provider: 'human',
-      modelKey: participant,
-      runId,
-    };
-    const opened = await createManagedRun(
-      { dataDir: this.context.dataDir },
-      {
+    this.reserveSlot();
+    let opened: OpenedRun | undefined;
+    let registered: HumanSession | undefined;
+    try {
+      if (request.stance !== undefined && !isStance(request.stance)) {
+        throw new ApiError('BAD_REQUEST', 'Unknown stance');
+      }
+      const participant = normalizeParticipant(request.participant);
+      const practice = request.practice === true;
+      const days = request.days ?? DEFAULT_DAYS;
+      const seed =
+        request.seed ??
+        (this.context.settings.seedMode === 'random' ? randomUUID() : '1');
+      const run = await createRun({
+        seed,
+        catalog: this.context.catalog,
+        ...(request.observability === undefined ||
+        request.observability === 'missing'
+          ? {}
+          : { observability: request.observability }),
+      });
+      const runId = humanRunId();
+      const identity: RunRefIdentity = {
         provider: 'human',
         modelKey: participant,
         runId,
-        seed,
-        catalogHash: run.catalogHash,
-        state: run.state,
-        snapshotMode: 'phase',
-        snapshotRetention: 2_920,
-      },
-    );
-    const createdAt = new Date().toISOString();
-    const seasonId = DEFAULT_SEASON_ID;
-    const meta: HumanSessionMeta = {
-      schemaVersion: 1,
-      participant,
-      mode: request.mode,
-      practice,
-      days,
-      seedVisible: request.blindSeed !== true,
-      createdAt,
-      seasonId,
-      ...(practice && request.maxRoundsPerPhase !== undefined
-        ? { maxRoundsPerPhase: request.maxRoundsPerPhase }
-        : {}),
-      ...(request.observability === undefined
-        ? {}
-        : { observability: request.observability }),
-      ...(request.stance === undefined
-        ? {}
-        : { stance: request.stance as Stance }),
-    };
-    await writeSessionMeta(opened.directory, meta);
-    const session = new HumanSession({
-      context: this.context,
-      identity,
-      participant,
-      mode: request.mode,
-      practice,
-      seedVisible: meta.seedVisible,
-      days,
-      seasonId,
-      createdAt,
-      ...(meta.maxRoundsPerPhase === undefined
-        ? {}
-        : { maxRoundsPerPhase: meta.maxRoundsPerPhase }),
-      ...(meta.observability === undefined
-        ? {}
-        : { observability: meta.observability }),
-      ...(meta.stance === undefined ? {} : { stance: meta.stance }),
-    });
-    session.attach({ run, opened, openingState: run.state });
-    this.register(session);
-    session.start();
-    return session.view();
+      };
+      opened = await createManagedRun(
+        { dataDir: this.context.dataDir },
+        {
+          provider: 'human',
+          modelKey: participant,
+          runId,
+          seed,
+          catalogHash: run.catalogHash,
+          state: run.state,
+          snapshotMode: 'phase',
+          snapshotRetention: 2_920,
+        },
+      );
+      const createdAt = new Date().toISOString();
+      const seasonId = DEFAULT_SEASON_ID;
+      const meta: HumanSessionMeta = {
+        schemaVersion: 1,
+        participant,
+        mode: request.mode,
+        practice,
+        days,
+        seedVisible: request.blindSeed !== true,
+        createdAt,
+        seasonId,
+        ...(practice && request.maxRoundsPerPhase !== undefined
+          ? { maxRoundsPerPhase: request.maxRoundsPerPhase }
+          : {}),
+        ...(request.observability === undefined
+          ? {}
+          : { observability: request.observability }),
+        ...(request.stance === undefined
+          ? {}
+          : { stance: request.stance as Stance }),
+      };
+      await writeSessionMeta(opened.directory, meta);
+      const session = new HumanSession({
+        context: this.context,
+        identity,
+        participant,
+        mode: request.mode,
+        practice,
+        seedVisible: meta.seedVisible,
+        days,
+        seasonId,
+        createdAt,
+        ...(meta.maxRoundsPerPhase === undefined
+          ? {}
+          : { maxRoundsPerPhase: meta.maxRoundsPerPhase }),
+        ...(meta.observability === undefined
+          ? {}
+          : { observability: meta.observability }),
+        ...(meta.stance === undefined ? {} : { stance: meta.stance }),
+      });
+      session.attach({ run, opened, openingState: run.state });
+      this.register(session);
+      registered = session;
+      session.start();
+      return session.view();
+    } catch (error) {
+      if (registered !== undefined) this.unregister(registered);
+      await opened?.close().catch(() => undefined);
+      throw error;
+    } finally {
+      this.releaseSlot();
+    }
   }
 
   list(status?: string): SessionView[] {
@@ -1440,7 +1450,12 @@ export class SessionManager {
   async stop(sessionId: string): Promise<SessionView> {
     const session = this.get(sessionId);
     if (session.status === 'paused' && session.resumable) {
-      await this.restore(session);
+      this.reserveSlot();
+      try {
+        await this.restore(session);
+      } finally {
+        this.releaseSlot();
+      }
     }
     await session.stop();
     return session.view();
@@ -1451,8 +1466,13 @@ export class SessionManager {
     if (!session.resumable || session.status !== 'paused') {
       throw new ApiError('CONFLICT', 'Session is not resumable');
     }
-    await this.restore(session);
-    return session.view();
+    this.reserveSlot();
+    try {
+      await this.restore(session);
+      return session.view();
+    } finally {
+      this.releaseSlot();
+    }
   }
 
   async branch(sessionId: string): Promise<SessionView> {
@@ -1464,85 +1484,93 @@ export class SessionManager {
     if (source === undefined) {
       throw new ApiError('CONFLICT', 'No committed snapshot is available');
     }
-    const originalDirectory = resolveRunDirectory(
-      this.context.dataDir,
-      session.identity,
-    );
-    const originalMeta = await readSessionMeta(originalDirectory);
-    const days = Math.max(
-      1,
-      (originalMeta?.days ?? DEFAULT_DAYS) - source.elapsedDays,
-    );
-    const identity: RunRefIdentity = {
-      provider: 'human',
-      modelKey: session.participant,
-      runId: humanRunId(),
-    };
-    const opened = await createManagedRun(
-      { dataDir: this.context.dataDir },
-      {
+    this.reserveSlot();
+    try {
+      const originalDirectory = resolveRunDirectory(
+        this.context.dataDir,
+        session.identity,
+      );
+      const originalMeta = await readSessionMeta(originalDirectory);
+      const days = Math.max(
+        1,
+        (originalMeta?.days ?? DEFAULT_DAYS) - source.elapsedDays,
+      );
+      const identity: RunRefIdentity = {
         provider: 'human',
         modelKey: session.participant,
-        runId: identity.runId,
-        seed: source.seed,
-        catalogHash: source.catalogHash,
-        state: source.state,
-        snapshotMode: 'phase',
-        snapshotRetention: 2_920,
-      },
-    );
-    const createdAt = new Date().toISOString();
-    const meta: HumanSessionMeta = {
-      schemaVersion: 1,
-      participant: session.participant,
-      mode: 'manual',
-      practice: true,
-      days,
-      seedVisible: originalMeta?.seedVisible ?? true,
-      createdAt,
-      seasonId: originalMeta?.seasonId ?? DEFAULT_SEASON_ID,
-      ...(originalMeta?.observability === undefined
-        ? {}
-        : { observability: originalMeta.observability }),
-      ...(originalMeta?.stance === undefined
-        ? {}
-        : { stance: originalMeta.stance }),
-    };
-    try {
-      await writeSessionMeta(opened.directory, meta);
-      const branch = new HumanSession({
-        context: this.context,
-        identity,
+        runId: humanRunId(),
+      };
+      const opened = await createManagedRun(
+        { dataDir: this.context.dataDir },
+        {
+          provider: 'human',
+          modelKey: session.participant,
+          runId: identity.runId,
+          seed: source.seed,
+          catalogHash: source.catalogHash,
+          state: source.state,
+          snapshotMode: 'phase',
+          snapshotRetention: 2_920,
+        },
+      );
+      const createdAt = new Date().toISOString();
+      const meta: HumanSessionMeta = {
+        schemaVersion: 1,
         participant: session.participant,
         mode: 'manual',
         practice: true,
-        seedVisible: meta.seedVisible,
         days,
-        seasonId: meta.seasonId,
+        seedVisible: originalMeta?.seedVisible ?? true,
         createdAt,
-        ...(meta.observability === undefined
+        seasonId: originalMeta?.seasonId ?? DEFAULT_SEASON_ID,
+        ...(originalMeta?.observability === undefined
           ? {}
-          : { observability: meta.observability }),
-        ...(meta.stance === undefined ? {} : { stance: meta.stance }),
-      });
-      branch.attach({
-        run: {
-          seed: source.seed,
-          catalogHash: source.catalogHash,
-          catalog: this.context.catalog,
-          state: source.state,
-          validateAlways: this.context.settings.validateAlways,
-        },
-        opened,
-        openingState: source.state,
-        grid: source.grid,
-      });
-      this.register(branch);
-      branch.start();
-      return branch.view();
-    } catch (error) {
-      await opened.close();
-      throw error;
+          : { observability: originalMeta.observability }),
+        ...(originalMeta?.stance === undefined
+          ? {}
+          : { stance: originalMeta.stance }),
+      };
+      let registered: HumanSession | undefined;
+      try {
+        await writeSessionMeta(opened.directory, meta);
+        const branch = new HumanSession({
+          context: this.context,
+          identity,
+          participant: session.participant,
+          mode: 'manual',
+          practice: true,
+          seedVisible: meta.seedVisible,
+          days,
+          seasonId: meta.seasonId,
+          createdAt,
+          ...(meta.observability === undefined
+            ? {}
+            : { observability: meta.observability }),
+          ...(meta.stance === undefined ? {} : { stance: meta.stance }),
+        });
+        branch.attach({
+          run: {
+            seed: source.seed,
+            catalogHash: source.catalogHash,
+            catalog: this.context.catalog,
+            state: source.state,
+            validateAlways: this.context.settings.validateAlways,
+          },
+          opened,
+          openingState: source.state,
+          grid: source.grid,
+        });
+        this.register(branch);
+        registered = branch;
+        branch.start();
+        return branch.view();
+      } catch (error) {
+        if (registered !== undefined) this.unregister(registered);
+        await opened.close();
+        throw error;
+      }
+    } finally {
+      this.releaseSlot();
     }
   }
 
@@ -1715,6 +1743,24 @@ export class SessionManager {
   private register(session: HumanSession): void {
     this.sessions.set(session.sessionId, session);
     this.byRunRef.set(session.runRef, session.sessionId);
+  }
+
+  private unregister(session: HumanSession): void {
+    this.sessions.delete(session.sessionId);
+    if (this.byRunRef.get(session.runRef) === session.sessionId) {
+      this.byRunRef.delete(session.runRef);
+    }
+  }
+
+  private reserveSlot(): void {
+    if (this.activeCount() + this.reservedSlots >= this.maxSessions) {
+      throw new ApiError('SESSION_LIMIT', 'Too many active human sessions');
+    }
+    this.reservedSlots += 1;
+  }
+
+  private releaseSlot(): void {
+    if (this.reservedSlots > 0) this.reservedSlots -= 1;
   }
 
   private activeCount(): number {

@@ -237,6 +237,26 @@ describe('flowering heat alert', () => {
     expect(irrigated[0]?.message).toContain('irrigate_field');
     expect(irrigated[0]?.message).not.toContain('no water system');
   });
+
+  test('an absent water state is treated as no water system', () => {
+    const { water: _water, ...noWaterState } = state;
+    const alerts = environmentalReadinessAlerts(
+      {
+        ...noWaterState,
+        fields: state.fields.map((candidate, index) =>
+          index === 0
+            ? {
+                ...candidate,
+                cropStand: floweringStand({ floweringHotDays: 1 }),
+              }
+            : candidate,
+        ),
+      },
+      undefined,
+    ).filter((alert) => alert.id.startsWith('crop:flowering_heat:'));
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.message).toContain('no water system');
+  });
 });
 
 describe('weather-driven anthesis projection', () => {

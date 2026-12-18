@@ -51,5 +51,231 @@
         "code"
       ]
     }
+  },
+  {
+    "name": "assess_hive_siting",
+    "description": "Full hive-siting assessment for a candidate site, including colony/herd health cost, hazard and drift exposure plus the nearest sensitive neighbour.",
+    "domain": "apiary",
+    "action": "assess_hive_siting",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "assess_hive_sitingInput",
+      "description": "Full hive-siting assessment for a candidate site, including colony/herd health cost, hazard and drift exposure plus the nearest sensitive neighbour.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "colony_id": {
+          "type": "string"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string"
+        },
+        "guardian_herd_id": {
+          "type": "string"
+        },
+        "herd_id": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "siteId": {
+          "type": "string"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "not": {
+            "type": "null"
+          }
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "assess_hive_sitingOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_bees",
+    "description": "Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, clean_storage (ventilate smoke-tainted supers), grade from state, or list, accept and cancel_contract seasonal pollination offers.",
+    "domain": "apiary",
+    "action": "manage",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_beesInput",
+      "description": "Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, clean_storage (ventilate smoke-tainted supers), grade from state, or list, accept and cancel_contract seasonal pollination offers.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "colonies_foraging": {
+          "type": "boolean"
+        },
+        "contract_id": {
+          "type": "string"
+        },
+        "extraStorageKg": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "inspect": {
+          "type": "boolean"
+        },
+        "offerId": {
+          "type": "string"
+        },
+        "smokeIndex": {
+          "type": "number"
+        },
+        "smokeTaintPct": {
+          "type": "number"
+        },
+        "storageBookedLb": {
+          "type": "number"
+        },
+        "supers_on": {
+          "type": "boolean"
+        },
+        "verb": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_beesOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_apiary_quality",
+    "description": "Return honey grade, extraction quality, buyer standing and chain-of-custody audit state.",
+    "domain": "apiary",
+    "action": "get_quality",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_apiary_qualityInput",
+      "description": "Return honey grade, extraction quality, buyer standing and chain-of-custody audit state.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "buyerId": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_apiary_qualityOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
   }
 ]

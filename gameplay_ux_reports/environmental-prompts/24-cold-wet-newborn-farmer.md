@@ -1,176 +1,147 @@
-# Cold-wet-newborn - gameplay UX analysis
+# Cold-wet newborn - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/24-cold-wet-newborn-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/24-cold-wet-newborn-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the swine Litter tab shows newborn head, bedding dry/stale, a cold-wet risk flag and condition score, a bedding-age badge and a cold-wet alert exist, and brooder/creep settings are engine tools; but there is no Young stock tab, cohort list, night pass, brooder coverage, creep access state or mortality ledger, and bedding freshness is judged by two different windows on two surfaces.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/24-cold-wet-newborn-farmer.e2e.ts` · 13 expected · 2 unexpected · 0 flaky · 93 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Each cohort shows exposure, bedding state, brooder coverage and creep access before a… | UNEXPECTED FAIL | Error: the newborn block is published · expect(received).toContain(expected) // indexOf · Expected substring: "newborn" · Received string: "{\"turnId\":\"476e791d-3448-4757-bcb4-9f8907a6f3c8\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-24-c-75aa9-creep-access-before-a-task-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-24-c-75aa9-creep-access-before-a-task-/error-context.md) |
-| Bedding status is consistent across every card and changes only through a recorded task | gap holds | gap: bedding is judged by a 7-day window on the herd view but 2 days in the newborn alert (and a 7-day badge elsewhere), so the same herd can read dry in one place and at risk in another; no shared state carries a last-change day (CN-03: four windows, and the view ignores the year boundary) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A cold-wet night resolves with risk flags, protection counted, and losses attributed | gap holds | gap: the nightly husbandry pass settles losses, but no card presents the night's low, rain, wind, flags, protection counted and outcome per cohort (CN-02: cold-wet and creep losses ignore tracked newborn cohorts) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A creep zone with no recorded effect for a cohort says so instead of promising shelter | gap holds | gap: creepZoneWarmed is a priced tool input assessed by the engine, but no access state, zone picker or 'no effect recorded' note reaches the player (CN-02: tracked cohorts never reach the creep assessment; CN-05: warmth is herd-wide with no capacity or operating cost) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The mortality ledger and recap explain each loss by exposure and protection | gap holds | gap: losses are only added to head lost - no ledger row names night, cohort, loss, cause and protection in place, and the recap has no newborn panel (CN-02: settlement only honours the daysSinceBirth/calved path) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Any assessment the engine does not publish shows an honest unavailable state | gap holds | gap: brooder coverage and creep-zone assessments are not rendered at all, so none can show an unavailable state distinct from 100% (CN-08: missing weather fails open in assessColdWetNewborn) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A bedding, brooder or creep task ends in an in-dialog receipt with the cohort, the… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-24-c-5c274-parate-from-the-Night-pass-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-24-c-5c274-parate-from-the-Night-pass-/error-context.md) |
-| Task dialogs preselect the cohort, list only brooders and reachable creep zones, and… | gap holds | gap: the bedding dialog has no cohort preselected from a cohort row, no brooder or creep-zone pickers and no bounded bedding stepper - brooder and creep are All-tools form inputs only (CN-07: the fallback schema even lists an unregistered manage_microclimate tool) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A cohort whose bedding is already dry is a disabled row with its last change day and… | gap holds | gap: there is no cohort bedding row (bedding is only a welfare component or a care badge), so a dry cohort cannot stay listed disabled with its last change day and reason (CN-04: a never-bedded herd is wet for cold-wet but exempt from winter shortfall) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A missing coverage assessment reads "not assessed", distinct from 100% | gap holds | gap: no brooder coverage figure is rendered, so there is no "not assessed" state to distinguish from 100% (CN-09: brooder temperature is not readable from status) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The Young stock tab at 360 px has no horizontal overflow, the bedding dialog is axe… | gap holds | gap: there is no Young stock tab and no bedding dialog, so neither their 360 px fit nor an icon-plus-text bedding state can be checked [assertion: Error: no serious or critical axe violations] |
-| A test names the behaviour: the bedding state is identical on every card and changes… | gap holds | gap: no shared bedding state exists across a cohort list, bedding card and brooder card, so it can neither agree nor change only through a recorded task (CN-03: the same concept is measured four ways) [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `Each cohort shows exposure, bedding state, brooder coverage and creep access before a…` fails before its gap marker: Error: the newborn block is published · expect(received).toContain(expected) // indexOf · Expected substring: "newborn" · Received string: "{\"turnId\":\"476e791d-3448-4757-bcb4-9f8907a6f3c8\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}".
-- **New truth** - `A bedding, brooder or creep task ends in an in-dialog receipt with the cohort, the…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
-
-
-
-### Notes
-- `get_herd_status` returns no `details` - `"newborn"` (and `/coldWetRisk|beddingDry/`) is absent from results `[{"ok":true,"name":"get_herd_status"}]`.
-- 1 test (`A bedding, brooder or creep task...`) times out clicking `getByRole('dialog').getByRole('button', { name: 'Review' })`: the button is disabled while the `Apply lime` dialog has the required `Tons per acre` field empty and the implement still on `Choose...` (page snapshot).
-<!-- test-run-evidence:end -->
+Partially supported, but only at a headline level. The Litter panel shows newborn head count, a dry/stale bedding state, a cold-wet risk flag, a heat-danger flag and a condition score (`src/_astro/src/components/game/animals-desk.tsx:1388-1429`), with an honest not-published state when none of those readings exist (`:1416-1420`). The notable new finding is a reusable analogue in the wrong domain: `nursery-card.tsx` is a *plant transplant* card, yet it already implements a night-cold establishment gauge and a warm-window "night pass" (`src/_astro/src/components/game/nursery-card.tsx:16-22,163-192,216-249`) — exactly the pattern the animal cohort prompt wants. There is no Young stock tab, cohort list, night pass, brooder coverage, creep-zone access or mortality ledger, and no screen where a bedding task changes a risk state. Brooder and creep concepts exist only as plain-language codes (`src/_astro/src/game/language.ts:461-463,518-520`) and a chore option (`src/_astro/src/game/action-fields.ts:297`).
 
 ## What the prompt asks for
 
-- See exposure: cold and wet forecast beside each newborn cohort's shelter, bedding and protection.
-- Assess honestly: the cold-wet assessment, risk flags and protection coverage, with unavailable assessments stated rather than guessed.
-- Keep bedding dry: bedding status consistent across every card, and a bedding task visibly changes the risk state.
-- Place protection: brooder coverage and creep-zone access with their real effect on losses, or an honest "no effect recorded".
-- Settle mortality: neonatal losses attributed to exposure and to the protection that was or was not in place.
-- Learn the trade: a recap of which nights cost the most and what protection would have changed.
-- Three modes: a Guided Farm Young stock tab, brief Manual husbandry forms with cohort pickers, and a cockpit of the calls made and deltas returned.
-- Robust states: an empty "no newborn cohorts yet" state, "not assessed" distinct from 100%, and a receipt separate from the night pass.
+- Cold and wet forecast beside each newborn cohort's shelter, bedding and protection.
+- Cold-wet assessment, risk flags and protection coverage, with unavailable assessments stated rather than guessed.
+- One bedding state everywhere, changed only by a recorded task, with a visible before → after.
+- Brooder coverage and creep-zone access with their real effect, or "no effect recorded" when the engine does not apply them.
+- Neonatal losses attributed to exposure and to the protection that was or was not in place.
+- A recap showing which nights cost most and what protection would have changed.
+- Barn desk with Young stock tab, cohort list, Night pass, Bedding, Brooder, Creep zone and Mortality ledger cards.
+- Task dialogs preselecting the cohort by age and head count, with brooder and reachable-creep pickers and a bounded bedding stepper.
+- In-dialog receipts with cohort, task, protection before → after and cost, separate from the Night pass.
+- Warnings for an unprotected cold-wet night, wet bedding older than a day and a falling condition.
+- Keyboard path, words plus icons for bedding/exposure, C/mm/percent/head-count units, 360 px, 44 px targets and axe-clean.
+- Brief Manual forms and AI-cockpit views with assessment calls, risk/mortality deltas and rejected codes.
 
 ## Current UX support
 
+Legend: yes = a dedicated, labelled player-facing surface; partial = the value is reachable through a generic row, gauge or code; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Cohort exposure list | partial | partial | partial | The swine Litter tab lists newborns, bedding, cold-wet risk, heat danger and condition for a herd (`src/_astro/src/components/game/animals-desk.tsx:1287-1330`; fields `src/_astro/src/game/herd-plan.ts:53-78`); it is one tab for one species (`herd-plan.ts:1114-1119`), with no per-cohort rows, shelter, coverage or creep access |
-| Cold-wet assessment | partial | partial | no | The engine returns a code, health penalty, newborn loss share, output multiplier and a note (`src/farmbench/engine/livestock-ration.ts:1273-1322`); the UI reduces it to `Cold-wet risk: yes` (`animals-desk.tsx:1300-1302`) and the alert quotes the note (`src/farmbench/engine/observe-alerts.ts:1750-1780`) |
-| Bedding state, consistent everywhere | partial | partial | no | The herd view uses a 7-day dry window (`src/farmbench/engine/observe-views.ts:4225-4245`; `src/farmbench/engine/livestock-husbandry.ts:703`) while the newborn alert uses 2 days (`observe-alerts.ts:1754`); a third surface shows `Bedding Nd` with a red badge past 7 (`animals-desk.tsx:2155-2165`; `herd-plan.ts:110-129`) |
-| Brooder coverage | no | partial | no | Brooder temperature is a herd setting priced by the microclimate tool (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1174-1270`) and assessed by the engine (`livestock-ration.ts:662-695`); it is absent from the herd snapshot (`herd-plan.ts:36-78`) and no card shows coverage or condition |
-| Creep-zone access and effect | no | partial | no | `creepZoneWarmed` is a priced tool input (`registry-livestock-husbandry.ts:1186-1260`) assessed by the engine (`livestock-ration.ts:700-720`); no access state, zone picker or "no effect recorded" note reaches the player |
-| Night pass as a settled record | no | no | no | The nightly husbandry pass settles losses and notices (`src/farmbench/engine/livestock-husbandry.ts:568-590`) but no card presents the night's low, rain, wind, flags and outcome per cohort |
-| Mortality ledger with attribution | no | no | no | Losses are added to head lost in the pass (`livestock-husbandry.ts:580-590`); no ledger row names night, cohort, loss, cause and protection in place |
-| Task dialog for bedding, brooder, creep | partial | partial | no | Bedding is a Guided verb (`src/_astro/src/game/action-catalog.ts:622-630`); brooder and creep are All-tools form inputs (`registry-livestock-husbandry.ts:1174-1270`); the generic ActionDialog gives preview and receipt (`src/_astro/src/components/game/action-dialog.tsx:86,443-460`) |
-| Season recap newborn panel | no | no | no | No newborn rows in the recap (`src/_astro/src/game/season-recap.ts:355-421,530-580`) |
-| Empty and not-assessed states | no | no | no | The Litter tab has a "not published" line (`animals-desk.tsx:1315-1327`); no surface owns "no newborn cohorts yet" or a distinct "not assessed" |
-
-Legend: yes = a dedicated, labeled player-facing surface; partial = the value is reachable only through a generic list, form or log; no = absent.
+| Newborn cohort exposure | partial | partial | partial | `animals-desk.tsx:1391-1392` `Newborns {n}`; `:1401-1403` `Cold-wet risk: yes`; no per-cohort rows. |
+| Cold-wet assessment with risk flags | partial | partial | partial | `animals-desk.tsx:1394-1403`; `language.ts:487` "Cold and wet conditions raise stress. Check shelter and bedding."; no assessment detail. |
+| Bedding state consistent across cards | partial | no | no | `animals-desk.tsx:1394-1399` dry/stale; `:2263-2267` `Bedding {n}d` (>7 destructive) — two representations, no single state or change task. |
+| Bedding task changes risk | no | no | no | No bedding task with a risk delta on the animal surface. |
+| Brooder coverage | no | partial | partial | Codes `language.ts:461-463`; action option `action-fields.ts:297`; no coverage percentage. |
+| Creep-zone access / no-effect note | no | partial | partial | Codes `language.ts:518-520`; no access state or "no effect recorded" card. |
+| Night pass resolution | no | no | no | `nursery-card.tsx:216-249` is a plant warm-window pass, not an animal night pass. |
+| Mortality ledger with attribution | no | no | no | Mortality appears as prose (`src/_astro/src/game/season-recap.ts:591`; `animals-desk.tsx:1590,2551`), no ledger. |
+| Cohort picker by age/head | no | no | no | No cohort entity in the client view; `HerdView` has no newborn fields (`protocol.ts:3935-3967`). |
+| In-dialog receipt with before → after | no | no | no | Generic `Tool receipt` (`game-ui.tsx:489-490,543-568`); no husbandry-specific receipt. |
+| Empty / not-published state | yes | partial | partial | `animals-desk.tsx:1416-1420` "Not published - this herd publishes no newborn, bedding or condition reading."; `:1424-1427` four-slot ration. |
+| Chore entry for brooder / mortality | partial | partial | no | `action-catalog.ts:1027-1035` "check a brooder or pick up mortality"; `animals-desk.tsx:1733-1746` chore list with raw "Next step: {enablingTool}". |
+| Glossary first-use terms | partial | n/a | n/a | `glossary.ts:182-187` Colostrum, `:281` cull; no cohort, brooder or creep-zone term. |
+| 360 px / 44 px / reduced motion | partial | n/a | n/a | `<section aria-label="Litter">` `animals-desk.tsx:1414`; tabular `:754`; buttons 24–36 px (`button.tsx:21-31`); `global.css:216-236`. |
+| Season recap newborn panel | no | no | no | `src/_astro/src/game/season-recap.ts:393-452` weather only; no newborn losses by night. |
 
 ## Gaps
 
-- **No Young stock surface.** The only newborn view is the swine Litter tab (`animals-desk.tsx:1287-1330`); there is no cohort list across species, no exposure badge and no per-cohort actions.
-- **Bedding contradicts itself.** Seven days on the herd view (`observe-views.ts:4234-4238`), two days in the alert (`observe-alerts.ts:1754`), seven on the badge (`animals-desk.tsx:2156`). The same herd can read `dry` in one place and `at risk` in another, which the prompt explicitly calls a bug to prevent.
-- **The cold-wet assessment is flattened to a boolean.** The exposure, loss share and output multiplier from `assessColdWetNewborn` (`livestock-ration.ts:1273-1322`) are never shown, so the player cannot see why.
-- **Brooder and creep are invisible.** Their state exists in the tool and the engine, but not in the herd snapshot (`herd-plan.ts:36-78`), so coverage, condition and access cannot be shown.
-- **No night pass and no ledger.** The settled night (`livestock-husbandry.ts:568-590`) has no player-facing record and no attribution.
-- **No "no effect recorded" state.** Creep warmth either helps or the card says nothing; the engine's judgement is not surfaced.
-- **No recap.** The season never says which nights cost the most or what protection would have changed.
-- **The receipt is generic.** The action receipt exists (`action-dialog.tsx:443-460`) but does not show protection before -> after.
+- **A herd row, not a cohort list.** `animals-desk.tsx:1388-1429` shows one set of newborn flags per herd. There are no cohorts with age, head count, condition, bedding state, brooder coverage and creep access, so the player cannot tell which group is at risk.
+- **Two bedding representations.** The Litter panel reads dry/stale (`animals-desk.tsx:1394-1399`) while the Care Due card reads `Bedding {n}d` with a destructive tone above 7 days (`:2263-2267`). Neither changes through a recorded task, and nothing guarantees they agree — exactly the consistency failure the prompt asks to prevent.
+- **No night pass.** The only "night pass"-like component is `nursery-card.tsx:216-249`, and it is for plant transplants. Animal nights resolve off-screen with no risk flags, protection coverage or per-cohort loss sentence.
+- **Brooder and creep are codes, not controls.** `language.ts:461-463,518-520` and `action-fields.ts:297` mention them, but there is no coverage percentage, no reachable-zone picker and no "no effect recorded for this cohort" state.
+- **No mortality attribution.** Losses appear in generic prose (`season-recap.ts:591`; `animals-desk.tsx:1590,2551`), never with night, cohort, exposure and protection in place.
+- **No receipt and no task preview.** `game-ui.tsx:489-490` prints a generic tool receipt with raw call name/code; nothing previews cohort, cost and expected risk change before commit.
+- **Raw enabling tools and ids.** `animals-desk.tsx:1733-1746` prints "Next step: {enablingTool}"; `:1985` prints herd ids.
+- **No alerts with numbers.** `language.ts:487` is a generic cold-wet string; there is no warning naming a cohort, wet-bedding age or falling condition with an enabling action.
+- **Accessibility.** The Litter section has an aria label (`:1414`) but no tabular cohort table, no described loss numbers and no 44 px targets.
 
 ## Proposed UX
 
-- **Young stock tab on the Animals desk** (all species with newborns, not only swine) with one cohort row each: `Cohort 3 · 9 days · 24 head`, body condition, bedding state, brooder coverage, creep access, and an exposure badge on the most at-risk row.
-- **Night pass card:** the night's low, rain and wind, then one plain sentence per cohort - `Dry bedding, brooder covered, no loss` or `Wet bedding, no brooder, 2 lost` - with the pass marked settled and the date.
-- **Bedding card:** one dry/damp/wet state per cohort with the day it changed and its source; the same value is used on the cohort row, the alert and the badge. A bedding task is the only way it changes, and the receipt shows `bedding dry: no -> yes`.
-- **Brooder card:** coverage as a percentage of the cohort, the brooder's condition, and the assessed protection in words (`warm at day 9, target 30 °C`). A missing assessment reads `not assessed` with the reason, visually distinct from 100%.
-- **Creep-zone card:** access state and what the engine records; when a tracked cohort gets no recorded benefit, `no effect recorded for this cohort` instead of promising shelter.
-- **Task dialog:** cohort preselected and shown by age and head count, the brooder a picker of available brooders with condition, the creep zone a picker of zones the cohort can reach, and bedding quantity a bounded stepper with its unit. Preview names the cohort, cost, current state and the expected risk change as an estimate.
-- **In-dialog receipt:** cohort, task, protection before -> after and cost, with `Do another cohort` and `Done`; the Night pass stays the separate settled record.
-- **Mortality ledger:** night, cohort, losses, cause line and protection in place, with the recap grouping losses by cause.
-- **Empty state:** `No newborn cohorts yet. Losses will appear after the first cold-wet night.` with a link to the barn.
-- **Primary flow:** Young stock tab -> cohort -> bedding or brooder card -> preview -> confirm -> receipt -> night pass -> ledger -> recap.
-- **Progressive disclosure:** one cohort and a single night pass for a new player; brooders and creep zones after the first lossy cold-wet night; multi-cohort protection comparison later.
+- **Add a Young stock tab to the existing Animals desk**, reusing `WorkspaceTabs` (`src/_astro/src/components/common/workspace-tabs.tsx:15-90`) — no new desk. A cohort list with one row per group: age in days, head count, body condition, bedding state (one canonical state everywhere), brooder coverage, creep access and an exposure badge on the most at-risk row.
+- **Reuse the plant night-pass pattern for animals.** `nursery-card.tsx:163-192,216-249` already shows a cold gauge and a warm-window pass; adapt that shape into a Night pass card with the night's low °C, rain mm, wind and one plain sentence per cohort: `Dry bedding, brooder covered, no loss` or `Wet bedding, no brooder, 2 lost`. The Night pass stays the separate settled record.
+- **Bedding card with one source.** A single dry/damp/wet state per cohort with the day it changed; a bedding task is the only way to change it, and the same state appears on the cohort row, the bedding card and the Night pass.
+- **Brooder and creep cards.** Coverage as a percentage of the cohort with the brooder's condition and an assessed protection in words; creep access with `no effect recorded for this cohort` when the engine reports none, never a promised shelter.
+- **Task dialogs.** Preselect the cohort and show it as `Cohort 3 · 9 days · 24 head`; list only available brooders and reachable creep zones; use a bounded bedding stepper with its unit. Before Review show `Current bedding wet → dry · coverage 40% → 100% · cost $X (estimate)`.
+- **In-dialog receipts.** Bedding, brooder and creep tasks end on the existing receipt stage (`action-dialog.tsx:1043-1108`) with cohort, task, protection before → after and cost, plus "Do another cohort" / "Done"; the Night pass remains separate.
+- **Mortality ledger and recap.** A ledger with night, cohort, losses, cause line and protection in place; the recap groups losses by cause and shows which nights cost most.
+- **Primary flow:** Barn desk → Young stock tab → exposure badge → bedding/brooder/creep task → receipt → Night pass → mortality ledger → recap.
 
 ## Data and server needs
 
-- One bedding-state authority: publish the state, its age and the window used (the 7-day constant, `livestock-husbandry.ts:703`), and make the alert read the same value instead of its local 2-day test (`observe-alerts.ts:1754`).
-- Publish per-cohort rows: age days, head, condition, bedding state, brooder coverage and creep access.
-- Publish the full cold-wet assessment (code, exposure, loss share, output multiplier) with an `estimate` basis from `livestock-ration.ts:1273-1322`.
-- Publish brooder condition and assessed coverage, and creep-zone reachability and recorded effect (or an explicit none) from `livestock-ration.ts:662-720`.
-- Publish a settled Night pass record per cohort: low, rain, wind, risk flags, protection counted, losses and health changes.
-- Publish mortality ledger rows with cause and protection in place from the nightly pass (`livestock-husbandry.ts:568-590`).
-- Add `brooderTempC`, `creepZoneWarmed` and `predatorProofed` to the herd projection (`herd-plan.ts:36-78`) so the cards can show what the tools set.
-- Recap rows: nights with a loss, protection comparison and condition trend.
+- Project a typed newborn cohort block: `cohortId`, `ageDays`, `head`, `condition`, `beddingState`, `beddingChangedDay`, `brooderCoveragePct`, `creepAccess`, `exposureBadge`, `basis`. `HerdView` types none of these and relies on the index signature (`protocol.ts:3966`); `herdWorkDeskView()` publishes no newborn fields (`observation.ts:2648-2662`).
+- Project a night-pass record per night with low °C, rain mm, wind and per-cohort risk flags, protection counted and losses with an attribution cause.
+- Project an explicit `noEffectRecorded` reason for creep zones and an "not assessed" state for brooder coverage, distinct from 100 %; keep unavailable values distinct from zero (`game-ui.tsx:228-268`).
+- Add a bedding-task quote and receipt through `previewDetails` (`preview-details.ts:20-64`, caps at `:4-8`) with unit-bearing quantity and cost.
+- Add a mortality decision/record with cause and protection so the recap can compare; keep inside the 14-field cap (`records.ts:167,216-232`) or a typed view.
+- Translate `enablingTool` strings into words at the projection boundary; keep raw codes in technical detail only.
+- Redaction: cohort and mortality data are sensitive session data; keep provenance to the allowlist in `src/_elysia/app/src/redact.ts:25-45` and use neutral, non-shaming copy.
 
 ## Accessibility
 
-- Keyboard path: Barn desk -> Young stock tab -> cohort -> bedding or brooder card -> confirm; focus returns to the cohort row.
-- Bedding state and exposure use words and icons as well as colour; exposure badges announce their word and reason; losses are always written as numbers.
-- Temperatures in °C, rain in mm, coverage in %, losses in head.
-- Reduced motion: the Night pass resolves as a static card; no animal distress animation.
-- At 360 px the tab, cohort rows and task dialogs fit in one column with no horizontal overflow; each cohort row's action buttons are 44 px targets.
-- Axe serious/critical clean with the bedding dialog open; bedding state is text plus icon, never colour alone.
-- First-use plain copy: "cohort = a group of newborns of the same age", "creep zone = a small sheltered area the young can reach but adults cannot".
+- Keyboard path: Young stock tab → cohort → bedding/brooder/creep card → confirm, with `useFocusTrap` (`use-focus-trap.ts:7-59`) restoring focus to the cohort row. Add an unconditional Escape close (`action-dialog.tsx:262-271` handles only dirty forms).
+- Bedding state and exposure use words and icons as well as colour; losses are always written as numbers with head counts.
+- Temperatures use C, rain mm, coverage % and losses in head, with tabular figures (`animals-desk.tsx:754` is an example); estimates are labelled.
+- Reduced motion: the Night pass resolves as a static card with no animal distress animation; `global.css:216-236` disables keyframe classes.
+- Plain copy: explain cohort and creep zone on first use; add glossary entries (`glossary.ts` has neither).
+- 360 px: the Young stock tab, cohort rows and task dialogs fit one column with no horizontal overflow, and cohort action buttons are ≥44 px (current buttons 24–36 px, `button.tsx:21-31`).
+- Axe: not run in this static pass. Check labelled pickers, the exposure badge's accessible name (word plus reason), bedding state as text plus icon and focus return.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** newborns are fragile, wet and cold are dangerous, and shelters help.
-- **Likely misconception:** any shelter counts. The Night pass shows protection as assessed coverage and the creep card reports when a zone has no recorded effect, so the player learns the difference between built and effective.
+- **Prerequisites:** newborns are fragile; wet and cold are dangerous; shelters help only if they are effective.
+- **Likely misconception:** any shelter counts. The Night pass shows assessed coverage and the creep card reports when a zone has no recorded effect.
 - **First success:** getting a cohort through a cold-wet night with dry bedding and full brooder coverage and no loss.
-- **Teaching order:** exposure -> bedding -> brooder -> creep zone -> night pass -> mortality ledger -> recap.
-- **Safe practice:** Practice mode; a task can be previewed, and the first cold night is mild.
+- **Teaching order:** exposure → bedding → brooder → creep zone → night pass → mortality ledger → recap.
+- **Safe practice:** Practice mode; a task can be previewed and the first cold night is mild.
 
 ## Usability risks
 
-- **Bedding status contradicts itself between cards** - prevention: one bedding state shown everywhere with its source and window; recovery: the journal keeps the last change.
-- **A protection is assumed to work** - prevention: the card shows assessed coverage and says "no effect recorded" when the engine reports none; recovery: the ledger compares protected and unprotected nights.
-- **Losses are read as bad luck** - prevention: each loss row names exposure and protection; recovery: the recap groups losses by cause.
-- **Trust risk: coverage and risk percentages look exact** - prevention: they are labelled assessments with their inputs, and unavailable assessments are stated; recovery: the Night pass reports what was counted.
-- **A bedding task is disabled with no visible reason** - prevention: an already-dry cohort stays listed with its last change day and the reason; recovery: the card offers the next due cohort.
-- **A missing brooder-coverage assessment reads as full protection** - prevention: "not assessed" renders distinctly from 100% and the row says why; recovery: the Night pass reports actual protection.
+- **Bedding status contradicts itself between cards** - prevention: one canonical state shown everywhere with its source (today `animals-desk.tsx:1394-1399` and `:2263-2267` differ); recovery: the journal keeps the last change.
+- **A protection assumed to work** - prevention: show assessed coverage and `no effect recorded` when the engine reports none; recovery: the ledger compares protected and unprotected nights.
+- **Losses read as bad luck** - prevention: each loss row names exposure and protection; recovery: the recap groups losses by cause.
+- **Trust risk — coverage and risk percentages look exact** - prevention: label them assessments with inputs and state unavailable assessments (`language.ts:461-463,518-520` are only codes); recovery: the Night pass reports what was actually counted.
+- **A bedding task disabled with no visible reason** - prevention: a cohort whose bedding is already dry stays listed with the last change day and reason; recovery: the card offers the next due cohort.
+- **Missing brooder coverage read as full protection** - prevention: `not assessed` renders distinctly from 100 %; recovery: the Night pass states the protection actually counted.
 
 ## Emotional experience and pacing
 
-- **Before:** a quiet worry as the forecast turns.
+- **Before:** a quiet worry as the forecast turns wet and cold.
 - **During:** care and urgency while checking cohorts and placing protection.
 - **After:** relief when the night passes clean, or a heavy but fair accounting when it does not.
-- **Peak and ending:** the peak is the Night pass resolving; the ending is the ledger's attribution. Remove helplessness: every loss has a named cause and a next action.
+- **Peak and ending:** the Night pass resolving is the peak; the ledger's attribution is the ending. Remove helplessness — every loss has a named cause and a next action.
 
 ## Juice and feedback moments
 
 - **Cold-wet chip appears** (level 1): the weather strip shows the chip with the night's low and rain; reduced motion: static chip; sound: none.
-- **Night pass resolves** (level 2): the cohort rows settle their risk flags and the loss count appears with a short hush; reduced motion: final rows; sound: a low barn ambience, opt-in.
-- **Cohort survives protected** (level 3, milestone): the exposure badge clears and the brooder coverage stamp lands; reduced motion: final stamps; sound: a soft contented animal sound, opt-in.
-- **Decision surfaces stay level 1:** the task dialog never animates while a choice is open.
+- **Night pass resolves** (level 2): cohort rows settle their risk flags and the loss count appears with a short hush; reduced motion: final rows; sound: low barn ambience, opt-in.
+- **Cohort survives protected** (level 3, earned): the exposure badge clears and the brooder coverage stamp lands; reduced motion: final stamps; sound: soft contented animal sound, opt-in.
+- **Bedding task refused** (level 1): the row stays with its last change day and reason; reduced motion: unchanged; sound: none.
 
 ## Open questions
 
 - Is a per-cohort card or a per-night list the better primary view for a student?
 - Should the creep-zone card ever be hidden until the engine can record its effect?
 - How much animal distress should the copy imply without being upsetting for students?
+- Can the plant nursery's night-pass pattern be reused without confusing plant and animal domains?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] A student can complete the core task without reading JSON, a tool name, an enabling tool string or a cohort id.
+- [ ] Every expensive or irreversible action has a preview and a confirmation and ends in a receipt.
+- [ ] The result is visible in the journal/inbox and inspectable; the Night pass remains a separate settled record.
 - [ ] Each cohort shows exposure, bedding state, brooder coverage and creep access before a task.
-- [ ] Bedding status is consistent across every card and changes only through a recorded task.
-- [ ] A cold-wet night resolves with risk flags, protection counted, and losses attributed.
-- [ ] A creep zone with no recorded effect for a cohort says so instead of promising shelter.
+- [ ] Bedding status is identical on every card and changes only through a recorded task.
+- [ ] A cold-wet night resolves with risk flags, protection counted and losses attributed.
+- [ ] A creep zone with no recorded effect says so instead of promising shelter.
 - [ ] The mortality ledger and recap explain each loss by exposure and protection.
-- [ ] Any assessment the engine does not publish shows an honest unavailable state.
-- [ ] A bedding, brooder or creep task ends in an in-dialog receipt with the cohort, the task, protection before -> after and the cost, separate from the Night pass.
-- [ ] Task dialogs preselect the cohort, list only brooders and reachable creep zones, and use a bounded unit-labelled bedding stepper.
-- [ ] A cohort whose bedding is already dry is a disabled row with its last change day and reason.
-- [ ] A missing coverage assessment reads "not assessed", distinct from 100%.
-- [ ] The Young stock tab at 360 px has no horizontal overflow, the bedding dialog is axe serious/critical clean, and bedding state is text plus icon.
-- [ ] A test names the behaviour: the bedding state is identical on every card and changes only through a recorded task.
+- [ ] An unavailable assessment reads `not assessed`, distinct from 100 %; a cohort with already-dry bedding is a disabled row with its reason.
+- [ ] Task dialogs preselect the cohort, list only available brooders and reachable creep zones, and use a bounded unit-labelled bedding stepper.
+- [ ] At 360 px the Young stock tab has no horizontal overflow, rows are 44 px, axe is serious/critical clean, and bedding state is text plus icon.
+- [ ] A test names the behaviour: bedding state is identical on every card and changes only through a recorded task.
 
 ## Core dependencies (out of scope)
 
-- The cold-wet newborn, brooder and creep-zone assessments, herd discipline, body condition and the nightly livestock tick are engine systems (`livestock-ration.ts:662-720,1273-1322`; `livestock-husbandry.ts:568-590`); the UI displays their output.
+- The cold-wet newborn, brooder and creep-zone assessments, herd discipline, body condition and the nightly livestock tick are engine systems; the UI displays their output.
 - Mortality, health and welfare settlement remain engine authority.
 - The bedding-dry window and creep-zone effectiveness for tracked cohorts are engine wiring concerns; the UI reports their state honestly.
+- Any assessment the engine does not publish keeps an honest unavailable state rather than a UI estimate.

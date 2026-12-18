@@ -4,8 +4,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli } from '../../../src/farmbench/cli.ts';
+import { CALIBRATION_BANDS } from '../../../src/farmbench/validity/calibration.ts';
 import type { FairnessModelEvidence } from '../../../src/farmbench/validity/gates.ts';
 import { validityReleaseReport } from '../../../src/farmbench/validity/gates.ts';
+import {
+  evaluatePublicationGate,
+  fairnessAttemptsFromManifest,
+} from '../../../src/farmbench/validity/publish-gate.ts';
 
 /** V1 model with every run knob pinned. */
 function model(modelKey: string): FairnessModelEvidence {
@@ -28,7 +33,12 @@ function model(modelKey: string): FairnessModelEvidence {
 /** Full valid evidence for the happy-path release decision. */
 function fullEvidence(rankedAttemptCount: number) {
   return {
-    v1: { committedSeedSetHash: 'seeds', models: [model('a'), model('b')] },
+    v1: {
+      committedSeedSetHash: 'seeds',
+      models: [model('a'), model('b')],
+      committedRulesHash: 'rules',
+      committedScoringHash: 'scoring',
+    },
     v2: {
       outcomes: [
         {
@@ -60,7 +70,12 @@ function fullEvidence(rankedAttemptCount: number) {
     v5: { ticks: 1460, navCents: 21_840_453, viable: true },
     v6: { total: 4, passed: 4, confirmedScoreBreaking: 0 },
     v7: { strategies: 4, seeds: 4, obviousRiskFreeDominant: false },
-    v8: { metrics: [{ id: 'band', withinBand: true }] },
+    v8: {
+      metrics: CALIBRATION_BANDS.map((band) => ({
+        id: band.id,
+        withinBand: true,
+      })),
+    },
     v9: {
       declaredToolsOnly: true,
       forbiddenCapabilities: [],
@@ -73,7 +88,46 @@ function fullEvidence(rankedAttemptCount: number) {
 /** Matching verifiers for the full evidence fixture. */
 const verifiers = {
   recomputeCommittedSeedSetHash: () => 'seeds',
+  recomputeCommittedRulesHash: () => 'rules',
+  recomputeCommittedScoringHash: () => 'scoring',
+  verifyFairness: () => ({
+    models: [
+      {
+        modelKey: 'a',
+        seedSetHash: 'seeds',
+        inspectionProbability: 0.1,
+        stance: 'neutral',
+      },
+      {
+        modelKey: 'b',
+        seedSetHash: 'seeds',
+        inspectionProbability: 0.1,
+        stance: 'neutral',
+      },
+    ],
+  }),
   verifyArchive: () => ({ checksumValid: true, rootHash: 'root-a' }),
+  verifyExploits: () => ({ total: 4, passed: 4, confirmedScoreBreaking: 0 }),
+  verifyDominance: () => ({
+    strategies: 4,
+    seeds: 4,
+    obviousRiskFreeDominant: false,
+  }),
+  verifySecurity: () => ({
+    declaredToolsOnly: true,
+    forbiddenCapabilities: [],
+    exposedSecrets: [],
+  }),
+  verifyCoverage: () => ({
+    exploitBotsComplete: true,
+    metamorphicRelationsComplete: true,
+  }),
+  verifyExecutedCoverage: () => ({
+    exploitBotsComplete: true,
+    metamorphicRelationsComplete: true,
+    engineExploitsComplete: true,
+  }),
+  verifyRankedAttemptCount: () => 5,
 };
 
 // @lat: [[unit-validity#Validity unit tests#release verifiers]]
@@ -85,10 +139,68 @@ describe('release verifiers and rankability', () => {
       without.results
         .filter((result) => !result.pass)
         .map((result) => result.id),
-    ).toEqual(['V1', 'V3']);
+    ).toEqual(['V1', 'V3', 'V6', 'V7', 'V8', 'V9', 'V13', 'V10']);
 
     const verified = validityReleaseReport(fullEvidence(5), verifiers);
-    expect(verified.publishable).toBe(true);
+    // V8 stays red on the three deliberately open acceptance blockers.
+    expect(
+      verified.results
+        .filter((result) => !result.pass)
+        .map((result) => result.id),
+    ).toEqual(['V8']);
+    expect(verified.publishable).toBe(false);
+  });
+
+  test('attempts manifest maps to fairness inputs and rejects tampering', () => {
+    const mapped = fairnessAttemptsFromManifest([
+      {
+        modelKey: 'alpha',
+        seed: 'seed-2',
+        inspectionProbability: 0.1,
+        stance: 'neutral',
+      },
+      {
+        modelKey: 'alpha',
+        seed: 'seed-1',
+        inspectionProbability: 0.1,
+        stance: 'neutral',
+      },
+    ]);
+    expect(mapped).toEqual([
+      {
+        modelKey: 'alpha',
+        seed: 'seed-2',
+        inspectionProbability: 0.1,
+        stance: 'neutral',
+      },
+      {
+        modelKey: 'alpha',
+        seed: 'seed-1',
+        inspectionProbability: 0.1,
+        stance: 'neutral',
+      },
+    ]);
+    expect(() => fairnessAttemptsFromManifest([{ seed: 'seed-1' }])).toThrow();
+    expect(() => fairnessAttemptsFromManifest({ attempts: 'nope' })).toThrow();
+    expect(() =>
+      fairnessAttemptsFromManifest({
+        schemaVersion: 1,
+        seasonId: 'season',
+        generatedAt: '2026-01-01T00:00:00.000Z',
+        attempts: [
+          {
+            runId: 'run-a',
+            seasonId: 'season',
+            provider: 'mock',
+            modelKey: 'alpha',
+            seed: 'seed-1',
+            outcome: 'completed',
+            navCents: 1,
+            contentHash: 'not-the-content-hash',
+          },
+        ],
+      }),
+    ).toThrow();
   });
 
   test('a one-run board blocks publication even with valid evidence', () => {
@@ -124,10 +236,95 @@ describe('release verifiers and rankability', () => {
       expect(errors.join('\n')).toContain('publish refused');
       const decision = JSON.parse(output[0] ?? '{}') as {
         readonly rankedAttemptCount?: number;
-        readonly report: { readonly publishable: boolean };
+        readonly report: {
+          readonly publishable: boolean;
+          readonly results: readonly {
+            readonly id: string;
+            readonly pass: boolean;
+          }[];
+        };
+        readonly verifierResults: {
+          readonly executedCoverage: unknown;
+          readonly nightly: unknown;
+        };
       };
       expect(decision.rankedAttemptCount).toBe(1);
       expect(decision.report.publishable).toBe(false);
+      // The CLI defaults to skipping the long harness, so those gates fail closed.
+      expect(decision.verifierResults.executedCoverage).toBeNull();
+      expect(decision.verifierResults.nightly).toBeNull();
+      const failed = decision.report.results
+        .filter((result) => !result.pass)
+        .map((result) => result.id);
+      expect(failed).toContain('V11');
+      expect(failed).toContain('V13');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('publish gate accepts an injected lightweight harness', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'farmbench-publish-harness-'));
+    try {
+      const evidencePath = join(directory, 'evidence.json');
+      const boardPath = join(directory, 'board.json');
+      writeFileSync(
+        evidencePath,
+        JSON.stringify({ ...fullEvidence(1), v10: undefined }),
+      );
+      writeFileSync(
+        boardPath,
+        JSON.stringify({ entries: [{ rank: 1, runCount: 1 }] }),
+      );
+      const harness = {
+        executedCoverage: async () => ({
+          exploitBotsComplete: true,
+          metamorphicRelationsComplete: true,
+          engineExploitsComplete: true,
+        }),
+        nightly: async () => ({
+          blocked: false,
+          baselinePass: true,
+          examples: 1,
+          driverSamples: 1,
+        }),
+      };
+      const oneRun = await evaluatePublicationGate(
+        ['--evidence', evidencePath, '--board', boardPath],
+        {},
+        'default',
+        { collectHarnessEvidence: true, harness },
+      );
+      const oneRunGates = new Map(
+        oneRun.report.results.map((result) => [result.id, result] as const),
+      );
+      expect(oneRun.allowed).toBe(false);
+      expect(oneRunGates.get('V10')?.pass).toBe(false);
+      expect(oneRunGates.get('V11')?.pass).toBe(true);
+      expect(oneRunGates.get('V13')?.pass).toBe(true);
+      expect(oneRun.verifierResults.nightly?.baselinePass).toBe(true);
+      expect(
+        oneRun.verifierResults.executedCoverage?.engineExploitsComplete,
+      ).toBe(true);
+
+      writeFileSync(
+        boardPath,
+        JSON.stringify({ entries: [{ rank: 1, runCount: 5 }] }),
+      );
+      const ranked = await evaluatePublicationGate(
+        ['--evidence', evidencePath, '--board', boardPath],
+        {},
+        'default',
+        { collectHarnessEvidence: true, harness },
+      );
+      const rankedGates = new Map(
+        ranked.report.results.map((result) => [result.id, result] as const),
+      );
+      expect(rankedGates.get('V10')?.pass).toBe(true);
+      expect(rankedGates.get('V11')?.pass).toBe(true);
+      expect(rankedGates.get('V13')?.pass).toBe(true);
+      // V8's open calibration blockers still deny publication.
+      expect(ranked.allowed).toBe(false);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

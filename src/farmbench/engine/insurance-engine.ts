@@ -382,7 +382,12 @@ export function indemnityCentsFromPolicy(
     }
   }
   for (const field of state.fields) {
-    if (field.cropStand?.cropId === cropId) plantedAcres += field.acres;
+    if (
+      field.cropStand?.cropId === cropId &&
+      field.cropStand.plantingYear === state.clock.yearIndex
+    ) {
+      plantedAcres += field.acres;
+    }
   }
   const actualBuPerAcre = plantedAcres > 0 ? harvestedBu / plantedAcres : 0;
   const priceCentsPerBu =

@@ -250,7 +250,9 @@ function HerdMilkRoom({
           {row.milkHold === undefined
             ? 'Not reported'
             : row.milkHold.active
-              ? `${row.milkHold.daysRemaining} day(s) left`
+              ? row.milkHold.daysRemaining === undefined
+                ? 'Hold active · days left not published'
+                : `${row.milkHold.daysRemaining} day(s) left`
               : 'Clear'}
         </dd>
       </dl>

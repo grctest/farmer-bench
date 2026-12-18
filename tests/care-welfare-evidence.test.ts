@@ -4,6 +4,7 @@ import { shearWool } from '../src/farmbench/engine/animal-enterprises.ts';
 import {
   PEN_CLEANING_INTERVAL_DAYS,
   penCleaningDueDays,
+  recordCareTask,
 } from '../src/farmbench/engine/care.ts';
 import {
   advanceDelegationNight,
@@ -134,6 +135,26 @@ describe('care stamps and welfare evidence', () => {
       clock: { ...applied.state.clock, day: state.clock.day + 10 },
     };
     expect(penCleaningDueDays(herdOf(later, bought.herdId), later.clock)).toBe(
+      10 - PEN_CLEANING_INTERVAL_DAYS,
+    );
+    expect(
+      speciesChoreAlerts(later).some(
+        (alert) => alert.id === `species:${herd.id}:pen_cleaning`,
+      ),
+    ).toBe(true);
+  });
+
+  test('pen cleaning due work applies to housed stock beyond feedlot', () => {
+    const bought = buy(buildStartingState(catalog), 'sheep', 10);
+    const state = bought.state;
+    const herd = herdOf(state, bought.herdId);
+    expect(penCleaningDueDays(herd, state.clock)).toBeNull();
+    const cleaned = recordCareTask(state, herd.id, 'clean', state.clock);
+    const later: FarmState = {
+      ...cleaned,
+      clock: { ...cleaned.clock, day: cleaned.clock.day + 10 },
+    };
+    expect(penCleaningDueDays(herdOf(later, herd.id), later.clock)).toBe(
       10 - PEN_CLEANING_INTERVAL_DAYS,
     );
     expect(

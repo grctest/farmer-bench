@@ -118,12 +118,7 @@ describe('contractfixes: contractor booking safety', () => {
     const state = base();
     const atDay: FarmState = {
       ...state,
-      clock: {
-        ...state.clock,
-        day: 100,
-        ticks: 99 * 4,
-        phase: 'night',
-      },
+      clock: clockAtTick(99 * 4 + 3),
       apiary: [
         {
           colony: {

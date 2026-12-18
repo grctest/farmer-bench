@@ -1,10 +1,10 @@
 # Food bank (Milltown Food Bank) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-15-food-bank.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/workers-15-food-bank.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - a donation is a real, replay-safe engine transfer with a standing gain and a daily intake cap, the food bank appears as a counterparty with an intake badge and its donation history is readable, and the generic irreversible donate form is reachable; but there is no eligibility list, safety checklist, no-cash preview, "not a sale" receipt or plain-language refusal.
+Partially supported - a donation is a real, replay-safe engine transfer with a standing gain, a daily intake cap and NAV neutralisation, the food bank appears as a counterparty with an intake badge and a readable donation history, and the generic irreversible donate form is reachable. Since the previous report, `DUPLICATE_DONATION` gained plain copy and the published donation history now carries product and cash amount per record. What has not moved: there is still no donation dialog with an eligibility list, safety checklist, no-cash preview, "not a sale" receipt or recovery actions beside a refusal, the intake badge is not a meter and does not bound the quantity field, and the food bank's distance and bearing are still published but never rendered.
 
 ## What the prompt asks for
 
@@ -33,33 +33,38 @@ Partially supported - a donation is a real, replay-safe engine transfer with a s
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Food Bank card: name, distance, standing, intake, accepting state | partial | partial | partial | Relation sentence `neighbours-desk.tsx:45`; intake badge `counterparty-panel.tsx:412-414`; distance published `observe-views.ts:2153-2154` but unrendered |
-| Donate action on eligible lots | partial | partial | no | Tool `community.ts:1386-1600`; generic form; no lot eligibility list |
-| Safety checklist: residue, traceability, soundness | no | no | no | Gates in `community.ts:274-335,1478-1495`; reasons appear only after commit |
-| Intake capacity meter and bounded quantity | partial | partial | no | Remaining units badge `counterparty-panel.tsx:412-414`; no meter and no bound on the field |
-| Non-cash preview: no cash, standing, lot removed | no | no | no | No donate case in `action-summary.ts:449-490` |
-| Donation receipt with "not a sale" stamp | partial | partial | partial | Generic receipt `action-dialog.tsx:900-970`; transfer id and gain in details; no stamp or standing line |
-| Donation history and standing timeline | yes | partial | partial | `counterpartyCauses` `counterparty-plan.ts:390-405`; published history `observe-views.ts:2159-2169` |
-| Blocked lot reason and recovery action | partial | partial | no | `INTAKE_CAPACITY_EXCEEDED` `language.ts:160-161`; `TRACEABILITY_INCOMPLETE` `language.ts:71`; `RESIDUE_HOLD_ACTIVE` `language.ts:345`; no recovery beside the gate |
-| Replay block | partial | partial | no | `DUPLICATE_DONATION` `community.ts:327-335`; no `language.ts` copy; original receipt not shown |
-| Refusal is non-destructive | yes | partial | partial | Engine checks before any move `community.ts:1434-1440`; generic error surface |
+| Food Bank card: name, distance, standing, intake, accepting state | partial | partial | partial | Relation sentence `neighbours-desk.tsx:45-50`; intake badge `counterparty-panel.tsx:387-415`; distance/bearing published `observe-views.ts:2162-2167` but unrendered |
+| Donate action on eligible lots | partial | partial | no | `donate` tool `community.ts:1383-1392`; specialist fallback action `action-catalog.ts:2694-2715`; no lot eligibility list |
+| Safety checklist: residue, traceability, soundness | no | no | no | Gates `community.ts:274-329` and `:1452-1475`; reasons appear only after commit |
+| Intake capacity meter and bounded quantity | partial | partial | no | Remaining units badge `counterparty-panel.tsx:387-415`; no meter and no bound on the field (`community.ts:1452-1466` enforces at commit) |
+| Non-cash preview: no cash, standing, lot removed | no | no | no | No donate case in `action-summary.ts:466-483` |
+| Donation receipt with "not a sale" stamp | partial | partial | partial | Generic receipt `action-dialog.tsx:1043-1133`; transfer id and gain in result details `community.ts:1510-1524`; no stamp or standing line |
+| Donation history and standing timeline | yes | partial | partial | `counterpartyCauses` `counterparty-plan.ts:367-429`; published history `observe-views.ts:2159-2183` |
+| Blocked lot reason and recovery action | partial | partial | no | `INTAKE_CAPACITY_EXCEEDED` `language.ts:165-166`; `TRACEABILITY_INCOMPLETE` `language.ts:76-77`; `RESIDUE_HOLD_ACTIVE` `language.ts:351-352`; no recovery beside the gate |
+| Replay block | partial | partial | no | `DUPLICATE_DONATION` copy `language.ts:558-559`; engine `community.ts:327-335`; original receipt not shown |
+| Refusal is non-destructive | yes | partial | partial | Engine checks before any move `community.ts:1435-1441`; generic error surface |
 | Pre-commit deal visible | no | no | no | Nothing restates the deal before confirm |
-| Empty state | partial | n/a | n/a | No donation empty state; "No matching actions." `counterparty-panel.tsx:353-355` |
+| Empty state | partial | n/a | n/a | No donation empty state; "No matching actions." `counterparty-panel.tsx:354-356` |
 
 Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- There is no donation dialog or wizard: `donate` has no action-catalog definition or tailored fields and is only listed as irreversible (`action-catalog.ts:2497-2506`), so it opens the generic schema form.
-- Safety gates are invisible until refusal: residue hold, traceability, soundness and intake phase live in `donationPreconditions` (`community.ts:274-335`) and `lotConsumptionBlock` (`community.ts:1478-1495`), and only their codes come back.
-- Intake remaining is a badge in the Counterparty header (`counterparty-panel.tsx:412-414`); there is no capacity meter, no "120 of 200 accepted today", and the quantity field is not bounded by it.
+Prior gaps were re-checked one by one against the current code; all remain open unless marked otherwise, and new findings are marked (new).
+
+- There is no donation dialog or wizard: `donate` has no action-catalog definition or tailored fields and is only listed as irreversible (`action-catalog.ts:2512`) with the generic acknowledgement (`action-dialog.tsx:787-797`) before falling through to the specialist action generator (`action-catalog.ts:2694-2715`), so it opens the generic schema form. No `donate` override exists in `action-fields.ts` or `tool-form-overrides.ts`.
+- Safety gates are invisible until refusal: residue hold, traceability, soundness and intake phase live in `donationPreconditions` (`community.ts:274-329`) and the lot checks at `community.ts:1452-1475`, and only their codes come back.
+- Intake remaining is a badge in the Counterparty header (`counterparty-panel.tsx:387-415`); there is no capacity meter, no "120 of 200 accepted today", and the quantity field is not bounded by it.
 - No preview says "No cash. +N standing. Lot removed." before commit; the form looks like any other spend or sale form.
-- The receipt is the generic money-line receipt (`action-dialog.tsx:906-920`). `standingGain` and `transferId` are in the result details (`community.ts:1507-1515`) but are not rendered as receipt lines, and nothing carries a "not a sale" stamp.
-- Donation history is one cause row - day, Donation badge, signed delta, cash detail - inside a mixed causes list (`counterparty-panel.tsx:217-261`); there is no donation timeline or durable receipt list.
-- A refusal surfaces only a code. `DUPLICATE_DONATION` has no `language.ts` copy, and recovery actions (Regrade, Dispose) are not offered beside the block.
-- The food bank's distance and bearing are already published per neighbour (`observe-views.ts:2153-2154`) but the counterparty row ignores them.
-- There is no "accepting today" state; the intake phase gate is engine-only (`community.ts:319-326`).
-- The food bank has no card of its own: it is one row among counterparties and one sentence in the Neighbours desk (`neighbours-desk.tsx:45`).
+- The receipt is the generic money-line receipt (`action-dialog.tsx:1043-1133`). `standingGain` and `transferId` are in the result details (`community.ts:1510-1524`) but are not rendered as receipt lines, and nothing carries a "not a sale" stamp.
+- Donation history is a cause row - day, Donation badge, signed delta, cash detail - inside a mixed causes list (`counterparty-panel.tsx:218-261`); there is no donation timeline or durable receipt list.
+- A refusal surfaces only a code. `DUPLICATE_DONATION` now reads in plain words (fixed below), but recovery actions (Regrade, Dispose) are still not offered beside the block.
+- (fixed) `DUPLICATE_DONATION` now has language.ts copy: "That donation was already recorded; the earlier one stands." (`language.ts:558-559`). The original receipt is still not shown.
+- The food bank's distance and bearing are already published per neighbour (`observe-views.ts:2166-2167`) but the counterparty row ignores them.
+- There is no "accepting today" state; the intake phase gate is engine-only (`community.ts:321-326`).
+- The food bank has no card of its own: it is one row among counterparties (`counterparty-panel.tsx:108-131`) and one sentence in the Neighbours desk (`neighbours-desk.tsx:45-50`).
+- (new) The published donation history now carries `productId` and `amountCents` per record (`observe-views.ts:2172-2182`), but not `transferId` or `lotId`, so a durable receipt still cannot be reconstructed from the projection.
+- (new) The donation's standing gain is deliberately neutralised in NAV (`scoring.ts:630-653`), and no preview or receipt says so - a player can reasonably read "+N standing" as adding to farm value.
 
 ## Proposed UX
 
@@ -80,11 +85,11 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 - Project donation eligibility per lot - residue hold day, traceability flag, soundness - and the blocked reason; the engine gates exist but are returned only on refusal.
 - Project the intake phase or receiving window and the remaining units (remaining exists; the phase is engine-only).
-- Project a cap-aware standing-gain estimate (donation points cap at 100, `community.ts:363-372`).
-- Project the durable donation receipt fields (transferId, lotId, productId, quantity, day, standingGain) into a records view; the last eight are already published (`observe-views.ts:2159-2169`).
+- Project a cap-aware standing-gain estimate (donation points cap at 100, `community.ts:360-372`).
+- Project the durable donation receipt fields (transferId, lotId, productId, quantity, day, standingGain) into a records view; most are already published (`observe-views.ts:2159-2183`), missing transferId and lotId.
 - Surface the already-published food-bank distance and bearing in the counterparty row.
-- Map `DUPLICATE_DONATION` and the safety codes in `language.ts` with recovery links.
-- Keep the NAV neutralisation legible: donated standing books no NAV credit (`scoring.ts:668-680`).
+- Map the safety codes in `language.ts` with recovery links.
+- Keep the NAV neutralisation legible: donated standing books no NAV credit (`scoring.ts:630-653`).
 
 ## Accessibility
 

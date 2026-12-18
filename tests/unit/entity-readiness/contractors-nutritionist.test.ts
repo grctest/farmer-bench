@@ -1,6 +1,7 @@
 /** Acceptance regressions for the nutritionist entity-readiness fixes (NUT-001..NUT-008). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   advanceConsultationNight,
   applyNutritionistAdvice,
@@ -111,16 +112,18 @@ function book(state: FarmState, brief = LONG_BRIEF): ToolInvocationResult {
   });
 }
 
+function clockOn(state: FarmState, yearIndex: number, day: number) {
+  return clockAtTick(
+    (yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(state.clock.phase),
+  );
+}
+
 function dueState(state: FarmState): FarmState {
   const arrival = consultationsFor(state)[0];
   if (arrival === undefined) throw new Error('no consult to resolve');
   return {
     ...state,
-    clock: {
-      ...state.clock,
-      yearIndex: arrival.arrivalYearIndex,
-      day: arrival.arrivalDay,
-    },
+    clock: clockOn(state, arrival.arrivalYearIndex, arrival.arrivalDay),
   };
 }
 
@@ -358,7 +361,7 @@ describe('contractors/nutritionist entity-readiness fixes', () => {
     const fresh = await base();
     const state: FarmState = {
       ...fresh,
-      clock: { ...fresh.clock, day: 100 },
+      clock: clockOn(fresh, fresh.clock.yearIndex, 100),
     };
     const booked = book(state);
     if (booked.code !== 'OK') throw new Error('booking failed');
@@ -371,7 +374,7 @@ describe('contractors/nutritionist entity-readiness fixes', () => {
     const fresh = await base();
     const late: FarmState = {
       ...fresh,
-      clock: { ...fresh.clock, day: 364 },
+      clock: clockOn(fresh, fresh.clock.yearIndex, 364),
     };
     const result = book(late);
     expect(result.code).toBe('VALIDATION_ERROR');

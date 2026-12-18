@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the engine already quotes a real per-crop term structure (`get_futures_curve`, and a curve in the Market desk), and the dashboard names contango or backwardation in words with an implied-carry table and a store-or-sell verdict, but the board is a bare crop-by-horizon matrix with no expiry identity, no selection, no compare or roll flow, and the order form still asks for a raw delivery day.
+**Partially supported** - the engine quotes a real per-crop term structure and the Market desk names contango or backwardation in words with an implied-carry table and a store-or-sell verdict. `roll_futures` now exists in the engine, but no guided surface exposes it: the curve board is still a bare crop-by-horizon matrix with no expiry identity, selection, compare or roll preview, and the order form still asks for a raw delivery day.
 
 ## What the prompt asks for
 
@@ -27,56 +27,60 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Read a curve board with spot and deferred prices | yes | partial | no | `FuturesCurveBoard` renders crop, spot and one column per horizon (`market-depth.tsx:1446-1525`), fed by `FuturesCurveView` (`protocol.ts:2790-2797`, `observation.ts:3494-3530`). |
-| One row per expiry with a date and days out | no | no | no | The table's columns are `+30d`, `+60d`, `+90d`, `+180d` (`observation.ts:3487`); `deliveryDay` is projected but never rendered (`market-depth.tsx:1476-1513`). |
-| Contango/backwardation in words | partial | partial | no | `curveShape` returns a word and a sentence (`market-teach.ts:255-294`), shown in the store-or-sell card (`market-desk.tsx:503-507`) but not on the curve board. |
-| Carry table net of assumptions | partial | partial | no | `impliedCarry` computes cents, percent and annualized per horizon (`market-teach.ts:301-322`) and the card lists excluded costs (`:81-82`, `market-desk.tsx:547-566`); no storage, fee or break-even calculation exists. |
-| Compare two expiries with quantity | no | no | no | Only the read-only horizon table exists; there is no expiry picker, quantity or break-even days (`market-desk.tsx:508-546`). |
-| Expiry picker in the order form | no | no | no | `buy_futures` takes a numeric `deliveryDay` 1-365 (`markets.ts:1191-1200`); the generic form shows a bare number field with no quote or days out. |
-| Expiry identity on positions and orders | partial | partial | no | The position card shows `Expires day N` (`market-depth.tsx:1290-1293`); the order form's title never names the contract and there is no expiry year in the label. |
-| Roll a position | no | no | no | No futures roll tool exists in the markets registry; only `roll_forward_contract` for marketing contracts is mapped (`decision-trace.ts` domain table). |
-| Two-leg roll receipt | no | no | no | No roll action, so no receipt. |
-| No-curve honest state | partial | partial | no | The board says `No futures quotes published.` (`market-depth.tsx:1465-1466`), not the spot-only explainer the prompt asks for. |
-| Expiry warnings at 30/14/7 days | no | no | no | No warning is generated in the desk or journal for a futures expiry. |
-| Convergence countdown | no | no | no | No component computes days to convergence. |
-| Same seed, same curve | yes | yes | yes | Quotes are pure functions of persisted market state (`observation.ts:3494-3530`, `quotes.ts:188-205`). |
+| Read a curve board with spot and deferred prices | yes | partial | no | `FuturesCurveBoard` renders crop, spot and one column per horizon (`market-depth.tsx:1763-1845`), fed by `FuturesCurveView` (`protocol.ts:3298-3307`, `observation.ts:4390-4434`). |
+| One row per expiry with a date and days out | no | no | no | The columns are the fixed `+30d`, `+60d`, `+90d`, `+180d` horizons (`observation.ts:4383`, `:4405`); `deliveryDay` is projected but never rendered (`market-depth.tsx:1752-1760`, `:1800-1820`). |
+| Contango/backwardation in words | partial | partial | no | `curveShape` returns a word and a sentence (`market-teach.ts:252-296`), shown in the store-or-sell card (`market-desk.tsx:532-545`) but not on the curve board. |
+| Carry table net of storage and fees | partial | partial | no | `impliedCarry` computes cents, percent and annualized carry per horizon (`market-teach.ts:298-324`); the card lists excluded costs (`market-teach.ts:83-84`, `market-desk.tsx:568-597`). No storage, fee or break-even calculation exists. |
+| Compare two expiries with a bounded quantity | no | no | no | Only the read-only horizon table and carry table exist; no expiry pickers, quantity or break-even days (`market-desk.tsx:522-601`). |
+| Expiry picker in the order and roll forms | no | no | no | `buy_futures` takes a numeric `deliveryDay` 1-365 (`markets.ts:1141-1149`, `:1233-1245`); `roll_futures` takes a raw `positionId` and `deliveryDay` (`advanced-systems.ts:1607-1610`). |
+| Expiry identity on positions and orders | partial | partial | no | The futures card prints the raw position id and `Expires day N` (`market-depth.tsx:1565-1601`); no contract month, year or days remaining, and the order form's summary calls the expiry "Delivery" (`action-summary.ts:163-172`). |
+| Roll a position | partial | partial | partial | `roll_futures` now closes the near leg and opens the deferred leg atomically (`advanced-systems.ts:1600-1755`), but it is absent from the guided catalog (`action-catalog.ts:856-898`) and only reachable as a generic specialist tool. |
+| Two-leg roll receipt with expiry names | no | no | no | The roll result carries both prices, margin, fee and spread (`advanced-systems.ts:1735-1754`), but the shared receipt labels them generically; `newPositionId` is filtered out (`settlement-preview.ts:41-53`). |
+| No-curve honest state | partial | partial | no | The board says `No futures quotes published.` (`market-depth.tsx:1772`), not the spot-only explainer; the carry card can say `No deferred quotes to imply carry from.` (`market-desk.tsx:547-551`). |
+| Expiry deadline with roll or close | partial | partial | no | A `futures_expiry` deadline with a `close_position` enabling tool is published (`observe-alerts.ts:683-691`) and the journal renders kind and days (`journal-panel.tsx:801-895`); no roll action, no staged warning. |
+| Warnings at 30, 14 and 7 days | no | no | no | The single deadline lands on the expiry day itself; no 30/14/7-day ladder exists in the desk or journal. |
+| Convergence countdown | no | no | no | `FUTURES_CONVERGENCE_DAYS` is retained only as a compatibility constant (`markets.ts:142-153`); no component computes days to convergence. |
+| Same seed, same curve | yes | yes | yes | The quote is a pure function of persisted market state (`markets.ts:682-735`, `observation.ts:4390-4434`). |
 
 ## Gaps
 
-- The curve board has no expiry identity: no delivery date, no days out, no fee band, no open-interest proxy, no change column and no selectable rows (`market-depth.tsx:1446-1525`).
-- `FuturesCurveView.deliveryDay` is projected by the server (`protocol.ts:2790-2797`) and thrown away by the table, so the one field that would prevent contract confusion is invisible (`market-depth.tsx:1476-1513`).
-- Contango/backwardation appear only inside the store-or-sell card; the curve board itself is shape-blind.
-- No chart exists, so the shape of the curve must be inferred from four numbers.
-- There is no expiry picker anywhere: `buy_futures` is a raw day number (`markets.ts:1191-1200`) and the UI offers no list of quoted expiries with price and days out.
-- No roll tool exists, so the prompt's central decision (roll before expiry) cannot be performed at all; only close or hold is possible.
-- No compare tool: carry per horizon is arithmetic on spot, not a net of storage, fees and break-even days (`market-teach.ts:301-322`).
-- No position card shows the contract's expiry date as a name (`Corn DEC`), only `day N` (`market-depth.tsx:1290-1293`).
+- The curve board has no expiry identity: no delivery date, days out, fee band, open-interest proxy, change column or selectable rows (`market-depth.tsx:1763-1845`).
+- `FuturesCurveView.deliveryDay` is projected by the server (`protocol.ts:3301-3305`) and discarded by the table, so the field that would prevent contract confusion is invisible.
+- Contango/backwardation live only inside the store-or-sell card; the curve board itself is shape-blind and its caption admits carry and seasonality are not recomputed (`market-depth.tsx:1826-1829`).
+- No chart exists for the curve; the only sparkline is the recent-close trend (`market-desk.tsx:306`, `:433`), so shape must be inferred from four numbers.
+- No expiry picker anywhere: `buy_futures` is a raw day number (`markets.ts:1233-1245`) and `roll_futures` is a raw day number too (`advanced-systems.ts:1607-1610`); no list of quoted expiries with price and days out.
+- The guided `get_futures_curve` form offers a single `deliveryDays` number (`action-fields.ts:1043-1046`) while the tool expects an array (`quotes.ts:174-187`), so a typed value is silently ignored and the default horizons return.
+- `cropId` is listed as optional for that action (`action-fields.ts:474`) but the tool rejects an empty crop with `VALIDATION_ERROR` (`quotes.ts:156-159`).
+- `roll_futures` is not in the guided action catalog or the decision-trace domain table (`action-catalog.ts:856-898`, `decision-trace.ts:7-90`), so it reads as a generic "Roll futures" form and lands in the `other` trace group.
+- No compare tool: the carry table is arithmetic on spot, not a net of storage, fees and break-even days (`market-teach.ts:298-324`).
+- No position card shows the contract's expiry as a name (`Corn DEC`) or its year, only `day N` (`market-depth.tsx:1598-1601`).
+- No roll button beside `Close`, and the margin-call alert gives advice but no cure action even though `deposit_futures_margin` exists (`market-depth.tsx:1533-1558`, `action-catalog.ts:893-898`).
 - The empty state is a dead end, not the spot-only explainer.
-- No convergence estimate or assumption line.
-- Expiry warnings and the 7-day "roll or close instead" dialog do not exist.
-- The AI trace names the tool and error only, never the expiry compared or chosen (`decision-trace.ts:173-250`).
+- Expiry warnings are a single deadline on the expiry day with no roll path; the 30/14/7 progression and the "roll or close instead" dialog do not exist.
+- The AI trace names the tool and error only, never the expiry compared or chosen (`decision-trace.ts:92-108`).
 
 ## Proposed UX
 
 - **Curve card** in the Futures desk: a compact header (`Corn · spot $4.82 · contango`) and one row per quoted expiry: `DEC · Dec 15 · 46 days · $4.94 · +$0.12 · fee $12`. Rows are buttons; the selected row expands in place rather than opening a new panel.
-- **Shape line:** always a word plus a sentence - `Contango: the later contract costs more, so the market pays you to wait` - under the header, matching `curveShape` (`market-teach.ts:255-294`).
+- **Shape line:** always a word plus a sentence - `Contango: the later contract costs more, so the market pays you to wait` - under the header, matching `curveShape` (`market-teach.ts:252-296`).
 - **Carry calculator** in the expanded row: `Deferred is $0.22 higher. Storage and fees over 90 days cost $0.15. Net carry +$0.07/bu before price risk.` A quantity stepper and a break-even-days line update live.
 - **Compare mode:** two expiry pickers defaulted to the nearest and the next quoted one, with the delta, annualized carry and a plain verdict (`Waiting pays after costs` / `Waiting does not pay`).
-- **Order entry:** `Hedge with this expiry` on the row prefills `buy_futures` with that `deliveryDay`; the dialog title reads `Corn DEC futures` and the review repeats it.
-- **Roll action** on a position: from-expiry fixed, to-expiry picker of quoted deferred days, quantity with `All`, and a preview of close leg, open leg, fees per leg and net cost or credit.
-- **Position card:** `Corn DEC · expires Dec 15 (46 days)` with a `Roll` button beside `Close`.
+- **Order entry:** `Hedge with this expiry` on the row prefills `buy_futures` with that `deliveryDay`; the dialog title reads `Corn DEC futures` and the review repeats it with margin, fees and days to expiry.
+- **Roll action** on a position card: from-expiry fixed, to-expiry picker of quoted deferred days, quantity with `All`, and a preview of close leg, open leg, fees per leg and net cost or credit - surfaced from the existing `roll_futures`.
+- **Roll receipt:** both legs named by expiry, the exit and entry price, fee per leg, net cost or credit, and `Do another`.
+- **Position card:** `Corn DEC · expires Dec 15 (46 days)` with a `Roll` button beside `Close`, and a margin-call row with `Add margin`.
 - **Expiry warning strip** at 30/14/7 days: `Expires in 7 days - roll to MAR or close`.
 - **No-curve state:** `No deferred contracts are quoted yet. All futures price at today's spot.` and no chart.
 - **Primary flow:** open the curve → read shape and carry → compare two expiries → pick one → order with the expiry in the title → see the position card with the same expiry → roll before expiry → read the two-leg receipt.
 
 ## Data and server needs
 
-- Expiry names and dates per curve point in `FuturesCurveView` (`protocol.ts:2790-2797`); `deliveryDay` exists but there is no contract month label or expiry-year index.
-- Fee bands per expiry from the exchange-fee path (`markets.ts:1189-1190`, `postExchangeFee`).
+- Expiry names and dates per curve point in `FuturesCurveView` (`protocol.ts:3298-3307`); `deliveryDay` exists but there is no contract month label or expiry-year index.
+- Fee bands per expiry from the exchange-fee path (`markets.ts:165-181`, posted at `markets.ts:1259-1270`).
 - An open-interest proxy or an explicit `not published` field.
-- A roll tool (close near plus open deferred in one atomic action) and its two-leg result, or two linked confirmations with a combined receipt.
+- A roll preview/result projection that keeps `newPositionId` and both expiry names so the receipt can name each leg (`advanced-systems.ts:1735-1754`).
 - A convergence estimate with its assumption from the engine, not a client guess.
-- Expiry warning rows in the deadlines projection, with the enabling roll or close tool.
+- Expiry warning rows in the deadlines projection at 30/14/7 days (today only the expiry day is pushed, `observe-alerts.ts:683-691`).
 - The quoted price for the chosen `deliveryDay` inside the order form, so the picker row and the form show the same number.
 
 ## Accessibility
@@ -85,7 +89,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Contango/backwardation is a word in every row and in the header, never only the chart's shape or a color.
 - Dates pair the season day with a calendar-like label (`Dec 15 · day 349`).
 - The chart, if added, has a text summary and a data-table toggle.
-- Reduced motion disables chart morphing and row expansion tweens (`global.css:216-259`).
+- Reduced motion disables chart morphing and row-expansion tweens (`global.css:216-259`).
 - At 360 px each expiry becomes one labelled card with no horizontal overflow; steppers keep 44 px targets; axe must be clean for serious/critical.
 
 ## Player mental model and learnability
@@ -102,6 +106,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Reading a term structure that does not exist** - prevention: when all expiries quote at spot, the board says so; recovery: no chart, only the spot state with an explainer.
 - **Rolling too late** - prevention: warnings at 30, 14 and 7 days; recovery: the roll dialog offers close instead when two days remain.
 - **Trust risk - a missing deferred quote read as the same price** - prevention: an unquoted expiry says `not quoted yet` and the board states whether a term structure exists; recovery: the spot-only explainer with no chart drawn.
+- **Trust risk - a typed `deliveryDays` that changes nothing** - prevention: the field is a list of quoted expiries or removed (`action-fields.ts:1043-1046`); recovery: the returned rows name the horizons they used.
 
 ## Emotional experience and pacing
 
@@ -140,7 +145,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Core dependencies (out of scope)
 
-- Expiry-specific pricing and any term-structure or carry model; if every contract prices at spot, no UI can create a curve (`observation.ts:3494-3530`).
-- Convergence and carry constants from the catalog.
+- Expiry-specific pricing and any term-structure or carry model; if every contract prices at spot, no UI can create a curve (`markets.ts:682-735`).
+- Convergence and carry constants from the catalog (`markets.ts:142-153`).
 - Expiry-aware fee bands that post to cash.
-- Whether positions store an expiry that settlement can distinguish (`markets.ts:1201-1212`).
+- Whether positions store an expiry that settlement can distinguish (`markets.ts:90-125`, `market-system.ts:1988-2090`).

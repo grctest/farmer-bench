@@ -1,179 +1,146 @@
-# Potato late blight wet canopy - gameplay UX analysis
+# Potato late-blight wet-canopy farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/65-potato-late-blight-wet-canopy-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/65-potato-late-blight-wet-canopy-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. The engine computes a weather-and-rotation blight pressure, uses it at harvest for grade and value, and publishes a fungicide-window alert, while the Pest desk offers generic scouting, spraying and resistance history - but the blight pressure itself never reaches a player surface, and no dialog says whether a spray lowers it or merely protects.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/65-potato-late-blight-wet-canopy-farmer.e2e.ts` · 11 expected · 3 unexpected · 0 flaky · 182 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The field readout shows wet-canopy days, prior-potato history and blight pressure… | gap holds | gap: there is no Blight card - no wet-canopy day counter, no prior-potato history and no blight pressure band on the Pest desk; PB-2: the pressure is a rain-only daily snapshot with no accumulation or leaf-wetness input, and PB-6: the rotation term treats potato four seasons ago as last season [assertion: Error: expect(locator).toBeVisible() failed] |
-| Pressure is described as a weather-driven estimate with its inputs, and a scout record… | gap holds | gap: no blight pressure readout exists to label as an estimate; scouting is a generic pest-record list with no pressure check offered; PB-7: the persisted pressure is only visible through the spray-window alert and the cure forecast, and the harvest fallback can substitute a different quantity [assertion: Error: expect(locator).toBeVisible() failed] |
-| The spray dialog states honestly whether the pass lowers the stored pressure or only… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-65-p-dea21--value-is-shown-afterwards-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-65-p-dea21--value-is-shown-afterwards-/error-context.md) |
-| The harvest summary and the sale ticket attribute the blight quality effect once, with… | gap holds | gap: the crop and market desks show no blight-attributed quality line, so the grade and price cannot be reconciled against it; the cure forecast is published and never rendered; PB-3: the potato outlet matrix promises refusals the settlement does not apply, and PB-5: the cure outcome's 30-day loss is computed but never consumed [assertion: Error: expect(locator).toBeVisible() failed] |
-| A back-to-back potato planting warns with the rotation reason before it is confirmed | gap holds | gap: the planting dialog has no rotation warning - a back-to-back potato planting is not identified with a reason before confirm; PB-6: the rotation term is years-blind, so the engine itself cannot tell last season from four seasons ago [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON, product id or mode-of-action code appears on the spray surface;… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-65-p-c681d-ld-and-product-are-pickers-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-65-p-c681d-ld-and-product-are-pickers-/error-context.md) |
-| The spray rate is bounded to the label, unit-labelled and defaulted to the label rate,… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-65-p-0383b-t-the-input-when-it-clamps-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-65-p-0383b-t-the-input-when-it-clamps-/error-context.md) |
-| The preview shows cost, window position and the honest effect line before Confirm, and… | gap holds | gap: no spray preview names the cost, the window position or the effect line, and no receipt repeats the persisted pressure; the window is recorded only when the persisted pressure is at least 0.3, so the preview would depend on a value the player cannot see (PB-7) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The pressure band is labelled an estimate with its inputs everywhere it is shown; a… | gap holds | gap: no pressure band is shown at all; the pest details fall back to an em dash for an unpublished pressure instead of an unavailable state; PB-2: the pressure has no published inputs to label, and two blight authorities (the pest profile and the crop-quality helper) coexist unreconciled [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px the card and dialog do not overflow horizontally, targets are 44 px, and axe… | gap holds | gap: no blight spray dialog exists to open, and the shared button size is h-8 (32 px), below the 44 px target [assertion: Error: every target is at least 44 px tall] |
-| A test names the behaviour: the spray dialog distinguishes "lowers" from "protects" and… | gap holds | gap: no spray dialog distinguishes "lowers" from "protects", and no receipt carries a persisted pressure to match; PB-1: the engine never lowers the persisted pressure from a spray, so the honest line today would always be "protects only" [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The spray dialog states honestly whether the pass lowers the stored pressure or only…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) resolved to 2 elements:.
-- **New truth** - `No raw tool name, JSON, product id or mode-of-action code appears on the spray surface;…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) resolved to 2 elements:.
-- **New truth** - `The spray rate is bounded to the label, unit-labelled and defaulted to the label rate,…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Crop protection' }) resolved to 2 elements:.
-
-
-
-### Notes
-
-- 3 tests fail on one strict mode violation: `getByRole('heading', { name: 'Crop protection' })` resolved to 2 elements - `<h2 class="font-medium">Crop protection</h2>` (aka `getByRole('heading', { name: 'Crop protection', exact: true })`) and `<h2 class="font-medium">Crop protection labels</h2>`.
-<!-- test-run-evidence:end -->
+Not supported as a blight-specific experience — only the generic scaffolding exists. The Pest desk compares an anonymous pressure number with a threshold and reports `above / near / below` (`src/_astro/src/game/pest-plan.ts:147-191`), and the spray triage offers a cost/efficacy/loss/resistance readout (`src/_astro/src/components/game/pest-triage-wizard.tsx:136-157`), but after the refactor there is no Low/Watch/High band, no wet-canopy counter, no prior-potato pressure history, no product/rate/window dialog, no honest "lowers versus protects only" line and no cure or grade line at harvest (`src/_astro/src/components/game/pest-desk.tsx:445-467`, `src/_astro/src/components/game/pest-triage-wizard.tsx:207-305`). The server projects catalogue thresholds only (`src/_elysia/app/src/sessions/observation.ts:4430-4515`), so even the engine's blight inputs are mostly unavailable to a player.
 
 ## What the prompt asks for
 
-- A Blight card on the potato field: consecutive wet-canopy days, canopy hours, temperature band and a pressure reading with a plain band (Low, Watch, High).
-- Rotation memory: prior potato seasons raise pressure and the card says so before the seed goes in.
-- An honest intervention: a spray or resistant variety changes something the player can see - or the card says exactly what changed and what did not.
-- Pressure carried into quality: the quality factor reaches the harvest grade, cure outcome and sale ticket, reconciled once.
-- A spray dialog with field picker, product and mode of action, rate bounded to the label, window position, resistance warning, cost and an honest effect line (`lowers pressure` versus `protects only`).
-- A receipt in the dialog with field, product, MoA, rate, window day, cost and the persisted pressure before/after.
-- A history strip of prior potato seasons with pressure at harvest and grade.
-- Scouting as the in-game check on an estimate; an unscouted field marked, not silently assumed clean.
-- Warnings: wet days stacking, pressure crossing High, window closing, back-to-back potatoes.
-- Accessibility: band as text and icon, pressure number beside it, units (days, canopy hours, °C, %, $), reduced motion snap, plain-language blight/canopy/cure, keyboard path, 360 px stacking, axe clean.
+- A blight pressure readout with a plain Low / Watch / High band, built from consecutive wet-canopy days, canopy hours and the temperature band.
+- Prior potato seasons on the field raising pressure, stated on the field card before seed goes in.
+- A spray dialog naming product, mode of action, label rate, window position, cost and resistance state — and an honest statement of what the pass will and will not change.
+- A clear distinction between a protective pass and a curative one, so a spray is never sold as a cure.
+- Harvest grade and cure outcome carrying a blight-attributed quality line, reconciled once at sale.
+- Back-to-back potato planting warned with the rotation reason before confirmation.
+- A scouting action that costs scouting, not sprays, and records visible symptoms and threshold state.
+- Resistance management across products with a named alternative mode of action.
+- Empty state, keyboard/360 px/axe-clean access, estimates labelled with their inputs, and no product ids or mode-of-action codes.
+- A season comparison of rotated versus repeated fields without inventing an unrun counterfactual.
 
 ## Current UX support
 
+Legend: yes = a dedicated, labelled surface exists; partial = the value or verb exists but is generic, raw or unlabelled; no = absent from the mode.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Blight pressure read with band | no | no | no | `potatoBlightPressure` is engine-side (`crop-quality.ts:62-103`) and persisted (`agronomy.ts:1549-1578`); the only projections are the potato cure forecast (`observe-views.ts:3495-3540`) and the harvest settlement (`crop-completion-harvest.ts:1115-1195`), neither read by the client |
-| Wet-canopy days and canopy hours | no | no | no | No counter is published or shown; the leaf-wetness threshold is a pest-profile field (`pests.ts:413-426`) with no accumulated display |
-| Temperature band | partial | partial | partial | The weather strip shows each day's low/high and band (`weather-strip.tsx:40-55`); nothing relates it to blight |
-| Prior potato seasons as pressure | no | no | no | `priorPotatoSeasons` is folded into pressure (`crop-quality.ts:95-97`) from history (`agronomy.ts:1556`); the crop desk shows generic history rows (`crop-desk.tsx:1818-1830`) but never the blight consequence |
-| Pressure labelled an estimate with inputs | no | no | no | The source line the prompt asks for does not exist |
-| Spray dialog with product, MoA, rate | partial | partial | partial | The Pest desk offers `spray/release/wait` options (`pest-desk.tsx:1444-1480`) and `spray_field` takes `product_id` and `rate_l_ac` (`action-catalog.ts:233-242`); the rate input has no label maximum (`action-fields.ts:544-556`) though the desk knows it (`pest-plan.ts:481,534-560`) |
-| Window position (day 4 of 9) | partial | partial | partial | The engine alert carries `windowStartDay` and `deadlineDay` (`pests.ts:1376-1440`) and appears in the alerts tab (`observe-alerts.ts:1393-1412`); the dialog shows only stage susceptibility (`pest-desk.tsx:1544-1553`) |
-| Honest effect line (lowers vs protects) | no | no | no | The options card estimates preventable loss (`pest-plan.ts:1384-1440`) but never distinguishes a persisted pressure drop from a protective pass |
-| Resistance warning and history | yes | yes | partial | Same-mode factor and last spray are shown (`pest-desk.tsx:1600-1640`), with a resistance-history section (`pest-desk.tsx:1125-1135,1749-1800`) and mode meter (`pest-plan.ts:337-405`) |
-| Scout as the in-game check | yes | yes | partial | A scout action exists (`action-catalog.ts:243-250`) and the pressure record is scouted (`pest-plan.ts:1245-1320`) |
-| Variety blight trait | partial | partial | no | The variety table shows a generic disease-resistance percent (`crop-desk.tsx:1142-1168`); no blight trait is named |
-| Harvest quality line and cure outcome | partial | no | partial | `cureForecast` is published (`observe-views.ts:3495-3540`) and never rendered; the field performance card lists grade and moisture but no blight line (`crop-desk.tsx:1376-1520`) |
-| Sale ticket reconciles the quality | partial | partial | partial | The market depth quality detail shows grade and discount (`market-depth.tsx:107-213`); nothing attributes the grade to blight |
-| History strip of potato seasons | no | no | no | No per-crop season pressure/grade tiles exist |
-
-Legend: yes = a dedicated, labelled surface exists for this mode; partial = the value exists but is raw, buried or unlabelled; no = absent from the mode.
+| Pressure band Low/Watch/High | no | no | no | `src/_astro/src/components/game/pest-desk.tsx:445`, `src/_astro/src/game/pest-plan.ts:147-191` returns only `above/near/below` |
+| Wet-canopy days, hours, temperature band | no | no | no | Only a static `leafWetnessThresholdHours` profile reaches the desk (`src/_elysia/app/src/sessions/observation.ts:4504-4508`); no counter exists |
+| Prior-potato rotation history | partial | no | partial | Field history shows prior crops (`src/_astro/src/components/game/crop-desk.tsx:1894-1912`, `src/_elysia/app/src/sessions/observation.ts:4689-4717`) but no pressure or grade from those years |
+| Scout action | partial | yes | no | Generic scout tool in `src/_astro/src/game/action-catalog.ts:245-252`; desk hints at `src/_astro/src/components/game/pest-desk.tsx:1146-1168`; no scouting record surface |
+| Spray dialog: product, mode of action, rate, window | no | partial | no | Triage opens a generic form (`src/_astro/src/components/game/pest-triage-wizard.tsx:225-231`); action fields carry only a rate minimum (`src/_astro/src/game/action-fields.ts:565-576`) |
+| Honest "lowers vs protects only" line | no | no | no | Triage states `nothing is projected` (`pest-triage-wizard.tsx:305`); no effect line exists anywhere |
+| Resistance warning + alternative mode | partial | partial | no | Resistance risk computed (`src/_astro/src/game/pest-plan.ts:406`, `pest-triage-wizard.tsx:201-205`), shown as a generic note, not a named alternative product |
+| Spray window closed, disabled + reason | partial | no | no | Desk shows a closed-window note (`pest-desk.tsx:1154-1155,1865`); no disabled control carrying the reason |
+| Pressure labelled an estimate with inputs | no | no | no | Outlook calls pressure `Observed` and compares to a threshold (`pest-desk.tsx:140-154`); no wet-day or rotation inputs shown |
+| Grade / cure outcome at harvest attributed | partial | no | partial | Harvest attribution names causes but not a final loss number (`src/_astro/src/components/game/pest-desk.tsx:467-595`, `src/_astro/src/game/harvest-attribution.ts:146,180-213`); no cure state |
+| Sale ticket reconciles blight quality once | no | no | partial | `reconcileTicket` compares net against posted cash only (`src/_astro/src/game/ticket-reconcile.ts:41-66`); no grade line |
+| Back-to-back potato warning | partial | no | no | Field history lists crop years (`crop-desk.tsx:1894-1912`) but planting does not warn |
+| Empty state | partial | n/a | n/a | `No pest records match` (`pest-desk.tsx:358-361`), not a teaching empty state |
+| Season recap blight cost | no | no | no | No blight row in the recap (`src/_astro/src/game/season-recap.ts:461-616,916-964`) |
+| Picker over id / no raw codes | no | no | no | Record ids in monospace (`pest-desk.tsx:378,405,1111`), raw `labelGateInputs` (`209-211`), snake_case prefills `field_id/beneficial_id` (`94-101,193-203`) |
 
 ## Gaps
 
-- The weather-driven `blightPressure` never leaves the engine observation: `cureForecast` is projected (`observe-views.ts:3495-3540`) and unused, and no pest row displays it (`pest-plan.ts:1269-1320` joins only scouted `pestPressure`).
-- The Pest desk's potato row shows the scouted pressure or nothing (`pest-plan.ts:1269-1320`, `pest-desk.tsx:1550-1560`); the blight estimate with its inputs is absent, so an unscouted field is neither marked pressurised nor clean.
-- Rotation memory is invisible before planting: the prior-season penalty is engine-only (`crop-quality.ts:95-97`).
-- No window position is shown in the dialog even though the alert already computes start and deadline (`pests.ts:1400-1430`).
-- The spray rate is `min: 0` with no maximum (`action-fields.ts:544-556`) while the product label maximum is available (`pest-plan.ts:481,534-560`), so a rate above the label is only refused after submission.
-- The dialog has no honest effect line; a protective pass that leaves the stored pressure unchanged would read as a broken game.
-- No persisted pressure is shown after a pass; the receipt is the generic action receipt (`action-dialog.tsx:997-1080`).
-- The harvest quality effect is unattributed: the yield-limiter list publishes advisory bands for corn rootworm and fusarium only (`observe-views.ts:3313-3340`), not potato blight.
-- No history strip exists for prior potato seasons with pressure and grade.
-- The glossary has entries for pests and mode of action (`glossary.ts:668-672`) but none for `late blight`, `canopy hours` or `cure`.
+- **The pressure number is anonymous.** `thresholdStatus` (`src/_astro/src/game/pest-plan.ts:147-191`) scans any field with a `pressure` or `threshold` key and outputs `above/near/below` with a ratio; it never knows the value is late blight, has no Low/Watch/High band and no confidence note.
+- **Wet canopy never becomes a player number.** The only wetness value in the projection is a catalogue `leafWetnessThresholdHours` (`src/_elysia/app/src/sessions/observation.ts:4504-4508`); `pestDeskView` (`4430-4515`) omits consecutive wet days, canopy hours and the temperature band.
+- **Rotation memory is not pressure memory.** Field history (`crop-desk.tsx:1894-1912`) lists crop years, but no prior-potato pressure or harvest grade is projected beside them, and the planting form has no back-to-back warning.
+- **There is no spray decision surface.** `bestAction`/`confirm` in the triage (`pest-triage-wizard.tsx:207-231`) opens whichever spray-like tool is available; `sprayValues` (`136-157`) shows cost, efficacy, expected loss and resistance only — no product, mode of action, label rate, window day or effect statement.
+- **"Protective, not curative" cannot be said.** `pest-triage-wizard.tsx:305` explicitly says nothing is projected, so a pass that leaves persisted pressure unchanged is indistinguishable from a broken game.
+- **Harvest has no quality line.** `pest-desk.tsx:467-595` deliberately names causes without a loss number; `harvest-attribution.ts:146,180-213` has no blight quality factor or cure outcome.
+- **The sale ticket does not carry grade.** `ticket-reconcile.ts:41-66` reconciles net against posted cash only; grade and dockage are not one line.
+- **The recap makes no blight claim.** `season-recap.ts:795-801` declares no counterfactual was run; there is no rotated-versus-repeated row.
+- **Raw identifiers reach the player.** Record ids (`pest-desk.tsx:378,405,1111`), lot/field/product ids (`525,527,535`), a factor id (`588`), snake_case prefills (`94-101,193-203`) and the raw `v6.labelGateInputs` (`209-211`) all bypass `toolLabel` (`src/_astro/src/game/tool-labels.ts:51-67`).
 
 ## Proposed UX
 
-- **Blight card** at the top of the Pest desk when a potato stand is selected: a horizontal pressure gauge with Low / Watch / High bands and the number beside it, `6 wet days · 41 canopy hours · 14-22 °C`, and one source line in plain words: `3 mild wet days this week + potatoes here 2 years ago`. A `scout to check` link sits on the same line because the pressure is an estimate.
-- **Rotation strip** under the card: four season tiles, each with the potato mark, pressure at harvest and grade; a back-to-back tile is outlined with `potatoes last year - pressure starts higher`.
-- **Spray dialog** opened from the card: field picker (name, acres, potato years, current band), product select with its mode of action named, a rate stepper bounded to the label with the unit chip and the clamp reason written under it, and a window ribbon `day 4 of 9 · closes day 148`.
-- **Effect block above Confirm**: `Pressure High 72 -> Watch 48 (the engine lowers stored pressure)` or `Protects only: this pass does not lower stored pressure - it slows the next rise`, the cost, the resistance note and the label/withdrawal state.
-- **Receipt in the dialog**: field, product and MoA, rate, window day, cost and the persisted pressure before/after, with `Spray another field`.
-- **Harvest summary line**: `Blight pressure High for 21 days · quality factor 0.71 · grade B · cure 14 days` with `Why?` expanding to the wet-day count and the sprays recorded.
-- **Sale ticket**: one blight line with the grade effect and the price, settled once.
-- **Empty state**: `No blight pressure on this field. Potatoes after a wet stretch will bring it back.`
+- **Blight card** on the Pest desk, one per potato field: a gauge with Low / Watch / High bands and the numeric pressure beside the band; a wet-canopy counter `6 wet days · 41 canopy hours · 12 °C band`; and a one-line source `3 mild wet days this week + potatoes here 2 years ago`. The whole card carries an `estimate` stamp because the value is weather-driven, with its inputs one expand away.
+- **History strip** on the same card: tiles for each prior potato season with pressure at harvest and the grade it achieved, so rotation reads as memory rather than a penalty. A back-to-back planting chip warns in the planting dialog with the same reason.
+- **Scout action** on the card: records visible symptoms and the threshold state, costs scouting (not spray), and is offered as the in-game check against the estimate. An unscouted field is marked, never silently assumed clean.
+- **Spray dialog** in the shared `step | preview | receipt` shell (`src/_astro/src/components/game/action-dialog.tsx:115,474-506`): a field picker (name, acres, years since potatoes, pressure band), a product picker by name with mode of action on each option, a label-rate stepper bounded to min/max in `L/ha` or `kg/ha`, the window position `day 4 of 9`, cost and resistance state. Above Confirm, one honest effect line: `Pressure falls from High to Watch` **or** `This pass is recorded but does not lower stored pressure — it protects the canopy from further rise`. The second line must be selectable by the engine's real behaviour, never hidden.
+- **Disabled spray** when the window is shut stays visible with `Window closed — reopens at flowering, estimated 6 days` on its face, and `Scout` remains enabled beside it (`action-dialog.tsx:846` is the existing disabled gate pattern).
+- **Harvest summary** with a blight quality line itemised once, grade and cure outcome named, and a sale ticket (`grain-sale-wizard.tsx` / `receipt-celebration.tsx`) that repeats the grade and reconciles price with dockage.
+- **Season recap** row comparing rotated and repeated fields where the engine publishes those runs; otherwise a `Not published` note, never a made-up difference (`season-recap.ts:795-801`).
+- **Per-mode:** Guided Farm gets the card, history strip, scout, honest spray dialog and grade line; Manual keeps the schema form but gains the same rate bounds, window reason and persisted-pressure readout; the AI cockpit lists the pressure read, alert, spray call, persisted state and harvest grade as sober status rows with no effect animation.
 
 ## Data and server needs
 
-- The persisted blight pressure with its inputs (wet days, canopy hours, temperature band, prior potato seasons) on the field observation, plus a band word and a `estimate` basis (`crop-quality.ts:62-103`).
-- The fungicide window as a structured block on the Pest desk row: start day, deadline, pressure, action pressure (`pests.ts:1376-1440` already builds it for the alert).
-- An effect projection for a spray: whether the engine mutates stored pressure, and by how much, or an explicit `protects only` (`crop-completion-harvest.ts:1115-1195` shows the timing adjustment that really settles).
-- The rate maximum and product metadata per crop at the input (`pest-plan.ts:481,534-560`).
-- A per-field season history of pressure at harvest and grade for the rotation strip (`fieldHistory` stores crop, year and yield only, `field-history.ts:6-12`).
-- The cure forecast and blight quality factor on the harvest summary (`observe-views.ts:3495-3540`).
-- An attributed sale line from the settled grade effect, not a recomputed one.
+- Project a named blight pressure band, the numeric pressure, its inputs (consecutive wet days, canopy hours, temperature band, prior-potato years) and an `estimate` flag from the engine into `pestDeskView` (`src/_elysia/app/src/sessions/observation.ts:4430-4515`), which currently carries only catalogue and threshold fields.
+- Publish the persisted pressure before and after a spray, the window position and a `protectsOnly` flag, so the dialog's effect line cannot contradict settlement.
+- Publish a blight quality contribution and cure outcome on the harvest record (`observation.ts:383,1067` currently projects grade as a lot field only) and a grade line in the settlement receipt (`observation.ts:914-942` projects net only; `lineItems`/`estimateStamp` are unpublished).
+- Add a planting-time back-to-back potato warning to the observation's field history slice (`observation.ts:4685-4717`) so the dialog can warn before confirmation.
+- Replace raw ids and `labelGateInputs` on the Pest desk with the existing humanising helpers (`tool-labels.ts:51-67`) and entity pickers.
+- Privacy: product costs and field histories are farm data, not secrets; no operator credentials or model prompts should appear on the card.
 
 ## Accessibility
 
-- Keyboard path: Blight card -> Spray -> product select -> rate stepper -> Review -> Confirm, with Escape closing behind a discard guard when the rate changed and focus returning to the card.
-- Bands are text and icon as well as colour, with the pressure number always beside the band.
-- Units are consistent: days, canopy hours, °C, percent pressure and dollars, in tabular figures.
-- Reduced motion: the gauge snaps to its value and the harvest grade flips without a reel.
-- Plain language for `late blight`, `canopy hours` and `cure`, added to the glossary.
-- At 360 px the gauge, counter and dialog fields stack in one column with no horizontal overflow, and product rows and Confirm are 44 px targets.
-- The accessible names contain the visible band and count; axe is clean with the spray dialog open.
+- Keyboard path: Blight card → Scout or Spray → product select → rate stepper → Review → Confirm, with Escape closing the dialog (discard guard when the rate changed) and focus returning to the Blight card.
+- Bands are text plus icon plus colour; the numeric pressure is always shown beside the band; resistance and window position are text first.
+- Units are consistent — days, canopy hours, °C, % pressure and dollars — with tabular figures and `aria-live="polite"` on the posted grade.
+- Reduced motion: the gauge snaps to its value and the grade flips without a reel; existing reduced-motion rules already suppress `fb-rise`/`fb-stamp` (`src/_astro/src/styles/global.css:216-235`).
+- Plain copy for late blight, canopy hours and cure via the glossary (`src/_astro/src/game/glossary.ts`).
+- At 360 px the gauge, counter and dialog fields stack in one column with no horizontal overflow; product rows and Confirm are 44 px targets.
+- Axe serious/critical clean with the spray dialog open; accessible names match the visible band, count and rate unit.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** moisture favours plant disease, and potatoes are susceptible.
-- **Likely misconception:** "Spraying always lowers the disease number" - the correction is that a spray may protect the canopy while stored pressure stays put, and the harvest grade is the real settlement.
-- **First success:** reading the source line and predicting a rise after three wet days.
-- **Teaching order:** wetness -> pressure -> band -> scout -> window -> spray -> grade -> rotation.
-- **Safe practice:** practice mode with a small potato field; scouting costs no spray and the first spray is previewed against the resistance check.
+- **Prerequisites:** moisture favours plant disease and potatoes are a susceptible crop.
+- **Likely misconception:** "Spraying always lowers the disease number." The correction: a pass may protect the canopy and leave stored pressure unchanged — the dialog says which honestly — and harvest grade is the real settlement.
+- **First success:** reading the pressure source line and predicting a rise after three wet days, then scouting to confirm it.
+- **Teaching order:** wetness → pressure → band → scout → window → spray → grade → rotation.
+- **Safe practice:** practice mode with a small potato field; scouting carries no spray cost and the first spray is previewed against the resistance check.
 
 ## Usability risks
 
-- **A spray that does not change the number reads as broken** - prevention: the effect line distinguishes `protects` from `lowers` before the pass and the post repeats the persisted value; recovery: the harvest line shows whether the protection paid.
-- **Pressure is read as a confirmed diagnosis** - prevention: label it a weather-driven estimate with its inputs and offer a scout record as the check; recovery: the scout record and harvest grade settle it.
-- **Rotation memory is forgotten between seasons** - prevention: the history strip sits on the card before planting; recovery: the planting dialog warns on back-to-back potatoes with the reason.
-- **The spray button is disabled with no reason** - prevention: the disabled control carries `window closed - reopens at flowering, estimated 6 days` and Scout stays enabled beside it; recovery: the refusal is journaled with the window state.
-- **The rate above the label is only caught on submit** - prevention: the input clamps to the label with the reason; recovery: the dialog keeps the typed value and shows the capped one.
-- **A missing reading is read as zero pressure** - prevention: `pressure not read` with an unavailable band; recovery: scouting fills it.
+- **Spraying below the threshold** — prevention: the card shows the threshold line and the cost of the pass against the pressure; recovery: the preview states the expected effect honestly rather than promising a drop.
+- **A protective spray looks broken** — prevention: the effect line distinguishes `protects` from `lowers` before the pass; recovery: the harvest quality line and history show whether protection paid.
+- **Trust risk: the pressure looks like a confirmed diagnosis** — prevention: label it a weather-driven estimate with its wet-day and rotation inputs; recovery: a scout record is the in-game check and the harvest grade settles what the estimate could not.
+- **Rotation memory is forgotten between seasons** — prevention: the history strip sits on the card before planting; recovery: the planting dialog warns on back-to-back potatoes.
+- **The spray button is disabled with no reason** — prevention: the disabled control carries `window closed — reopens at flowering, estimated 6 days` and Scout stays enabled; recovery: the refusal is journaled with the window state.
+- **A missing readout is read as zero pressure** — prevention: `pressure not published`, never 0; recovery: the card keeps the wet-canopy counter readable.
 
 ## Emotional experience and pacing
 
-- **Before:** watchfulness - the weather is doing something and the player suspects it.
-- **During:** a tense, deliberate spray decision with a cost and a window.
-- **After:** the quiet satisfaction of a protected crop, or the honest sting of a poor grade - never a shrug.
-- **Peak and ending:** the peak is the timely spray inside the window; the ending is the graded sale that shows what the season was worth. Remove panic-spraying pressure and hidden-number frustration.
+- **Before:** watchfulness — the weather is doing something and the player suspects it.
+- **During:** a tense, deliberate spray decision with a cost and a closing window, on a calm level-1 decision surface.
+- **After:** the quiet satisfaction of a protected crop or the honest sting of a poor grade — never a shrug.
+- **Peak and ending:** the peak is a timely spray inside the window; the ending is the graded sale that shows the season's worth. Remove panic-spraying pressure and hidden-number frustration.
 
 ## Juice and feedback moments
 
 - **Pressure band rises after wet days** (level 2): the gauge steps from Watch to High with the band name spelled out and the source line updating; reduced motion: final band; sound: soft rain, opt-in.
 - **Spray recorded inside the window** (level 2): the pass stamps on the card and the cost posts; reduced motion: static stamp; sound: a short spray hiss, opt-in.
-- **Harvest grade posts** (level 3, milestone): the grade letter and price settle together with the quality line itemised; reduced motion: final values; sound: one quiet warm note, opt-in.
+- **Harvest grade posts** (level 3): the grade letter and the price settle together with the quality line itemised; reduced motion: final values; sound: one quiet, warm note, opt-in.
+- **Scout record** (level 1): a plain row appears with symptoms and threshold state; reduced motion: static row; sound: none.
 
 ## Open questions
 
 - Should pressure be a 0-100 number with bands, or bands alone with the number one layer down?
 - How do we teach "the spray protects, not cures" without making spraying feel pointless?
-- What visual makes rotation memory feel like memory rather than a penalty?
+- What visual makes rotation memory feel like memory rather than a penalty — tiles, a timeline, or a field-card chip?
+- At what canopy-hour count does a Watch alert become useful rather than noisy?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] Every expensive action has a preview and a confirmation, ending in a receipt stage.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The field readout shows wet-canopy days, prior-potato history and blight pressure before any treatment decision.
-- [ ] Pressure is described as a weather-driven estimate with its inputs, and a scout record is offered as the check.
+- [ ] The field readout shows wet-canopy days, prior-potato history and pressure before any treatment decision.
+- [ ] Pressure is an estimate with its inputs, and a scout record is offered as the in-game check.
 - [ ] The spray dialog states honestly whether the pass lowers stored pressure or only protects, and shows the persisted value afterwards.
 - [ ] The harvest summary and sale ticket attribute the blight quality effect once, with grade and price reconciled.
-- [ ] A back-to-back potato planting warns with the rotation reason before it is confirmed.
-- [ ] No raw tool name, JSON, product id or mode-of-action code appears on the spray surface; field and product are pickers.
-- [ ] The spray rate is bounded to the label, unit-labelled and defaulted, with the reason written at the input when it clamps.
-- [ ] The preview shows cost, window position and the honest effect line before Confirm, and the receipt repeats the persisted pressure.
-- [ ] The pressure band is labelled an estimate with its inputs everywhere; a missing readout is not shown as zero.
-- [ ] At 360 px the card and dialog do not overflow horizontally, targets are 44 px, and axe is clean with the dialog open.
+- [ ] A back-to-back potato planting warns with the rotation reason before confirmation.
+- [ ] No raw tool name, JSON, product id, field id or mode-of-action code appears; field and product are pickers.
+- [ ] Rate is bounded to the label, unit-labelled and defaulted, with the reason written at the input when it clamps.
+- [ ] The preview shows cost, window position and the honest effect line before Confirm; the receipt repeats the persisted pressure.
+- [ ] Pressure is labelled an estimate everywhere; a missing readout is not shown as zero and an unscouted field is not assumed clean.
+- [ ] At 360 px the card and dialog do not overflow, targets are 44 px, and axe is serious/critical clean with the dialog open.
 - [ ] A test names the behaviour: the dialog distinguishes `lowers` from `protects` and the persisted pressure matches the receipt line.
 
 ## Core dependencies (out of scope)
 
-- The blight pressure curve, quality factor, timing adjustment and cure outcome are engine calibration (`crop-quality.ts`, `crop-completion-harvest.ts`); the UI displays them and never recomputes.
-- Whether a spray or variety mutates persisted pressure is engine behaviour; where it does not, the UI must say so instead of animating a fake drop.
+- The blight pressure curve, quality factor, timing adjustment and cure outcome are engine calibration; the UI displays them and never recomputes them.
+- Whether a spray or resistant variety mutates persisted pressure is engine behaviour; where it does not, the UI must say so rather than animate a fake drop.
 - Pest settlement economics at harvest and the market price ladder are engine authority.
-- Where the engine does not publish a counterfactual run, the recap shows only the actual season and labels any comparison as a summary, not a simulated alternate.
+- Where the engine publishes no counterfactual, the recap shows only the actual season and labels any comparison as `Not published`.

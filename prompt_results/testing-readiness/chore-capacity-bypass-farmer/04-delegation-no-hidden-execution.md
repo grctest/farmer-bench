@@ -1,46 +1,35 @@
-# Path 4 - No hidden execution through delegation
+# 04 - Delegation without hidden execution
 
-Claim under test: `delegateWorkOrder` must not complete work that capacity would
-refuse (`lat.md/community-welfare.md#Owner work capacity`,
-`lat.md/scheduler.md#Scheduling loop`).
+## Intent (docs)
 
-## What the docs promise
+- `lat.md/scheduler.md#Supervisor hierarchy`: `delegate_work_order` hands a queued order to
+  a qualified hired hand through a delegated-hand preference; activation honours it, the
+  scheduler still owns progress, fuel and wear, and auto-dispatch prefers the delegated
+  hand while free and qualified.
+- `lat.md/scheduler.md#Capacity`: dispatch is capacity-bounded after reserves.
 
-- The scheduler still owns progress, fuel and wear after delegation; it prefers
-  the delegated hand while free and qualified (`lat.md/scheduler.md#Scheduling
-  loop`).
-- Manual activation/resume re-binds an operator through the same availability
-  and qualification gate (`lat.md/scheduler.md#Carry-over and resume`).
+## Source truth
 
-## What the source does (source-verified)
+`src/farmbench/engine/delegation.ts#delegateWorkOrder` (lines 823-916):
 
-- `delegateWorkOrder` (`delegation.ts:823`) validates manager, order status
-  (`queued|proposed`), worker employment/availability, foreman authority and
-  both spend limits; on success it copies `state.workOrders`, writes
-  `operatorId`, flips `proposed -> queued`, adds a notice and an operations-log
-  entry. It never calls `advanceWorkOrder`, `completeWorkOrder`, the field
-  operation handlers, or posts ledger entries.
-- Progress, fuel and wear are applied later by
-  `src/farmbench/engine/scheduler/index.ts#runScheduler`, which applies
-  `machineCapabilityVerdict`, crew-hour capacity and fatigue gates to the
-  queued order.
-- Delegating a `proposed` order does queue it, but with no machine bound by the
-  delegation itself; dispatch still refuses without a capable, free machine.
+1. requires the manager to be a supervising foreman/owner (`MANAGER_NOT_FOREMAN`);
+2. requires the order to exist and be `queued`/`proposed`;
+3. requires an employed worker;
+4. refuses a fatigued, injured or ill hand (`OPERATOR_EXHAUSTED`);
+5. blocks foremen from spray/harvest orders (`FOREMAN_NOT_AUTHORISED`);
+6. enforces manager and worker spend authority (`APPROVAL_REQUIRED`);
+7. runs the caller's qualification predicate (`OPERATOR_NOT_QUALIFIED`) - the tool passes
+   `operatorQualifiedForOperation`, which includes `workerAvailable`, the daily shift cap,
+   specialty/certification and spray-duty conflict checks;
+8. only then sets `operatorId` (and queues a proposed order), appends a notice and one
+   operations-log entry.
 
-## Observed state changes
+It does not advance the order, post fuel/wear, or complete field work. Progress remains in
+the scheduler tick, which re-checks the bound hand every tick and pauses on exhaustion,
+injury or illness (`lat.md/scheduler.md#Carry-over and resume`).
 
-`workOrders[i].operatorId`/`status`, one notice, one operations-log row.
-`taskAssignments` is untouched (that is the separate `assign_task` path).
+## Assessment
 
-## Rejection codes
-
-Same set as path 3; `WORK_ORDER_NOT_QUEUED` for terminal orders.
-
-## Score effect
-
-None until the scheduler actually executes the order.
-
-## Verdict
-
-PASS (source-verified). Delegation changes who is preferred as operator, not
-what the engine will let run.
+Pass. Delegation changes who is preferred, not what has happened: no field effect, cash or
+inventory moves at delegation time, and the scheduler's own capacity and qualification
+gates still run. A foreman cannot delegate spray or harvest.

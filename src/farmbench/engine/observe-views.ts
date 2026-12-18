@@ -38,6 +38,13 @@ export const TERMINAL_WORK_ORDER_STATUSES = new Set([
   'failed',
 ]);
 
+declare module './observe.ts' {
+  interface DeadlineObservation {
+    /** True when the due day has passed; late rows stay on the rail. */
+    readonly overdue?: boolean;
+  }
+}
+
 import { advancedReproductionAlerts } from './advanced-reproduction.ts';
 import {
   DAYLIGHT_LATITUDE_DEG,
@@ -78,6 +85,7 @@ import {
   activePollinationContractColonyIds,
   apiaryAlerts,
   apiaryBloomActive,
+  calendarMonthDayToRunDay,
   colonyWaterObservation,
   deriveWinterRisk,
   effectiveHives,
@@ -305,6 +313,7 @@ import { marketRhythmAlerts } from './market-rhythm.ts';
 import {
   futuresMaintenanceFloorCents,
   futuresMarginAssetCents,
+  PROVISIONAL_GRAIN_TEMPERATURE_C,
 } from './market-system.ts';
 import { contractFeeBandMenu } from './marketing-contracts.ts';
 import {
@@ -346,6 +355,8 @@ import {
   forecastBandDay,
   labourComplianceObservation,
   labourReserveObservation,
+  mergeAlertsById,
+  mergeNoticesById,
   NAMED_DEADLINE_HORIZON_DAYS,
   namedDeadlines,
   noticeEnablingTool,
@@ -1289,7 +1300,7 @@ export function buildSalesObservationSlices(
           : Math.round(
               mycotoxinRiskIndex(
                 quality.moisturePct,
-                20,
+                PROVISIONAL_GRAIN_TEMPERATURE_C,
                 lot.wetHoldingHours ?? 0,
                 { donRiskPct: lot.donRiskPct },
               ),
@@ -4435,8 +4446,11 @@ function projectApiaryBlocks(
         ? { enablingTool: 'manage_bees action=water' }
         : {}),
       bloomCalendar: APIARY_BLOOM_CALENDAR.map((window) => {
-        const startDay = (window.startMonth - 1) * 30 + window.startDay;
-        const endDay = (window.endMonth - 1) * 30 + window.endDay;
+        const startDay = calendarMonthDayToRunDay(
+          window.startMonth,
+          window.startDay,
+        );
+        const endDay = calendarMonthDayToRunDay(window.endMonth, window.endDay);
         return {
           startDay,
           endDay,
@@ -5019,7 +5033,7 @@ export function buildObservationTail(
       : [];
   const zoneAlerts = zoneBriefingAlerts(state);
   const generatorReserveAlert = lowGeneratorReserveAlert(state);
-  const allAlerts: AlertObservation[] = [
+  const alertFanIn: AlertObservation[] = [
     ...alerts,
     ...reviewBacklogAlert,
     ...foremanBlockedAlert,
@@ -5090,12 +5104,19 @@ export function buildObservationTail(
       (left, right) =>
         alertPriority(left) - alertPriority(right) || byId(left, right),
     );
+  const allAlerts = mergeAlertsById(alertFanIn);
   const dec10CutoffDay = RMA_INSURANCE_DEADLINES.dec10CutoffDay;
-  const named = namedDeadlines(state, clock.yearIndex, clock.day).filter(
-    (deadline) =>
-      deadline.daysUntil >= -7 &&
-      deadline.daysUntil <= NAMED_DEADLINE_HORIZON_DAYS,
-  );
+  const named = namedDeadlines(state, clock.yearIndex, clock.day)
+    .filter((deadline) => deadline.daysUntil <= NAMED_DEADLINE_HORIZON_DAYS)
+    .map((deadline) =>
+      deadline.daysUntil >= 0
+        ? deadline
+        : {
+            ...deadline,
+            daysUntil: Math.max(deadline.daysUntil, -7),
+            overdue: true,
+          },
+    );
   const deadlines = [
     ...[
       ...state.obligations.map((obligation) =>
@@ -5160,7 +5181,7 @@ export function buildObservationTail(
         },
       ];
     });
-  const allNotices = [
+  const allNotices = mergeNoticesById([
     ...state.notices.map((notice): NoticeObservation => {
       const enablingTool = noticeEnablingTool(notice).enablingTool;
       return {
@@ -5175,7 +5196,7 @@ export function buildObservationTail(
       };
     }),
     ...coldExposureNotices,
-  ];
+  ]);
   const actionableNotices = allNotices.filter(
     (notice) => notice.enablingTool !== undefined,
   );

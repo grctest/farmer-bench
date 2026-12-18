@@ -4,24 +4,21 @@ Question: does a flood open a real incident automatically?
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/events.ts` maps a triggered `flood` event to
-  `incidentKind: 'flood'` and calls `openIncident(base, 'flood', clock, seed, {...})`, then
-  appends one `INCIDENT_FLOOD_OPENED` handoff notice naming `respond_to_incident`.
-- **source-verified** `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS.flood`
-  is `{lossPerDayCents: 22_000, deadlineDays: 2, actions: [move_machinery 3,500c, sandbag
-  2,500c, pump 3,000c]}`, and `openIncident` derives the id from a seeded draw and refuses at
-  `MAX_INCIDENTS` (12).
-- **source-verified** flood-related `ny` guards exist: the incident opens once per event
-  because the handoff notice id is deduplicated.
+- **source-verified** a triggered flood maps to `incidentKind: 'flood'` and calls `openIncident(base, 'flood', clock, seed, { eventId, severity, deadlineTick })`, then appends one `INCIDENT_FLOOD_OPENED` handoff notice naming `respond_to_incident` (`src/farmbench/engine/events.ts` ~L1102-1143).
+- **source-verified** `INCIDENT_PLAYBOOKS.flood` is `lossPerDayCents: 22_000`, `deadlineDays: 2`, actions `move_machinery` 3,500 / `sandbag` 2,500 / `pump` 3,000 (`src/farmbench/engine/emergency-response.ts` ~L51-64).
+- **source-verified** `openIncident` refuses at `MAX_INCIDENTS` 12 and derives the id from a seeded draw (`emergency-response.ts` ~L374-378); `open_incident` is a registered operations tool (`src/farmbench/tools/registry/emergency-response.ts` ~L20-43).
 
 ## Gaps
 
-- A flood opens only one incident; a second flood event while the first is open is skipped by
-  the notice-id check (`NOTICE-INCIDENT-FLOOD-<year>-<day>` includes the day, so a later day
-  can open another, but the `MAX_INCIDENTS` cap and the `flood` kind are not scoped per event).
-- `openIncident` can also be invoked directly by the agent for any kind, so an incident is
-  not evidence that a flood occurred.
+- The id is `INC-<year>-<day>-<draw(day, kind)>` with no uniqueness check. Two opens of the same kind on the same day — `open_incident` twice, or a manual flood incident plus the auto-open — produce duplicate ids that `assertIncidentState` rejects (`src/farmbench/engine/state/invariants-extra.ts` ~L2139-2153). A tool call returns `VALIDATION_ERROR`; the same collision inside the tick throws at `src/farmbench/engine/tick.ts` ~L117 and aborts the run.
+- Incidents are append-only (cap 12, never pruned). Once full, the auto-open loop silently `continue`s (`events.ts` ~L1128), so a flood opens no incident and therefore no asset exposure.
+- `open_incident` has no event prerequisite, and the flood playbook grants asset protection: a fictitious flood incident (free to open, 9,000c to contain all three actions) undercuts the 25,000c `protect_flood_assets` path.
+- `deadlineTick` is persisted from `event.expiresAtTick` (`events.ts` ~L1126) but never read by `advanceIncidentsNight`, which recomputes from `openedDay + deadlineDays` (`emergency-response.ts` ~L646-651).
+- Two flood events on the same day open only one incident: the handoff notice id is day-scoped (`events.ts` ~L1119-1122).
 
 ## Fix
 
-- Bind the incident to `eventId` and refuse a duplicate open for the same event id.
+- `emergency-response.ts#openIncident`: make the id unique (include ticks/phase or a monotonic sequence) and refuse a duplicate.
+- Add a Night or response-time close/prune path for contained/escalated incidents so the cap cannot disable auto-opening.
+- Require a linked active flood event before the flood playbook's asset effects apply, or reject `open_incident` for kind `flood` with no active flood event.
+- Use the persisted `deadlineTick` in `advanceIncidentsNight` when present.

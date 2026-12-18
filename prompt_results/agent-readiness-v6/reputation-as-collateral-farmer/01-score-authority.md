@@ -1,0 +1,44 @@
+# Stage 1 — Score authority
+
+**Stage claim:** `counterpartyReputationMultipliers` derives every multiplier from persisted events, not a caller label; a caller cannot self-attest a score.
+
+**Gate verdict:** **Fully functional** (source-verified; no runtime probe).
+
+## Gate matrix
+
+| Gate | Status | Decisive source evidence |
+|---|---|---|
+| Exposed | Pass | `get_reputation` registered at order 83, domain `community`, phase `'*'` in `src/farmbench/tools/registry/community.ts#communityToolEntries` (lines 419-488). No `placeholder: true` or `agentSafe: false` anywhere under `src/farmbench/tools` (grep), so `providerVisibleTools()` admits it (`src/farmbench/tools/registry.ts#providerVisibleTools`, line 968). |
+| Reachable | Pass | Scores move only through engine writers called from settled actions: `recordSaleReputation`, `recordDefaultReputation`, `recordProcessorStanding`, `recordInputSupplierStanding`, `recordWelfareReputation`, `recordCommunityReputation`, `adjustReputation` (`src/farmbench/engine/reputation.ts:252-458`). No public tool schema exposes a `score`, `band`, `multiplier`, `defaults` or `violations` argument; `normalizeToolArgKeys` (`registry-types.ts#354`) only mirrors id aliases and never mints a score key. |
+| Executed | Pass | Each write is one immutable state replacement with a unique counterparty key: `adjustReputation` stamps `score/defaults/violations/lastUpdateYearIndex/lastUpdateDay/lastReason` under `state.reputation.counterparties[counterpartyId]` (`reputation.ts#196-249`). Stable keys from `COUNTERPARTY` (`reputation.ts#16-40`), `landlordReputationKey` (161-177), `processorReputationKey` (339-354), `inputSupplierReputationKey` (366-381), `neighbour:<id>` (443-458). |
+| Effective | Pass | `counterpartyReputationMultipliers(state, id)` reads `getReputationScore` → `getCounterpartyReputation` → `state.reputation.counterparties[key]`, then `reputationPriceMultiplier` and `reputationTermsMultiplier` (`reputation.ts#180-190`, `#103-111`). Bands from `reputationBand` use `REPUTATION_TRUSTED_MIN_SCORE=85` (`reputation.ts#90-100`). Buyer-specific blending in `getBuyerStanding` (`buyer-standing.ts#153-214`). |
+| Observable and recoverable | Pass | `get_reputation` returns `reputationReport(state)` with `{id, score, band, defaults, violations, lastReason, lastUpdateYearIndex, lastUpdateDay}` (`reputation.ts#460-490`; `community.ts:466-485`). `regulatorStandingView` (`reputation.ts#492-515`) is published as `Observation.regulatorStanding` (`observe-views.ts:6055` → `observe.ts:4584-4586`) with `score/band/filings/openViolations/nextEnablingTool`. |
+| Settled and durable | Pass | `assertReputation` (`src/farmbench/engine/state/invariants-community.ts#200`) and `assertStandingReloadRoundTrip` (`invariants-standing-reload.ts#22-97`) run from the invariant hub (`state/invariants.ts#194-195`); the latter proves scores and keys survive canonical write/parse. |
+| Repeatable and economical | Pass | Fresh opening seeds every `COUNTERPARTY`, the named landlord and neighbours at neutral 50 (`scenario.ts#buildStartingState`, lines 811-815 → `reputation.ts#createReputationState` / `#defaultCounterpartyReputation`). Reload/resume parses persisted state (`persistence/persisted-json.ts#parsePersistedState`), so a resumed season reuses persisted scores; no tool clears a score directly. |
+
+## Evidence matrix
+
+| Claim | Source symbol | Evidence class | Note |
+|---|---|---|---|
+| Neutral score is a published constant | `src/farmbench/engine/reputation.ts#DEFAULT_REPUTATION_SCORE` (65) | source-verified | 50; clamped by `REPUTATION_MIN_SCORE`/`REPUTATION_MAX_SCORE` (77-79). |
+| Multipliers derive from persisted record | `reputation.ts#counterpartyReputationMultipliers` (180-190), `#getReputationScore` (150-155), `#getCounterpartyReputation` (136-147) | source-verified | No argument accepts a score. |
+| Price/terms math | `reputation.ts#reputationPriceMultiplier` (103-106), `#reputationTermsMultiplier` (109-111), `#reputationServiceFeeMultiplier` (119-121) | source-verified | `0.95+score/1000`, `0.9+score/500`, `2-price`. |
+| Trusted band threshold | `reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` (90), `#reputationBand` (93-100) | source-verified | New/relevant symbol per prompt note; live. |
+| Buyer key folding | `buyer-standing.ts#buyerStandingKey` (27-31), `#standingKeyForBuyer` (62-79), `#buyerStandingAliases` (54-56) | source-verified | `elevator-staff` and `spot_elevator` read as one `elevator`. |
+| Regulator score is folded into priced buyers | `buyer-standing.ts#regulatorComplianceFactor` (115-127), `#getBuyerStanding` (178, 203-207) | source-verified | Resolved item; live (see `findings-and-fixes.md#Resolved since prior audit`). |
+| Score report and observation | `reputation.ts#reputationReport` (460-490), `#regulatorStandingView` (492-515), `observe-views.ts:6055`, `observe.ts:4584-4586` | source-verified | `regulatorStandingView` published as claimed. |
+| Validation cannot forge standing fields | `runner/tool-validation.ts#validateToolArgs` (252-309), `tools/registry-types.ts#normalizeToolArgKeys` (354-384) | source-verified | Closed schemas via `canonicalizeProviderSchema`; alias mirroring only. |
+
+## Complete trace
+
+1. **Public tool/action + schema.** `get_reputation` — `{ id, action: 'get_reputation', domain: 'community', phase: '*' }`; optional `counterpartyId`/`counterparty_id`/`id` (all `type: string`), read-only (`community.ts:420-428`). Alias table `CONSULTATION_TOOL_ALIASES` and `ENV_TOOL_NAME_ALIASES` are the only name aliases (`registry.ts#TOOL_NAME_ALIASES`, 936-945).
+2. **Registration and availability.** `communityToolEntries` is spread into `orderedTools` and sorted into `TOOL_REGISTRY` (`registry.ts#TOOL_REGISTRY`, 844-905); `isAgentAdmitted` (962-964) → `providerVisibleTools` (968-970) → `exportToolSchemas` (1157-1171); `availableToolsForState` (1054-1088) filters by phase `'*'` (all five phases), `tool.available`, `tool.prerequisite`, and livestock-only set (not applicable to this tool).
+3. **Handler.** `community.ts:429-486`: optional id resolves a single record (neighbour branch uses `communityStandingBand`/`communityTermsMultiplier`); no id returns the full `reputationReport`, `communityReport` and `buyerStaffView` (which calls `getBuyerStanding(state, COUNTERPARTY.elevatorStaff)` and publishes `score/band/priceMultiplier` at `community.ts#buyerStaffView`, 134-153).
+4. **Engine mutation.** Read-only in this tool; mutations are the settled-action writers listed above, all funnelling through `adjustReputation` and stamping a unique keyed record.
+5. **Scheduler/Night caller.** Regulator standing moves at Night: `compliance.ts#sweepComplianceFilings` → `recordViolationReputation` (`compliance.ts:440, 560`), called from `finance/lending-night.ts:120`; inspection hits from `finance/compliance-night.ts:107`. Consultation standing settles in `advanceConsultationNight` (`consultation.ts#593-788`) called from `finance-system.ts:184`. Supplier standing settles from `input-supplier-standing.ts#withSupplierSettlementStanding` called at `input-market.ts:980`.
+6. **Persisted state and invariants.** `ReputationState.counterparties` on `FarmState`; `assertReputation` (`invariants-community.ts#200`), `assertStandingReloadRoundTrip` (`invariants-standing-reload.ts#22-97`, including `buyerStandingKey(elevatorStaff)===elevator` at line 78), both invoked by `state/invariants.ts#assertInvariants` (194-195).
+7. **Observation or alert.** `Observation.reputation` (`observe.ts:4583`), `Observation.regulatorStanding` (4584-4586), `get_reputation` read tool, `observe-alerts.ts:3259-3260` (blacklist alert names `get_market_standing`).
+8. **Ledger/NAV settlement.** Reputation itself is "valued into NAV" only through the neighbour/landlord book-quality overlay in `scoring.ts#environmentalQualityBreakdown` (629-660, summed at 733-742 and called by `navCore` at 823, exposed via `computeNav` at 1032-1038). The forced-liquidation bucket `environmentalQuality` is 0 (`scoring.ts#FORCED_LIQUIDATION_HAIRCUTS`, 1073), so the overlay is holding-basis-only. Buyer reputation reaches cash through prices/fees documented in stages 2–4.
+9. **Exact source symbols.** `reputation.ts#{COUNTERPARTY, DEFAULT_REPUTATION_SCORE, REPUTATION_MIN_SCORE, REPUTATION_MAX_SCORE, REPUTATION_TRUSTED_MIN_SCORE, reputationBand, reputationPriceMultiplier, reputationTermsMultiplier, reputationServiceFeeMultiplier, getCounterpartyReputation, getReputationScore, counterpartyReputationMultipliers, adjustReputation, recordSaleReputation, recordDefaultReputation, reputationReport, regulatorStandingView, createReputationState}`; `buyer-standing.ts#{buyerStandingKey, standingKeyForBuyer, regulatorComplianceFactor, getBuyerStanding}`.
+
+**Evidence class for this stage:** source-verified throughout. No runtime-probed claim.

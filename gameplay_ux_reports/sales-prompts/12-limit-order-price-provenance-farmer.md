@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - limit orders really work (a parked order is evaluated at the Night close, fills at the authoritative spot quote and settles through the normal sale path, with rejection and expiry notices), and the price board already carries a source badge from the engine's provenance, but there is no order ticket, no orders panel with lifecycle states, no fill receipt, no stop orders and no source drawer - parked orders render as a generic key/value readout.
+**Partially supported** - limit orders really work: a parked order is evaluated at the Night close, fills at the authoritative spot quote and settles through the normal sale path, with rejection and expiry notices (`market-system.ts:1681-1832`). The price board also carries a source badge from the engine's provenance (`market-desk.tsx:646-656`). But there is no order ticket, no orders panel with lifecycle states, no fill receipt, no stop orders and no source drawer: parked orders render as a generic engine slice, and the lot's projected `priceSourceId` is never shown.
 
 ## What the prompt asks for
 
@@ -27,35 +27,38 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Place a limit order | partial | partial | partial | `place_limit_order` is a generic catalog action (`action-catalog.ts:897-902`) that parks a scheduled item (`markets.ts:367-424`). |
-| Place a stop order | no | no | no | No stop-order tool exists in the markets registry; only the limit order is registered. |
-| Order state: working, filled, expired, cancelled, rejected | partial | partial | no | Parked rows carry `crossing`, `dueDay` and the engine quote (`observe-views.ts:1456-1478`); fills and expiries become notices (`market-system.ts:1815-1840`). No state chip exists. |
-| Orders panel with rows and actions | partial | partial | no | `Parked orders` is rendered by the generic `EngineSlice` (`market-desk.tsx:1033-1037`, `market-depth.tsx:1090-1106`), showing dotted key/value paths, not rows with verbs. |
-| Working-order chip on the lot card | no | no | no | `SaleableLots` has no order chip (`market-depth.tsx:55-200`). |
-| Price source badge next to prices | partial | partial | no | The price board shows `sourceId` in a badge with `sourceLabel` as its title (`market-desk.tsx:840-848`); `MarketPriceView` carries source and confidence (`protocol.ts:2924-2943`). |
-| Price source drawer with as-of day and trust sentence | no | no | no | No drawer exists; the as-of day is the whole board's `day N`, not per source, and there is no trust sentence. |
-| Lot quote provenance | no | no | no | `SaleableLotView.priceSourceId` is projected (`protocol.ts:1089-1090`, `observe-views.ts:1340-1341`) but never rendered in the lot table. |
-| Fill creates a settlement ticket | partial | partial | no | A fill calls `sellSpotLot` and appends a notice (`market-system.ts:1822-1840`); no ticket component links to it. |
-| Fill/expiry notification in Inbox | partial | partial | no | Notices surface in the journal Notices tab (`journal-panel.tsx:31`); there is no dedicated order notification card. |
-| In-dialog receipt with source and "if it never fills" | partial | partial | no | The shared receipt prints money lines (`action-dialog.tsx:907-930`); the parked-order result has no money and no never-fills line. |
-| Edit or cancel a working order | no | no | no | No cancel or edit tool is registered for `limit_order` items; `manage_markets` does not remove them (`market-rhythm.ts:48-120`). |
-| Order history with states and reasons | partial | partial | no | Notices accumulate in the journal; parked orders vanish once filled or expired, and there is no table with a reason per state.
-| Honest "no fill engine" state | yes | yes | n/a | A fill engine exists (`market-system.ts:1694-1840`), so the honest absence state is not needed - but the UI never says that fills happen only at the Night close.
+| Place a limit order | partial | partial | partial | `place_limit_order` is a generic catalog action (`action-catalog.ts:900-906`) that parks a scheduled item (`markets.ts:378-431`). |
+| Place a stop order | no | no | no | No stop-order tool exists in the markets registry; only the limit order is registered (`markets.ts:378-431`). |
+| Order state: working, filled, expired, cancelled, rejected | partial | partial | no | The parked slice exposes `crossing`, `dueDay` and the engine quote (`observe-views.ts:1468-1490`); fills, expiries and rejections become notices (`market-system.ts:1681-1832`). No state chip exists. |
+| Orders panel with rows and actions | partial | partial | no | `Parked orders` is rendered by `EngineSlice` (`market-desk.tsx:1323-1327`, `market-depth.tsx:1254-1318`), showing title-cased key/value rows, not order rows with verbs. |
+| Working-order chip on the lot card | no | no | no | `SaleableLots` has no order chip (`market-depth.tsx:192-374`). |
+| Price source badge next to prices | partial | partial | no | The price board shows `sourceId` in a badge with `sourceLabel` as its title (`market-desk.tsx:646-656`); `MarketPriceView` carries source, label, confidence and day (`protocol.ts:3432-3446`). |
+| Price source drawer with as-of day and trust sentence | no | no | no | No drawer exists; the row's `day` is the market day, not a per-source as-of stamp, and neither confidence nor citation is rendered (`observation.ts:5676-5700`). |
+| Lot quote provenance | no | no | no | `SaleableLotView.priceSourceId` is projected (`protocol.ts:1194`, `observation.ts:407`) but never rendered in the lot list (`market-depth.tsx:192-374`). |
+| Fill creates a settlement ticket | partial | partial | no | A fill calls `sellSpotLot` and appends a notice (`market-system.ts:1784-1811`); no ticket component links to it. |
+| Fill/expiry notification in Inbox | partial | partial | no | Notices surface in the journal Notices tab with raw ids (`journal-panel.tsx:907-985`); there is no dedicated order notification card. |
+| In-dialog receipt with source and "if it never fills" | partial | partial | no | The shared receipt prints settlement-shaped lines (`action-dialog.tsx:1043-1133`); the parked-order result has no source and no never-fills line (`markets.ts:423-429`). |
+| Edit or cancel a working order | no | no | no | No cancel or edit tool is registered for `limit_order` items; `manage_markets` does not remove them (`market-rhythm.ts:43-79`). |
+| Order history with states and reasons | partial | partial | no | Notices accumulate in the journal (capped, `market-rhythm.ts:91-133`); parked orders vanish once filled or expired, and there is no table with a reason per state. |
+| Honest "no fill engine" state | yes | yes | n/a | A fill engine exists (`market-system.ts:1681-1832`), so the honest absence state is not needed - but the orders panel never says that fills happen only at the Night close (that rule lives in the tool description, `markets.ts:382-383`). |
 
 ## Gaps
 
-- The order ticket is the generic form: no lot picker bound to the selected lot, no target defaulted to the current close, no stepper, no gap in percent and no expiry picker of open market days (`markets.ts:376-405`).
+- The order ticket is the generic form: no lot-bound entry point (the optional `inventoryLotId` field is not prefilled from a lot card), no target defaulted to the current close, no stepper, no gap in percent and no expiry picker of open market days (`markets.ts:384-431`, `action-fields.ts:800-805`).
+- `expiresDay` is optional (`action-fields.ts:405-408`) and the server defaults `dueDay` to today (`markets.ts:411`), so leaving it blank makes the order expire at the next Night; the form gives no warning.
+- `inventoryLotId` is only an optional form field (`action-fields.ts:405-408`), not bound to a chosen lot or shown on the lot card; with no lot bound, the Night fill picks a lot by product, then the first saleable lot (`market-system.ts:1721-1730`), so the order can sell a lot the player never chose.
 - No stop order exists in the engine, so the trigger-versus-fill lesson cannot be shown.
-- `Parked orders` renders as a dotted-path readout (`market-depth.tsx:1124-1163`), e.g. `parkedOrders[0].crossing: yes`, instead of a row with commodity, quantity, target, expiry, a status word and actions.
-- There is no state vocabulary in the UI: the parked slice knows only `crossing` and `dueDay` (`observe-views.ts:1456-1478`), while filled, expired and rejected live only in notice text (`market-system.ts:1790-1840`).
-- No chip links a working order to its lot; the lot stays in `SaleableLots` unchanged (`market-depth.tsx:55-200`), so the "order does not reserve a buyer" note has no visual counterpart.
-- A fill settles through `sellSpotLot` (`market-system.ts:1822-1833`) but the player gets a notice, not a receipt with executed price, fees, net and a link to the full ticket.
-- The price source badge is inert: no drawer, no per-source as-of day, no confidence word, no trust sentence (`market-desk.tsx:840-848`).
-- `SaleableLotView.priceSourceId` is projected and dropped (`protocol.ts:1089-1090`).
-- No order edit, no cancel, no duplicate warning and no expiry extension (`markets.ts:367-424`).
-- The expiry day is a raw number defaulted to today when omitted (`markets.ts:400`), not a picker of open days defaulted 30 days out.
-- No Records → Markets → Orders or Price sources surface.
-- The AI trace names `place_limit_order` and any error, never the target, the source or the fill (`decision-trace.ts:173-250`).
+- `Parked orders` is a generic slice: title is the raw order id and rows are title-cased keys; the engine caps the list at four orders and the generic slice renders at most six rows (`observe-views.ts:1468-1490`, `market-depth.tsx:1109`, `:1254-1318`), instead of a row with commodity, quantity, target, expiry, a status word and actions.
+- There is no state vocabulary in the UI: the parked slice knows only `crossing` and `dueDay` (`observe-views.ts:1478-1486`), while filled, expired and rejected live only in notice text (`market-system.ts:1681-1832`).
+- The `crossing` flag compares the limit with the plain market price (`observe-views.ts:1475-1484`), while the fill compares it with the lot's spot quote including grade and standing (`market-system.ts:1731-1738`), so a row can read "crossing" and not fill, or the reverse.
+- A limit fill executes at the engine quote, not the limit (`market-system.ts:1797-1799`); the ticket never says the fill can be better than the target.
+- A partial fill silently ends the order: the fill quantity is the minimum of the lot's remaining quantity and the order quantity, and the scheduled item is removed whenever it can fill (`market-system.ts:1743-1753`, `:1784-1828`); there is no partially-filled state and no remainder order.
+- A fill settles through `sellSpotLot` (`market-system.ts:1784-1811`) but the player gets a notice, not a receipt with executed price, fees, net and a link to the full ticket.
+- The price source badge is inert: no drawer, no confidence word, no trust sentence (`market-desk.tsx:646-656`); the engine publishes `sourceId`, `sourceLabel`, `confidence` and `citation` (`markets.ts:466-474`, `:530-538`) and the protocol projects all but the citation (`protocol.ts:3432-3446`, `observation.ts:5690-5696`).
+- `SaleableLotView.priceSourceId` is projected and dropped (`protocol.ts:1194`, `market-depth.tsx:192-374`).
+- No order edit, no cancel, no duplicate warning and no expiry extension exist (`markets.ts:378-431`, `market-rhythm.ts:43-79`).
+- No Records → Markets → Orders or Price sources surface exists; Records is a flat id list (`records-dialog.tsx:104-120`).
+- The AI trace names `place_limit_order` and any error, never the target, the source or the fill (`decision-trace.ts:175-246`, `RunDetail.tsx:89-93`).
 
 ## Proposed UX
 
@@ -64,7 +67,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Gap line:** `Current $4.82 · target $5.00 · +3.7%` updating live, with `Estimated net at target $2,450` under it.
 - **Never-fills line:** `If it never fills, the order expires on day 210 and the lot stays in storage.` repeated on the receipt.
 - **Orders table:** one row per order: `Corn · 500 bu · sell at $5.00 · expires day 210 · Working · checked day 205`, with a status chip that is a word plus an icon, and `Edit` / `Cancel` row actions.
-- **Order detail:** a timeline of state changes (`Placed day 180 · checked day 181, 182... · expired day 210`), each with a reason, and the fill's executed price and source.
+- **Order detail:** a timeline of state changes (`Placed day 180 · checked day 181, 182... · filled day 190 at $5.04 · source observed close`), each with a reason, and the fill's executed price and source.
 - **Fill receipt:** executed quantity and price, fees, net, and `Open the settlement ticket` linking to the full ticket.
 - **Price source badge** next to every price: `Catalog`, `Observed close`, `Provisional estimate`, or `Source unknown - treat as estimate`; click opens a drawer with the constant id, source name, value, unit, observed day and a one-sentence trust note.
 - **Lot provenance:** the lot table shows the same small badge beside `Net/unit`, using the projected `priceSourceId`.
@@ -73,21 +76,22 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Data and server needs
 
-- A typed `WorkingOrderView` with id, commodity, side, quantity, target, expiry, status, last-checked day, fill price and a settlement reference, projected into `SalesDeskView` instead of the `unknown` `parkedOrders` slice (`protocol.ts:1409-1411`).
-- Notice-to-order linkage so a fill or expiry updates the row rather than only appending text (`market-system.ts:1815-1840`).
-- Per-source as-of day, confidence and a trust sentence on `MarketPriceView` (`protocol.ts:2924-2943`); `priceProvenance` already holds source id, label and confidence (`markets.ts:493-523`).
+- A typed `WorkingOrderView` with id, commodity, side, quantity, target, expiry, status, last-checked day, fill price and a settlement reference, projected into `SalesDeskView` instead of the `unknown` `parkedOrders` slice (`protocol.ts:1505-1529`).
+- Notice-to-order linkage so a fill or expiry updates the row rather than only appending text (`market-system.ts:1681-1832`).
+- Per-source as-of day, confidence and a trust sentence on `MarketPriceView` (`protocol.ts:3432-3446`); `priceProvenance` already holds source id, label, confidence and citation (`markets.ts:466-474`, `:530-538`).
 - A cancel/edit path in the engine for scheduled limit orders.
 - A stop-order tool with trigger and market-fill semantics, if the feature is wanted.
-- A settlement ticket reference from the fill's `sellSpotLot` result to the persisted receipt board (`protocol.ts:1392-1400`).
+- A settlement ticket reference from the fill's `sellSpotLot` result to the persisted receipt board (`protocol.ts:1513-1514`).
+- Partial-fill semantics: a remaining order or an explicit "filled X of Y, order closed" record.
 
 ## Accessibility
 
-- Status is always a word plus a shape or icon, never color alone.
-- The orders table is keyboard navigable with explicit row actions reachable by Enter, and Escape closes the source drawer returning focus to the badge.
+- Status is always a word plus a shape or icon, never colour alone.
+- The orders table is keyboard navigable with explicit row actions reachable by Enter, and Escape closes the source drawer returning focus to the badge through the focus trap (`use-focus-trap.ts:53-57`).
 - Prices show the unit and the source on the same line.
-- Notifications also exist as a static Inbox/Notices list; no information lives only in a toast.
-- Reduced motion disables the fill flash (`global.css:216-259`).
-- At 360 px the orders table becomes one labelled card per order and the source drawer a bottom sheet with no horizontal overflow; steppers keep 44 px targets; axe must be clean for serious/critical.
+- Notifications also exist as a static Inbox/Notices list; no information lives only in a toast (`journal-panel.tsx:907-985`).
+- Reduced motion disables the fill flash.
+- At 360 px the orders table becomes one labelled card per order and the source drawer a bottom sheet with no horizontal overflow; steppers are currently 40 px, below the 44 px target (`action-inputs.tsx:733-780`); axe has not been run.
 
 ## Player mental model and learnability
 
@@ -103,6 +107,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Treating a provisional price as executed** - prevention: `Provisional estimate` on the badge wherever the price appears; recovery: the source drawer names the register and the as-of day.
 - **Leaving an order stranded past expiry** - prevention: the expiry is visible and warned; recovery: extend, reprice or cancel from the orders panel.
 - **Trust risk - a price with no source read as authoritative** - prevention: every price carries a badge, and a missing register entry says `Source unknown - treat as estimate`; recovery: the drawer names the register and the as-of day, or says it cannot.
+- **Trust risk - a partial fill read as a full sale** - prevention: the row says `filled 100 of 500 bu` and the remainder is either still working or explicitly closed; recovery: the history records the shortfall reason.
 
 ## Emotional experience and pacing
 
@@ -142,7 +147,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Core dependencies (out of scope)
 
-- The fill engine that matches resting orders against the daily close and settles them (`market-system.ts:1694-1840`).
-- Catalog provenance for base prices and the register entries behind the source badges (`markets.ts:493-523`).
+- The fill engine that matches resting orders against the daily close and settles them (`market-system.ts:1681-1832`).
+- Catalog provenance for base prices and the register entries behind the source badges (`markets.ts:466-474`).
 - Whether the provisional register actually feeds a quoted price; the badge must reflect the real source.
 - Market close recording and order persistence across days.

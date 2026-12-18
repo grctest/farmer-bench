@@ -1,137 +1,138 @@
-# Equipment dealer - gameplay UX analysis
+# The equipment dealer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-22-equipment-dealer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-22-equipment-dealer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. The dealer exists as a real catalog and toolchain - showroom rows with new/used/lease prices and lead times, financed purchases through the shared `dealer_financing` credit product, repair quotes, auction dependency checks and a delivery window - but there is no dealer advice card with a seller-conflict badge, no quote that shows the loan payment and total interest before commitment, no order tracker against the work window and no purchase receipt, so the "separate good advice from a good sales pitch" lesson is never staged.
+Partially supported, with a strong *shopping* surface and almost no *advisor* surface. The Shop dialog already shows a dealer catalogue with name, tier, horsepower, working width, new/used/lease price and lead time, plus a side-by-side compare table ("Buy new / Buy used / Lease" with Price, Delivery, Cash after) and a `buy-machine` action (`src/_astro/src/components/game/shop-dialog.tsx:121-190`, `:286-295`, `:447-576`). The Equipment desk holds condition, wear, fuel, lease and ownership dossiers (`src/_astro/src/components/game/equipment-desk.tsx:1389-1478`). What is absent is the dealer *as a person with a conflict*: there is no advice card, no accuracy/bias band, no seller-conflict badge, no quote builder with editable line items, no financing calculator with total interest, no order tracker with a work-window overlay, and no repair bay or auction tab. The only generic advice action is `get_advice` ("Ask a paid advisor for a signal") with a `source` picker (`src/_astro/src/game/action-catalog.ts:848-854`, `src/_astro/src/game/action-fields.ts:776-783`), and the Info desk's source catalog acknowledges "Advisor may profit from this" in plain text (`src/_astro/src/components/game/info-desk.tsx:1747-1751`, `:1884-1888`) — but nothing connects that to a machine purchase.
 
 ## What the prompt asks for
 
-- Teach the machine-buying decision end to end: advice, quote, new versus used, options, financing, delivery and repair.
-- Make the seller conflict visible at the moment of choice, without making the dealer useless or evil.
-- Teach lead time as a planning constraint: new machines take weeks, used machines are here now with condition and hours.
-- Make the loan real: principal, rate, term, payment and total interest.
-- Show auction, relist and repair costs before the player commits.
-- Reward asking for a quote, comparing, and buying before the work window closes.
-- Showroom, advice card, quote builder, new-vs-used comparison, financing calculator, order tracker, repair bay, auction tab and empty states.
+- End-to-end machine buying: advice, quote, new vs used, options, financing, delivery, repair.
+- Seller conflict visible at the moment of choice, without making the dealer useless or evil.
+- Lead time as a planning constraint: new takes weeks; used is here now with condition and hours history.
+- A real loan: principal, rate, term, payment and total interest.
+- Auction, relist and repair costs shown before commitment.
+- Dealer card in Advisors, showroom, quote builder, financing calculator, repair bay, order tracker, auction tab.
+- Pickers by name/tier ("Row-crop combine, Tier 2, used — 1,420 hours"), ids only in hover titles.
+- Receipt for the order (machine, options, total, delivery date, loan payment, interest) with "Track delivery" and "Done."
+- AI cockpit equipment-dealer job card with advice, quote, conflict badge and purchase reasoning.
+- Accessibility: quote tables with labelled columns and spoken total, keyboard quote builder, 360 px stacking, axe clean.
 
 ## Current UX support
 
+Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Showroom with price, tier, lead time, used price, lease | partial | partial | partial | Shop machinery tab `shop-dialog.tsx:107-320`; dealer rows only for fuel/implement matching in `equipment-desk.tsx:443-448,569-571`; catalog in `get_machinery_status` `machinery.ts:648-700` |
-| Advice with accuracy and seller-conflict badge | no | no | no | Source is published as selling its recommendation `info-network.ts:106-114`; only the Info source catalog says "sells what it recommends" `info-desk.tsx:1885`; no advice card on the equipment desk |
-| Quote with itemized price, options, kit, delivery, fees | partial | partial | partial | Dealer quote fields exist server-side `quote.ts:56-119`; buy form summary shows price, cash after and lead only `action-summary.ts:272-320` |
-| New vs used comparison (condition, hours, warranty, delivery) | partial | partial | no | Shop compare table has new/used/lease, delivery and cash after `shop-dialog.tsx:321-400`; no condition, hours, repair estimate or warranty |
-| Financing calculator with payment and total interest | no | no | no | Terms priced in `dealerFinancingTerms` `machinery.ts:359-401`; the form has only a `financed` boolean `action-fields.ts:340-343` |
-| Options and calibration kit with price delta | partial | partial | no | Options list `action-fields.ts:607-621`; engine stamps options and calibration `machinery.ts:916-1010,1265-1290`; no per-option price shown |
-| Order tracking against the work window | partial | partial | partial | Delivery `DateWindow` `equipment-desk.tsx:1391-1421`; booking board `equipment-desk.tsx:1669-1715`; late-order refusal exists server-side `machinery.ts:935-950` |
-| Purchase receipt with delivery date and loan cost | partial | partial | no | Generic dialog receipt stage `action-dialog.tsx:883-980`; purchase result carries machine, price, lead, financing `machinery.ts:1290-1320` |
-| Repair bay with repair-vs-replace hint | partial | partial | no | Repair quote `equipment-desk.tsx:1565-1573`; shop compare `1717-1785`; service queue `2756-2815`; `repair_machine` `action-catalog.ts:764-768`; no replace hint |
-| Auction/relist terms before listing | partial | partial | no | Auction dependency check `equipment-desk.tsx:1805-1846`; `list_machine_auction` curated `action-catalog.ts:1226`; relist/settle are raw tools `machinery-auction.ts:131,359` |
-| Cancel an undelivered order | no | partial | no | `cancel_machine_order` exists `machinery.ts:1327` but is not in the curated catalog |
-| Picker labels without ids | partial | partial | no | Equipment picker is `${machine.name} (${machine.id})` `entity-options.ts:197-202` |
-
-Legend: yes = the surface supports the requirement today; partial = a generic or indirect path exists; no = no player-facing path.
+| Dealer showroom with new/used/lease and lead time | partial | partial | no | `DealerRow` `shop-dialog.tsx:121-190`; search `:416-443` |
+| New vs used compare | partial | partial | no | compare table `shop-dialog.tsx:447-576` |
+| Condition and hours on used machines | no | no | no | `DealerRow` has tier/hp/width/price/lead only `:145-172` |
+| Advice card with accuracy/bias/conflict badge | no | partial | no | source catalog `info-desk.tsx:1690-1783`; conflict text `:1747-1751` |
+| Quote builder with editable line items | no | no | no | no quote component; compare table is read-only `shop-dialog.tsx:447-576` |
+| Financing calculator / total interest | no | partial | no | "Cash after is before financing" `shop-dialog.tsx:539-542`; loans in finance desk |
+| Order tracker with work-window overlay | no | no | no | contractor desk has quote weeks `contractor-desk.tsx:505-547`, not machine orders |
+| Repair bay / replace-vs-repair hint | partial | partial | no | repair verb in catalog `action-catalog.ts:768`; "Yard repair needs an employed worker" `tool-form-overrides.ts:112-114` |
+| Auction / relist fee preview | no | partial | no | `AUCTION_KIND` grouping `equipment-desk.tsx:61`; no fee surface |
+| Buy action with confirm | partial | partial | no | `buy-machine` `shop-dialog.tsx:544-553`; receipt copy `action-dialog.tsx:1037` |
+| Machine dossier condition/wear/lease/ownership | partial | partial | no | `equipment-desk.tsx:1389-1478`; `machine-dossier.ts:118` |
+| Dealer relationship / second opinion | no | no | no | `get_advice` generic `action-catalog.ts:848-854`; second-opinion refusal copy `language.ts:154` |
+| AI advice/quote/conflict/reasoning | no | no | partial | tool-name trace `decision-trace-panel.tsx:86-103` |
+| Empty states | no | partial | no | "No dealer machine matches" `shop-dialog.tsx:443`; "No quote yet" absent |
 
 ## Gaps
 
-- No dealer or advice card. `get_advice(topic:'equipment')` persists a new/used recommendation that `buy_machine` consumes through `adviceReadId` (`info-advice.ts:272`, `machinery.ts:1010-1045`), but `recommendationId` appears nowhere in `src/_astro`, so the read can be bought and never used.
-- No seller-conflict badge at the purchase decision. The flag exists (`info-network.ts:106-114`) but is shown only in the Info source table (`info-desk.tsx:1885`) and the market advisor note (`market-depth.tsx:758`).
-- No quote builder. Options, calibration kit, delivery, auction/relist terms and the loan are separate tool arguments (`action-fields.ts:607-621`) with no line-item sheet and no running total.
-- No financing preview. The form asks `financed` as a boolean; the rate, term, payment, total interest and due date the engine computes (`machinery.ts:1081-1130`) are never shown before the order.
-- No order tracker against a work window. Delivery is a date window inside the machine dossier (`equipment-desk.tsx:1391-1421`) and work orders list due days (`1669-1715`), but no surface overlays the two or warns "this delivery misses the window".
-- No receipt stage of its own. The generic receipt (`action-dialog.tsx:883-980`) is not shaped as machine, options, total, delivery date, loan payment, total interest with "Track delivery" and "Done".
-- The dealer showroom lives inside the generic Farm shop dialog (`shop-dialog.tsx:107-320`) rather than as a dealer with a face, an advice line and a conflict disclosure.
-- Ids leak into pickers: `${machine.name} (${machine.id})` (`entity-options.ts:197-202`) instead of a name and tier line.
-- `lease_machine`, `cancel_machine_order`, `settle_machine_auction` and `relist_machine_auction` are not in the curated catalog (`action-catalog.ts:2470-2500` lists only some machinery verbs), so a player cannot reach them from the guided surface.
-- Repair has a quote but no downtime-versus-replace comparison, even though resale and book value are already in the dossier (`machine-dossier.ts:254-268`, `equipment-desk.tsx:709-719`).
+- No advisor identity. The generic `get_advice` action asks for a "paid advisor for a signal" (`action-catalog.ts:848-854`) with a free-text `source` hint (`action-fields.ts:778-781`); there is no dealer advice card, no accuracy band, no seller-conflict badge at the point of machine choice. The Info desk's "sells what it recommends" flag (`info-desk.tsx:1747-1751`) is on a different screen from the shop.
+- No quote builder. The compare table (`shop-dialog.tsx:455-538`) is read-only; options, calibration kit, delivery and fees are not line items that can be added/removed with a live total.
+- No financing calculator. The shop explicitly says "Cash after is before financing; NAV impact settles in the engine purchase preview, not on this sheet" (`shop-dialog.tsx:539-542`) — the loan's principal, rate, term and total interest are never shown together.
+- No lead-time planning view. `DealerRow` shows "N day lead" (`shop-dialog.tsx:170-172`) but there is no calendar overlaying the work window; a late delivery cannot be warned about before purchase.
+- No used-machine condition/hours. The compare table has price and delivery but no condition, hours, warranty or expected repair cost (`shop-dialog.tsx:455-538`); the prompt's human label "Tier 2, used — 1,420 hours" cannot be produced.
+- No repair bay or auction tab with costs; `tool-form-overrides.ts:112-114` only distinguishes yard vs dealer repair labour.
+- No order receipt with delivery date and loan cost; `action-dialog.tsx:1037` says "The dealer paperwork is done; the machine is on your fleet" with no itemization.
+- No empty state for quotes/orders; AI view is tool names only (`decision-trace-panel.tsx:86-103`).
 
 ## Proposed UX
 
-- **Dealer card on the Equipment desk:** a showroom strip of machine cards (name, tier chip, capability chips, `new $X` / `used $Y` / `lease $Z/mo`, lead-time chip, condition and hours on used units, and one "good for" line). A used card says "here now · 1,420 h · condition 62%"; a new card says "ships in 12 days".
-- **Advice strip:** the dealer's line in plain words with an accuracy band ("usually right, sometimes optimistic") and a `sells what it recommends` badge with a second-opinion link into the Info source catalog. One `Ask for a read` button prefills topic Equipment and source Equipment dealer; when a read exists it pins to the card with its confidence and expiry.
-- **Quote builder drawer:** line items for machine, each factory option with its dollar delta, calibration kit, delivery, auction/relist terms and the loan. Every line is removable; the total updates live. A `New` / `Used` toggle switches the source row and re-quotes.
-- **Financing block inside the quote:** down payment (bounded whole dollars), term picker, then `Payment $X/mo · term N days · total interest $Y · due day D`, with a table alternative to any chart.
-- **Order tracker:** a short timeline from order day to delivery day, with the work window it must hit drawn beside it; amber when it will miss, with a `Book a contractor instead` action and a `Cancel order` path.
-- **Purchase receipt:** machine, options, total, delivery date, loan payment and total interest, then `Track delivery` and `Done`, staying until dismissed.
-- **Repair bay upgrade:** fault list, repair quote, downtime, and a `Repair vs replace` hint that puts repair total + downtime beside resale/book value.
-- **Auction tab:** reserve input, expected range, fee and net preview before listing.
-- Primary flow: need → showroom → advice (with badge) → quote → compare new/used → finance preview → place order → tracker → receipt → delivery binds to work orders.
+- **Dealer card in the Shop/Advisors section**: a plain-language advice card ("Usually right, sometimes optimistic about what it sells") with an accuracy band and a seller-conflict badge using icon + text, plus a one-tap "Get a second opinion" link that routes to the Info desk's source catalog (`info-desk.tsx:1690-1783`).
+- **Showroom** (reuse `DealerRow`, `shop-dialog.tsx:121-190`): add used condition and hours to the card and to the compare table so "Row-crop combine · Tier 2 · used · 1,420 hours" is a visible label; keep new/used/lease and lead time.
+- **Quote builder** (new): machine picker, options and calibration-kit checkboxes with dollar deltas, delivery and auction/relist terms as editable, removable line items; total updates live; keyboard-addable/removable by row.
+- **Financing calculator**: down payment (0 to price, step 500), term select, rate "% APR", payment schedule, remaining-balance chart with a table alternative, and total interest called out as a distinct labelled line — never merged into price.
+- **Order tracker with work-window overlay**: reuse the weekly quote grid pattern from `contractor-desk.tsx:505-547`; show delivery date against the work window and warn in amber with the contractor alternative if it will be missed.
+- **Repair bay / auction tab**: machine health, fault picker by name, repair quote, downtime, repair-vs-replace hint; consignment terms, expected range, fees and net before listing.
+- **Order receipt** (reuse `action-dialog.tsx:115`, `:493`): machine, options, total, delivery date, loan payment and total interest, with "Track delivery" and "Done."
+- **AI cockpit**: equipment-dealer job card with the advice, quote, conflict badge and purchase reasoning, level 0-1; no dealer mascot.
 
 ## Data and server needs
 
-- Project the persisted equipment recommendation into `TurnContext`: `equipmentId`, `newOrUsed`, `confidence`, `adviceReadId`, expiry and the source's conflict flag, and let the `buy_machine` form prefill `recommendationId`.
-- Add a financing quote projection (rate, term, payment, total interest, first due day) from the same credit seam `machinery.ts:359-401`; never recompute rates in the browser.
-- Project a work-window overlap: delivery day from `MachineView.availableDay` (`protocol.ts:2973-3040`) joined to each bound work order's due day and field operation, with the miss verdict labeled as an estimate when the window is modelled.
-- Publish auction economics (reserve, expected range, fee, net) and relist fee from `AUCTION_RELIST_COST_CENTS` (`quote.ts:106`) as typed desk fields.
-- Expose owner hours remaining today in the buy dialog (the People desk already reads the ring, `people-desk.tsx:708-740`).
-- Curate `cancel_machine_order`, `lease_machine`, `settle_machine_auction` and `relist_machine_auction` as actions with machine prefills.
-- Map `TIER_NOT_QUALIFIED`, `USED_UNAVAILABLE`, `LEAD_TIME_EXCEEDS_HORIZON`, `LOAN_LIMIT_EXCEEDED`, `DUPLICATE_FINANCING`, `NO_OPERATOR`, `INSUFFICIENT_CASH` and `DUPLICATE_EQUIPMENT` (`machinery.ts:841-1325`) to plain copy with the next step.
+- Publish a dealer-specific advice projection with accuracy band, bias and conflict badge on the same surface as the showroom; today those fields live only in the Info desk (`sensor-plan.ts:260-285`, `info-desk.tsx:1690-1783`).
+- Publish used-machine condition and hours on `DealerMachineView` so the compare table can show them (`shop-dialog.tsx:455-538`); ids remain hover titles.
+- Publish a quote with editable line items (options, kit, delivery, fees) and a live total; the compare table is read-only today.
+- Publish financing terms (principal, rate, term, payment, total interest) to the quote preview; currently the shop disclaims financing (`shop-dialog.tsx:539-542`).
+- Publish a delivery date and a work-window spec so the tracker can overlay them; `work-window.ts:58-134` is available but unused here.
+- Publish repair quotes, downtime and auction/relist fees before commitment.
+- Publish an itemized order receipt with loan cost; current copy is generic (`action-dialog.tsx:1037`).
+- Redaction: machine ids only in hover titles, matching the prompt; visible labels use name + tier + condition.
 
 ## Accessibility
 
-- The quote is a real table with labelled columns and a total announced in a live region; any financing chart has a table fallback.
-- Conflict and accuracy badges pair icon with text, never colour alone.
-- Money is grouped dollars with the `% APR` label on the rate; the reserve is shown with its expected range.
-- Keyboard path: showroom card → quote lines (add/remove) → finance fields → confirm; the confirm dialog traps focus, returns it to the quote, and Escape closes with a discard guard.
-- At 360 px the showroom cards, quote lines and comparison table stack in one column with no horizontal overflow; stepper, checkbox and option rows meet 44 px.
-- Axe-clean with the confirm step open; `Place the order` is the button's accessible name; reduced motion drops the delivery flourish but keeps the date and the warning.
+- Keyboard path: Shop → dealer card → machine picker → quote rows → confirm; focus starts on the machine picker, line items are addable/removable by keyboard, the confirm dialog traps focus and returns it to the quote (`action-dialog.tsx:264`, `:312-314`).
+- Quotes are tables with labelled columns and a spoken total; the financing chart has a table alternative; conflict/accuracy badges use icon + text (`info-desk.tsx:1747-1751` is a text model).
+- Money shows units and grouped digits; "% APR" is labelled; reserve is a dollar number with a range beside it.
+- Reduced motion: no live-counting total during keyboard edits; instant recalculation. At 360 px the showroom cards, quote lines and comparison stack in one column with no horizontal overflow; stepper/checkbox targets 44 px; axe clean with the confirm step open.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a work order needs a machine and that machines cost money.
-- **Likely misconception:** "the dealer's advice is neutral" and "the monthly payment is the machine's cost". The advice card carries the conflict badge; the quote shows price, payment and total interest as three separate labelled lines.
-- **First success:** request a quote, flip new versus used, and see the delivery date against the work window before buying.
-- **Teaching order:** advice and conflict, quote building, new versus used, financing, then delivery and repair.
-- **Safe practice:** the quote builder is fully editable and removable line by line; nothing is ordered until the receipt confirms.
+- **Prerequisites:** a work order needs a machine and machines cost money.
+- **Likely misconception:** the dealer's advice is neutral. Every advice card must carry accuracy, seller-conflict badge and a second-opinion link — the Info desk already says "Advisor may profit from this" (`info-desk.tsx:1884-1888`), but it is not on the shop screen.
+- **First success:** request advice, build a quote, compare new vs used and see the delivery date against the work window before buying.
+- **Teaching order:** advice and conflict → quote building → new vs used → financing → delivery and repair.
+- **Safe practice:** the quote builder is editable/removable line by line, so a student can explore configurations before placing an order.
 
 ## Usability risks
 
-- **Trusting the dealer's advice as objective** - prevention: the conflict badge and accuracy band on every advice card; recovery: one tap to another source's read.
-- **Buying a machine that arrives after the window** - prevention: the tracker overlays the window and warns before the order; recovery: contractor alternative and a cancel path before delivery.
-- **Reading the loan payment as the machine's cost** - prevention: price, payment and total interest are separate labelled lines; recovery: the receipt restates all three.
-- **A disabled financing option with no reason** - prevention: the quote says "financing opens after a profitable season" and keeps used and cancel available; recovery: the reason links to credit standing.
-- **Surprise auction or relist fee** - prevention: the fee and net sit in the quote and manage dialog; recovery: the net preview is shown before listing.
-- **Duplicate order** - prevention: the idempotent replay returns the same machine; recovery: the plain message and the existing order open without a second charge.
+- **Trusting advice as objective** - prevention: conflict badge and accuracy band on every advice card; recovery: one-tap second opinion to another advisor.
+- **Buying a machine that arrives after the work window** - prevention: order tracker overlays the window and warns; recovery: contractor alternative and cancel before delivery.
+- **Not seeing the true loan cost** - prevention: payment, term and total interest before commitment; recovery: quote total includes the loan line and recalculates.
+- **Surprise auction/relist fees** - prevention: terms in quote and manage dialog; recovery: net proceeds preview before listing.
+- **Trust risk — price vs loan payment vs interest merged** - prevention: distinct labelled dollar lines; recovery: receipt restates all three (`shop-dialog.tsx:539-542` is the current anti-pattern to replace).
+- **A financing option hidden behind a disabled button** - prevention: locked option says why in text and still offers used/cancel; recovery: reason links to credit standing.
 
 ## Emotional experience and pacing
 
-- **Before:** pressure - a machine is missing and a window is closing.
-- **During:** deliberate comparison, friendly sales warmth, and an honest badge that keeps the warmth from becoming trust.
-- **After:** justified confidence when the machine arrives in time, or a clean lesson when it misses.
-- **Peak and ending:** the new-versus-used comparison resolving into a choice is the peak; the delivered machine binding to work orders is the ending. Remove the feeling that the dealer is a villain or a friend.
+- **Before:** need — a machine is missing and a window is approaching.
+- **During:** deliberate comparison, friendly sales pressure and honest badges in tension.
+- **After:** justified confidence when the machine arrives in time, or a lesson when the window was missed.
+- **Peak and ending:** the new-vs-used comparison resolving into a choice is the peak; a delivered machine bound to work orders is the ending. Remove the feeling that the dealer is a villain or a friend.
 
 ## Juice and feedback moments
 
-- **Quote total updates** (level 1): lines add and remove while the total recalculates with tabular figures; reduced motion: instant total; sound: none.
-- **Order delivered** (level 3): the machine settles into the fleet list and its bound orders light up; reduced motion: the final list entry appears; sound: opt-in engine start.
-- **Work-window warning** (level 2): the tracker flag turns amber with the contractor alternative beside it; reduced motion: static flag and text; sound: none.
-- **Financing preview** (level 1): payment and interest settle as down payment or term change; reduced motion: table values only; sound: none.
+- **Quote total updates** (level 1): line items add/remove with the total recalculating; reduced motion: instant total; sound: none.
+- **Financing preview** (level 1): payment chart and total interest settle as down payment and term change; reduced motion: table only; sound: none.
+- **Order delivered** (level 3): the machine appears in the equipment list and binds to work orders; reduced motion: final list entry; sound: engine start, opt-in.
+- **Work-window warning** (level 2): the tracker flags a late delivery in amber with the contractor alternative; reduced motion: static flag; sound: none.
 
 ## Open questions
 
-- Do students trust the conflict badge, or does it read as flavour text?
-- Is the used-machine trade-off (here now, unknown condition) clearer than the new-machine lead time?
+- Do students trust the conflict badge, or does it read as flavour text, given it currently lives on a different desk?
+- Is the used-machine trade-off (here now, unknown condition) clearer than new-machine lead time?
 - Should financing be the default when cash is short, or always an explicit choice?
 
 ## Acceptance criteria
 
-- [ ] A student can request advice, build a quote, compare new versus used and see delivery time before buying.
-- [ ] The seller conflict is visible on every advice card, with a path to a second opinion.
-- [ ] The loan preview shows payment, term and total interest before commitment.
-- [ ] A delivery that misses the work window is warned about, with an alternative.
-- [ ] Auction, relist and repair fees are shown before they are charged.
-- [ ] The quote total, loan payment and total interest are distinct labelled dollar lines before the order.
-- [ ] The order receipt lists machine, total, delivery date and loan cost, and stays until dismissed.
-- [ ] A locked financing option explains itself in text and keeps used and cancel available.
+- [ ] A student can request advice, build a quote, compare new vs used and see delivery time before buying.
+- [ ] The seller conflict is visible on every advice card with a second-opinion path.
+- [ ] The loan preview shows payment, term and total interest before commitment, as distinct lines.
+- [ ] A delivery that misses the work window is warned about with an alternative.
+- [ ] Auction, relist and repair fees are shown before charged; purchases appear in ledger/NAV with the loan as liability.
+- [ ] A cancelled or duplicate order never mints money; every irreversible action has a preview and confirmation.
 - [ ] No raw tool name, machine id or JSON appears on the showroom; ids live only in hover titles.
-- [ ] A test would fail if `recommendationId` stopped reaching the buy form or if the conflict badge disappeared.
+- [ ] The order receipt lists machine, total, delivery date and loan cost and stays until dismissed.
+- [ ] A locked financing option explains itself in text and keeps used/cancel available.
+- [ ] At 360 px the quote has no horizontal overflow and axe is clean with the confirm step open.
+- [ ] A test would fail if the conflict badge or the total-interest line disappeared.
 
 ## Core dependencies (out of scope)
 
-- The machine catalog, tier lead times, used-machine condition and repair-cost model.
-- The advice accuracy/bias draw and the conflict representation.
-- The equipment-loan pricing and settlement engine.
-- Auction/relist fee rules and the scheduler's work-order binding.
+- The machine catalog, tier lead times, used-machine condition and repair-cost model are catalog/engine truth.
+- The advice accuracy/bias draw and conflict representation are engine-owned; the UI presents the band, it does not generate it.
+- Equipment-loan pricing and settlement, auction/relist fee rules and scheduler work-order binding are engine/scheduler authorities.

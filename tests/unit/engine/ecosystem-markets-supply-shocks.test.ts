@@ -5,17 +5,20 @@ import { loadEcosystemMarketCatalog } from '../../../src/farmbench/catalog/ecosy
 import { loadSupplyShockCatalog } from '../../../src/farmbench/catalog/supply-shocks.ts';
 import {
   ecosystemCreditPaymentCents,
+  ecosystemCreditsNavCents,
   ecosystemCreditUnits,
   ecosystemEnrollmentRecord,
   ecosystemNavCents,
   ecosystemPermanenceClawback,
   ecosystemPracticeEligible,
   ecosystemRegistryFeeCents,
+  expireEcosystemRecordsForState,
   verifyEcosystemCredits,
 } from '../../../src/farmbench/engine/ecosystem-markets.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import { fileOperationsLog } from '../../../src/farmbench/engine/operations-log.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   activeSupplyShocks,
@@ -67,7 +70,7 @@ describe('carbon and ecosystem markets', () => {
       status: 'enrolled',
       registryFeeCents: 35_000,
       endsYearIndex: 5,
-      permanenceYears: 10,
+      permanenceYears: 5,
     });
     const verified = verifyEcosystemCredits({
       record,
@@ -327,6 +330,273 @@ describe('ecosystem action-tool execution', () => {
         context,
       ).code,
     ).toBe('VALIDATION_ERROR');
+  });
+});
+
+// @lat: [[unit-engine#Engine unit tests#carbon and ecosystem markets]]
+describe('ecosystem claim integrity', () => {
+  const enrollArgs = {
+    programId: 'eco-carbon-cover',
+    fieldId: 'F-001',
+    cropId: 'corn',
+    practice: 'cover_crop',
+    acres: 40,
+  };
+
+  async function verifiedEcosystem(seed: string) {
+    const run = await createRun({ seed });
+    const context = { catalog: run.catalog, seed: run.seed };
+    const enrolled = tool(
+      'enroll_ecosystem_market',
+      run.state,
+      enrollArgs,
+      context,
+    );
+    expect(enrolled.code).toBe('OK');
+    const recordId = (
+      enrolled.state.ecosystemMarkets?.records?.[0] as
+        | { id?: string }
+        | undefined
+    )?.id;
+    if (recordId === undefined) throw new TypeError('missing ecosystem record');
+    const logged = fileOperationsLog(enrolled.state, {
+      action: 'plant',
+      targetId: 'F-001',
+      note: 'cover crop established',
+    });
+    if (!logged.ok) throw new TypeError('failed to file evidence');
+    const verified = tool(
+      'verify_ecosystem_credits',
+      logged.state,
+      {
+        recordId,
+        fieldId: 'F-001',
+        loggedActions: ['plant'],
+        practice: 'cover_crop',
+      },
+      context,
+    );
+    expect(verified.code).toBe('OK');
+    return { run, context, state: verified.state, recordId };
+  }
+
+  test('caller record ids are ignored and allocation follows the high-water mark', async () => {
+    const run = await createRun({ seed: 'eco-id-high-water' });
+    const context = { catalog: run.catalog, seed: run.seed };
+    const first = tool(
+      'enroll_ecosystem_market',
+      run.state,
+      { ...enrollArgs, recordId: 'CALLER-ID' },
+      context,
+    );
+    expect(first.code).toBe('OK');
+    const firstRecord = first.state.ecosystemMarkets?.records?.[0];
+    expect(firstRecord?.id).not.toBe('CALLER-ID');
+    const mark = first.state.ecosystemMarkets?.nextRecordSequence ?? 0;
+    expect(mark).toBeGreaterThan(0);
+    const cleared: FarmState = {
+      ...first.state,
+      ecosystemMarkets: { ...first.state.ecosystemMarkets, records: [] },
+    };
+    const second = tool(
+      'enroll_ecosystem_market',
+      cleared,
+      { ...enrollArgs, recordId: 'CALLER-ID' },
+      context,
+    );
+    expect(second.code).toBe('OK');
+    expect(second.state.ecosystemMarkets?.records?.[0]?.id).not.toBe(
+      firstRecord?.id,
+    );
+    expect(second.state.ecosystemMarkets?.nextRecordSequence).toBe(mark + 1);
+    expect(() => assertStateInvariants(second.state)).not.toThrow();
+  });
+
+  test('a cancelled or expired record cannot be re-verified or settled', async () => {
+    const { context, state, recordId } =
+      await verifiedEcosystem('eco-cancel-guard');
+    const cancelled = tool(
+      'cancel_ecosystem_enrollment',
+      state,
+      { recordId },
+      context,
+    );
+    expect(cancelled.code).toBe('OK');
+    const reverified = tool(
+      'verify_ecosystem_credits',
+      cancelled.state,
+      {
+        recordId,
+        fieldId: 'F-001',
+        loggedActions: ['plant'],
+        practice: 'cover_crop',
+      },
+      context,
+    );
+    expect(reverified.code).toBe('REJECTED');
+    expect(
+      (reverified.data as { reasons?: readonly string[] }).reasons,
+    ).toContain('record_not_active');
+    expect(
+      tool('settle_ecosystem_credits', reverified.state, { recordId }, context)
+        .code,
+    ).toBe('NOT_VERIFIED');
+    const expired: FarmState = {
+      ...state,
+      ecosystemMarkets: {
+        ...state.ecosystemMarkets,
+        records: (state.ecosystemMarkets?.records ?? []).map((record) =>
+          record.id === recordId
+            ? { ...record, status: 'expired' as const }
+            : record,
+        ),
+      },
+    };
+    expect(
+      tool(
+        'verify_ecosystem_credits',
+        expired,
+        {
+          recordId,
+          fieldId: 'F-001',
+          loggedActions: ['plant'],
+          practice: 'cover_crop',
+        },
+        context,
+      ).code,
+    ).toBe('REJECTED');
+  });
+
+  test('one field-year settles at most once across two records', async () => {
+    const run = await createRun({ seed: 'eco-field-year-once' });
+    const context = { catalog: run.catalog, seed: run.seed };
+    const program = run.catalog.ecosystemMarkets?.programs.find(
+      (candidate) => candidate.id === 'eco-carbon-cover',
+    );
+    if (program === undefined) throw new TypeError('missing carbon programme');
+    const record = {
+      ...ecosystemEnrollmentRecord({
+        id: 'ECO-A',
+        program,
+        fieldId: 'F-001',
+        cropId: 'corn',
+        practice: 'cover_crop',
+        acres: 40,
+        yearIndex: 0,
+        day: 1,
+      }),
+      status: 'verified' as const,
+      creditsIssued: 14,
+      lastVerificationYearIndex: 0,
+      lastVerificationDay: 100,
+    };
+    const state: FarmState = {
+      ...run.state,
+      ecosystemMarkets: {
+        records: [record, { ...record, id: 'ECO-B' }],
+      },
+    };
+    const first = tool(
+      'settle_ecosystem_credits',
+      state,
+      { recordId: 'ECO-A' },
+      context,
+    );
+    expect(first.code).toBe('OK');
+    expect(
+      ecosystemCreditsNavCents(
+        first.state,
+        run.catalog.ecosystemMarkets?.programs ?? [],
+      ),
+    ).toBe(0);
+    expect(
+      tool(
+        'settle_ecosystem_credits',
+        first.state,
+        { recordId: 'ECO-B' },
+        context,
+      ).code,
+    ).toBe('ALREADY_SETTLED');
+  });
+
+  test('CRP and ecosystem claims cannot stack on the same field-year', async () => {
+    const run = await createRun({ seed: 'eco-crp-guard' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new TypeError('missing field');
+    const context = { catalog: run.catalog, seed: run.seed };
+    const crpState: FarmState = {
+      ...run.state,
+      programsState: {
+        applications: [`crp:${field.parcelId}`],
+        funds: run.state.programsState?.funds ?? {},
+      },
+    };
+    expect(
+      tool(
+        'enroll_ecosystem_market',
+        crpState,
+        { ...enrollArgs, fieldId: field.id },
+        context,
+      ),
+    ).toMatchObject({
+      code: 'PROGRAM_CONFLICT',
+      data: { conflictsWith: `crp:${field.parcelId}` },
+    });
+    expect(
+      tool(
+        'enroll_ecosystem_market_season',
+        crpState,
+        { ...enrollArgs, fieldId: field.id },
+        context,
+      ).code,
+    ).toBe('PROGRAM_CONFLICT');
+    const { state, recordId } = await verifiedEcosystem('eco-crp-settle-guard');
+    const withCrp: FarmState = {
+      ...state,
+      programsState: {
+        applications: [
+          ...(state.programsState?.applications ?? []),
+          `crp:${field.parcelId}`,
+        ],
+        funds: state.programsState?.funds ?? {},
+      },
+    };
+    expect(
+      tool('settle_ecosystem_credits', withCrp, { recordId }, context).code,
+    ).toBe('PROGRAM_CONFLICT');
+  });
+
+  test('Night auto-settlement cannot pay an ecosystem record under CRP', async () => {
+    const { state, recordId } = await verifiedEcosystem('eco-crp-night-guard');
+    const field = state.fields.find((candidate) => candidate.id === 'F-001');
+    if (field === undefined) throw new TypeError('missing field');
+    const cashBefore = state.finance.cashCents;
+    const withCrp: FarmState = {
+      ...state,
+      programsState: {
+        applications: [`crp:${field.parcelId}`],
+        funds: state.programsState?.funds ?? {},
+      },
+      ecosystemMarkets: {
+        ...state.ecosystemMarkets,
+        records: (state.ecosystemMarkets?.records ?? []).map((candidate) =>
+          candidate.id === recordId
+            ? {
+                ...candidate,
+                endsYearIndex: state.clock.yearIndex,
+                endsDay: state.clock.day,
+              }
+            : candidate,
+        ),
+      },
+    };
+    const after = expireEcosystemRecordsForState(withCrp, withCrp.clock);
+    expect(after.finance.cashCents).toBe(cashBefore);
+    const record = after.ecosystemMarkets?.records?.find(
+      (candidate) => candidate.id === recordId,
+    );
+    expect(record?.status).toBe('expired');
+    expect(record?.settledYearIndex).toBeUndefined();
   });
 });
 

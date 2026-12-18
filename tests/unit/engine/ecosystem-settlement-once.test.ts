@@ -4,6 +4,7 @@ import {
   ecosystemNavCents,
   ecosystemSettlementCents,
   ecosystemSettlementMarker,
+  ecosystemSettlementOnceKey,
   expireEcosystemRecordsForState,
 } from '../../../src/farmbench/engine/ecosystem-markets.ts';
 import { advanceFinancialLifecycles } from '../../../src/farmbench/engine/financial-lifecycle.ts';
@@ -103,8 +104,10 @@ function recordById(state: FarmState, recordId: string) {
 }
 
 function onceKeyPostings(state: FarmState, recordId: string) {
+  const record = recordById(state, recordId);
+  if (record === undefined) return [];
   return state.ledger.postings.filter(
-    (posting) => posting.onceKey === `ecosystem:${recordId}`,
+    (posting) => posting.onceKey === ecosystemSettlementOnceKey(record),
   );
 }
 

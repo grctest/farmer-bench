@@ -1000,6 +1000,62 @@ export const GLOSSARY: readonly GlossaryTerm[] = [
       'The block of full-width cell rows a zone owns. Rows follow the zone’s acreage share, so a small zone gets fewer rows and a tiny one can get none.',
     aliases: ['strip'],
   },
+  {
+    id: 'parasite-load',
+    term: 'Parasite load',
+    category: 'animals',
+    definition:
+      'A 0-1 measure of the worm burden grazing animals leave on a paddock. It rises with each grazing day and decays over rest days toward a clean floor, so a paddock is safe to regraze only after enough rest.',
+    aliases: ['worm burden', 'parasite burden', 'worm load'],
+  },
+  {
+    id: 'drench',
+    term: 'Drench',
+    category: 'animals',
+    definition:
+      'A deworming treatment given by mouth or pour-on. It knocks the parasite load down, but a milk or meat withdrawal follows, and repeated use breeds drench resistance, so check a faecal egg count first.',
+    aliases: ['deworm', 'deworming', 'anthelmintic'],
+  },
+  {
+    id: 'days-to-clean',
+    term: 'Days to clean',
+    category: 'animals',
+    definition:
+      'The rest days a paddock still needs before its parasite load decays to the clean floor. It is a projection from the current load and the per-day decay, not a promise that no worms remain.',
+    aliases: ['clean days', 'days to clean floor'],
+  },
+  {
+    id: 'varroa-treatment-window',
+    term: 'Varroa treatment window',
+    category: 'animals',
+    definition:
+      'The stretch when the mite load is high enough to treat and no honey withdrawal is active. Treating inside the window hits varroa before it damages the colony; treating during a honey flow can leave residue in the honey.',
+    aliases: ['mite window', 'varroa window', 'mite treatment window'],
+  },
+  {
+    id: 'final-stand-fraction',
+    term: 'Final stand fraction',
+    category: 'crops',
+    definition:
+      'The share of planted seeds expected to survive to the final stand. It scales the harvest population, so a low fraction caps yield even when early emergence looked fine.',
+    aliases: ['final stand', 'stand fraction'],
+  },
+  {
+    id: 'covenant-cure',
+    term: 'Covenant cure',
+    category: 'money',
+    definition:
+      'The window a lender allows to fix a covenant breach before the credit line defaults. The cure deadline is published, and missing it can freeze the operating line.',
+    aliases: ['cure period', 'cure by day', 'cure deadline'],
+  },
+  {
+    id: 'market-rhythm',
+    term: 'Market rhythm',
+    category: 'market',
+    definition:
+      'The scheduled cadence of market reports and cash-bid days that step prices through the season. Each report moves prices within a published band, so plan sales around report days instead of assuming a flat market.',
+    aliases: ['report rhythm', 'market report rhythm'],
+  },
 ];
 
 export const GLOSSARY_CATEGORIES: readonly GlossaryCategory[] = [

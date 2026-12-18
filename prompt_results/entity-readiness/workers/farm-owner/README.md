@@ -1,26 +1,42 @@
-# Farm-owner entity audit (`W-owner`, role string `owner`)
+# Farm owner (`W-owner`, role `owner`) - entity readiness audit
 
-Seed `farmbench-audit-owner-01` · ruleset `standard` · opening scenario: default home-place farm with no hired hands · horizon 365 days (four-phase clock).
-No runtime probe was run (operator authorization absent); every claim below is source-verified or explicitly marked otherwise.
+- Date: 2026-12-17
+- Repo: farmer-bench (read-only audit; no source, test, catalog, config or lat.md change)
+- Fixed context for every claim: seed `farmbench` (default `systemSeed` fallback), ruleset `standard`, opening scenario `standard` (`CANONICAL_OPENING_ID`), horizon 365 days / 1460 ticks.
 
-## Verdict
+## Overall verdict
 
-- Technical support: **Partially functional**.
-- Economic result: owner labour is intentionally unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`), so an owner-only farm carries no wage expense; entity profitability is not inferred from one seed.
+**Partially functional.**
 
-## Documents
+- Technical support: partially functional. The owner is a live synthetic operator (`ORG_OWNER_ID = 'W-owner'`) that the scheduler can bind, that many tools default to, and that owns the root of the org chart. But the owner's day-hour ledger has several competing authorities (`extendedSystems.wellbeing.workedHoursToday`, the scheduler's 2 h-per-order proxy, per-tool caps, and a worker seam the owner is excluded from), the 12 h cap is enforced on only some paths, and Night-phase hours are discarded.
+- Economic result: not established. Owner labour is unpriced by design and never posts a wage expense; a fixed-seed owner-only season's viability cannot be established from source alone. Hired-worker payroll is correctly separate from the owner.
 
-| Stage | Document | Result |
-|---|---|---|
-| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
-| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass with caveat |
-| 3 Executed | [03-executed.md](03-executed.md) | Partial |
-| 4 Effective | [04-effective.md](04-effective.md) | Partial |
-| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
-| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Partial |
-| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable (no runtime) |
+## Stage documents
 
-## Findings
+| # | Stage | File | Verdict |
+|---|-------|------|---------|
+| 1 | Identity, role string, how the agent inhabits it | [01-identity-role.md](01-identity-role.md) | Partial |
+| 2 | Best/worst assignment and working conditions | [02-assignment-conditions.md](02-assignment-conditions.md) | Partial |
+| 3 | Skills, certifications, training exemption | [03-skills-certifications.md](03-skills-certifications.md) | Partial |
+| 4 | Scheduling, capacity, fatigue, 12 h cap | [04-scheduling-capacity-fatigue.md](04-scheduling-capacity-fatigue.md) | Partial |
+| 5 | Task assignment, supervision, span of control | [05-supervision-span.md](05-supervision-span.md) | Partial |
+| 6 | Payroll and unpriced labour | [06-payroll-unpriced-labor.md](06-payroll-unpriced-labor.md) | Partial |
+| 7 | Worker safety and illness | [07-worker-safety-illness.md](07-worker-safety-illness.md) | Pass (source) |
+| 8 | Performance, autonomy, supervision | [08-performance-autonomy.md](08-performance-autonomy.md) | Pass (source) |
+| 9 | Owner duties and farm-system interactions | [09-owner-duties-systems.md](09-owner-duties-systems.md) | Partial |
+| 10 | Capacity and gate rejection | [10-capacity-gate-rejection.md](10-capacity-gate-rejection.md) | Partial |
+| 11 | Observation and recovery | [11-observation-recovery.md](11-observation-recovery.md) | Partial |
+| 12 | Economics, invariants, repeatability | [12-economics-invariants-repeatability.md](12-economics-invariants-repeatability.md) | Not verifiable |
 
-See [findings-and-fixes.md](findings-and-fixes.md) (OWN-A1 High, OWN-A2 Medium, OWN-A3 Medium, OWN-A4 Medium, OWN-A5 Low).
-Method and evidence inventory: [verification.md](verification.md).
+Cross-cutting deliverables: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+
+## Finding counts
+
+- Critical: 0
+- High: 4 (OWN-01, OWN-02, OWN-03, OWN-04)
+- Medium: 8 (OWN-05 ... OWN-12)
+- Low: 3 (OWN-13, OWN-14, OWN-15)
+
+## Evidence discipline
+
+Every material claim is labelled **source-verified** (current code), **committed-artifact** (lat.md/README/CHANGELOG as dated evidence), **runtime-probed** (none in this audit) or **historical** (prior reports, which cannot establish current status). No test, check chain or model provider was run; runtime behaviour is marked *not re-probed*. Source arithmetic can prove an impossibility or a missing caller, not that a dispatcher path succeeds at runtime.

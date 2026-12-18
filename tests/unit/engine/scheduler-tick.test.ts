@@ -2,7 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
+import {
+  advancePhase,
+  clockAtTick,
+  PHASES,
+} from '../../../src/farmbench/engine/clock.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -21,6 +25,15 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
 const catalog = await loadCatalogBundle();
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 
 // @lat: [[unit-engine#Engine unit tests#scheduler wired into tick]]
 describe('scheduler wired into tick', () => {
@@ -611,6 +624,64 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
     ).toBe(1);
   });
 
+  test('a paused follower plant is held while the field still owes a plow pass', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const clock = clockAtTick(365 * 4 + 3);
+    const plowedField = {
+      ...field,
+      plowRequiredNext: true,
+      fieldHistory: [{ cropId: 'potato', yearIndex: 0, yieldPerAcre: 200 }],
+    };
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const pausedPlant = pauseWorkOrder(
+      activateWorkOrder(
+        reserveWorkOrder(
+          createWorkOrder({
+            id: 'WO-PLOW-HOLD',
+            operation: 'plant',
+            fieldId: field.id,
+            acres: field.acres,
+            plan,
+            createdTick: 0,
+            effectData: {
+              kind: 'plant_crop',
+              cropId: 'corn',
+              seedUnits: 10,
+              seedUnit: 'seeds/ac',
+              populationFactor: 1,
+            },
+          }),
+          machine.machineId,
+          'W-owner',
+        ),
+        0,
+      ),
+      'weather',
+      'rain',
+      clock.day,
+      clock.yearIndex,
+    );
+    const seeded: FarmState = {
+      ...state,
+      clock,
+      fields: [plowedField],
+      workOrders: [pausedPlant],
+    };
+    const result = createSchedulerSystem({
+      resources: { crew: 2, machines: 2, trucks: 1 },
+    }).run(seeded, { completedClock: clock });
+    const held = result.workOrders.find((order) => order.id === 'WO-PLOW-HOLD');
+    expect(held?.status).toBe('paused_weather');
+  });
+
   test('an overdue order inside the horizon gets a notice and a priority bump', () => {
     const state = buildStartingState(catalog);
     const field = state.fields[0];
@@ -621,7 +692,7 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
     );
     const seeded = {
       ...state,
-      clock: { ...state.clock, phase: 'night' as const, day: 10 },
+      clock: clockOn(state.clock.yearIndex, 10, 'night'),
       workOrders: [
         queueWorkOrder(
           createWorkOrder({

@@ -215,6 +215,28 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     action: 'get_shared_market',
     description:
       'Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed eight-week contractor block (default drill).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        service: {
+          type: 'string',
+          enum: [...PUBLISHED_CONTRACTOR_SERVICES],
+          description:
+            'Contractor service for the detailed eight-week block (default drill).',
+        },
+        contractor_service: {
+          type: 'string',
+          enum: [...PUBLISHED_CONTRACTOR_SERVICES],
+          description: 'Alias for service.',
+        },
+        contractorService: {
+          type: 'string',
+          enum: [...PUBLISHED_CONTRACTOR_SERVICES],
+          description: 'Alias for service.',
+        },
+      },
+      additionalProperties: false,
+    },
   },
   {
     order: 137,
@@ -1213,6 +1235,22 @@ function invokeE2(
     const requestedService =
       stringArg(input, 'service') ||
       stringArgAny(input, 'contractorService', 'contractor_service');
+    if (
+      requestedService.length > 0 &&
+      !PUBLISHED_CONTRACTOR_SERVICES.some(
+        (candidate) => candidate === requestedService,
+      )
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          field: 'service',
+          service: requestedService,
+          allowedServices: [...PUBLISHED_CONTRACTOR_SERVICES],
+        },
+      };
+    }
     const service = PUBLISHED_CONTRACTOR_SERVICES.find(
       (candidate) => candidate === requestedService,
     );

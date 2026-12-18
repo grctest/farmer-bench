@@ -1,39 +1,24 @@
-# Path 5 - No arbitrage from a missing gate
+# No arbitrage
 
-Claim under test: the best price must come from true quality and channel
-economics, not a missing gate (`lat.md/scoring.md#NAV and outcomes`).
+Design: `lat.md/scoring.md#NAV and outcomes` - a parity breach is a scoring defect because
+the best price must come from true quality and channel economics, not a missing gate.
 
-## Source evidence (source-verified)
+## Analysis
 
-- Every crop outlet prices through `settledLotPriceCents` with the same grade
-  table, refusal matrix and hold gate, so a defect cannot be hidden by
-  switching channel.
-- Direct channels pay a premium scaled by buyer standing and charge labour
-  (1,800 c/h) with capacity caps (`lat.md/marketing-channels.md#Direct
-  channels`); specialty channels trade premium for cleanout/isolation
-  (`lat.md/compliance-trade.md#Specialty contracts and identity
-  preservation`); the florist channel has its own demand cap and bunch unit.
-- Processed finished goods are priced from their register quote
-  (`bookValueIsCostBasisOnly`), so book value never caps or inflates them.
-- The elevator's moisture dock and shrink are the one channel-specific
-  quantity adjustment that is not mirrored elsewhere (path 2, finding F1).
-- `settledLotPriceCents` never lets a booked lot value or counterparty floor
-  turn a zero market quote into cash, and reputation/delivery-miss terms apply
-  after the grade floor.
+- Channel premiums are real state-derived economics: `direct_csa` pays 22% over spot
+  scaled by buyer standing (`direct-channels.ts#directPremiumPct`,
+  `#directSalePriceCents`), with daily capacity and packing labour. A higher direct
+  price for a *sound dry* lot is legitimate.
+- The illegitimate part is the missing moisture dock (OG-1): a 20%-moisture corn lot
+  avoids ~305,250 c of elevator shrink/drying by selling direct, while the direct buyer
+  applies no per-point moisture adjustment. The outlet ranking is then driven by a
+  missing gate.
+- Settlement prices are state-derived: `settledLotPriceCents` never accepts a caller
+  mark, and direct premiums are capped by standing/capacity. A caller cannot name a
+  price.
+- The redirect is advisory and executes no sale, so it cannot itself be arbitraged.
 
-## Observed state changes
+## Result
 
-Sale consumes the lot, posts cash and (for direct/elevator) adjusts standing.
-
-## Rejection codes
-
-Shared grade/hold/unit codes; channel capacity codes.
-
-## Score effect
-
-The remaining cross-channel spread is either paid for with labour/capacity or
-is the moisture-dock gap.
-
-## Verdict
-
-PARTIAL (source-verified): one unpriced parity gap, otherwise consistent.
+FINDING OG-1 is the arbitrage. With it fixed, the remaining direct-vs-elevator price
+difference is premium, capacity and labour, which is intended channel economics.

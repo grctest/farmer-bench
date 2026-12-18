@@ -1608,6 +1608,85 @@ export const REQUIRED_SOURCE_CONSTANT_IDS: readonly string[] = [
   'perennial-fast-bearing-yield-price',
 ];
 
+/** A source row deliberately outside the required calibration set, with the reason. */
+export interface NonRequiredSourceConstant {
+  readonly constantId: string;
+  readonly reason: string;
+}
+
+/** Register rows that intentionally carry no required calibration band. */
+export const NON_REQUIRED_SOURCE_CONSTANTS: readonly NonRequiredSourceConstant[] =
+  [
+    {
+      constantId: 'planting-pumpkin-min-soil-temp-c',
+      reason:
+        'Planting-window timing gate covered by crops-pumpkin; no scalar calibration band applies.',
+    },
+    {
+      constantId: 'market_analyst',
+      reason:
+        'Advice accuracy and bias bands stay unobserved blockers tracked by the calibration acceptance registry.',
+    },
+    {
+      constantId: 'beneficial-lady-beetle-release-band',
+      reason:
+        'Provisional efficacy band exercised by biofixes-provisional-provenance; no calibration band applies.',
+    },
+    {
+      constantId: 'beneficial-lacewing-release-band',
+      reason:
+        'Provisional efficacy band exercised by biofixes-provisional-provenance; no calibration band applies.',
+    },
+    {
+      constantId: 'beneficial-parasitic-wasp-release-band',
+      reason:
+        'Provisional efficacy band exercised by biofixes-provisional-provenance; no calibration band applies.',
+    },
+    {
+      constantId: 'beneficial-predatory-mite-release-band',
+      reason:
+        'Provisional efficacy band exercised by biofixes-provisional-provenance; no calibration band applies.',
+    },
+  ];
+
+/**
+ * Asserts every register row is required for calibration or explicitly
+ * non-required, so a new row cannot ship without a band or a recorded reason.
+ */
+export function assertSourceRegisterRequired(
+  records: readonly SourceRecord[],
+  requiredConstantIds: readonly string[] = REQUIRED_SOURCE_CONSTANT_IDS,
+  nonRequired: readonly NonRequiredSourceConstant[] = NON_REQUIRED_SOURCE_CONSTANTS,
+): void {
+  const registered = new Set(records.map((record) => record.constantId));
+  const required = new Set(requiredConstantIds);
+  const nonRequiredIds = new Set(nonRequired.map((entry) => entry.constantId));
+  const unaccounted = [...registered].filter(
+    (id) => !required.has(id) && !nonRequiredIds.has(id),
+  );
+  const unregistered = [...required, ...nonRequiredIds].filter(
+    (id) => !registered.has(id),
+  );
+  const overlapping = [...nonRequiredIds].filter((id) => required.has(id));
+  const problems: string[] = [];
+  if (unaccounted.length > 0) {
+    problems.push(`unaccounted register rows: ${unaccounted.join(', ')}`);
+  }
+  if (unregistered.length > 0) {
+    problems.push(`ids missing from the register: ${unregistered.join(', ')}`);
+  }
+  if (overlapping.length > 0) {
+    problems.push(
+      `ids both required and non-required: ${overlapping.join(', ')}`,
+    );
+  }
+  if (problems.length > 0) {
+    throw new CatalogError(
+      `source register required coverage is inconsistent: ${problems.join('; ')}`,
+    );
+  }
+}
+
 /** Validates one source row before it enters the register. */
 export function assertSourceRecord(record: SourceRecord): void {
   if (record.constantId.length === 0) {

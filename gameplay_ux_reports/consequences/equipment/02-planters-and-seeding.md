@@ -4,46 +4,26 @@
 
 ## Verdict
 
-Partially supported - planting already takes a machine, seed lot, population factor and depth through the guided form with an engine dry run, and the stand card shows emerged against target with the engine's replant verdict, but there is no planting wizard with the window strip and soil temperature, no seed-lot contamination flag in the picker, and no priced leave-versus-replant comparison.
+Partially supported - the crop season wizard already previews the field's planting window, optimum window, soil temperature gauge, soil water, rotation effect and plant-back gate before the plant form opens, and the stand card now prints the engine's replant verdict against emerged-versus-target numbers. But the plant form itself is still the generic action dialog: no seed-lot card with contamination, no seeds/ac population inside the crop band, no downforce, no expected-stand range and no receipt that ties the stand to the seed consumed. Depth still allows 12 in where the engine refuses above 10, and the replant button cannot set the flag the engine requires.
 
-<!-- test-run-evidence:start -->
-## Test run evidence
+## Since the last report
 
-> 2026-12-16 · `ux_playwright/specs/consequences/equipment/02-planters-and-seeding.e2e.ts` · 8 expected · 5 unexpected · 0 flaky · 199 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The planting wizard shows window band, soil temperature and expected stand as a… | gap holds | gap: no planting wizard - plant is a generic action dialog with no field summary, seed-lot card, window band or final review; soil temperature and moisture live in a separate field-conditions card, and the expected stand is never shown before confirm (report; gate 6 observes the window and cold seedbed engine-side, V7 folds the 12% calibration error into the stand) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Calibration state changes seed-rate error and fuel visibly, not just a status chip | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Calibration' }).getByText(/Seeding population runs off target\|calibration interval is not published/i).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-02--465fe-bly-not-just-a-status-chip-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-02--465fe-bly-not-just-a-status-chip-/error-context.md) |
-| A thin or contaminated stand is traceable from the field card to the crop lot and the… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Engine verdict:/).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-02--1dc8f-the-crop-lot-and-the-buyer-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-02--1dc8f-the-crop-lot-and-the-buyer-/error-context.md) |
-| Replant is priced with seed, fuel and expected gain, and the first loss stays on the… | gap holds | gap: replant is a bare button that passes only field_id - no seed, fuel or expected gain is priced, and the original stand loss is not kept on the record beside it (report; V14 proves replantEconomics is priced engine-side, but the dialog never shows it) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Seed consumption, repair and sale reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-02--836c2-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-02--836c2-concile-once-in-the-ledger-/error-context.md) |
-| Field, seed lot and planter are pickers; a short or contaminated lot is flagged in the… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByText(/seed lot/i).first() · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-02--c0786--the-wizard-before-confirm-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-02--c0786--the-wizard-before-confirm-/error-context.md) |
-| Population (seeds/ac) and depth (cm/in) are bounded, unit-labelled, defaulted from… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByLabel(/Population factor/i) · Expected: visible · Error: strict mode violation: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByLabel(/Population factor/i) resolved to 4 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-02--ff21c-and-honour-the-unit-toggle-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-02--ff21c-and-honour-the-unit-toggle-/error-context.md) |
-| The wizard shows expected stand as a labelled range, not a settled number, and the… | gap holds | gap: no stand estimate is shown as a labelled range, and no receipt reports the stand estimate or the seed consumed; the shared receipt carries money lines only (report; V6 writes cropStand yield potential at completion and gate 9 settles the seed at dispatch once) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The planting wizard fits 360 px without horizontal overflow; axe reports no serious or… | gap holds | gap: there is no dedicated planting wizard; the generic plant dialog never shows an expected stand or a window band [assertion: Error: expect(locator).toBeVisible() failed] |
-| A thin or contaminated stand is traceable from the receipt to the field card and the… | gap holds | gap: the plant receipt is a generic settlement ticket with no stand estimate, so a thin or contaminated stand cannot be traced from it to the field card and crop lot (report; P2-01: contamination is never stamped and the exit gate is never called) [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `Calibration state changes seed-rate error and fuel visibly, not just a status chip` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Calibration' }).getByText(/Seeding population runs off target|calibration interval is not published/i).first() · Expected: visible · Timeout: 20000ms.
-- **New truth** - `A thin or contaminated stand is traceable from the field card to the crop lot and the…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Engine verdict:/).first() · Expected: visible · Timeout: 20000ms.
-- **New truth** - `Seed consumption, repair and sale reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
-- **New truth** - `Field, seed lot and planter are pickers; a short or contaminated lot is flagged in the…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByText(/seed lot/i).first() · Expected: visible · Received: hidden.
-- **New truth** - `Population (seeds/ac) and depth (cm/in) are bounded, unit-labelled, defaulted from…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByLabel(/Population factor/i) · Expected: visible · Error: strict mode violation: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByLabel(/Population factor/i) resolved to 4 elements:.
-
-
-
-### Notes
-
-- The `Calibration` region never explains that seeding population runs off target or that the calibration interval is not published.
-- No `Engine verdict:` text is shown on the crop/field surface.
-- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
-- `getByText(/seed lot/i).first()` resolves to `<span>Seed lot</span>` but is hidden.
-- `getByLabel(/Population factor/i)` is a strict-mode violation: 4 elements match - `Decrease Population factor`, `Population factor`, `Increase Population factor` and `Population factor slider`.
-<!-- test-run-evidence:end -->
+- **Partly fixed - planting context before the form.** `CropSeasonWizard` is a field -> operation wizard whose preview is `cropPlan` (`crop-season-wizard.tsx:50-54`, `:63-104`). When the operation is a plant action it shows the planting window and optimum window, a soil-temperature gauge against the 10 °C gate, soil water and a rotation effect (`season-plan.ts:108-152`, `:163-193`), and it honestly says varieties and seed cost return on the plant form (`:153-162`). No seed-lot card, population/depth input or stand estimate is in that preview.
+- **Partly fixed - the stand card has an engine verdict.** `FieldStandCard` prints "Engine verdict: replant recommended / no replant call" beside emerged-of-target with a gauge (`field-stand-card.tsx:504-541`, verdict `:537-539`). There is still no gaps/doubles map and no per-zone view.
+- **Remains - no planting wizard in the prompt's sense.** `plant` is one generic catalog action (`action-catalog.ts:157-167`) rendered by the shared action dialog with a dry-run preview (`action-dialog.tsx:483-555`). Its fields are `seed_units`, `variety`, `seedLotId`, `populationFactor` and `planterDepthIn` (`action-fields.ts:540-564`).
+- **Remains - no window strip on field cards.** `WorkWindowStrip` exists (`work-window-strip.tsx:15`) and is used only by the perennial desk (`perennial-desk.tsx:480`). The planting deadline in the game header is a non-interactive badge (`GameScreen.tsx:864-887`).
+- **Partly fixed - soil conditions are visible somewhere.** Compaction is now read in field conditions (`machine-dossier.ts:1295-1302`) and in the field risk chips (`crop-plan.ts:151-159`), and the crop season preview shows soil temperature and water (`season-plan.ts:85-93`, `:136-151`). None of it appears inside the plant dialog itself.
+- **Remains - the seed-lot picker is generic.** `SeedLotView` carries purity, germination, contamination kind and share, isolation, refuge and licence state (`protocol.ts:4544-4570`) and the seed board renders them (`seed-production-card.tsx:102-128`), but `productId` options are a bare product label (`entity-options.ts:193-195`), so a contaminated lot is not flagged before population is set.
+- **Partly fixed - calibration explains itself.** The calibration board on the machine dossier now prints a plain consequence, including "Seeding population runs off target and the planter pulls harder (extra fuel)" (`machine-dossier.ts:436-438`, board `:783-857`, UI `equipment-desk.tsx:1656-1748`). It is still not in the plant form, and the consequence is text only - no seed-rate error or fuel number and no stand preview.
+- **Remains - depth and population disagree with the engine.** The form allows depth 0-12 in (`action-fields.ts:558-563`) while the engine refuses outside (0, 10] (`registry-work-order-planting.ts:997-1012`). `populationFactor` is a 0.5-1.5 multiplier (`action-fields.ts:549-557`) rather than seeds/ac inside the crop band (`registry-work-order-planting.ts:1096-1105`, band from `catalog/seed-populations.ts:224`).
+- **Remains - downforce is not an input.** The engine reads `downForcePsi` and refuses non-positive values (`registry-work-order-planting.ts:1231-1243`), and verification bounds it 40-150 (`verification.ts:482-489`), but the plant form has no such field (`action-fields.ts:540-564`).
+- **Remains - replant is unpriced and cannot set its own flag.** The button passes only `field_id` (`field-stand-card.tsx:597-610`). The engine refuses a failed stand without `replant: true` and returns the priced economics in the refusal (`registry-work-order-planting.ts:841-884`), but no form input exists for it (`action-fields.ts:540-564`) and the UI only explains the code (`language.ts:879`). The engine-side pricing is the part that got better.
+- **Remains - no stand estimate or seed delta in the receipt.** The shared receipt renders settlement money lines (`action-dialog.tsx:1136-1158`) and the plant tool writes the stand at completion, but the UI never shows "stand estimate X, seed before -> after".
+- **Remains - no planter tile with calibration/fouling/attachment stamps as one card.** The equipment dossier shows condition, hours, service, power and calibration in separate sections (`equipment-desk.tsx:1359-1383`, `:1656-1748`); planter-specific fouling and attachment stamps are not a tile.
+- **Partly fixed - the limit is named at purchase, not on the action.** Machine tier, hp and width print in the dossier (`equipment-desk.tsx:1359-1383`) and the shop card lists crop scope (`shop-dialog.tsx:180-182`), but the plant action does not filter planters by hp, width or crop scope.
+- **Remains - the potato planter's T2 and potato scope are not on the action.** Catalog rows exist (`equipment.json:86`, `:114`, `:837`) and `MachineView` carries tier and power (`protocol.ts:3454-3461`), but the action shows no planter capability line.
+- **Newly found - the wizard's own preview admits the missing pieces.** "Varieties - ranked list returns with the plant form" and "Seed cost - settled quote on the plant form" (`season-plan.ts:153-162`) are honest withholding, but the form they point to has no ranked variety list or seed quote card; the generic dialog shows engine preview lines only (`action-dialog.tsx:516-555`).
+- **Newly found - replant dead end.** Because the engine requires the `replant` argument and the form cannot produce it, the visible "Replant this field" path cannot complete as a replant; the likely outcome is `REPLANT_REQUIRED` with an economics payload the UI does not render.
 
 ## What the prompt asks for
 
@@ -66,42 +46,43 @@ Partially supported - planting already takes a machine, seed lot, population fac
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Baseline planter, lots, soil, window | partial | partial | partial | Dossier `equipment-desk.tsx:1232-1788`; seed board `seed-production-card.tsx:26-140`; conditions `field-stand-card.tsx:320-394`; window only as a pinned deadline `GameScreen.tsx:861-883` |
-| Name the limit (hp, width, ac/h, scope) | partial | partial | no | Planter rows `equipment.json:86-140`, `:837-862`; hp/width badges `equipment-desk.tsx:1171-1199`; power check `:1299-1338`; crop scope not surfaced |
-| First effect in the plant form | partial | partial | no | Calibration `machine-dossier.ts:795-873`; seed-lot gates `protocol.ts:3991-4030`; field conditions `machine-dossier.ts:1253-1351`; none appear inside the plant dialog |
-| Compound errors (skips, doubles, compaction) | partial | partial | no | Stand numbers and gauge `field-stand-card.tsx:469-540`; no skip/double map or population-error line |
-| Spread to yield, lot grade, buyer | partial | partial | partial | Field performance `crop-desk.tsx:1376-1400`; sale estimate `grain-sale-wizard.tsx:120-166` |
-| Next crop year | partial | partial | partial | Carryover `finance-desk.tsx:1332-1437`; no stand-history card |
-| First warning | partial | partial | partial | Alerts `journal-panel.tsx:487-542`; seed and isolation suggestions `suggestions.ts:349-376` |
-| Recover at a real cost | partial | partial | partial | Replant button opens `plant` with only `field_id` `field-stand-card.tsx:595-611`; no cost, gain or first-loss line |
-| Face the buyer | partial | partial | partial | Sale gate in the grain wizard `grain-sale-wizard.tsx:156-166`; lot quality `lot-quality.ts:37` |
-| Pickers and flagged lots | partial | partial | partial | Entity options `action-catalog.ts:1862-1903`; products generic `entity-options.ts:193`; no contamination flag in the option |
-| Bounded population and depth | partial | partial | partial | `populationFactor` 0.5-1.5 `action-fields.ts:528-536`; depth 0-12 in `:537-542` while the engine accepts (0, 10] `registry-work-order-planting.ts:944-958`; population band `:1039-1048` |
-| Labelled stand range before dispatch | no | partial | no | No stand estimate in the UI before planting; the stand card reports it after emergence `field-stand-card.tsx:502-539` |
+| Baseline planter, lots, soil, window | partial | partial | partial | Crop season preview `season-plan.ts:85-193`; dossier `equipment-desk.tsx:1359-1383`, `:1656-1748`; seed board `seed-production-card.tsx:102-128`; field conditions `field-stand-card.tsx:322-424` |
+| Name the limit (hp, width, ac/h, scope) | partial | partial | no | Catalog rows `equipment.json:86`, `:114`, `:837`; tier/hp/width `equipment-desk.tsx:1359-1383`; power check `machine-dossier.ts:1144`; crop scope only in the shop `shop-dialog.tsx:180-182` |
+| First effect in the plant form | partial | partial | no | Calibration consequence `machine-dossier.ts:436-438`; seed-lot gates `protocol.ts:4544-4570`; none of it inside the plant dialog `action-fields.ts:540-564` |
+| Compound errors (skips, doubles, compaction) | partial | partial | no | Stand numbers and gauge `field-stand-card.tsx:504-541`; compaction chip `crop-plan.ts:151-159`; no skip/double map or population-error line |
+| Spread to yield, lot grade, buyer | partial | partial | partial | Field performance `crop-desk.tsx:1383-1400`; sale estimate and gate `grain-sale-wizard.tsx:124-169`; lot quality `lot-quality.ts:826-827` |
+| Next crop year | partial | partial | partial | Year boundary `finance-desk.tsx:1467-1572`; equipment recap `season-recap.ts:1037-1057`; no stand-history card |
+| First warning | partial | partial | partial | Alerts `journal-panel.tsx:741-796`; seed and isolation suggestions `suggestions.ts:349-376` |
+| Recover at a real cost | partial | partial | partial | Replant button `field-stand-card.tsx:597-610`; engine replant quote in refusal `registry-work-order-planting.ts:868-884`; not shown in the UI |
+| Face the buyer | partial | partial | partial | Grain sale gate `grain-sale-wizard.tsx:165-169`; lot quality flags `lot-quality.ts:826-827` |
+| Pickers and flagged lots | partial | partial | partial | Entity options `entity-options.ts:171-209`; products generic `:193-195`; no contamination flag in the option |
+| Bounded population and depth | partial | partial | partial | `populationFactor` 0.5-1.5 `action-fields.ts:549-557`; depth 0-12 `:558-563`; engine (0, 10] `registry-work-order-planting.ts:997-1012`; band `:1096-1105` |
+| Labelled stand range before dispatch | no | partial | no | No stand range before planting; the stand card reports after emergence `field-stand-card.tsx:504-541` |
+| Downforce | no | no | no | Engine accepts it `registry-work-order-planting.ts:1231-1243`; no form field `action-fields.ts:540-564` |
 
 Legend: yes = shipped and reachable; partial = a readout or one path exists but the flow is incomplete; no = absent from the dashboard.
 
 ## Gaps
 
-- No planting wizard: `plant` is a generic action dialog (`action-catalog.ts:154-163`) with optional variety, seed lot, population factor and depth (`action-fields.ts:316-318`); there is no field summary, seed-lot card, window band or final review.
-- No window strip on field cards: `WorkWindowStrip` exists (`work-window-strip.tsx:14-70`) but is used only in the perennial desk (`perennial-desk.tsx:482`); the planting window appears only as one pinned deadline in the header (`GameScreen.tsx:861-883`).
-- Soil temperature and moisture are not shown in the plant dialog; they live in the separate field-conditions card (`crop-desk.tsx:2048`) and in `fieldConditions` warnings (`machine-dossier.ts:1253-1351`).
-- The seed-lot picker is generic: `SeedLotView` carries purity, germination, contamination kind and share, isolation, refuge and licence state (`protocol.ts:3991-4030`), but product options come from the inventory list with a generic detail (`entity-options.ts:193`), so a contaminated lot is not flagged before population is set.
-- Planter calibration is not visible in the plant form; it lives on the machine dossier (`equipment-desk.tsx:1469-1563`).
-- The expected stand is never shown before confirm; the engine dry run may report it, but the dialog does not present it as a labelled range.
-- Replant is unpriced: the button passes only `field_id` (`field-stand-card.tsx:595-611`), with no seed, fuel or expected gain and no first-loss reminder. There is no per-zone option.
-- The stand monitor is numbers plus a gauge (`field-stand-card.tsx:502-539`); the prompt's gaps/doubles field map and text list do not exist.
-- Depth and population affordances disagree with the engine: the UI allows 12 in where the engine refuses above 10 (`action-fields.ts:537-542`, `registry-work-order-planting.ts:944-958`), and `populationFactor` is a multiplier rather than seeds/ac inside the crop band.
-- Downforce is not an input at all, though the prompt names it.
-- Potato planter crop scope and T2 qualification are not surfaced on the action.
+- The plant form is generic: no field summary, seed-lot card, population/depth guidance from the planter and crop, or final review; the wizard preview before it is the only planting context (`crop-season-wizard.tsx:63-104`).
+- No window strip on field cards; the window appears in the wizard preview text and as one pinned deadline (`season-plan.ts:114-128`, `GameScreen.tsx:864-887`).
+- The seed-lot picker carries no germination, purity or contamination state even though the view publishes it (`protocol.ts:4544-4570`, `entity-options.ts:193-195`).
+- Planter calibration is not in the plant form; it lives on the machine dossier (`equipment-desk.tsx:1656-1748`).
+- No expected stand range before confirm; the stand card only reports after emergence (`field-stand-card.tsx:504-541`).
+- Replant cannot set `replant: true` and does not show the engine's quote; the first stand loss is not kept beside the decision (`field-stand-card.tsx:597-610`, `registry-work-order-planting.ts:841-884`).
+- No gaps/doubles field map or text list; the stand card is numbers plus a gauge (`field-stand-card.tsx:504-541`).
+- Depth and population affordances disagree with the engine: 12 in allowed vs (0, 10], and a multiplier instead of seeds/ac (`action-fields.ts:549-563`, `registry-work-order-planting.ts:997-1012`, `:1096-1105`).
+- Downforce is missing from the form though the engine models it (`registry-work-order-planting.ts:1231-1243`).
+- The plant action does not narrow planters by hp, width or crop scope; the catalog and `MachineView` carry them (`protocol.ts:3454-3461`, `equipment.json:86-140`).
 
 ## Proposed UX
 
-- **Planting wizard**, four steps, one decision each: **Field** (window strip, soil temperature and moisture, trafficability, rotation verdict) -> **Seed lot** (variety, quantity against acres, germination, contamination, isolation/refuge chips) -> **Machine and rate** (planter picker with hp/width/crop scope, calibration chip, population in seeds/ac inside the crop band, depth with a cm/in toggle, downforce when the engine supports it) -> **Review** (acres, seed needed versus on hand, expected stand as a labelled range, fuel and hours, the window band, replant cost if the stand fails).
+- **Planting wizard**, four steps, one decision each: **Field** (window strip, soil temperature and moisture, trafficability, rotation verdict - reuse the crop season preview) -> **Seed lot** (variety, quantity against acres, germination, contamination, isolation/refuge chips) -> **Machine and rate** (planter picker with hp/width/crop scope, calibration chip, population in seeds/ac inside the crop band, depth with a cm/in toggle, downforce when the engine supports it) -> **Review** (acres, seed needed versus on hand, expected stand as a labelled range, fuel and hours, the window band, replant cost if the stand fails).
 - **Receipt in the wizard:** the field planted, the seed lot before -> after, the stand estimate, the journal entry, and "Plant another field" / "Done".
 - **Window strip on every field card**, reusing `WorkWindowStrip`, with today marked and the late band named.
 - **Seed lot card** in the shop and storage: quantity, moisture, contamination or expiry chips, and the fields it was used on; the same card feeds the wizard picker.
-- **Stand monitor:** target, counted stand, gaps and doubles as a simple map with a text list, and a leave-versus-replant comparison showing the cost of the second pass and the expected gain. The engine verdict stays the authority (`field-stand-card.tsx:463-467`).
+- **Stand monitor:** target, counted stand, gaps and doubles as a simple map with a text list, and a leave-versus-replant comparison showing the cost of the second pass and the expected gain. The engine verdict stays the authority (`field-stand-card.tsx:537-539`).
+- **Replant route that can actually replant:** prefill `replant: true`, render the quote the engine returns, and keep the first loss on the card.
 - **Primary flow:** notice the window card -> open the wizard -> pick field and seed lot -> set population and depth -> review the labelled estimate -> confirm -> return at emergence to compare the actual stand with the target and decide leave or replant.
 - **Progressive disclosure:** one wizard step at a time; variety, refuge and advanced planter options sit under "More options"; the stand monitor leads with two numbers before the map.
 - **Manual:** the same fields as a dense form with field, seed-lot and planter pickers. **AI cockpit:** the order call, seed consumption, stand deltas and any rejected configuration with its code.
@@ -109,12 +90,12 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 ## Data and server needs
 
 - The stand projection already carries emerged, target, crust loss, replant verdict, outlook, population bonus split and field conditions (`field-stand-card.tsx:38-67`).
-- `SeedLotView` already carries the seed-lot gates (`protocol.ts:3991-4030`); the planting seed-lot picker should join them into each option's detail rather than showing a generic product line.
-- The planting window needs a stable projection - the deadline entry (`DeadlineObservation`, `observe.ts:2090-2111`) or a field window record - so the strip never computes open/late itself.
-- Planter hp, width, acres per hour and crop scope come from the catalog rows (`equipment.json:86-140`) and `MachineView` (`protocol.ts:2941-2996`).
-- The expected stand range and replant quote must come from the engine dry run; where the engine publishes no gain, the card says "gain not published".
-- The population band is engine truth (`registry-work-order-planting.ts:1039-1048`); the form shows it rather than hard-coding a slider range.
-- Seed consumption and inventory settle once; the receipt shows the delta, never re-adds it (`journal-panel.tsx:204-208`).
+- `SeedLotView` already carries the seed-lot gates (`protocol.ts:4544-4570`); the planting seed-lot picker should join them into each option's detail rather than showing a generic product line.
+- The planting window needs a stable projection - the deadline entry (`DeadlineObservation`, `observe.ts:2072-2093`) or a field window record - so the strip never computes open/late itself; the catalog window text already comes from `plantingWindows` (`crop-plan.ts:642-653`).
+- Planter hp, width, acres per hour and crop scope come from the catalog rows (`equipment.json:86-140`) and `MachineView` (`protocol.ts:3449-3493`).
+- The expected stand range and replant quote must come from the engine dry run; where the engine publishes no gain, the card says "gain not published". The replant quote already exists in the refusal payload (`registry-work-order-planting.ts:868-884`).
+- The population band is engine truth (`registry-work-order-planting.ts:1096-1105`); the form shows it rather than hard-coding a slider range.
+- Seed consumption and inventory settle once; the receipt shows the delta, never re-adds it (`journal-panel.tsx:354-356`).
 
 ## Accessibility
 
@@ -124,7 +105,7 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - Reduced motion: the stand map does not animate; counts settle immediately.
 - Plain-language tooltips for population, downforce, emergence and compaction via `glossary.ts`.
 - At 360 px the wizard is one field per row and the stand map has a text list beside it; no horizontal scroll.
-- The population and depth sliders and Confirm are at least 44 px; axe should report no serious or critical violations on the wizard.
+- The population and depth controls and Confirm are at least 44 px; axe should report no serious or critical violations on the wizard. Not re-run this pass (no test execution allowed).
 
 ## Player mental model and learnability
 
@@ -141,7 +122,8 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - **A contaminated seed lot is used unknowingly** - prevention: the lot card carries the contamination chip into the wizard and the preview; recovery: the lot stays traceable to the field and every buyer.
 - **Yield blame lands on the wrong cause** - prevention: the field history keeps each pass with planter, calibration and conditions; recovery: the season summary itemises stand, weather and compaction as the engine reports them.
 - **A short seed lot is discovered at confirm** - prevention: the wizard shows seed needed against the lot quantity and blocks a short lot with the number; recovery: order seed or lower the acres.
-- **The population slider is read as the stand** - prevention: the slider says "target" and the stand monitor says "counted"; recovery: the emergence comparison shows both side by side.
+- **The population control is read as the stand** - prevention: it says "Population factor" and the stand monitor says "Emerged"; recovery: the emergence comparison shows both side by side.
+- **Trust risk: depth says 12 in but the engine refuses above 10** - prevention: the control shares the engine bound; recovery: the refusal names the valid range.
 
 ## Emotional experience and pacing
 
@@ -176,6 +158,7 @@ Legend: yes = shipped and reachable; partial = a readout or one path exists but 
 - [ ] Population (seeds/ac) and depth (cm/in) are bounded, unit-labelled, defaulted from planter and crop and honour the unit toggle.
 - [ ] The wizard shows expected stand as a labelled range, not a settled number, and the receipt shows the stand estimate and seed consumed.
 - [ ] The planting wizard fits 360 px without horizontal overflow; axe reports no serious or critical violations.
+- [ ] A thin or contaminated stand is traceable from the receipt to the field card and the crop lot.
 
 ## Core dependencies (out of scope)
 

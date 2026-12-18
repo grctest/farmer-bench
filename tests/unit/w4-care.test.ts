@@ -4,13 +4,13 @@ import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
   careDutyCoverage,
   damSideDystociaRisk,
+  PEN_CLEANING_INTERVAL_DAYS,
+  penCleaningDueDays,
 } from '../../src/farmbench/engine/care.ts';
 import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import {
   advanceHerdWorkNight,
-  HERD_WORK_KINDS,
   type HerdWorkResult,
-  herdWorkCompletionGate,
   herdWorkFor,
   herdWorkPhaseHours,
   runDrenchDecision,
@@ -21,6 +21,10 @@ import {
   vaccineEfficacy,
 } from '../../src/farmbench/engine/herd-work.ts';
 import { createLivestockSystem } from '../../src/farmbench/engine/livestock.ts';
+import {
+  applyRoutineProcedure,
+  procedureAllowsSpecies,
+} from '../../src/farmbench/engine/routine-husbandry.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import {
   availableCrewHours,
@@ -29,6 +33,7 @@ import {
   phaseCapacity,
   resolveOverheadReserveHours,
 } from '../../src/farmbench/engine/scheduler/capacity.ts';
+import { speciesChoreAlerts } from '../../src/farmbench/engine/species-husbandry.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { animalCareToolEntries } from '../../src/farmbench/tools/registry/animal-care.ts';
 import { foundationToolEntries } from '../../src/farmbench/tools/registry/foundation.ts';
@@ -321,6 +326,58 @@ describe('W4 care ledger', () => {
       readonly careDutyCoverage: readonly { readonly dutyId: string }[];
     };
     expect(welfareData.careDutyCoverage).toEqual(careDutyCoverage());
+  });
+
+  test('pen cleaning authority follows the care interval on a layer flock', () => {
+    const state = base();
+    const herd = state.livestock[0];
+    if (herd === undefined) throw new Error('no starting herd');
+    expect(herd.speciesId).toBe('layer');
+    expect(procedureAllowsSpecies('pen_cleaning', herd.speciesId)).toBe(true);
+
+    // The husbandry clean path stamps the same bedding clock the pen alert reads.
+    const cleaned = invokeTool('husbandry_task', state, {
+      herdId: herd.id,
+      task: 'clean',
+    });
+    expect(cleaned.code).toBe('OK');
+    const stamped = cleaned.state.livestock.find(
+      (entry) => entry.id === herd.id,
+    );
+    if (stamped === undefined) throw new Error('herd vanished');
+    expect(stamped.care?.lastBeddingDay).toBe(state.clock.day);
+    expect(penCleaningDueDays(stamped, cleaned.state.clock)).toBeNull();
+
+    const later: FarmState = {
+      ...cleaned.state,
+      clock: {
+        ...cleaned.state.clock,
+        day: cleaned.state.clock.day + PEN_CLEANING_INTERVAL_DAYS + 3,
+      },
+    };
+    const overdue = later.livestock.find((entry) => entry.id === herd.id);
+    if (overdue === undefined) throw new Error('herd vanished');
+    expect(penCleaningDueDays(overdue, later.clock)).toBe(3);
+    const alert = speciesChoreAlerts(later).find(
+      (entry) => entry.id === `species:${herd.id}:pen_cleaning`,
+    );
+    expect(alert?.enablingTool).toBe('manage_livestock action=pen_cleaning');
+
+    // The advertised procedure is claimable by the same flock that got the alert.
+    const applied = applyRoutineProcedure(
+      later,
+      herd.id,
+      'pen_cleaning',
+      1,
+      later.clock,
+      SEED,
+    );
+    expect(applied.ok).toBe(true);
+    if (!applied.ok) return;
+    expect(
+      applied.state.livestock.find((entry) => entry.id === herd.id)?.care
+        ?.lastBeddingDay,
+    ).toBe(later.clock.day);
   });
 
   test('care-less standard mortality still writes a death movement', () => {

@@ -107,10 +107,11 @@ describe('operator session exchange', () => {
   test('retries after a failed exchange but keeps one success', async () => {
     const unauthorized = new Response('{}', { status: 401 });
     const { fetch, calls } = recordingFetch([unauthorized]);
+    const replaced: string[] = [];
     const session = createOperatorSession({
       fetch,
       location: { hash: '#token=secret-token', pathname: '/', search: '' },
-      replaceUrl: () => undefined,
+      replaceUrl: (url) => replaced.push(url),
     });
     let failure: unknown;
     try {
@@ -119,8 +120,10 @@ describe('operator session exchange', () => {
       failure = error;
     }
     expect(failure).toBeInstanceOf(OperatorSessionError);
+    expect(replaced).toEqual([]);
     await session.ensure();
     expect(calls).toHaveLength(2);
+    expect(replaced).toEqual(['/']);
   });
 
   test('logout cancels keepalive and deletes the session', async () => {

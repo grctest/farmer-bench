@@ -2,18 +2,53 @@
 
 Question: does the before/after intra-batch comparison show the snapshot's guarantees holding in state, or is rollback partial?
 
+## Verdict
+
+**Rollback is absent in the live path**, so the intra-batch comparison would show every earlier
+mutation surviving a later failure. The snapshot/restore machinery itself is complete for the seams it
+captures, but it is never invoked by `invokeBatch`.
+
 ## What works
 
-- **source-verified** the snapshot/restore pair is unit-tested for the seams it captures
-  (`tests/unit/zz-todo-v3-contracts.test.ts:230-255`).
-- **source-verified** the batch keeps a deterministic per-call result list and charges the round budget once per batch (dispatcher.ts:1811-1830), so the batch envelope is auditable.
+- **source-verified** the batch produces a deterministic per-call result list and charges one round
+  (`dispatcher.ts#invokeBatch:1808-1857`), so the batch envelope is auditable.
+- **source-verified** failure envelopes carry `stateHash`/`navCents` and, for no-op refusals,
+  `stateHashBefore`/`navCentsBefore` (`ToolEnvelopeBase:319-339`, `invokeToolInternal:988-993`), giving
+  a wire-level witness that a rejected call did not change state.
+- **committed-artifact** the snapshot/restore pair is unit-tested directly
+  (`tests/unit/zz-todo-v3-contracts.test.ts:230-255`), and there is a committed dashboard/protocol
+  vocabulary for rollback evidence (`rolledBack`, `failedIndex` in `protocol.ts:4809`,
+  `sessions/manager.ts:1029-1055`, `src/_astro/src/game/integrity-plan.ts:416`). No test was run here.
 
 ## Gaps
 
-- **Rollback is entirely absent in the live path**: the intra-batch before/after comparison would show every mutation from earlier calls surviving a later failure, because `restoreSessionMutable` is never called (see stages 4-6). The only test of the restore is a direct unit call, not a failed batch.
-- The docs assert the opposite of the code (`lat.md/tools.md:21,23`), so an agent reading the design docs is actively misled about batch atomicity.
-- The batch has no call-count cap despite the documented 12-call limit.
+- `rolledBack` and `failedIndex` are declared in `ToolFailureData`
+  (`dispatcher.ts:369-370`) but **never assigned anywhere in `src/farmbench`** — the only occurrence is
+  the type declaration. The dashboard reads fields that the live dispatcher never sets, so an agent
+  or operator sees `undefined` and cannot tell whether a batch rolled back. This is a dead/advisory
+  seam under the prompt's rule.
+- No read exposes a single before/after pair of the seams the snapshot captures (stage 1), and the
+  persisted grid snapshot read is not the in-memory grid the batch mutates (stage 6).
+- **Docs contradict docs.** Working-tree `lat.md/tools.md:21,23` now correctly says no batch-level
+  rollback and that `restoreSessionMutable` is unused; unchanged `lat.md/tools.md:3` still says tools
+  run "through transactional dispatcher sessions"; unchanged `lat.md/runner-internals.md:41-45` still
+  says the pair "implement[s] transactional batches" and "Batch rollback snapshots every mutable
+  seam". An agent reading the design docs is actively misled about which contract is live.
+- Historical leads in `ux_playwright/specs/testing_prompts/` (e.g. `54-cross-enterprise-rollback-probe.e2e.ts`
+  claiming "invokeBatch restores state…", and `07-dispatcher-phase-stress-farmer.e2e.ts:199` expecting
+  a break-on-first-failure) conflict with current source; they are stale and must not be treated as
+  evidence of current behavior.
 
 ## Fix
 
-- Implement the documented rollback and add a dispatcher-level test with a `--seed 1` session: call A mutates a grid cell and a work order, call B fails, then assert the session's `run.state`, grid store, transcript length, idempotency map and persisted watermark equal the pre-batch snapshot (failure-count/locked-call monotonicity excepted).
+- Implement the documented atomic rollback (stages 2, 4, 5) and populate `rolledBack`/`failedIndex` on
+  the returned envelopes so the witness strip has real data. Alternatively, if independent
+  application is the chosen contract, delete the dead fields and align both lat.md docs, and state
+  plainly that a rejected batch is not atomic.
+- Add a dispatcher-level `--seed 1` probe (not run here) comparing `run.state`, grid store,
+  transcript length, idempotency map and persisted watermark immediately before and after a failed
+  batch, with monotonic failure/lock counters excepted.
+
+## Evidence
+
+source-verified; committed-artifact; working-tree; historical e2e specs as leads only. No runtime probe.

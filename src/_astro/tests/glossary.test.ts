@@ -131,6 +131,36 @@ describe('handbook dialog', () => {
   });
 });
 
+describe('recent feature terms', () => {
+  test('defines parasite, apiary, stand, covenant and market terms', () => {
+    for (const query of [
+      'parasite load',
+      'worm burden',
+      'drench',
+      'deworming',
+      'days to clean',
+      'varroa treatment window',
+      'mite window',
+      'final stand fraction',
+      'final stand',
+      'covenant cure',
+      'cure by day',
+      'market rhythm',
+    ]) {
+      expect(glossaryMatch(query)).toBeDefined();
+    }
+  });
+
+  test('keeps the new terms in their domains', () => {
+    expect(glossaryMatch('parasite load')?.category).toBe('animals');
+    expect(glossaryMatch('drench')?.category).toBe('animals');
+    expect(glossaryMatch('varroa treatment window')?.category).toBe('animals');
+    expect(glossaryMatch('final stand fraction')?.category).toBe('crops');
+    expect(glossaryMatch('covenant cure')?.category).toBe('money');
+    expect(glossaryMatch('market rhythm')?.category).toBe('market');
+  });
+});
+
 describe('terms in hints', () => {
   test('finds mentioned terms and caps the list', async () => {
     const { glossaryTermsIn } = await import('../src/game/glossary.ts');

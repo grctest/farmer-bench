@@ -1,30 +1,125 @@
-# Stage 3 — Nitrogen to protein
+# Stage 3 · Nitrogen → protein
 
-**Question:** trace `barleyProteinPctFromNitrogen`; does the computed protein land
-on the harvested lot?
+## Scope
 
-## What the source shows
+Trace `barleyProteinPctFromNitrogen`: is the computed protein actually stored on the lot that gets sold?
 
-- `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen` returns
-  `9.5 + (effectiveN − 60) × 0.022` clamped to 7-16%, weighting top-dress N at
-  1.6 and side-dress at 1.2.
-- `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` reads
-  `field.proteinInputs` for barley, computes or reuses the protein, calls
-  `maltingBarleyQuality`, and stamps `proteinPct: maltingProteinPct` into the
-  harvest report (`harvest.ts#HarvestReport` carries `proteinPct`).
-- `src/farmbench/engine/harvest.ts#readGrainLotQuality` reads it back, and
-  `settledLotPriceCents` receives it as a lot-carried dock input.
-- `src/farmbench/engine/crop-operations.ts` also sums the recorded N program so
-  split applications compose (line ~614-650).
+Design references: `lat.md/crop-operations.md#Nutrient uptake and settlement`,
+`lat.md/nutrient-herd-detail.md#Nutrient management and herd detail`,
+`lat.md/enterprise-economics.md#Chains and sale paths`.
 
-## Verdict
+## Trace
 
-**Works.** The N program reaches a persisted lot protein that settlement reads.
-One caveat: protein is only computed when `field.proteinInputs` exists; a
-malting-candidate lot without a recorded spec falls to `feed` at 0.7 value.
+Formula: `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen`
+(crop-nutrients.ts:129-147):
+
+```
+effectiveN = max(0, soilNSupplyLbAc ?? 20) + nitrogenRateLbAc * timingUplift
+protein    = clamp(9.5 + (effectiveN - 60) * 0.022, 7, 16)
+```
+
+`timingUplift` is 1.6 for `top_dress`, 1.2 for `side_dress`, else 1.
+
+**Writers of the protein record**
+
+- `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` (crop-operations.ts:613-659) is the
+  only writer of `field.proteinInputs` (`ProteinInputState` in
+  `src/farmbench/engine/state/foundation-seams.ts:253-268`). It runs only when
+  `isNitrogen && field.cropStand?.cropId === 'barley'`, accumulates `passes`, pins the first pass's soil-N
+  supply, and stores the timing-weighted `proteinPct`.
+- Its caller: `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`
+  (crop-completion.ts:1760-1762), whose live caller is
+  `src/farmbench/engine/scheduler/index.ts` line 2689, guarded by
+  `!(deGated && deZoned)` (scheduler/index.ts:2644-2677).
+
+**Readers**
+
+- `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`
+  (crop-completion-harvest.ts:978-1008) reads `field.proteinInputs` and writes `proteinPct` onto the harvest
+  report and lot (lines 1492-1494, 1575-1579).
+- `src/farmbench/tools/registry/observability.ts#getFieldStatus` reads it for
+  `projectedGrainProteinPct` (observability.ts:743-754).
+
+## What works
+
+On a **zone-less field**, the chain is complete: whole-field plant creates `field.cropStand`, an in-season
+nitrogen order through `fertilise_field` sets `field.proteinInputs`, whole-field harvest feeds it to
+`maltingBarleyQuality`, and the resulting `malting`/`feed` grade plus value factor are stamped on the lot.
+Freshly leased parcels create such fields without zones (`tools/registry/leases.ts:500-513` and
+`650-663`). The unit-level N→protein test (`tests/unit/engine/...` malting N-to-protein spec) pins the
+formula's monotonicity.
+
+## What is broken or missing
+
+### 3.1 `proteinInputs` is never written on a zoned field (high)
+
+Every opening field is zoned (`engine/scenario.ts:729-750`, `attachRealismZonesToField`), and:
+
+- zoned fertilizer completion goes to `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit`
+  (`case 'fertilize'`, crop-zone-commit.ts:1286-1432) → `spatial-nutrients-spray-health.ts#applyFertilizerToZones`.
+  Neither file mentions `proteinInputs` (grep: no match in `crop-zone-commit.ts`).
+- the whole-field `applyFertilizerWorkOrder` is skipped for zoned D/E orders by
+  scheduler/index.ts:2677.
+- even if it ran, it requires `field.cropStand?.cropId === 'barley'`; zoned planting writes
+  `zone.cropStand` only (`crop-zones.ts#plantZone`), so `field.cropStand` stays `undefined`.
+
+Fixed-seed probe (`play --seed 1`): `get_field_status` on the opening farm returns
+`projectedGrainProteinPct: null` (no field stand), while `get_zone_detail` shows the zone stands. There is no
+tool that converts zone N applications into a protein record.
+
+### 3.2 Pre-plant N never counts toward protein (medium)
+
+Because the writer requires a barley stand, a conventional pre-plant N program produces no `proteinInputs`.
+At harvest the missing record is treated as "no protein spec": `maltingFactor = 0.7`, `maltingGrade = 'feed'`
+(crop-completion-harvest.ts:1003-1007), i.e. the agent is punished for timing that is agronomically normal.
+`get_malting_n_guidance` defaults to exactly this `pre_plant` timing, so following its default guarantees the
+feed fallback.
+
+### 3.3 The guidance tool cannot express N timing or soil supply (medium)
+
+`get_malting_n_guidance` (observability.ts:2136-2231) reads `fieldId`, `soilNSupplyLbAc` and
+`nitrogenTiming`, but the provider schema is generated by `registry.ts#fallbackInputSchema`
+(registry.ts:435-465) and narrowed by `#readToolArgKeys` (registry.ts:390-413) to keys named in the
+description. Fixed-seed probe, `get_malting_n_guidance`:
+
+| args | result |
+| --- | --- |
+| `{}` | `OK`, `soilNSupplyLbAc:20`, `nitrogenTiming:'pre_plant'`, rate band published |
+| `{fieldId:'F-001'}` | `VALIDATION_ERROR` additional properties |
+| `{soilNSupplyLbAc:60}` | `VALIDATION_ERROR` |
+| `{nitrogenTiming:'top_dress'}` | `VALIDATION_ERROR` |
+| `{seedLotId:'L-001'}` | `OK` |
+
+The unit test `tests/unit/runner/malting-n-guidance.test.ts:37-41` invokes
+`{fieldId, nitrogenTiming:'side_dress', seedLotId}` and expects `OK`; the dispatcher's validation schema
+(alias-expanded provider schema, registry.ts:882-883) rejects those keys, so the test exercises a surface no
+agent can reproduce. (Tests were not run per the operator constraint; this is a static comparison.)
+
+### 3.4 Harvest fallback can double-apply the timing uplift for legacy state (low)
+
+`applyHarvestCompletion` falls back to `barleyProteinPctFromNitrogen({nitrogenRateLbAc: field.proteinInputs.nitrogenRateLbAc,
+nitrogenTiming: field.proteinInputs.nitrogenTiming})` (crop-completion-harvest.ts:982-990) only when
+`proteinPct` is absent. For state written by older versions that stored a raw rate plus a timing, the formula
+would apply the timing uplift a second time (the current writer stores the already-weighted rate as
+`proteinPct`). Bounded and legacy-only, but worth pinning.
+
+## Fix
+
+- Record the N program in the zone fertilize branch: in `applyZoneDECommit` (`case 'fertilize'`) accumulate
+  `field.proteinInputs` exactly as `applyFertilizerWorkOrder` does (rate, stage, first-pass soil N), so zoned
+  and whole-field fields share one writer helper.
+- Accept pre-plant N: when a barley crop is planted later, seed `proteinInputs` from the field's pre-plant N
+  history (operations log or fertilizer work orders) instead of requiring a stand at application time.
+- `registry.ts`/`input-schema-fallbacks.ts`: add a `TOOL_ARG_KEYS_BY_NAME['get_malting_n_guidance']` entry (or a
+  hand-written schema) for `fieldId`, `soilNSupplyLbAc`, `nitrogenTiming`, `seedLotId`, and drop `crop` from the
+  scripted call or add it to the surface.
+- `crop-nutrients.ts#barleyProteinPctFromNitrogen`: consider deriving protein from persisted uptake
+  (`stand.soilNutrientUptakeKgHa`) rather than the caller's rate.
 
 ## Evidence
 
-Source-verified: `engine/crop-nutrients.ts#barleyProteinPctFromNitrogen`,
-`engine/crop-completion-harvest.ts#applyHarvestCompletion`,
-`engine/harvest.ts#readGrainLotQuality`.
+- File/symbol: `crop-nutrients.ts#barleyProteinPctFromNitrogen`;
+  `crop-operations.ts#applyFertilizerWorkOrder`; `crop-zone-commit.ts#applyZoneDECommit`;
+  `scheduler/index.ts#createSchedulerSystem` (2677); `crop-completion-harvest.ts#applyHarvestCompletion`;
+  `observability.ts#getFieldStatus`, `#getMaltingNGuidance`.
+- Probes: fixed-seed `get_malting_n_guidance` matrix above; `get_field_status` zoned protein `null`.

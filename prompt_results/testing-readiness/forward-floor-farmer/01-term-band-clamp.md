@@ -1,50 +1,38 @@
-# Path 1 - Term band clamp
+# 01 - Term band clamp
 
-Claim under test: `FORWARD_TERM_BANDS` must reject or clamp floors and basis
-outside the calibrated band (`lat.md/marketing-channels.md#Forward contracts and
-collections`).
+## Intent (docs)
 
-## Source evidence (source-verified)
+`lat.md/marketing-channels.md#Forward contracts and collections`: `signForwardContract`
+clamps caller floors and basis spreads to `FORWARD_TERM_BANDS` and reports ignored
+arguments, so a caller cannot set an unbounded payable price.
+`lat.md/enterprise-economics.md#Options and negotiation` names the calibrated term bands.
+`lat.md/tool-domains.md#Argument normalization` describes the alias boundary.
 
-- `FORWARD_TERM_BANDS` (`src/farmbench/engine/calibrated-finance.ts:55`) is
-  `{ floorBandBps: 1000, basisMaxAbsCentsPerBu: 50 }`.
-- `signForwardContract` (`src/farmbench/engine/marketing-contracts.ts:411`):
-  - `min_price`: `halfWidth = round(offerPrice * 1000 / 10000)`; the caller floor
-    is clamped into `[max(1, offer - halfWidth), offer + halfWidth]`
-    (`marketing-contracts.ts:581-588`). The stored `priceCentsPerUnit` is the
-    clamped floor.
-  - `basis`: `boundedBasis = min(50, max(-50, callerBasis))`
-    (`marketing-contracts.ts:594-596`); the stored `basisCentsPerUnit` is the
-    bounded value.
-  - `forward`: price is `forwardOfferPriceCents(spot)` = spot x 1.045
-    (`FORWARD_PREMIUM_BPS` 450). `hta`/`deferred_pay` store spot. The caller
-    `basePriceCentsPerUnit` is validated but not used for pricing.
-- The min-price signing fee is `min(premium + service, price * MIN_PRICE_FEE_BPS
-  / 10_000)` with `MIN_PRICE_FEE_BPS` 150 and a 1-cent minimum; insufficient cash
-  returns `INSUFFICIENT_FUNDS` before the contract is appended.
-- `market-advice.ts` reuses the same band for basis advice locks
-  (`basisMaxAbsCentsPerBu`), so the band is one authority for advice and
-  signing.
+## Source truth
 
-## Observed state changes
+- `src/farmbench/engine/calibrated-finance.ts#FORWARD_TERM_BANDS` (lines 55-58) is the only
+  declaration: `{ floorBandBps: 1000, basisMaxAbsCentsPerBu: 50 }`. A repository search
+  finds no second band table.
+- `src/farmbench/engine/marketing-contracts.ts#signForwardContract` (lines 560-609):
+  - `min_price`: `halfWidth = round(offer * 1000 / 10000)`; the caller floor is clamped to
+    `[max(1, offer - halfWidth), offer + halfWidth]`; a clamped value pushes
+    `'floorPriceCentsPerUnit'` and `'floor'` into `ignoredArgs`.
+  - `basis`: the caller basis is clamped to `[-50, 50]`; a clamped value pushes
+    `'basisCentsPerUnit'` and `'basis'` into `ignoredArgs`; the contract stores the bounded
+    value.
+  - Every other type prices from `forwardOfferPriceCents(spotPrice)` or the spot.
+- The tool handler `src/farmbench/tools/registry/markets.ts#sign_marketing_contract`
+  (lines 631-675) also echoes floor/basis keys the chosen type never consumes.
 
-On success: one `ForwardMarketingContract` in `state.market.contracts` with the
-clamped price/basis, `status: 'open'`, and (min_price) a posted
-`marketing`/`cash` fee pair. On a clamped value the result `data` carries
-`ignoredArgs`.
+## Runtime probe
 
-## Rejection codes
+```
+FORWARD_TERM_BANDS: {"floorBandBps":1000,"basisMaxAbsCentsPerBu":50}
+```
 
-`VALIDATION_ERROR` (non-integer/non-positive floor, missing integer basis for a
-basis contract, bad window/slot/unit), `INSUFFICIENT_FUNDS`, `NO_MARKET_QUOTE`,
-`CAPACITY_EXCEEDED`, `BUYER_BLACKLISTED`.
+## Assessment
 
-## Score effect
-
-The contract is a hedge, not a NAV write; the min-price fee reduces cash
-immediately.
-
-## Verdict
-
-PASS (source-verified). An extreme floor cannot become a stored payable: it is
-either inside the band or overwritten by the band edge.
+Pass. The band is a single authority, the clamp is applied before the contract is stored,
+and the engine-derived term is what the contract carries. A forged extreme floor or basis
+cannot become a locked payable. Low-unit note: the basis band is named per bushel but is
+applied to whatever unit the crop quotes in (P32-F2).

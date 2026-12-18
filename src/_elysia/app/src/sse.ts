@@ -29,26 +29,33 @@ export class SseStream {
   private nextId = 1;
   private lastId = 0;
   private closed = false;
+  private closeNotified = false;
 
   constructor(options: SseStreamOptions = {}) {
     this.ringSize = options.ringSize ?? DEFAULT_RING_SIZE;
     this.maxQueuedBytes = options.maxQueuedBytes ?? DEFAULT_MAX_QUEUED_BYTES;
     this.onClose = options.onClose;
     const heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
-    const body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        this.controller = controller;
-        for (const frame of this.beforeStart.splice(0)) {
-          controller.enqueue(this.encoder.encode(frame));
-        }
-        if (this.closed) controller.close();
+    const body = new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => {
+          this.controller = controller;
+          for (const frame of this.beforeStart.splice(0)) {
+            controller.enqueue(this.encoder.encode(frame));
+          }
+          if (this.closed) controller.close();
+        },
+        cancel: () => {
+          this.closed = true;
+          this.stopHeartbeat();
+          this.notifyClose();
+        },
       },
-      cancel: () => {
-        this.closed = true;
-        this.stopHeartbeat();
-        this.onClose?.();
+      {
+        highWaterMark: this.maxQueuedBytes,
+        size: (chunk) => chunk?.byteLength ?? 0,
       },
-    });
+    );
     this.response = new Response(body, {
       headers: {
         'Content-Type': 'text/event-stream; charset=utf-8',
@@ -103,6 +110,12 @@ export class SseStream {
     this.closed = true;
     this.stopHeartbeat();
     this.controller?.close();
+    this.notifyClose();
+  }
+
+  private notifyClose(): void {
+    if (this.closeNotified) return;
+    this.closeNotified = true;
     this.onClose?.();
   }
 
@@ -113,7 +126,7 @@ export class SseStream {
       return;
     }
     const desired = this.controller.desiredSize;
-    if (desired !== null && desired < -this.maxQueuedBytes) {
+    if (desired !== null && desired < 0) {
       this.closed = true;
       this.stopHeartbeat();
       try {
@@ -121,6 +134,7 @@ export class SseStream {
       } catch {
         // already closed
       }
+      this.notifyClose();
       return;
     }
     try {
@@ -128,6 +142,7 @@ export class SseStream {
     } catch {
       this.closed = true;
       this.stopHeartbeat();
+      this.notifyClose();
     }
   }
 

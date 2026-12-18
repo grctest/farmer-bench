@@ -1,28 +1,94 @@
 # Stage 6 - Auction tools
 
-- Status: **works**.
-- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
-- Symbols inspected: `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` (27), `#closeMachineAuctionListings` (528), `src/farmbench/engine/machinery.ts#AUCTION_COMMISSION_RATE`, `#AUCTION_TRANSPORT_CENTS`.
+Question: call `auctionToolEntries` entries through the dispatcher; confirm the
+engine-derived quote is authoritative and a caller-supplied price is rejected.
+
+Design docs for this stage: `lat.md/tool-catalog.md#Machinery and labor` (the
+machinery/repair/auction group), `lat.md/tool-domains.md#Registry groups` (how
+entries assemble and gate), `lat.md/tool-plumbing.md#Machinery and operations
+tools` (machinery registry split) and
+`lat.md/machinery-labor.md#Acquisition and auctions` (the settlement contract).
+
+## Registered entries
+
+`src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`:
+
+| Order | Tool | Phase | Action | Handler result codes |
+|---|---|---|---|---|
+| 45.5 | `list_machine_auction` | `M/A/E` | `list_auction` | `OK`, `UNKNOWN_MACHINE`, `LEASED_MACHINE`, `MACHINE_IN_USE`, `ALREADY_LISTED`, `AUCTION_LIMIT_EXCEEDED`, `VALIDATION_ERROR` |
+| 45.6 | `settle_machine_auction` | `M/A/E` | `settle_auction` | `OK`, `UNKNOWN_LISTING`, `AUCTION_CLOSED`, `NEEDS_RELIST`, `UNKNOWN_MACHINE`, `MACHINE_IN_USE`, `SALE_REQUIRES_LIEN_RELEASE` |
+| 45.7 | `relist_machine_auction` | `M/A/E` | `relist_auction` | `OK`, `UNKNOWN_LISTING`, `AUCTION_STATE`, `UNKNOWN_MACHINE`, `LEASED_MACHINE`, `MACHINE_IN_USE`, `SALE_REQUIRES_LIEN_RELEASE`, `VALIDATION_ERROR` |
+
+They are spread into `machineryToolEntries` (line 1607), so they are part of the
+single `TOOL_REGISTRY` and all three are provider-visible (not placeholders).
+
+## Dispatcher probe (`--seed 1`)
+
+- `list_machine_auction { machineId }` -> `OK` with `listing`,
+  `dealerQuote`, `reserveBasis: "gross"`, `ignoredArgs: []`.
+- `settle_machine_auction { listingId }` -> `OK`, sale or reserve failure as
+  described in stages 3-5.
+- `relist_machine_auction { listingId }` -> `OK`, `relistFeeCents: 0`.
+- `list_machine_auction { machineId, priceCents: 1 }` ->
+  `VALIDATION_ERROR`; the response still echoes `ignoredArgs: ["priceCents"]`.
+  No price argument is authoritative: the hammer is always
+  `auctionRealisedGrossCents(...)`.
+- Reserve is the one caller-supplied number accepted, and it only gates the
+  engine hammer: `reservePriceCents` is validated as a non-negative safe integer
+  and compared with `auctionMeetsReserve`.
+
+## `MACHINE_IN_USE`
+
+`list`, `settle` and `relist` each call
+`src/farmbench/engine/scheduler/work-orders.ts#boundMachineIds(state.workOrders)`
+(`machinery-auction.ts` lines 57, 181, 445). `boundMachineIds` filters
+`orderHoldsMachine`, and `RESOURCE_HOLDING_STATUSES` is
+`reserved | active | paused_weather | paused_operator | paused_zone_blocked`
+(lines 1759-1765, 1798-1802). So a machine bound to a live order is blocked with
+code `MACHINE_IN_USE` and `enablingTool: "cancel_work_order"`.
+
+## Other gates actually present
+
+- Leased machine: `LEASED_MACHINE` on list/relist; settlement does not re-check
+  `leased` (it cannot become leased mid-listing through any tool).
+- Lien: checked on settle and relist (`lienSaleGuard`), **not on list**
+  (F49-08).
+- Bound work order: checked on all three.
+- Open auction: `ALREADY_LISTED` while a listing is `open`, `relisted` or
+  `not_sold`; the 32-record array cap is checked next (F49-03).
+- Community equipment loan: **not checked**; the dispatcher rejects the
+  settlement as `VALIDATION_ERROR / INVARIANT_VIOLATION` after the handler
+  returns (F49-07, probed).
+
+## The quote tool
+
+`get_auction_quote` (`quotes.ts#getAuctionQuote`, order 74.8) is the engine's
+pre-listing quote for both machinery and livestock. Through the dispatcher it
+accepts none of `machineId`, `machine_id`, `head`, `speciesId`; an empty call
+returns the default livestock quote. It is registered and visible, but not
+usable for either of its documented modes (F49-01).
 
 ## What works
 
-`auctionToolEntries` registers three reachable entries:
+- All three auction verbs are exposed, phase-gated and dispatchable.
+- Caller price labels are rejected at the boundary and never reach the hammer.
+- The engine hammer, reserve check and settlement are the only authorities.
 
-| Tool | Order | Phase | Effect |
-|---|---|---|---|
-| `list_machine_auction` | 45.5 | M/A/E | appends a bounded listing; refuses unknown, leased, in-use, already-listed machines and a full 32-slot book |
-| `settle_machine_auction` | 45.6 | M/A/E | seeded hammer, reserve gate, cash settlement, machine removal |
-| `relist_machine_auction` | 45.7 | M/A/E | once-only fee, optional new reserve |
+## What is broken or missing
 
-- The engine-derived hammer is authoritative. There is no caller price argument on any of the three tools; the only caller economics are the reserve (a floor) and `equipmentDealerQuote` inputs, which are echoed back as `ignoredArgs` (`machinery-auction.ts:123`, `:258`, `:351`, `:513`).
-- `MACHINE_IN_USE` is enforced at list, settle and relist against `boundMachineIds(state.workOrders)` with `cancel_work_order` as the enabling tool (`machinery-auction.ts:57-63`, `:181-191`, `:417-427`).
-- The lien guard blocks a pledged machine at settle and relist, naming `release_lien` (`machinery-auction.ts:192-207`, `:428-443`).
-- `closeMachineAuctionListings` withdraws stale listings when the machine left the fleet, shared with `sell_machine`.
+- `get_auction_quote` input surface (F49-01).
+- No listing visibility after failure/relist (F49-03).
+- No lien check at listing time (F49-08).
+- `dealerQuote` in every auction result describes a randomly recommended
+  catalog machine, not the machine being sold (probe: `skid_loader` with
+  `usedPriceCents: 1,575,000` while the listed utility tractor hammered at
+  `934,384`) (F49-09).
+- `NEEDS_RELIST` carries no `enablingTool`, even though
+  `src/farmbench/engine/observe-alerts.ts` maps `NEEDS_RELIST` to
+  `relist_machine_auction` (F49-12).
+- Open community equipment loan is a raw invariant failure (F49-07).
 
-## What is broken
+## Verdict
 
-Nothing blocking. A `not_sold` listing is hidden from the sales slice (stage 1) and has no time dimension (stage 7).
-
-## Fix
-
-Surface non-terminal listings and a settlement day in the readout; no change to the tool set is required.
+**Partial.** The three auction verbs are live and authoritative; the supporting
+quote and recovery surface is not.

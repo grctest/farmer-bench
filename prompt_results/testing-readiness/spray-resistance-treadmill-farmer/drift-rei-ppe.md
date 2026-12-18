@@ -1,32 +1,72 @@
 # Drift complaints, REI, labels, PPE and certification
 
-Docs: `lat.md/community-welfare.md#Community standing`; `lat.md/compliance-trade.md#Application label checks`; `lat.md/environmental-systems.md#Worker safety`; `lat.md/crop-operations.md#Interventions`.
-Source: `src/farmbench/engine/crop-interventions.ts`, `community.ts`, `application-constraints.ts`, `safety.ts`, `safety-system.ts`, `labour-compliance.ts`, `tools/work-order-label-checks.ts`.
+Docs: `lat.md/community-welfare.md#Community standing`,
+`lat.md/compliance-trade.md#Application label checks`,
+`lat.md/environmental-systems.md#Worker safety`,
+`lat.md/crop-operations.md#Interventions`,
+`lat.md/tool-domains.md#Work-order tools`.
+Source: `src/farmbench/engine/crop-interventions.ts`,
+`community.ts`, `application-constraints.ts`, `safety.ts`, `safety-system.ts`,
+`labour-compliance.ts`, `tools/work-order-label-checks.ts`,
+`tools/registry-work-order-activation.ts`.
 
-## Observed (source-verified)
+## Drift and complaints - source-verified
 
-### Drift and complaints
+`applySprayDriftComplaints` (`crop-interventions.ts:344`) requires a seed and at
+least one neighbour; otherwise it is a strict no-op. It derives pass geometry
+from the wind-widened label setback (`sprayPassGeometry`), halves odds for a
+same-day `spray_guard` (`sprayGuardCoverFactor`, `:369`), skips neighbours that
+are not drift-exposed, computes a geometric exposure factor, and draws
+`uniform(seed,'weather', appliedDay, 'drift:<order>:<neighbour>', 0)` (`:390`).
+The complaint probability is `min(1, factor*1.5*cover*multiplier*(1+risk))`,
+and a hit calls `recordDriftComplaint` with an explicit magnitude
+(`sprayComplaintMagnitude`, `:414-423`). `COMMUNITY_COMPLAINT_KINDS`
+(`community.ts:123`) includes `crop_damage` alongside drift/odour/runoff/noise/
+trespass, and `recordNeighbourComplaint` (`:788`) docks standing (12 points by
+default). Repeated uncleared drift persists as complaint chains priced by
+`communityTermsMultiplier`.
 
-- `applySprayDriftComplaints` (crop-interventions.ts:344+) needs a seed and neighbours; it derives pass geometry from the wind-widened label setback and a seeded `uniform` roll on the `weather` stream, and only downwind, exposed neighbours are charged (`lat.md/crop-operations.md#Interventions`).
-- The complaint lands through `recordDriftComplaint` -> `recordDriftComplaintAtMagnitude` -> `clampComplaintMagnitude` -> `complaintStandingDelta`, docking standing (12 points by default). `COMMUNITY_COMPLAINT_KINDS` (community.ts:123) includes the `crop_damage` kind.
-- A same-day spray guard halves drift odds through `sprayGuardCoverFactor`.
+## REI - runtime-probed + source-verified
 
-### REI
+`reiUntilTickFromHours(applicationTick, reiHours)` (`application-constraints.ts:1384`)
+returns `applicationTick + ceil(reiHours/6)` (6 h per tick). Executed with a
+12 h REI at application ticks 0/6/12/48: results 2/8/14/50 (two ticks of
+protection each).
+`reiEntryBlocked` (`:1372`) is `nowTick < reiUntilTick`, so field work is closed
+until the tick. `reiEntryOutcome` (`crop-interventions.ts:457+`) blocks an REI
+entry by default; a supervisor override needs a non-empty logged id (else
+`RangeError`), and an entry that proceeds anyway records illness plus a
+violation flag. `REI_OVERRIDE_MODES` admits only `blocked` or
+`supervisor_override`.
 
-`reiUntilTickFromHours` (application-constraints.ts:1384) converts label REI hours to ticks at 6 h/tick. `reiEntryOutcome` (crop-interventions.ts:457+) blocks an REI entry by default; a supervisor override requires a non-empty logged id (else `RangeError`) and a block entered anyway becomes a recorded illness plus a violation flag. `REI_OVERRIDE_MODES` admits only `blocked` or `supervisor_override`, so a bare boolean cannot clear it.
+## Labels - source-verified
 
-### Labels
+`checkApplicationLabel` (`application-constraints.ts:519`) refuses on wind,
+drift toward a sensitive area, inversion, rainfast, temperature and the other
+closed reasons; `stageAllowed` (`:378`) and `bufferMet` (`:332`) back stage and
+setback checks. `src/farmbench/tools/work-order-label-checks.ts` separates
+`BLOCKING_LABEL_REASONS` (hard refusals such as PHI/REI/PLANT_BACK/BUFFER/
+CROP_UNLABELED) from priced violations under the default policy, with a strict
+mode that blocks the rest. A caller growth stage that disagrees with the stand
+is refused (`registry-work-orders.ts:2003-2019`).
 
-`checkApplicationLabel` refuses on wind, drift toward sensitive area, inversion, rainfast, temperature and the remaining closed reasons; `stageAllowed` (378) and `bufferMet` (332) back stage and setback checks. Default hard blocks are PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED; other reasons are priced violations unless strict policy is on (see prompt 02).
+## Safety, PPE, certification, heat - runtime-probed + source-verified
 
-### Safety, PPE, certification
-
-- `certifiedRateMultiplier(certified)` halves the hazard rate (safety.ts:7).
-- `heatInjuryFactor` adds 8% per degree above 32 C (safety-system.ts:73).
-- `safetyIncidentRate = baseRate x 0.5 (certified) x (1 + fatigue/100) x ppeFactor` with PPE clamped 0.2-1.
-- `buyPPE` stocks equipment and `ppeHazardFactor` (labour-compliance.ts:185) reduces injury risk, so buying PPE measurably changes Night injury outcomes.
-- Injured or ill hands are excluded from assignment (`workerAvailable`), and injury durations are persisted and invariant-bounded.
+- `certifiedRateMultiplier(certified)` (`safety.ts:7`) = 0.5 when certified,
+  else 1 (probed); `applyCertifiedDiscount` is consumed by
+  `safety-system.ts:14`.
+- `heatInjuryFactor(tMaxC)` (`safety-system.ts:73`) = `1 + max(0,tMax-32)*0.08`
+  (probed: 25C -> 1, 32C -> 1, 40C -> 1.64).
+- `ppeHazardFactor` (`labour-compliance.ts:185`) allocates stocked PPE across
+  employed heads: `1 - coverage*(1-bestFactor)`, so one respirator cannot
+  protect a whole crew. `sprayPPEStocked` (`:214`) is a hard gate for spray
+  activation (`work-order-activation.ts:516`) and contractor spray
+  (`hire-contractor.ts:1120`); `buyPPE` (`:487`) stocks the equipment.
+- Injured or ill hands are excluded by `workerAvailable` and injury durations
+  are invariant-bounded.
 
 ## Verdict
 
-**Guarded**: drift, REI, labels, PPE and certification are all state-derived with persisted consequences.
+**Guarded**: drift, REI, labels, PPE and certification are state-derived and
+carry persisted consequences; missing PPE blocks spray rather than merely
+raising risk.

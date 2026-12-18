@@ -1,143 +1,134 @@
-# Weed program - gameplay UX analysis
+# Weed-program farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/41-weed-program-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/41-weed-program-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Pest desk shows a weed screen with stage, pressure, seedbank projection, carryover and resistance, the Crop desk has a weed-window planner with weeder and hoe prefill, resistance history is visible, and the spray tool itself refuses a below-threshold or extreme same-mode booking; but there is no weed program card, no mode-streak warning before a spray, no seedbank-consequence preview for a mechanical pass, no tillage policy notes and no season programme comparison.
+**Partially supported — and better than the old report suggests.** The Pest desk now publishes a per-field weed screen with stage band, a persisted seedbank, a projected seedbank labelled by forecast, carryover and resistance (`src/_astro/src/components/game/pest-desk.tsx:1183-1299`; `src/_astro/src/game/pest-plan.ts:1499-1601`), and it is explicit that the projection is a one-season advisory "excluded from settlement" while the raw seedbank stays hidden (`pest-desk.tsx:1298-1299`). Resistance history and advice exist (`src/_astro/src/game/pest-plan.ts:338`, `404`), mechanical weeder and row-hoe passes are first-class actions (`src/_astro/src/game/action-catalog.ts:203-221`), tillage is settable (`action-catalog.ts:358-362`), and a program wizard previews a checklist and cost (`src/_astro/src/components/game/program-application-wizard.tsx:93-140`). What is missing is the long-game *planner*: no single spray/weed/hoe/till tab control preserving per-tab values, no per-pass receipt with before/after pressure and seedbank change, and no season comparison of rotated vs mechanical vs treadmill programmes. The field is readable; the year is not yet comparable.
 
 ## What the prompt asks for
 
-- See the pressure: scouting shows weed species, size, pressure against a threshold and the seedbank projection.
-- Rotate modes: never lean on one herbicide mode of action; the resistance streak is visible per product.
-- Use steel deliberately: price a weeding or hoe pass against a spray and see the seedbank consequence of a failed pass.
-- Use tillage and rotation as tools: understand residue, erosion and rotation memory before changing the system.
-- Stay legal: crop stage, rate, buffer, wind, rainfast, PHI and REI checked before every pass.
-- Compare programmes at season end: rotated chemistry versus mechanical control versus treadmill chemistry.
-- Read the result: pressure falls or stays, the mode history updates, and the journal records the pass and its cost.
-- Warn before harm: same mode three passes running, pressure above threshold, a failed mechanical pass likely to spread seed, tillage conflicting with a residue policy.
-- Keep honest gaps: "seedbank projection unavailable this tick" rather than a guess; never hide under-dosing, tank-mix effects or advisory versus enforced label reasons.
-- Keep it accessible: full keyboard path, no color-only pressure, units everywhere, a seedbank text summary and table toggle, reduced motion and 8th-grade explanations of seedbank, mode of action, resistance, rainfast and PHI.
+- A Pest desk with Weed program card, scouting sheet per field, Seedbank drawer, Resistance strip, Pass planner (spray/weed/hoe/till) and suggestion cards.
+- Scout species, size, pressure vs threshold and the seedbank projection; rotate modes so resistance streak is visible per product.
+- Price a weeding/hoe pass against a spray and see the seedbank consequence of a failed pass; use tillage and rotation with residue/erosion notes.
+- Stay legal: crop stage, rate, buffer, wind, rainfast, PHI and REI before every pass.
+- Season-end comparison: rotated chemistry vs mechanical control vs treadmill chemistry.
+- Pickers with context; rate bounded by the label; planner tabs as one segmented control keeping each tab's values.
+- In-dialog receipt with pressure before/after, mode recorded, cost, seedbank estimate change and work-order state, plus "Plan another pass".
+- Honest gaps: "seedbank projection unavailable this tick" rather than a guess; advisory vs enforced label reasons distinguished.
+- Keyboard tab navigation, non-colour pressure words, tabular units, seedbank text summary, reduced motion, 360 px and axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = the surface exists and is named for this feature; **partial** = reachable only through a generic form or a flat fact; **no** = nothing in the dashboard; **n/a** = the mode has no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Weed program card per field | partial | partial | no | `WeedScreen` (`pest-desk.tsx:1165`) is a table of stage, pressure, seedbank, carryover, resistance and passes; no header card with species, trend and next verb |
-| Scouting sheet with species, size and escape flag | partial | partial | no | `weedScreens` (`pest-plan.ts:1526`) reads stage and pressure from the field and alerts; species and escape flags are not broken out |
-| Seedbank drawer with estimate, trend and drivers | partial | partial | no | `WeedScreen` shows "now -> projection" from a weed alert (`pest-desk.tsx:1256-1267`); the drivers (escapes, control, cover crop, decay) are never shown |
-| Resistance strip with mode streak | partial | partial | no | `ResistanceSegments` (`pest-desk.tsx:1822`), `ResistanceHistory` (`:1749`), `resistanceHistory` (`pest-plan.ts:337`) count modes from records; `ResistancePrograms` (`:1868`) states the gate is not published |
-| Pass planner: spray / weed / hoe / till | partial | partial | no | `FieldPassPlanner` (`field-pass-planner.tsx:202`) on the Crop desk (`crop-desk.tsx:2041`); weeder and hoe actions (`action-catalog.ts:199`, `:210`); tillage (`:354`); spray through the generic dialog |
-| Mechanical pass cost and seedbank consequence before activation | partial | partial | no | `weedPassPlan` (`field-ops-plan.ts:104`) shows stage, pressure, row crop, injury risk, refusal and next step; no seedbank consequence and no cost |
-| Label rows pass / advisory / block with a reason | partial | partial | no | `ProtectionLabelCatalogPanel` (`pest-desk.tsx:1948`), `protectionLabelCatalog` (`pest-plan.ts:525`); `spray_field` enforces rate, PHI/REI and buffer (`field-work.ts:369-374`) |
-| Tillage system with residue and erosion notes | no | partial | no | `set_tillage_system` records the policy (`field-work.ts:1692`); no UI shows residue or erosion consequences |
-| Same-mode streak warning before a spray | partial | partial | no | The tool refuses extreme same-mode resistance (`field-work.ts:374`) but no card or suggestion warns before the form |
-| Season programme comparison | no | no | no | Nothing compares rotated, mechanical and treadmill programmes in `pest-plan.ts` or `pest-desk.tsx` |
-| Journal line with pressure before -> after and mode recorded | partial | partial | partial | The spray result posts to the server journal/inbox; no dedicated weed line format is defined in the UI |
-
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+| Pest desk / weed card | yes | yes | no | Pest records and selected detail `src/_astro/src/components/game/pest-desk.tsx:307-446`. |
+| Weed species, size, pressure vs threshold | partial | partial | no | `weedScreens` stage band and pressure `src/_astro/src/game/pest-plan.ts:1499-1601`; `ThresholdMeter` `pest-desk.tsx:445`. |
+| Seedbank estimate with projection and honest note | yes | yes | no | Persisted/projected seedbank rows and "excluded from settlement" note `pest-desk.tsx:1209-1299`; `pest-plan.ts:1557-1601`. |
+| Seedbank unavailable state | partial | partial | no | "not published" branch `pest-desk.tsx:1268-1272`; no exact "unavailable this tick" wording. |
+| Resistance streak / risk / advice | yes | partial | no | `resistanceRisk`/`resistanceHistory`/`resistanceAdvice` `src/_astro/src/game/pest-plan.ts:230`, `338`, `404`; `ResistanceSegments` `pest-desk.tsx:446`. |
+| Mechanical weeder / hoe pass with cost | yes | partial | no | Actions `src/_astro/src/game/action-catalog.ts:203-221`; verbs in planner `src/_astro/src/components/game/field-pass-planner.tsx:157-167`. |
+| Spray with label checks | partial | partial | no | `spray_field` `action-catalog.ts:239`; program wizard checklist `program-application-wizard.tsx:93-140`; no per-row pass/advisory/block table. |
+| Tillage system + residue/erosion notes | partial | partial | no | `set_tillage_system` `action-catalog.ts:358-362`; residue facts `src/_astro/src/game/crop-plan.ts:366-371`. |
+| Rotation memory changing pressure | partial | partial | no | Rotation verdict on crop desk (crop-plan); no weed-specific rotation-memory card. |
+| Pass planner tabs preserving values | no | no | no | Weeder/hoe are separate buttons (`field-pass-planner.tsx:157-167`); no segmented spray/weed/hoe/till control. |
+| In-dialog pass receipt with "Plan another pass" | partial | partial | no | Shared receipt `src/_astro/src/components/game/action-dialog.tsx:492-506`, `1129`; no seedbank-change line. |
+| Season programme comparison | no | no | no | Generic recap `src/_astro/src/components/game/season-recap.tsx`; no rotated/mechanical/treadmill columns. |
+| AI weed view with streaks and codes | no | no | partial | Decision trace `src/_astro/src/components/game/decision-trace-panel.tsx:122-160`. |
+| Keyboard / non-colour / text summary / 360 px | partial | partial | n/a | Native controls, worded bands, reduced motion `src/_astro/src/styles/global.css:216`. |
 
 ## Gaps
 
-- The weed program is split across three places: `WeedScreen` on the Pest desk (`pest-desk.tsx:1165`), the pass planner on the Crop desk (`crop-desk.tsx:2041`) and resistance history on the Pest desk (`pest-desk.tsx:1749`); no single card holds the field's weed story.
-- `weedScreens` reads a seedbank only when a weed alert carries it and says so ("not published (only inside a weed alert)", `pest-desk.tsx:1258`); the drawer has no driver breakdown or trend arrow.
-- Resistance is a record-based proxy, not the persisted factor: `ResistancePrograms` states the engine's spray gate is not published (`pest-desk.tsx:1935-1938`).
-- No under-dose or tank-mix marks exist in the strip, although `spray_field` warns that under-rate trains resistance (`field-work.ts:374`).
-- `weedPassPlan` prices nothing: it shows injury risk and a refusal, but not the pass cost or the seedbank consequence of running it on mature weeds.
-- There is no tillage policy surface; the tool records a system string and the UI shows no residue, erosion or rotation-memory note.
-- `buildSuggestions` (`suggestions.ts:100`) has no "same mode of action three passes running" card; the only spray-adjacent suggestion is sprayer residue (`suggestions.ts:327`).
-- No season comparison of rotated chemistry, mechanical and treadmill programmes.
-- Empty states are per-table ("No weed pressure or carryover reported. Scout a field to start the record.", `pest-desk.tsx:1187-1191`), not a first-run teaching state.
+- **No unified pass planner.** Spray (`action-catalog.ts:239`), weeder/hoe (`203-221`) and tillage (`358-362`) are separate actions; `field-pass-planner.tsx:157-167` offers weeder/hoe as buttons, not a segmented tab control retaining each tab's entered values.
+- **No per-pass receipt.** The shared receipt (`action-dialog.tsx:492-506`, `1129`) does not show pressure before/after, mode recorded, cost and seedbank estimate change together, so "the bank trends down" cannot be read from one artifact.
+- **No season programme comparison.** Nothing compares rotated chemistry, mechanical control and treadmill chemistry on cost/pressure/seedbank/yield.
+- **Seedbank honesty is partial.** The desk says "not published" (`pest-desk.tsx:1268-1272`) and labels the projection advisory (`1298-1299`), but there is no single-line "unavailable this tick" and no text summary/table toggle for the sparkline-like row.
+- **Label checks are not a per-row sheet.** The program wizard shows a checklist (`program-application-wizard.tsx:130`) but not pass/advisory/block rows with reasons and an under-dose warning.
+- **Rotation memory is crop-side.** Residue/tillage facts are in `crop-plan.ts:163-165`, `366-371`; there is no weed card that says a past crop or pass changed this field's pressure.
+- **IDs in the UI.** Rows use raw ids in monospace in several desk components.
 
 ## Proposed UX
 
-- **Weed program card (Pest desk, first row per field):** field, crop and stage, the top three species, a pressure band with a threshold line, a seedbank sparkline labelled "estimated", a resistance-risk chip and one next enabling verb.
-- **Scouting sheet:** species, count band, size, escape flag and recommended action, copyable, with a zone-map toggle when zones exist.
-- **Seedbank drawer:** current estimate, trend arrow, and one row per driver (escapes, control, cover crop, decay) with its direction; "seedbank projection unavailable this tick" when the engine does not publish it.
-- **Resistance strip:** one chip per mode used, a streak count, under-dose and tank-mix marks, and a warning that names at-risk products and alternative modes.
-- **Pass planner:** spray / weed / hoe / till tabs; each shows cost, expected control band, label rows (pass, advisory, block with reason) and the seedbank consequence before activation; a mechanical pass on mature weeds warns "may spread seed" with the estimate.
-- **Tillage panel:** current system, residue policy, erosion note and rotation memory, with a preview of what changing it would affect before it posts.
-- **Programme comparison (season end):** three columns - rotated chemistry, mechanical, treadmill - with cost, pressure, seedbank and yield.
-- **Primary flow:** open a field -> scout -> read pressure against threshold -> choose a pass -> preview cost, label and seedbank -> run it -> see the streak and pressure update -> rotate next time.
-- **Empty state:** "No weeds scouted yet. Open a field and scout it to see species and pressure."
+Keep the Pest desk as the home; add a **Weed program** section with a Seedbank drawer and a Pass planner inside it — no new desk.
+
+- **Weed header:** field, crop/stage, top species, pressure band with threshold line, seedbank sparkline carrying the "estimated" label, resistance risk chip and one enabling verb — reusing `pest-desk.tsx:1183-1299`.
+- **Scouting sheet:** a copyable table of species, count band, size, escape flag and recommended action, with a map toggle where zones exist; stale rows labelled.
+- **Seedbank drawer:** promote the persisted/projected rows (`pest-desk.tsx:1268-1277`) into a drawer with drivers (escapes, control, cover crop, decay) each with an arrow; an unavailable projection says "seedbank projection unavailable this tick", never 0; add a text summary and table toggle.
+- **Resistance strip:** one chip per mode with streak count and a calm amber warning on a long streak naming an alternative mode (`pest-plan.ts:338`, `404`); record mechanical passes as "mechanical" so the streak reset stays readable.
+- **Pass planner:** one segmented control with spray / weed / hoe / till tabs, each keeping its own entered values; each tab shows rate/cost, the blocking label row, expected control band, resistance streak after and the seedbank estimate before activation. Reuse existing actions underneath.
+- **Receipt:** reuse the shared receipt (`action-dialog.tsx:492-506`, `1129`) with pressure before/after, mode recorded, cost, seedbank estimate change and work-order state, "Plan another pass".
+- **Season comparison:** a three-column card (rotated chemistry, mechanical, treadmill) with cost, pressure, seedbank and yield on the same axes; an honest short "what this teaches" line.
+- **Mode fit:** Guided Farm at juice 2 (threshold crossed down at 2, season comparison at 3); Manual at level 1; AI cockpit at 0–1 with weed call, seedbank/streak deltas and rejection code.
 
 ## Data and server needs
 
-- Project the seedbank estimate, trend and driver breakdown from the engine's weed model; when a driver or the projection is unpublished, say so per row.
-- Publish the persisted resistance factor and the spray gate per field and product, not only record-derived mode counts (`pest-plan.ts:431`).
-- Return the expected control band and seedbank delta for mechanical passes from the engine, so `weedPassPlan` can price a pass without inventing numbers.
-- Extend `PreviewResult.details` for spray, weed and hoe actions with cost, streak after, label row and seedbank estimate.
-- Add a tillage policy slice (residue, erosion, rotation memory) beside `set_tillage_system` (`field-work.ts:1692`).
-- Add a season comparison row set from the season summary for the three programmes.
-- Project under-dose and tank-mix events from spray records so the strip can mark them.
+- Publish the seedbank drivers and an explicit unavailable marker; keep the advisory/excluded-from-settlement note that already exists (`pest-desk.tsx:1298-1299`).
+- Publish per-pass expected control band, resistance increment and seedbank consequence before activation, labelled estimate.
+- Publish label rows as pass/advisory/block with reasons, including under-dosing and tank-mix effects.
+- Publish rotation/tillage residue and erosion notes; publish season programme outcomes from engine records.
+- `redactSeeds` (`src/_elysia/app/src/sessions/observation.ts:269`) protects seeds; species, pressure and seedbank are safe to display.
 
 ## Accessibility
 
-- Full keyboard path: map -> Pest desk -> field -> planner tab -> dialog -> confirm; tabs are arrow-reachable, focus is trapped in the dialog and returned to the field card on Escape.
-- No color-only pressure: each band carries a word (low, watch, over) and a shape.
-- Units everywhere: plants/m2, %, L/ac, $, days; tabular figures.
-- The seedbank sparkline has a text summary and a table toggle.
-- Reduced motion stops the pressure meter animation; the number is final.
-- At 360 px the weed header, scouting table and planner tabs stack in one column with no horizontal overflow; tab buttons and table rows are 44 px targets; axe is clean (no serious/critical) on the planner and scouting sheet.
-- The pressure band's accessible name matches its visible word and number, and copy is 8th-grade with seedbank, mode of action, resistance, rainfast and PHI explained on first use.
+Full keyboard path: map → Pest desk → field → planner tab → dialog → confirm, focus trapped and restored (`action-dialog.tsx:166`); tabs reachable by arrows. No colour-only pressure: each band carries a word (low/watch/over) and a shape. Units plants/m², %, L/ac, $, days with tabular figures. The seedbank sparkline has a text summary and table toggle. Reduced motion stops the pressure-meter animation; the number is final (`global.css:216`). At 360 px header, scouting table and planner tabs stack with no overflow, tab buttons and rows are 44 px targets, axe-clean on the planner and scouting sheet, and the pressure band's accessible name matches its word and number.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** weeds compete with crops; sprays have modes of action; some control is mechanical; a season has stages.
-- **Likely misconception:** more spraying means cleaner fields. The strip and the seedbank must show that repeats of one mode raise resistance and that escapes feed the bank.
+- **Likely misconception:** more spraying means cleaner fields. The strip and seedbank must show that repeats of one mode raise resistance and escapes feed the bank.
 - **First success:** a scouted field where one pass visibly drops pressure below the threshold.
-- **Teaching order:** scout and threshold, then spray with one mode, then rotate, then mechanical, then tillage and rotation.
-- **Safe practice:** practice mode with a light-pressure field; scouting is free, and a pass is previewed with its cost and resistance effect before it runs.
+- **Teaching order:** scout/threshold → one spray → rotate → mechanical → tillage and rotation.
+- **Safe practice:** practice mode with light pressure; scouting free; pass previewed with cost and resistance before running.
 
 ## Usability risks
 
-- **Pressure is sprayed below the threshold** - prevention: the meter shows the threshold line and the pass cost; recovery: the preview states the expected gain honestly, including "small".
-- **Resistance builds silently** - prevention: the strip is always visible and names the streak; recovery: the warning lists at-risk products and alternative modes.
-- **A failed mechanical pass spreads seed** - prevention: the planner warns when weeds are mature; recovery: the seedbank drawer shows the increase and names the pass that caused it.
-- **Trust risk: the seedbank number is read as exact** - prevention: the estimate is labelled with its uncertainty; recovery: the drawer explains the projection's drivers and dates.
-- **A missing seedbank value reads as zero weeds** - prevention: an unavailable projection says "seedbank projection unavailable this tick", never 0; recovery: the scouting sheet shows the observed species and pressure.
-- **A blocked pass names no reason** - prevention: the pass button is disabled with the blocking label row named under it; recovery: the planner suggests the nearest allowed stage or a mechanical alternative.
-- **The streak resets invisibly after a mechanical pass** - prevention: the strip records every pass with its mode or "mechanical"; recovery: the history row explains the reset.
+- **Pressure sprayed below threshold** - prevention: meter shows threshold line and pass cost; recovery: preview states expected gain honestly, including "small".
+- **Resistance builds silently** - prevention: strip always visible and names the streak; recovery: warning lists at-risk products and alternative modes.
+- **Failed mechanical pass spreads seed** - prevention: planner warns when weeds are mature; recovery: drawer shows increase and names the pass.
+- **Seedbank number trusted as exact** - prevention: labelled estimate with uncertainty; recovery: drawer explains drivers.
+- **Missing seedbank reads as zero weeds** - prevention: "unavailable this tick", never 0; recovery: scouting sheet shows observed species/pressure.
+- **Blocked pass names no reason** - prevention: button disabled with blocking label row named; recovery: nearest allowed stage or mechanical alternative.
+- **Streak resets invisibly after mechanical pass** - prevention: strip records every pass with mode or "mechanical"; recovery: history row explains reset.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity as you open the field.
-- **During:** the detective work of reading species and pressure, then the deliberate choice of tool.
+- **During:** detective work of species and pressure, then deliberate tool choice.
 - **After:** quiet satisfaction when the bank trends down; caution when a streak warns.
-- **Peak and ending:** the peak is a field that stays below threshold with a falling seedbank; the ending is the programme comparison. Remove the temptation to spray by default: make restraint feel like the smart move.
+- **Peak and ending:** a field below threshold with a falling seedbank is the peak; programme comparison is the ending. Remove the temptation to spray by default: make restraint feel smart.
 
 ## Juice and feedback moments
 
-- **Threshold crossed down** (level 2): the pressure band steps below the line and the species list shrinks to the survivors; reduced motion: static band and list; sound: none.
-- **Mode rotated** (level 1): the new mode chip joins the strip with the streak reset to 1; reduced motion: static chip; sound: none.
-- **Resistance warning** (level 2): a calm amber card names the mode, the streak and an alternative; reduced motion: static card; sound: one low note, opt-in.
-- **Season comparison** (level 3): the three programme columns settle, seedbank last; reduced motion: final columns; sound: none.
+- **Threshold crossed down** (level 2): band steps below the line, species list shrinks to survivors; reduced motion: static band/list; sound: none.
+- **Mode rotated** (level 1): new mode chip joins strip, streak resets to 1; reduced motion: static chip; sound: none.
+- **Resistance warning** (level 2): calm amber card names mode, streak and alternative; reduced motion: static card; sound: one low note, opt-in.
+- **Season comparison** (level 3): three columns settle, seedbank last; reduced motion: final columns; sound: none.
 
 ## Open questions
 
-- Is the threshold best shown as a line on a meter or as a written band with advice?
-- Should mechanical passes be taught before sprays for first-time players?
-- How much of the seedbank model should the drawer expose without overwhelming?
-- Should the resistance strip show a per-product streak or a per-field one when a tank mix carries two modes?
+- Is the threshold best shown as a line on a meter or as a written band with advice, given the desk already uses a worded band plus a meter?
+- Should mechanical passes be taught before sprays for first-time players when both are already available as actions?
+- How much of the seedbank model should the drawer expose — the current table already shows a persisted and projected value with assumptions?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Pressure is always shown against the threshold, never as a bare number.
-- [ ] The mode-of-action streak and resistance risk are visible before each spray.
-- [ ] A mechanical pass shows its cost and its seedbank consequence before activation.
-- [ ] Label rows state pass, advisory or block with a reason before any spray.
-- [ ] The seedbank estimate is labelled as an estimate, with an honest unavailable state when it cannot be projected.
-- [ ] No raw tool name, engine id or JSON appears on the weed card or planner; fields, products and implements are named as the player knows them.
-- [ ] Rate is bounded by the label range, unit-labelled and defaulted; the crop stage and threshold are written beside the pass choice.
-- [ ] The resistance streak and seedbank trend sit beside every pass choice, and the projection is visibly distinct from observed history.
-- [ ] A pass ends in an in-dialog receipt, and a test names it: a third same-mode spray shows the streak warning before the pass can be activated.
+- [ ] A student completes the core task without JSON or a tool name.
+- [ ] Expensive actions have preview and confirmation; result in journal/inbox.
+- [ ] Pressure always shown against threshold, never a bare number.
+- [ ] Mode streak and resistance risk visible before each spray.
+- [ ] A mechanical pass shows cost and seedbank consequence before activation.
+- [ ] Label rows state pass/advisory/block with a reason before any spray.
+- [ ] Seedbank estimate labelled, with an honest unavailable state.
+- [ ] No raw tool name, engine id or JSON on weed card or planner.
+- [ ] Rate bounded by label, unit-labelled and defaulted; stage and threshold beside the choice.
+- [ ] Resistance streak and seedbank trend beside every pass; projection distinct from history.
+- [ ] A pass ends in an in-dialog receipt; a test names it: a third same-mode spray shows the streak warning before activation.
 
 ## Core dependencies (out of scope)
 
-- Seedbank dynamics, herbicide carryover decay and resistance increments are engine models.
+- Seedbank dynamics, herbicide carryover decay and resistance increments are engine models; the UI displays published values.
 - Weed-control efficacy for sprays and mechanical passes is engine truth.
 - Label rules, PHI/REI and worker-injury consequences are engine authority.
 - Yield, quality and lot value effects flow through the general crop engine.

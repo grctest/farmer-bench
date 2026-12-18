@@ -1,161 +1,155 @@
 # Heat milk cold chain - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/26-heat-milk-cold-chain-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/26-heat-milk-cold-chain-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Milk room already shows tank temperature against the engine's own marks, dump share, cooler status and a milk sale gate, with paid cool and service verbs, but there is no trend, no hours-in-danger reading, no dump dialog with reason and receipt, and no milk quality ticket before the sale.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/26-heat-milk-cold-chain-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 69 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The dairy card shows tank temperature, its trend and ambient heat before the tank… | UNEXPECTED FAIL | Error: POST /sessions/8679d2d5-97fc-4ea9-9479-4968189a8518/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_8bc1d3f6-55ce-4bb1-8bd4-3802d97a28ba","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"get_dairy_status","message":"Unknown tool"}]}} · expect(received).toBe(expected) // Object.i… (artifact: ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-26-h-55f79--tank-passes-the-safe-band-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-26-h-55f79--tank-passes-the-safe-band-/error-context.md) |
-| A cooling action previews its temperature effect and power cost and visibly changes the… | gap holds | gap: the cool and service verbs open the generic action dialog - no expected temperature drop against the safe band and no kWh cost is stated, and no tank state is shown to change (MC-07: no action ends an active cooler-failure event) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Every dump names its reason and volume and leaves a receipt | gap holds | gap: dumpShare is a bare percentage and the engine dumps automatically - there is no player dump action with volume, reason and receipt, and the dump notice exists only in the engine (MC-01: a partial dump removes no held milk; MC-10: the night-emergency path fabricates and multiplies the dump loss) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The quality discount appears on the preview ticket before the sale is confirmed | gap holds | gap: the milk sale gate exists but no preview ticket shows a quality band or discount rows - milk discounts are settled at the outlet, so the player first meets the haircut on the sale response (MC-06: the binary milking gate bypasses the graded dump discount) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A cooling failure is stated plainly when no action can end it | gap holds | gap: no cooling failure state renders (no herd has a cooler yet), and no plain sentence replaces a cooling toggle when no action can end the failure (MC-07: service cannot stop the failure rise because the event stays active) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Tank, cooling setting and pickup slot are pickers; no tank id or raw time is typed | gap holds | gap: there is no tank picker, no cooling-setting picker and no pickup-slot picker (pickup only exists as an RNG stream and a COLLECTION_MISSED language entry) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Dump volume is bounded by the saleable litres, defaults to the at-risk volume and… | gap holds | gap: there is no dump dialog, so no volume is bounded by saleable litres or defaulted to the at-risk volume, no reason is required and no receipt keeps volume, reason and lost value [assertion: Error: expect(locator).toBeVisible() failed] |
-| The cooling preview shows the temperature effect and kWh cost as estimates, and the… | gap holds | gap: no cooling preview labels a temperature effect or kWh cost as an estimate, and no receipt shows the settled tank temperature [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px the dairy card and dump dialog have no horizontal overflow and the actions… | gap holds | gap: there is no dump dialog and no dump action, so their 360 px fit and 44 px targets cannot be checked [assertion: Error: expect(locator).toBeVisible() failed] |
-| Axe reports no serious or critical violations with the dump dialog open | gap holds | gap: there is no dump dialog to open, so axe cannot be run against it [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The dairy card shows tank temperature, its trend and ambient heat before the tank…` fails before its gap marker: Error: POST /sessions/8679d2d5-97fc-4ea9-9479-4968189a8518/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_8bc1d3f6-55ce-4bb1-8bd4-3802d97a28ba","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"get_dairy_status","message":"Unknown tool"}]}} · expect(received).toBe(expected) // Object.i….
-
-
-
-### Notes
-- `get_dairy_status` is rejected as an unknown tool (`TURN_INVALID` `"Unknown tool"`), so the dairy card test has no engine data source at all.
-<!-- test-run-evidence:end -->
+Partially supported. The Milk room already puts a unit-bearing bulk-tank gauge, an engine-mark text line, a band word, dump share, cooler status, paid cool/service/bind verbs and a milk sale gate in front of the player (`src/_astro/src/components/game/dairy-desk.tsx:58-63,84-87,113-135,155-183,280-302,320-331`; `src/_astro/src/game/dairy-plan.ts:15-40,47-80,347-380,402-520`). The strongest current evidence of the *missing* loop is equally concrete: the gauge is passed no `min`/`target` marker even though `MetricGauge` supports them (`dairy-desk.tsx:161-167` vs `src/_astro/src/components/common/game-ui.tsx:153-156,169-172,199-203`); the teaching bands are explicitly "display guidance, not engine limits" (`dairy-desk.tsx:168-175`); there is no hourly trend, no hours-in-danger, no dump dialog with a reason and volume, no kWh cooling preview, and no milk-specific quality-discount ticket before the sale. The engine owns cooling, dumping and settlement (`src/farmbench/engine/dairy-operations.ts:176-180,635-643`), so the UI can only honestly attribute and receipt what the engine publishes.
 
 ## What the prompt asks for
 
-- Cold-chain risk early: ambient heat, tank temperature and cooling capacity on one card, with a trend rather than a single reading.
+- Ambient heat, tank temperature and cooling capacity on one card, with an hour-by-hour trend rather than one reading.
 - The day's warming attributed to ambient heat and to cooling, so the player learns what drives it.
-- Dump or save deliberately: a dump is a real loss with a reason and a receipt, never a silent disappearance.
-- Quality in plain terms: warmed and dumped milk scored, and the quality discount visible in the sale.
-- Cooling on purpose: the action shows its effect on the tank before it runs and changes the tank state.
-- A summer recap totalling milk lost, discounts paid and cooling spent.
+- A dump as a real loss with a named reason, a bounded volume and a receipt — never a silent disappearance.
+- Quality scored in plain terms, with the discount rows visible on the preview ticket before the sale.
+- A cooling action that previews the temperature drop, the power cost in kWh and the duration, then changes the tank state.
+- A pickup-slot picker that places collection against the heat curve, with no typed raw time.
+- Warnings for a tank above the safe band, a failing cooler, a pickup after the heat peak and an impending forced dump.
+- A plain statement when no action can end a cooler failure, instead of a toggle that does nothing.
+- Work-order truth: who is on the tank, whether the evening check is covered, and what happens if cooling is automatic.
+- Keyboard/dialog path, tabular units, 360 px reflow, 44 px targets and axe-clean with the dump dialog open.
+- A season recap that totals milk lost, discounts paid and cooling spend.
+- Brief Manual forms and AI-cockpit views with tank/cooler/dump deltas and rejected reasons.
 
 ## Current UX support
 
+Legend: yes = a dedicated, labelled player-facing surface; partial = the value is reachable only through a generic gauge, row, gate or log; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Tank temperature with safe marks | yes | partial | no | `dairy-desk.tsx:154-176` gauge with `tankBandLabel` and engine marks; `animals-desk.tsx:978-1030, 1140-1147` thermometer with target/safe max/full dump |
-| Trend and hours in the danger zone | no | no | no | `dairy-plan.ts:19-42` derives a band from one reading; no history or duration is projected anywhere |
-| Ambient heat joined to the tank | partial | no | no | `weather-strip.tsx:97-141` shows heat dome and spike chips; `dairy-desk.tsx` never imports weather |
-| Cooling capacity and cooler status | partial | partial | no | `dairy-desk.tsx:83-86, 124-134` cooler badge; `observe-views.ts:4268-4313` publishes `coolerCapacityCPerTick` but `protocol.ts:3485-3497` does not carry it |
-| Cooling action with preview | partial | partial | no | `action-catalog.ts:552-570` cool/service verbs; the only preview is the generic dry run at `action-dialog.tsx:86-116, 435-506`, not a temperature/kWh deal block |
-| Dump decision with reason and receipt | partial | partial | no | `dairy-desk.tsx:57-62, 178-182` shows dump share text; engine dump is automatic (`dairy-operations.ts:641-686`); a player-initiated dump exists only as a lifecycle verb (`tools/livestock/lifecycle-verbs.ts:96`) |
-| Milk sale ticket with quality discounts | partial | partial | no | `dairy-desk.tsx:147-152` sale gate; `dairy-plan.ts:398-499` gate rows; the generic `grain-sale-wizard.tsx` uses `sale-estimate.ts:35-140`, which has no SCC, grade or component rows for milk |
-| Season recap for dairy losses | no | no | no | `season-recap.tsx:119-159` has weather, inputs and money; `season-recap.ts:351-410` projects weather only |
-
-Legend: yes = shipped and reaching the player; partial = some data or verb exists but the loop is incomplete; no = nothing player-facing in the UI.
+| Tank temperature with units | yes | partial | partial | `src/_astro/src/components/game/dairy-desk.tsx:155-177` `MetricGauge value={row.tankTempC} max={20} unit=" °C"`; `src/_astro/src/components/game/animals-desk.tsx:1079-1131` second thermometer. Manual/cockpit see the same herd fields through generic forms and `src/_astro/src/components/ai/live-output.tsx:71-99` logs. |
+| Band word and engine marks | yes | partial | no | `dairy-desk.tsx:162,170-171`; `src/_astro/src/game/dairy-plan.ts:15-40,47-80`. The teaching bands are display-only (`dairy-desk.tsx:171-174`); engine marks are `tankTargetC`, `tankSafeMaxC`, `tankFullDumpC` (`dairy-plan.ts:51-59`). |
+| Hourly trend / sparkline | no | no | no | No tank series exists; the only sparkline in the client is market closes (`src/_astro/src/components/game/market-desk.tsx:306,433`), and `src/_astro/src/game/market-teach.ts:40,127-130` is market-only. |
+| Safe-band and dump markers on the gauge | partial | partial | no | `MetricGauge` supports `min`/`target` and `aria-valuetext` (`game-ui.tsx:153-156,169-172,190-203`), but `dairy-desk.tsx:161-167` passes neither. Visual ticks exist only on the animals-desk thermometer (`animals-desk.tsx:1099-1121`). |
+| Hours in the danger zone | no | no | no | Not written by the projection; `dairy-plan.ts:347-380` publishes milk units and dump share only. |
+| Cool action with temperature preview and kWh | partial | partial | partial | `action-catalog.ts:556-564` "Emergency cool the tank" and `dairy-desk.tsx:280-302` expose the verb; "Paid cool-down" copy only (`:559`). No kWh in the client except irrigation (`src/_astro/src/game/water-plan.ts:241`). |
+| Cooler state and failure honesty | yes | partial | partial | `dairy-desk.tsx:84-87` distinguishes not-reported/down/working; `dairy-plan.ts:458-479` and `src/_astro/src/game/language.ts:253-257` provide plain failure codes. |
+| Dump reason, volume and receipt | partial | no | partial | Dump share and a warn line (`dairy-desk.tsx:58-63,180-183,325-331`; `dairy-plan.ts:471-479`); no dump dialog, no bounded volume, no reason step. Engine dump rules are `src/farmbench/engine/dairy-operations.ts:635-643`. |
+| Quality band and discount before sale | partial | partial | no | Generic `gradeDiscountCents` label (`src/_astro/src/game/settlement-preview.ts:88-118`) and lot quality (`src/_astro/src/game/lot-quality.ts:39-255`); no milk-specific discount rows on a preview ticket. |
+| Milk sale gate and cold-chain status | yes | partial | partial | `dairy-plan.ts:402-520` blocks on standstill/quarantine/withdrawal/milk-hold/cold-chain/buyer-test; `src/_astro/src/components/game/sale-gate-banner.tsx:48-141` renders it. |
+| Collection timing against heat | no | no | no | Codes exist (`src/_astro/src/game/language.ts:261-266`), but no slot picker or clock; `game-ui.tsx:724-739` `ClockKind` has no collection. |
+| Disabled action with a visible reason | partial | partial | n/a | `dairy-desk.tsx:287-299,398-415` `disabled={!action.available} title={action.reason ?? action.description}` plus an explicit copy line at `:412-415`. |
+| Empty / not-reported states | yes | partial | partial | `dairy-desk.tsx:22-23,155-158,281-284,320-324,352-354,392-395`; `dairy-plan.ts:22-26,364-366,372-374` never treats a missing temperature or unit as zero. |
+| Journal / receipt / inbox | partial | partial | partial | Generic `ToolReceipt` and `aria-live` receipt (`src/_astro/src/components/game/action-dialog.tsx:1043-1095,1065`); `src/_astro/src/components/game/journal-panel.tsx:39,99-109,654-656`. No dairy-specific dump receipt. |
+| Season recap of milk lost / discounts / cooling | no | no | no | Recap weather is rain, gap, regime, heat dome (`src/_astro/src/game/season-recap.ts:393-452`); no dairy loss ledger. |
+| Raw tool names / ids on player copy | no | partial | partial | Gate remedies are raw tool strings (`dairy-plan.ts:412,421,455,467,477,487` → `sale-gate-banner.tsx:116-127`), "Parlour next step" prints `enablingTool` (`dairy-desk.tsx:266-270`), and herd ids are `font-mono` (`:118,357-372`). |
 
 ## Gaps
 
-- `dairy-desk.tsx:154-176` gives one reading and a teaching-band paragraph; there is no sparkline, no hours in the danger zone, no volume in the tank and no next decision point.
-- Two tank gauges disagree in scale: the dairy desk uses a 0-20 °C display (`dairy-desk.tsx:163`), while the herd-page thermometer sizes its ceiling from the dump mark (`animals-desk.tsx:989-991`). The same herd can read "warm" on one and a shorter bar on the other.
-- `dumpShare` is a bare percentage; no surface says which litres were dumped, why, or what they were worth. The dump notice exists only in the engine (`observe-alerts.ts:1827-1834`, `dairy-operations.ts:688-720`).
-- Cooling buttons in `dairy-desk.tsx:277-299` open the generic action dialog; the deal block never states the expected temperature drop against the safe band or the kWh cost as an estimate.
-- The tank alert (`observe-alerts.ts:1779-1786`) names `manage_dairy action=cool_tank`, but the dairy card does not carry the alert or its action together.
-- Milk sale discounts are settled at the outlet (`dairy-desk.tsx:257-262` says the component price is not published), so the player first meets the haircut on the sale response, not on a preview ticket.
-- No collection timing control: `dairy.pickup` exists in the RNG streams (`core/rng.ts:27`) and `COLLECTION_MISSED` is in the language table (`language.ts:255-257`), but no pickup slot is shown.
+- **The tank has no history.** The current gauge is one reading with a 0–20 °C display scale (`src/_astro/src/components/game/dairy-desk.tsx:161-175`); nothing shows the rising curve, the hour of the last check, or how much of the rise is ambient versus a weak cooler. The prompt's "watch the warming honestly" cannot be satisfied without a published series.
+- **The safe band is text, not a marker.** `MetricGauge` already draws `min` and `target` with `aria-valuetext` (`game-ui.tsx:153-156,169-172,190-203`), but the dairy desk passes neither (`dairy-desk.tsx:161-167`). The player reads "safe max" in a sentence at `:170`, so the number and the gauge do not encode the same fact.
+- **Two different temperature vocabularies.** The desk says "cool at or below 4.5 °C, warm at or below 10 °C, critical above 10 °C" and immediately calls this "display guidance, not engine limits" (`dairy-desk.tsx:171-174`), while the engine's own marks are target/safe max/full dump (`dairy-plan.ts:9-13,51-59`) and cooling OK is ≤4 °C with full dump at ≥9 °C. A student can read a "warm" tank as safe when the engine is about to dump it.
+- **Dump is a state, not a decision.** Dump share is rendered as a percentage and a badge (`dairy-desk.tsx:180-183,357-362`); there is no dialog that names the litres, the reason (too warm, failed cooling, engine-forced), the value lost and the quality that goes with them, and no receipt that stays until dismissed. The engine applies dump and spoilage at settlement (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1257-1288`), so the UI currently reveals the cost too late.
+- **Cooling has no deal.** The catalog says "Paid cool-down... sized to the day's ambient heat" (`action-catalog.ts:556-564,566-574`), but the preview never shows the expected temperature drop against the safe band, the kWh, or the duration. kWh exists only for irrigation/energy views (`water-plan.ts:241`, `season-recap.ts:557`).
+- **Collection is invisible.** `language.ts:261-266` has collection codes and `action-catalog.ts:421-430` a `collect` verb, but no pickup-slot picker and no clock (`game-ui.tsx:724-739`), so the player cannot move collection earlier against the heat curve.
+- **Quality discount is generic.** `settlement-preview.ts:88-118` labels `gradeDiscountCents`, and `lot-quality.ts:965-986` knows the 4 °C livestock cold-chain ceiling, but no milk-specific ticket shows litres, quality band, base price, discount rows and net before the sale.
+- **Remedies leak tool names.** Gate remedies such as `manage_livestock action:standstill_status` and `manage_dairy` (`dairy-plan.ts:412,421,455,467,477,487`) reach player copy through "Next step: {block.remedy}" (`sale-gate-banner.tsx:116-127`) and "Parlour next step" (`dairy-desk.tsx:266-270`).
+- **No recap.** Season end reports rain, regime and heat dome (`season-recap.ts:393-452`) and counted decisions (`season-recap.tsx:241-250`), not milk lost, discounts paid or cooling spend.
+- **Target sizes are below 44 px.** Dairy action buttons are `size="sm"` (`dairy-desk.tsx:287-291,398-405`) → `h-7` (28 px), and dialog buttons use `sm`/`xs` (`action-dialog.tsx:452-467,1127-1131`) → 28/24 px (`src/_astro/src/components/ui/button.tsx:21-31`).
 
 ## Proposed UX
 
-- Rebuild the Milk room header as a **cold-chain card**: tank temperature with an hour-by-hour sparkline, the safe band shaded, ambient heat in °C, and cooling on/off with its capacity. Each element is labelled `engine` or `estimate`.
-- Under it, a **decision line**: `Warmest at 15:00 · collection at 17:00 · 3 h above safe band` when the engine publishes the pieces, otherwise "hours above the band: not published".
-- **Cool** opens a dialog with a tank picker (herd and litres, never a tank id), a cooling-setting select, and a duration bounded in hours, with the expected drop and kWh shown as estimates. The confirm block repeats temperature before → after, the kWh and the hours in danger.
-- **Dump** opens a dialog with volume bounded by saleable litres and defaulted to the at-risk volume, a required reason (too warm, failed cooling, forced by the engine), the lost value and the receipt line it will create. A forced dump is announced before it settles and the receipt links to tank history.
-- The **milk sale ticket** previews litres, quality band, base price, each discount row with its cause (SCC, grade, components, warm tank) and the net, before confirm; the settled ticket keeps the same rows.
-- The tank panel gets a **collection picker** of pickup slots, each labelled with its heat band and forecast risk, instead of a typed time.
-- A cooler failure reads as a plain sentence when no action can end it, rather than a toggle that does nothing.
-- Empty state: "The tank is empty. Milk appears here after the morning milking."
-- Season recap gains a Dairy block: litres saved, litres dumped, discounts paid, cooling spent.
+- **Keep the Milk room; add a trend inside it, not a new desk.** Above the existing gauge (`dairy-desk.tsx:155-177`) draw an hour-by-hour temperature line with the safe band shaded and a dashed full-dump line, both fed by engine marks. Under it: `Tank 9.4 °C · up 2.1 °C since the morning milking · 3 h above the safe band (estimate)`. When the engine publishes no series, show `Trend not published — last reading at day N`, never a flat invented line.
+- **Give the gauge its markers.** Pass `min={tankTargetC}` and `target={tankSafeMaxC}` into `MetricGauge` (`game-ui.tsx:138-207`) so the visual and the text at `dairy-desk.tsx:170` agree, and extend `aria-valuetext` to `9.4 °C, target 3 °C, safe max 7 °C, estimate`.
+- **Cooling as a deal + receipt.** Open the existing `dairy-cool-tank` action (`action-catalog.ts:556-564`) with a read-only tank row (herd + litres, never an id), a cooling-setting select and a duration stepper in hours. Before Review show one block: `Expected tank 5.1 °C (estimate) · 2.4 kWh · 3 h · cooler load after: available`. The dialog already has step/preview/receipt stages (`action-dialog.tsx:115,477,1043-1095`); the receipt repeats the settled temperature, kWh and hours in danger.
+- **Dump as an explicit, explained loss.** Add a Dump action that opens the same dialog with `Dump {litres} L (bounded by saleable litres, default at-risk litres) · reason: 4 h above the safe band · lost value ~$X (estimate) · quality goes with it`. Require a reason select and an acknowledgement for the irreversible case (`action-dialog.tsx:787-797` is the existing acknowledgement pattern). The receipt stays on screen with volume, reason, lost value and a link to tank history; the journal line is the same sentence.
+- **Collection slot picker.** Add a pickup-slot picker to the tank panel with each slot's heat band, e.g. `14:00–16:00 · hot band · collection after peak`, and show the chosen slot against the trend line. No typed time, no raw code.
+- **Preview ticket for milk.** Reuse `preview-ticket.tsx:141-193` and `settlement-preview.ts:88-118` with milk rows: litres, quality band, base price, `Grade discount`, `Cold-chain discount`, net. Label rows as estimates until the sale settles.
+- **Failure state, not a dead toggle.** When the cooler is down and no service is available (`dairy-plan.ts:458-479`; `language.ts:253-257`), the control reads `Cooler down — no service crew today. Dump preview is available` and links to the service action; never show a cooling toggle that does nothing.
+- **Crew line.** On the tank panel add `Evening check: covered by <name>` or `Evening check: uncovered — the next check is day N`, sourced from the work-order view, so cooling automation and gaps are visible.
+- **Recap `Dairy` block.** Add one row group: litres saved, litres dumped, cooling kWh spent, discounts paid, forced dumps — each with its settled number and an estimate where the engine only projects.
+- **Plain remedies.** Replace `enablingTool` strings with words ("Service the cooler", "Bind a tank") via `toolLabels`, and keep the raw value in a dev-only detail.
+- **Primary flow:** Dairy card → notice the trend crossing the band → open Cool or Dump → read the deal → confirm → read the receipt → check the sale ticket → find the line again in the recap.
 
 ## Data and server needs
 
-- Carry `coolerCapacityCPerTick`, the dump reason and the next collection slot through `ParlourCrewView`/`HerdView` (`protocol.ts:3485-3497, 3426-3458`); today only `tankTempC` is typed.
-- Publish a short tank history (per tick or per phase) or the engine's hours-above-safe-band figure; the UI must not integrate a curve itself from one reading.
-- Expose dump provenance on milk lots (reason, tank, day, value) so the dump receipt and ticket can reconcile.
-- Publish the milk settlement breakdown the outlet applies (grade, SCC, component multipliers) or keep the honest "settled at the outlet" state and say so on the preview.
-- The cooling dry-run must return the expected temperature effect and power cost from the engine, not the UI (`engine/dairy-operations.ts:204-249` has the next-temperature math).
+- Publish a tank reading series with `hour`, `tankTempC`, `basis: 'settled'|'estimate'`, `ambientHeatC`, `coolerOn` and `hoursAboveSafeBand`; keep the current single reading for the gauge. Do not derive a temperature curve on the client.
+- Project `tankTargetC`, `tankSafeMaxC`, `tankFullDumpC` and `dumpShare` as typed members of `HerdView` (`src/_elysia/app/src/protocol.ts:3935-3967`) instead of relying on the `[key: string]: unknown` index signature at `:3966`; herds currently pass through unchanged (`observation.ts:5978-5980`).
+- Expose a named `dumpQuote`: `litres`, `reasonCode`, `reasonText`, `lostValueCents`, `qualityBand`, each unit-bearing, through `previewDetails` (`src/_elysia/app/src/sessions/preview-details.ts:20-64`, caps at `:4-8`). Keep seed keys redacted (`:8,30`).
+- Expose a named `coolingQuote`: `expectedTempC` (estimate), `kWh`, `durationHours`, `coolerAfter`; today only generic tool details exist.
+- Project pickup slots with heat bands and a collection clock; `ClockKind` currently has no such kind (`game-ui.tsx:724-739`).
+- Add milk discount rows with reasons to the sale preview and receipt, using the existing `MoneyValue`/`MoneyState` vocabulary (`game-ui.tsx:270-294`) and `receiptLinesFromDetails` basis labels (`settlement-preview.ts:31-50`).
+- Add a dairy decision record (cool/dump/hold, litres, reason, cost) so the recap can compare; keep it under the 14-field record cap (`src/_elysia/app/src/sessions/records.ts:167,216-232`) or give it its own typed view.
+- Redaction: tank and milk values are session data; keep provenance to the allowlist in `src/_elysia/app/src/redact.ts:26-45` and never expose operator identity in a student-facing receipt.
 
 ## Accessibility
 
-- Keyboard path: dairy card → tank panel → cool or dump dialog → confirm; focus returns to the tank card.
-- Temperature status uses text and an icon ("above safe band"), never red alone.
-- °C, L, kWh and currency in tabular figures; estimates are marked as estimates.
-- Reduced motion: the sparkline and temperature snap to the latest reading; steam and shimmer are decorative and can be off.
-- Plain words: "safe band", "quality discount" and "dump" are explained once.
-- At 360 px the tank panel and dump dialog fit one column with no horizontal overflow; Cool, Dump and Collection are 44 px targets.
-- Axe clean on the dairy card with the dump dialog open; the "Dump milk" name includes the volume it will dump and matches the visible label.
+- Keyboard path: Dairy card → tank gauge → Cool/Dump/Collection → Review → Confirm → Receipt. `useFocusTrap` wraps focus and restores it on close (`src/_astro/src/hooks/use-focus-trap.ts:7-59`); the dialog fills `role="dialog" aria-modal` with labelled/described text (`action-dialog.tsx:307-316`).
+- Escape currently opens a discard prompt only when the form is dirty and never on the receipt (`action-dialog.tsx:262-271`). Add an unconditional Escape-to-close with a discard confirmation when dirty, and verify focus returns to the tank card.
+- Names match visible content: the dump button must read `Dump 320 L`, not `dump_milk`; the gauge's `aria-valuetext` must include the band and estimate marker (`game-ui.tsx:190-198`).
+- Colour is never the only carrier: band, cooler state and dump status already use words (`dairy-desk.tsx:84-87,155-177`), keep that in the new trend and ticket.
+- Tabular figures and units are already used for °C, %, L, kWh and money (`dairy-desk.tsx:177-257`; `game-ui.tsx:177`); keep them on every new number and label estimates visibly.
+- Reduced motion: the existing `prefers-reduced-motion` block disables `.fb-rise`, `.fb-stamp` and `animate-*` (`global.css:216-236`); the trend and gauge must snap to final values under it, with the text summary still present.
+- 360 px: the tank panel and dump dialog must stack in one column with no horizontal overflow. Current buttons are 28/24 px (`button.tsx:21-31`); give Cool, Dump and Collection `min-h-11` (44 px) targets.
+- Axe: not run in this static pass. Scan the new dialog for duplicate ids, unlabelled selects, colour-only band meaning, and the receipt live region (`action-dialog.tsx:1065`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** milk spoils when warm, cooling costs power, and a colder tank protects value.
-- **Likely misconception:** that the tank is either cold or broken; students will miss that ambient heat steadily warms it and that a full tank warms faster.
-- **First success:** cooling the tank before collection and seeing the quality band hold on the ticket.
-- **Teaching order:** tank reading → ambient heat → cooling → collection timing → dump → quality discount, through one warm afternoon.
-- **Safe practice:** Practice mode with a small tank; a dump is previewed and can be cancelled before it settles.
+- **Prerequisites:** milk spoils when warm, cooling costs power, and a colder tank protects value. The player has already seen a gauge and a money receipt.
+- **Likely misconception:** the tank is either cold or broken. The trend and the "up 2.1 °C since morning" line break the idea that one reading is the whole story; the hours-above-band counter shows a slow slide.
+- **First success:** cooling just before collection and seeing the quality band hold on the preview ticket.
+- **Teaching order:** tank reading → ambient heat → cooling deal → collection timing → dump → quality discount, all on one warm afternoon.
+- **Safe practice:** Practice mode with a small tank; the dump is previewed and can be cancelled before it settles, and an engine-forced dump is always announced first.
 
 ## Usability risks
 
-- **A dump happens with no explanation** - prevention: the dump dialog names reason and volume before it settles and forced dumps are announced first; recovery: the receipt and tank history show what led to it.
-- **The quality discount is discovered after the sale** - prevention: discount rows appear on the preview ticket; recovery: the receipt keeps the same rows.
-- **A cooling action looks like it worked when it did not** - prevention: the tank trend is re-read after the action and a failure is stated; recovery: the card offers service or a second unit.
-- **The tank figure disagrees between screens** - prevention: one published tank figure with a source label and one display scale; recovery: the detail explains any difference from a herd-level estimate.
-- **Dump is unavailable during a forced dump with no visible reason** - prevention: the control reads "Dumped at the evening check - 4 h above the safe band" and links to the history; recovery: the receipt and history show the timeline.
-- **A predicted tank temperature is read as measured** - prevention: the projection is labelled "estimate" with its horizon; recovery: the settled reading replaces it and the difference is shown.
+- **A dump happens with no explanation** - prevention: the dialog names reason, litres and lost value before commit, and every forced dump is announced (`language.ts:253-257`); recovery: the receipt and tank history keep the timeline.
+- **A predicted tank temperature is read as measured** - prevention: label the cooling effect `estimate` with its horizon (`game-ui.tsx:180-187`); recovery: the settled reading replaces it and the difference is shown on the receipt.
+- **The cooler looks fine when it is not** - prevention: distinguish `Cooler status not reported`, `Cooler down`, `Cooler working` (`dairy-desk.tsx:84-87`) and show the trend after a cooling run; recovery: offer service or a second unit.
+- **A cooling action is disabled with no visible reason** - prevention: keep the control with `title={action.reason}` and a plain line (`dairy-desk.tsx:412-415`); recovery: link straight to service or bind-tank.
+- **Trust risk — the gauge and the sentence disagree** - prevention: feed both from the same engine marks and render the markers on the gauge (`dairy-plan.ts:47-80`; `game-ui.tsx:169-203`); recovery: one "Engine marks" line remains authoritative.
+- **Missing temperature read as 0 °C** - prevention: `dairy-plan.ts:22-26` already treats undefined as `no-reading`; keep that in the trend and ticket; recovery: show the last reported day and its source.
 
 ## Emotional experience and pacing
 
-- **Before:** vigilance - a hot day and a full tank.
-- **During:** focused pressure as the temperature climbs and the choice narrows.
-- **After:** relief when the milk is saved, and a clean, unsentimental accounting when it is dumped.
-- **Peak and ending:** the peak is the save - cooling just in time before collection; the ending is the monthly recap. Remove shame from an honest dump: it should read as a cost, not a failure of character.
+- **Before:** vigilance — a hot day and a full tank, with time to act.
+- **During:** focused pressure as the line climbs and the choice narrows to cool, move collection or dump.
+- **After:** relief when the milk is saved; a clean, unsentimental accounting when it is dumped.
+- **Peak and ending:** the save just before collection is the peak; the monthly recap is the ending. Remove shame from an honest dump — it is a cost, not a failure of character.
 
 ## Juice and feedback moments
 
-- **Tank temperature falls** (level 2): the gauge descends to the settled value and the safe-band marker holds; reduced motion: final value; sound: a soft cooling hum, opt-in.
-- **Collection saves the milk** (level 2): the ticket posts with the quality band intact and the litres leave the tank; reduced motion: static ticket; sound: a light chime, opt-in.
-- **Dump settles** (level 2): the volume leaves the tank with a quiet receipt line, no celebration; reduced motion: static receipt; sound: none.
-- **Heat wave ends** (level 3, milestone): the recap counts the litres saved and lost, once; reduced motion: static recap; sound: a short warm tone, opt-in.
+- **Tank line crosses the safe band** (level 1): the gauge marker turns amber and the band word changes; no motion during the decision; reduced motion: static band change; sound: none.
+- **Cooling completes** (level 2): the gauge descends to the settled value and the safe-band marker holds; reduced motion: final value and a short highlight; sound: a soft cooling hum, opt-in.
+- **Dump settles** (level 2): the litres leave the tank and a quiet receipt line remains; no celebration; reduced motion: static receipt; sound: none.
+- **Heat wave ends** (level 3, rare and earned): the recap counts litres saved and lost once; reduced motion: static recap; sound: a short warm tone, opt-in.
 
 ## Open questions
 
-- Should the player see a predicted tank temperature for the next hours, and with what uncertainty?
-- Is the dump decision better placed on the tank or on the milk sale screen?
-- How much of the quality scoring should be explained before the first sale?
+- Should the trend show a predicted temperature for the next hours, and with what uncertainty band? The engine currently publishes only marks and the current reading.
+- Is the dump decision better placed on the tank card or on the milk sale screen, given that quality is discovered at settlement?
+- How much of the quality scoring must be explained before the first sale for a discount to feel causal rather than arbitrary?
+- Can a student distinguish "display guidance" bands from engine limits without a dedicated legend?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] A student can complete cool, collection and dump without reading JSON, a tool name or a herd id.
+- [ ] Every expensive or irreversible action has a preview and a confirmation, and every dump states its reason and volume.
+- [ ] The result is visible in the journal/inbox and inspectable from a receipt that stays until dismissed.
 - [ ] The dairy card shows tank temperature, its trend and ambient heat before the tank passes the safe band.
-- [ ] A cooling action previews its temperature effect and power cost and visibly changes the tank state.
-- [ ] Every dump names its reason and volume and leaves a receipt.
+- [ ] A cooling action previews temperature effect, kWh and duration as estimates, then settles the gauge.
+- [ ] Every dump names its reason and volume, is bounded by saleable litres, defaults to at-risk litres and leaves a receipt.
 - [ ] The quality discount appears on the preview ticket before the sale is confirmed.
-- [ ] A cooling failure is stated plainly when no action can end it.
-- [ ] Tank, cooling setting and pickup slot are pickers; no tank id or raw time is typed.
-- [ ] Dump volume is bounded by the saleable litres, defaults to the at-risk volume and requires a reason; the receipt keeps volume, reason and lost value.
-- [ ] The cooling preview shows the temperature effect and kWh cost as estimates, and the receipt shows the settled temperature.
-- [ ] At 360 px the dairy card and dump dialog have no horizontal overflow and the actions are 44 px targets.
-- [ ] Axe reports no serious or critical violations with the dump dialog open.
+- [ ] A cooling failure with no available action is stated plainly and links to service; no inert toggle is shown.
+- [ ] Tank, cooling setting and pickup slot are pickers; no raw time or tank id is typed.
+- [ ] No raw tool name or JSON appears in the gate remedy, the "next step" line or the receipt.
+- [ ] Missing temperature and missing units render as not-reported, never 0.
+- [ ] At 360 px the dairy card and dump dialog have no horizontal overflow, actions are 44 px targets, and axe reports no serious/critical violations with the dialog open.
+- [ ] A test names the behaviour: a dump names its reason and volume and its receipt survives a re-render, and cooling estimate reconciles to the settled temperature.
 
 ## Core dependencies (out of scope)
 
-- The dairy tank tick, ambient-heat wiring, dump rules, quality scoring and milk settlement are engine behavior; the UI displays them.
-- The nightly herd pass owns tank temperature and milk movement; the UI previews and reports.
+- The dairy tank tick, ambient-heat wiring, cooling physics, dump thresholds, quality scoring and milk settlement are engine behaviour; the UI displays and attributes them (`src/farmbench/engine/dairy-operations.ts:176-180,635-643`).
+- The nightly herd pass owns tank temperature and milk movement; the UI previews and reports, it does not simulate.
 - Weather generation decides the hot days; the UI attributes them.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- Any value the engine does not publish — an hourly series, a quality discount before settlement, a collection slot — keeps an honest unavailable state rather than a client estimate.

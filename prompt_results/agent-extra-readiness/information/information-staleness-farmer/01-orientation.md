@@ -1,17 +1,21 @@
 # Stage 1 — Orientation
 
-Question: do `buildObservation` and the info reads surface dated records, expiry dates and enabling refresh tools?
+**Question:** do `buildObservation` and the info reads surface dated records, expiry dates and enabling refresh tools?
 
-## What works
+## What works (source-verified)
 
-- `src/farmbench/engine/observe-views.ts` folds `imageryAlerts(state)` into the observation alert list (line ~5041); each `ImageryAlert` carries `id`, `severity`, `enablingTool: 'order_imagery'` and `daysToExpiry` (`src/farmbench/engine/imagery.ts` lines 344–390, source-verified).
-- `src/farmbench/engine/observe-alerts.ts` (lines ~3055–3080) projects `adviceAlerts` into observation alerts with `enablingTool: 'get_advice'`, `deadlineDay`, `daysToExpiry`, source and topic, and adds a separate medium alert for the oldest expired read.
-- `get_advice` publishes `alerts: adviceAlerts(...)` and `expiresAt` on every read (lines ~407 and ~765), and `get_imagery_status` publishes `expiresAt`, `daysToExpiry`, `fresh`, `advice`, `stale`, `expiringSoon`, `alerts` and `enablingTool` (`src/farmbench/tools/registry/imagery.ts` lines 77–105).
+- `src/farmbench/engine/observe.ts#buildObservation` publishes retained advice reads through `activeAdviceReads(infoNetwork.adviceReads, current)` (lines 4167–4190). Each row is tagged with `ADVISORY_PROJECTION_BASIS` (`settlementInput: false`), carries `id/sourceId/topic`, an age computed from the 365-day clock, published accuracy/bias as a confidence label, and resolved forecast outcomes.
+- The observation's `alerts` array is assembled at `observe.ts` line 4679 from `allAlerts` (which includes imagery alerts via `observe-views.ts` line 5055) plus `domainObservationAlerts(state, options.seed)` (line 4682), which includes the advice expiry stream. Alerts carry `enablingTool`, and `finalizeAlert` resolves it against the live registry (`observe-alerts.ts` lines 4652–4672).
+- `get_advice` (`tools/registry/info-advice.ts#infoAdviceToolEntries`, order 54) and `get_imagery_status` (`tools/registry/imagery.ts#imageryToolEntries`, order 157) are phase-`'*'` reads that publish `expiresAt`, `adviceReads`, `alerts`, and (for imagery) `daysToExpiry`, `fresh`, `stale`/`expiringSoon` counts and `enablingTool: 'order_imagery'`.
+- `lat.md/tools.md#Observations` and `lat.md/crops.md#Precision imagery and decision support` describe this surface; the implementation matches the contract for the common case.
 
-## What is broken or missing
+## What is broken / missing for an AI agent
 
-- Observation advice alerts are capped at eight (`observe-alerts.ts` `.slice(0, 8)`) while up to 16 reads are retained (`MAX_ADVICE_READS`), so half of the pre-expiry warnings can be invisible in the main prompt (F1).
+- **F1 (medium):** `observe-alerts.ts#domainObservationAlerts` shows at most 8 of 16 retained advice-expiry alerts (`.slice(0, 8)`), and only one expired read via `.find()`. The agent can miss the warning entirely.
+- **F2 (medium):** an expired advice read yields two different alert ids (`advice:stale:<id>` and `advice:<id>:expiry`) — a documented-contract violation ("single stale alert").
+- **F3 (low):** `get_imagery_status` shows `imageryAdvice` for expired orders even though the settlement gate refuses them.
+- No runtime probe was run (operator constraint); orientation evidence is static.
 
-## Evidence
+## How to fix
 
-- Source-verified: files and lines above.
+Severity-sort and aggregate the advice stream in `domainObservationAlerts`; de-duplicate expired advisories; gate the imagery-status advice projection on `imageryFresh`. Exact symbols in [findings-and-fixes.md](findings-and-fixes.md#F1).

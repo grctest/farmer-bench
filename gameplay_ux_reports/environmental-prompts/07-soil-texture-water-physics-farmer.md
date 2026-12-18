@@ -1,170 +1,145 @@
 # Soil-texture water physics - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/07-soil-texture-water-physics-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/07-soil-texture-water-physics-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported. The texture badge, the capacity band and an irrigation preview with volume, energy and cost already exist; the infiltration split, the stress-onset line, a right-aware refill default and the recap water balance do not, so the player cannot yet see the soil as a sponge.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/07-soil-texture-water-physics-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 275 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Each field shows its texture and the water properties derived from it | gap holds | gap: the texture and capacity/wilting point show, but infiltration is parsed and dropped at render and hydraulic conductivity is never read - no mm/h rate appears; the observation publishes all four properties as plain numbers with no evidence flag (TEX-05), and six texture names collapse to three capacity/wilting-point pairs (TEX-04) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A rain event shows infiltrated and runoff mm at the texture's rate | gap holds | gap: no rain-event history reaches the client and no surface splits a storm into infiltrated and runoff mm at the texture rate (the engine computes both per event); at the production six-hour window the texture cap almost never binds, so infiltration-excess runoff is effectively inert (TEX-03), and profile drainage ignores texture entirely (TEX-02) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The water band marks the stress onset line and the crossing day is attributed | gap holds | gap: the water band is a plain progress element with min and target only - no stress marker, no crossing day, no stage or yield attribution; only sorghum publishes a waterStress index (TEX-06), and water above field capacity is silently discarded after partial drainage, so leaching, ponding and stress read an understated drainage depth (TEX-01) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Irrigation previews volume, cost, right and the expected band change | gap holds | gap: the irrigation preview names volume, energy and cost, but the water right appears only in ML and the expected band change is never previewed; the need is also computed on a water budget that loses the undrained excess (TEX-01) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The texture's yield effect is reconciled at harvest, not only described | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-014/environmental-prompts-07-s-93007-harvest-not-only-described-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-014/environmental-prompts-07-s-93007-harvest-not-only-described-/error-context.md) |
-| Any property, band or rate the engine does not publish shows an honest unavailable state | gap holds | gap: conductivity is never read, infiltration is dropped, and there is no dedicated empty state for a field with no water events; the published texture-derived numbers carry no evidence flag, so a provisional lookup looks measured (TEX-05) [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON or field id appears on the texture card or irrigation planner;… | gap holds | gap: the Field desk lists the field as the raw engine id F-001, and there is no texture card or irrigation planner that names it with its texture [assertion: Error: the tool name "get_grid_status" must not appear] |
-| Every water figure is mm or mm/h with a unit, the volume is bounded by the water right,… | gap holds | gap: no mm/h rate is rendered, the irrigation depth is a fixed 12 mm default on a 0-100 slider that is not capped by the water right, and it does not default to the gap to field capacity; conductivity is published in mm/h by the observation but never read by the client (stage 1) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The planner previews mm, cost, right and band before Confirm, and the receipt repeats… | gap holds | gap: the irrigation preview omits the right remaining in mm and the expected band, so the receipt cannot repeat them either; the band it would project is built on the water budget that discards undrained excess (TEX-01) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The stress line is text plus marker, and an unpublished property says so instead of… | gap holds | gap: there is no stress marker with a text label, and a missing conductivity or infiltration is simply absent rather than stated; MetricGauge supports only min and target anchors, and most crops publish no stress-onset value at all (TEX-06) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A test names the behaviour: the same storm splits differently on two textures and the… | gap holds | gap: one texture is farmed, no event split is shown, and the band cannot be shown following infiltration rather than rainfall; the infiltration cap almost never binds (TEX-03) and profile drainage is texture-blind (TEX-02), so the two textures would not actually diverge [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The texture's yield effect is reconciled at harvest, not only described` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
-
-
-
-### Notes
-
-- The `Season recap` dialog never opened, so the texture-to-harvest reconciliation could not be read.
-<!-- test-run-evidence:end -->
+Partially supported on readout, not on understanding. The Field environment board is a real per-field water surface: it publishes `soilTexture`, `fieldCapacityMm`, `wiltingPointMm`, `soilWaterMm`, `infiltrationCapacityMmPerHour`, ponding, drainage retention, season rain and microclimate, and draws the soil water as a `MetricGauge` with wilting point as `min` and field capacity as `target` (`src/_astro/src/components/game/field-desk.tsx:1034-1064,1128-1136,1218-1257`). That covers much of the prompt's "sponge" frame. But there is no texture card with the four properties and their meanings, no infiltration-vs-runoff split, no stress-onset line or crossing day, no irrigation planner with right/cost/band preview, and no recap water balance. The daily flux and band helpers that exist are generic or client-derived (`src/_astro/src/game/water-plan.ts:297-330,899-926`), and plain-language terms such as field capacity, wilting point, conductivity and stress onset are absent from the glossary (`src/_astro/src/game/glossary.ts`, which has GDD/Vernalization/Trafficable only at `:44-79`). A student can read a number but cannot yet predict which of two fields needs water first.
 
 ## What the prompt asks for
 
-- Read each field's texture and the water properties it implies - field capacity, wilting point, infiltration rate, hydraulic conductivity - before deciding anything.
-- A water band gauge between wilting point and field capacity, with the stress-onset line and a refill suggestion marked.
-- A rain-event card splitting rainfall into infiltrated and runoff millimetres at the texture's rate, with a plain sentence such as "Clay loam took 6 mm/h; 14 mm ran off."
-- A stress-onset card naming the crossing day, the crop stage and the estimated yield effect with its uncertainty label.
-- An irrigation planner whose rows carry the band, the need in mm, the water right remaining and the cost per pass, expanding into a preview.
-- A preview naming mm, cost, right consumed and the expected band change as an estimate, and a receipt repeating them after the pass.
-- Trafficability with the moisture reason, plus warnings for a crossed stress line, runoff above half the rain and a field too wet to work.
-- A season-recap water balance: rain in, irrigation in, ET out, drainage out and the yield link.
-- An empty state, a teaching order texture -> capacity -> band -> infiltration -> conductivity -> stress -> timing, and an honest unavailable state for any property the engine does not publish.
-- Units in mm and mm/h with the texture spelled out, band projections labelled as estimates, a keyboard path and a 360 px layout that keeps the labelled scale.
+- Each field's texture and the properties it implies: field capacity, wilting point, infiltration, conductivity.
+- A rain event split into infiltrated and runoff mm at the texture's rate.
+- An available-water band between wilting point and field capacity with a stress-onset line.
+- Texture changing the work window and irrigation need, with actions on both.
+- Texture/class effect flowing into harvest and explained in the recap.
+- A textured irrigation planner: field rows, need in mm, water right remaining, cost per pass, expanded preview.
+- Warnings for stress crossing, runoff above half the rain and a too-wet field.
+- Honest unavailable states for unpublished properties, bands and rates.
+- Accessibility: band plus labelled scale, dashed stress marker with the word "stress", mm/mm/h units, 360 px reflow, 44 px targets, axe clean.
+- Manual soil/irrigation forms and an AI cockpit view of calls and returned values.
 
 ## Current UX support
 
+Legend: yes = dedicated labelled surface; partial = reachable via a generic card/chip; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Texture and derived properties (FC, WP, infiltration, conductivity) | partial | partial | partial | `field-desk.tsx:1219-1256` shows the texture badge, the band and FC/WP; `field-desk.tsx:1157-1163` parses infiltration but never renders it; `observe-views.ts:3665-3681` publishes all four properties |
-| Water band with stress line and refill point | partial | no | no | `game-ui.tsx:136-205` supports only `min` and `target` markers, so there is no stress marker or refill chip |
-| Rain event split into infiltration and runoff | no | no | no | `soil.ts:537-584` computes both per event, but no observation key carries the event history |
-| Stress onset day, stage and yield effect | partial | no | no | `water-plan.ts:786-803` turns the deficit factor into a stress percent; the planner shows it (`water-desk.tsx:1498-1502`) with no stage, day or yield attribution |
-| Irrigation planner rows with need, right and cost | partial | partial | partial | `water-plan.ts:1102-1182` sorts rows and carries band/stress/source; `water-desk.tsx:1428-1544` renders them, but the header admits depth and days-left are not published |
-| Irrigation preview and receipt with band before -> after | partial | partial | partial | `irrigation-pass-wizard.tsx:320-419` previews volume, energy, cost and a settled receipt; `irrigation-pass-wizard.tsx:242-246` shows the right only in ML |
-| Trafficability with the moisture reason | yes | yes | partial | `field-desk.tsx:1222-1230,1295-1299`; `field-stand-card.tsx:353-365`; `crop-plan.ts:99-109` |
-| Season-recap water balance | partial | partial | partial | `season-recap.ts:355-415` reports rain and regime; `season-recap.ts:512-527` reports irrigation settlement; ET, drainage and the yield link are absent |
-| Warnings: stress line, runoff share, too wet | partial | no | no | Trafficability is warned in `field-desk.tsx:1295-1299`; no stress-crossing or runoff warning exists |
-| Empty state and unavailable states | partial | partial | partial | `field-desk.tsx:1232-1255` prints "not published" rows; there is no dedicated empty state for a field with no water events |
-| Teaching texture as a mechanism | no | no | no | `glossary.ts:43-57` defines GDD and vernalization only; texture, field capacity, wilting point and conductivity have no handbook entry |
-| Estimate labelling | yes | partial | partial | `irrigation-pass-wizard.tsx:400-419` tags volume, energy and cost; `MetricGauge` supports an `estimate` tag (`game-ui.tsx:154-156`) that the band does not use |
-
-Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
+| Texture name per field | partial | partial | partial | `src/_astro/src/components/game/field-desk.tsx:1155-1157,1220-1222` shows a texture badge beside a monospace id. |
+| Field capacity / wilting point | partial | partial | partial | `field-desk.tsx:1131-1136,1252-1257` prints both in mm and uses them as gauge markers. |
+| Infiltration rate | partial | partial | partial | `infiltrationCapacityMmPerHour` is projected (`field-desk.tsx:1158-1164`) but never rendered in the board body (`field-desk.tsx:1233-1309`). |
+| Hydraulic conductivity | no | no | no | No conductivity key is read anywhere in the frontend. |
+| Soil-water band gauge | partial | partial | partial | `MetricGauge` with `min`/`target` (`src/_astro/src/components/common/game-ui.tsx:138-207`; `field-desk.tsx:1236-1250`); no stress-onset marker. |
+| Infiltration vs runoff split | no | no | no | `crop-plan.ts:78-90` shows rain 24/48 h only; no split or texture rate is rendered. |
+| Stress onset day and yield effect | no | no | no | No stress line, crossing day or yield projection in any view; `droughtBand` is a client heuristic (`src/_astro/src/game/water-plan.ts:899-926`). |
+| Irrigation planner with right/cost | partial | partial | partial | `IrrigationPassWizard` uses `water-plan.ts` helpers (`src/_astro/src/components/game/irrigation-pass-wizard.tsx:14-23`); `irrigationEstimate` computes cost from mm/acres (`src/_astro/src/game/water-plan.ts:297-330`); no per-field right-remaining row or band preview. |
+| Trafficability reason | partial | partial | partial | `field-desk.tsx:1179-1184,1223-1231,1296-1300`; crop chip "blocked until dry" (`src/_astro/src/game/crop-plan.ts:101-111`). |
+| Texture effect at harvest | no | no | no | `attributeLosses` sums loss percentages (`src/_astro/src/game/harvest-attribution.ts:239-289`); `inputRows` reports amendments with factors but says the share of yield change is not published (`src/_astro/src/game/season-recap.ts:503-544`). |
+| Water-balance recap | partial | partial | partial | `season-recap.ts:393-427` is farm-level rain/gap; `inputRows` lists settled irrigation per field (`:546-559`) but no infiltration/ET/drainage balance. |
+| Unavailable property handling | partial | partial | partial | `NotPublished` exists (`src/_astro/src/components/common/game-ui.tsx:209-219`) and the board says "Soil water not published." (`field-desk.tsx:1233-1235`), but conductivity/stress have no row to mark. |
+| Units and named fields | partial | partial | partial | mm/mm/h used where values appear; field ids are monospace (`field-desk.tsx:1219`). |
+| 360 px / 44 px / axe | partial | n/a | n/a | `md:grid-cols-2` wraps (`field-desk.tsx:1211`); buttons 24-36 px (`src/_astro/src/components/ui/button.tsx:21-31`). |
 
 ## Gaps
 
-- The Field desk is a stack of cards, not tabs: `FieldEnvironmentBoard` (`field-desk.tsx:1197-1326`) is the only texture surface, capped at six fields (`field-desk.tsx:1199,1320-1322`) with no per-field drill-in.
-- `infiltrationCapacityMmPerHour` is read into `FieldEnvironmentRow` (`field-desk.tsx:1157-1163`) and dropped at render; `hydraulicConductivityMmPerHour` (`observe-views.ts:3668-3674`) is never read by the frontend at all.
-- `MetricGauge` has no stress marker: `min` and `target` are the only anchors (`game-ui.tsx:151-156,197-201`), so the band cannot mark where the crop starts to hurt.
-- The irrigation wizard's depth is a fixed 12 mm default on a 0-100 slider (`irrigation-pass-wizard.tsx:121,605-627`); it is not capped by the water right and does not default to the gap between soil water and field capacity.
-- The preview shows volume, energy and cost but not the expected band change or the right remaining in mm; the right appears as `leftMl` of `limitMl` (`irrigation-pass-wizard.tsx:242-246,288-316`).
-- No rain-event history: the field block publishes only today's capacity and pool, so the infiltration card has nothing to read even though the engine splits each storm (`soil.ts:537-584`).
-- The season recap has no water-balance section: weather rows are rain, regional gap, regime and heat dome (`season-recap.ts:355-415`), and the inputs section stops at an irrigation settlement line (`season-recap.ts:512-527`).
-- The water band is a one-line `progress` element inside a six-field grid (`field-desk.tsx:1235-1249`); at 360 px the property rows and the scale compete with the trafficability and spray rows in the same card.
-- The glossary offers no plain-language bridge from "field capacity" to "full sponge" or from "wilting point" to "the crop can no longer drink" (`glossary.ts:43-57`).
+- **Texture is a badge, not a mechanism.** The board shows the class name (`field-desk.tsx:1220-1222`) but none of the four derived properties sits beside it with a consequence; the one-line meanings the prompt asks for do not exist.
+- **Infiltration is projected but hidden.** `infiltrationCapacityMmPerHour` is read at `field-desk.tsx:1158-1164` and never used in the render block (`:1233-1309`).
+- **No rain split.** `fieldStress` shows total rain and a crust chip (`src/_astro/src/game/crop-plan.ts:78-99`), not infiltrated vs runoff at the texture's rate.
+- **No stress line.** `MetricGauge` can draw `min` and `target` markers (`src/_astro/src/components/common/game-ui.tsx:169-203`) but has no arbitrary threshold marker, so a stress-onset line cannot be drawn from published data.
+- **The irrigation estimate is client-derived.** `irrigationEstimate` multiplies mm × acres × litres-per-acre and kwh × price (`src/_astro/src/game/water-plan.ts:297-330`); the prompt requires an engine-bounded right and a labelled band estimate, neither of which is published to this helper.
+- **Drought severity is a heuristic.** `droughtBand` matches keys like `/pct.?of.?normal/` and clamps them into a tone (`src/_astro/src/game/water-plan.ts:899-926`); it is not a published water balance.
+- **Harvest story is severed.** Amendments report factors with an explicit non-public share (`src/_astro/src/game/season-recap.ts:541-543`); no texture/class effect reaches the harvest card by field.
+- **Missing plain language.** The glossary has no field capacity, wilting point, infiltration, conductivity, texture or stress-onset entry (`src/_astro/src/game/glossary.ts:44-79,73-79`).
 
 ## Proposed UX
 
-- Add a **Soil water** tab to the Field desk, one field at a time, with the field name and texture as its title and three earned panels: Band, Events, Balance.
-- **Texture card:** texture name spelled out with a sand-silt-clay ribbon and four property rows - field capacity, wilting point, infiltration, conductivity - each with its unit and a one-line meaning ("holds 140 mm at full", "the crop stops drinking at 42 mm", "rain enters at 26 mm/h", "water moves down at 5 mm/h").
-- **Band gauge:** the existing gauge gains a dashed `stress` marker with a text label, a `refill` chip at field capacity, and the available-water figure in mm beside the percent; the value carries "estimate" only when projected from today's ET.
-- **Infiltration card:** for the latest rain or irrigation event, a stacked bar of infiltrated versus runoff mm with both labels and the texture rate; when the engine has no event record, say "No event split published yet - the band still shows the net change."
-- **Stress-onset card:** the day the band crossed the line, the stage at that day, and the estimated yield effect with a range label; if the engine has no crossing record, say so and show the current distance to the line.
-- **Irrigation planner:** rows carry band percent, need in mm (capped by the right and the band gap), right remaining, and cost per pass; the chosen row expands into the preview.
-- **Primary flow:** Office -> Fields -> pick a field -> Soil water -> read texture -> read band -> "Irrigate this field" -> depth prefilled to the need -> preview (mm, cost, right left, band 41% -> 79% est.) -> Confirm -> receipt with the same lines and the trafficability the pass leaves.
-- **Receipt:** "Irrigated Home 18 mm · $32 · right 96 mm left · band 41% -> 79% (est.). The field stays trafficable."
-- **Warnings:** a crossed stress line posts to the Journal as an alert with the field and the mm; runoff above half the rain is a warning on the infiltration card; a field at capacity replaces the Irrigate verb with "At field capacity - irrigation would run off".
-- **Season recap:** a water-balance panel per field - rain in, irrigation in, ET out, drainage out, the ending band - and one line linking the ending deficit to the yield factor.
-- **Progressive disclosure:** new players see the texture card and band; the infiltration card appears after the first rain event, the planner after the first irrigation, and multi-field comparison once two textures are farmed.
+- **Soil water tab on the Field desk, built from the environment board.** Keep one field block per card; add a `Texture` row that spells out the class beside the ribbon and four labelled rows — field capacity (full sponge), wilting point (crop can no longer drink), infiltration (mm/h), conductivity (how fast water moves down) — each with unit and one-line meaning. Show `conductivity not published for this texture` when absent.
+- **Water-band gauge with a stress marker.** Extend `MetricGauge` with a third `threshold` marker named from an engine-published stress-onset value; `aria-valuetext` becomes `soil water 32 mm of 80 mm, wilting 15 mm, field capacity 70 mm, stress onset at 35 percent`. Never a client-chosen cutoff.
+- **Infiltration event card.** A stacked bar: rain mm split into infiltrated and runoff, plus `Clay loam took 6 mm/h; 14 mm ran off.` Sorted field history keeps each rain event so runoff is not mistaken for infiltration.
+- **Irrigation planner as a table on the Water desk.** Field rows with band, need in mm, water right remaining and cost per pass; expand a row into a preview naming mm, cost, right consumed and expected band labelled *estimate* with its range. Volume is capped by the right and the band gap, defaulting to a refill toward field capacity.
+- **Stress onset card** with the crossing day, crop stage and estimated yield effect with uncertainty, linked to the glossary.
+- **Season water balance** in the recap: rain in, irrigation in, ET out, drainage out and the yield link per field, replacing the farm-max rain line (`src/_astro/src/game/season-recap.ts:393-427`).
+- **Empty state:** `No water events yet. Rain and irrigation will fill the band.` linking to the field.
+- **Primary flow:** Field desk → Soil water → read texture rows → read band and stress line → open an infiltration event → plan irrigation → preview → confirm → read receipt → review balance.
+- **Reused building blocks and mode treatment:** the Field environment board for the texture/band, `MetricGauge` for the water band and its new stress marker, the Water desk irrigation planner with schema-driven field pickers, `NotPublished` for an unpublished conductivity, the plan queue and crew panel for the irrigation work order, the journal/inbox for the posted line, Records for rain-event history and the season recap for the water balance. Guided Farm gets the reasoning loop at level 2; Manual exposes field-status and soil-report forms plus the irrigation work order at level 1; the AI cockpit shows soil, water and irrigation calls with returned values and rejected codes in its log (`src/_astro/src/components/ai/live-output.tsx:71-99`) at level 0-1. Suggestions may flag a stress crossing but never spend the water right.
 
 ## Data and server needs
 
-- `TurnContext.fields` already carries `soilTexture`, `fieldCapacityMm`, `wiltingPointMm`, `infiltrationCapacityMmPerHour`, `hydraulicConductivityMmPerHour`, `solarMjToday`, `soilWaterMm` and `trafficable` (`observe-views.ts:3665-3681`); type them on the field projection instead of reading them ad hoc.
-- Add a bounded rain/irrigation event list per field (day, mm in, infiltrated mm, runoff mm, rate used) projected from the water-event history the engine already computes (`soil.ts:537-584`).
-- Add `stressOnsetDay`, `stressOnsetStage` and a band projection with a range from the water-stress engine; expose the water right remaining in mm alongside ML.
-- Add season water-balance totals (rain, irrigation, ET, drainage) to the recap input rows; the existing settlement line stays as the money receipt.
-- No redaction change is needed: all of these are player-visible farm facts.
+- Publish the four texture-derived properties with units and a `published` flag into the field observation (`src/_astro/src/game/field-desk.tsx:1155-1164` already reads two of them; `src/_elysia/app/src/sessions/observation.ts:17-77` assembles it).
+- Publish a stress-onset threshold and crossing day, plus an estimated yield effect with uncertainty. Add `threshold` support to `MetricGauge` (`src/_astro/src/components/common/game-ui.tsx:138-207`).
+- Publish an infiltration event with rain mm, infiltrated mm, runoff mm and the rate that split them; do not derive the split in the client.
+- Publish a per-field water right remaining and an engine cost quote; retire the client `irrigationEstimate` as a source of truth (`src/_astro/src/game/water-plan.ts:297-330`) and the `droughtBand` heuristic (`:899-926`).
+- Add a water-balance view to the recap (`src/_astro/src/game/season-recap.ts:393-452`) with per-field lot links so texture effects can be attributed at harvest.
+- Keep seed redaction (`src/_elysia/app/src/sessions/preview-details.ts:8,30`); publish display names for fields.
 
 ## Accessibility
 
-- Keyboard path: Office -> Fields -> field row -> Soil water tab -> texture rows -> band -> Irrigate -> depth -> Confirm; the tab order follows the visual order and Escape returns to the field.
-- The band's accessible name includes the value, the capacity, the stress marker and the estimate state, e.g. "soil water 58 of 140 millimetres, stress onset at 60, estimate".
-- The stress marker is a dashed line with the word "stress", never colour alone; runoff is named in words beside its fill.
-- Units are always mm or mm/h and the texture name is always beside the ribbon; numbers use tabular figures.
-- Reduced motion: the rain split animates once and can be skipped; the band snaps to its final value; no sound requirement.
-- At 360 px each property row wraps under its name, the band keeps its labelled scale, and the planner rows expand in place with 44 px steppers.
+- Keyboard path: Field desk → Soil water → texture row → band → planner → confirm; dialog focus/trap behaviour is in `src/_astro/src/components/game/action-dialog.tsx:282-285` and `src/_astro/src/hooks/use-focus-trap.ts:54-57`.
+- Band uses a fill plus a labelled scale; stress line is a dashed marker with the word "stress", not colour alone; runoff named in words beside its colour.
+- Water figures mm, rates mm/h, tabular figures; texture name always spelled out beside the ribbon.
+- Reduced motion: gauge snaps to final values; rain split animates once and can be skipped (`src/_astro/src/styles/global.css:216-218,263-264`).
+- 360 px: property rows wrap under names, band keeps its scale, planner rows expand in place, 44 px steppers — current buttons are 24-36 px (`src/_astro/src/components/ui/button.tsx:21-31`).
+- Axe serious/critical clean with the planner open; extend `aria-valuetext` for the new threshold marker.
+- Add glossary entries for field capacity, wilting point, infiltration, conductivity, texture and stress onset.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows plants take water from soil and that soils differ.
-- **Likely misconception:** that all soil holds water the same way, or that a heavy rain refills every field equally.
-- **First success:** predicting which of two fields crosses the stress line first after the same storm, then seeing the band confirm it.
-- **Teaching order:** texture name -> field capacity and wilting point -> the band -> infiltration and runoff -> conductivity -> stress onset -> irrigation timing.
-- **Safe practice:** Practice mode; irrigation is previewed, the first season's water right is generous, and the band projection is free to change.
+- **Prerequisites:** plants take water from soil and soils differ.
+- **Likely misconception:** all soil holds water the same way, or a heavy rain refills every field equally. The infiltration card shows one storm splitting differently on two textures.
+- **First success:** predicting which of two fields crosses the stress line first and seeing the gauge confirm it.
+- **Teaching order:** texture name → capacity/wilting → band → infiltration/runoff → conductivity → stress → irrigation timing.
+- **Safe practice:** Practice mode; irrigation previewed and the first season's right generous.
 
 ## Usability risks
 
-- **Texture read as a label, not a mechanism** - prevention: each property row pairs its value with its consequence in the same card; recovery: the infiltration card ties the mechanism back to one storm.
-- **The stress line is missed** - prevention: the band marks it with text and the onset card posts the crossing day; recovery: the recap shows the yield effect with its attribution.
-- **Runoff mistaken for infiltration** - prevention: the split bar separates them with labels and mm; recovery: the field history keeps each event.
-- **Trust risk: the band and yield effect look exact** - prevention: both carry estimate labels and name their inputs; unavailable properties are stated, not zeroed.
-- **A missing conductivity read as perfect drainage** - prevention: "conductivity not published for this texture" keeps the other rows; recovery: the measured event split is the fallback.
+- **Texture treated as a label** - prevention: each row shows value and consequence in one card; recovery: the infiltration card ties the mechanism back to a storm. Today the board shows only a badge (`field-desk.tsx:1220-1222`).
+- **The stress line missed** - prevention: mark it and post the crossing day; recovery: recap shows attributed yield effect. No threshold exists today.
+- **Runoff mistaken for infiltration** - prevention: separated, labelled split bar; recovery: field history keeps each event.
+- **Trust risk: band and yield look exact** - prevention: both carry an estimate tag and inputs; recovery: the gauge settles on the real value at the next day tick. `MetricGauge` already supports an `estimate` flag (`src/_astro/src/components/common/game-ui.tsx:180-187`).
+- **Missing conductivity read as perfect drainage** - prevention: "conductivity not published for this texture" keeps the other properties; recovery: the measured split is the fallback.
+- **The post-irrigation band dressed as settled** - prevention: "estimate" tag and inputs; recovery: the real value at the next day tick.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity about what the soil is made of.
-- **During:** a quiet reasoning loop - read the band, choose the field, set the pass.
-- **After:** relief when the band refills, or a useful sting when the stress line was crossed.
-- **Peak and ending:** the peak is the first correct irrigation on a droughty texture; the ending is the recap's balance. Remove the sense that water is magic: every millimetre has a path.
+- **During:** a quiet, satisfying reasoning loop — read band, choose field, set pass.
+- **After:** relief when the band refills, or a useful sting when stress was crossed.
+- **Peak and ending:** the first correct irrigation decision on a droughty texture; the ending is the water balance. Remove the sense that water is magic: every mm has a path.
 
 ## Juice and feedback moments
 
-- **Rain splits across textures** (level 2): the stacked bar fills infiltration first, then runoff, and the rate label ticks up; reduced motion: final bar; sound: soft rain patter, opt-in.
-- **Irrigation pass starts** (level 1): the pivot ring shows the planned mm and the right meter decrements; reduced motion: static ring; sound: none.
-- **Stress line crossed** (level 2): the marker pulses once and the onset card posts; reduced motion: static marker and card; sound: one low note, opt-in.
+- **Rain splits across textures** (level 2): the stacked bar fills infiltration then runoff and the rate label ticks; reduced motion: final bar; sound: soft rain patter, opt-in.
+- **Irrigation pass starts** (level 1): the pivot ring shows planned mm and the right meter decrements; reduced motion: static ring; sound: none.
+- **Stress line crossed** (level 2): the marker pulses once and the card posts with stage; reduced motion: static; sound: one low note, opt-in.
+- Keep the band-reading surface at level 1 (`src/_astro/src/game/juice.ts:4-16`); no motion while the planner is open.
 
 ## Open questions
 
-- Should the band be the primary number, or should available water in mm lead?
+- Should the band be the primary number, or available water in mm?
 - How much texture chemistry is useful before the card becomes a soil-science lecture?
-- Does the stress line teach better as a hard line or as a shaded zone of rising risk?
+- Does the stress line teach better as a hard line or a shaded risk zone?
+- Can a stress marker be honest before the engine publishes an onset threshold?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] A student completes the core task without JSON or a tool name.
+- [ ] Every expensive action has a preview and confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] Each field shows its texture and the water properties derived from it, with an honest unavailable state.
+- [ ] Each field shows texture and derived water properties with units.
 - [ ] A rain event shows infiltrated and runoff mm at the texture's rate.
-- [ ] The water band marks the stress-onset line and the crossing day is attributed.
-- [ ] Irrigation previews volume, cost, right and the expected band change, and the receipt repeats them.
-- [ ] The texture's yield effect is reconciled at harvest, not only described.
-- [ ] No raw tool name, JSON or field id appears on the texture card or planner; fields are named with their texture.
-- [ ] Every water figure is mm or mm/h with a unit, the volume is bounded by the water right, and the default refills toward field capacity.
-- [ ] A test names the behaviour: the same storm splits differently on two textures and the band follows infiltration, not rainfall.
+- [ ] The band marks stress onset and the crossing day is attributed.
+- [ ] Irrigation previews volume, cost, right and expected band.
+- [ ] Texture effect is reconciled at harvest, not only described.
+- [ ] Unpublished property/band/rate shows an unavailable state.
+- [ ] No raw tool name, JSON or field id appears; fields are named with texture.
+- [ ] Water figures are mm/mm/h, volume bounded by the right, default refills toward capacity.
+- [ ] At 360 px rows wrap with no overflow, controls are 44 px and axe is serious/critical clean.
+- [ ] A test names the behaviour: the same storm splits differently on two textures and the band follows infiltration.
 
 ## Core dependencies (out of scope)
 
-- Texture-derived field capacity, wilting point, infiltration and conductivity are engine soil physics; the UI displays them.
-- Water stress and its yield response, and the soil-class yield multiplier, remain engine authority.
+- Texture-derived field capacity, wilting point, infiltration and hydraulic conductivity are engine soil physics; the UI displays them.
+- Water stress, yield response and the soil-class yield multiplier remain engine authority.
 - Irrigation rights and allocation are engine systems; the UI shows what remains.
 - Harvest settlement remains engine authority.
+- `irrigationEstimate` and `droughtBand` are client helpers (`src/_astro/src/game/water-plan.ts:297-330,899-926`) and must not be used to fabricate a physics value the engine did not publish.

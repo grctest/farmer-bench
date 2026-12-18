@@ -1,24 +1,36 @@
-# 65 - The oilseed-sunflower-buyer farmer
+# Oilseed sunflower buyer vs ornamental bunch channel — agent-readiness audit
 
-Audit of the oilseed lens: `sunflower` sold in pounds to oil manufacturers, ornamental `sunflower_flowers` bunches kept separate.
+Lens: **`sunflower` is an oilseed sold in pounds to oil manufacturers, while ornamental
+`sunflower_flowers` bunches are a separate florist channel; the two units and outlets
+must not leak into each other**. Persona: an AI agent running one fixed-seed 365-day
+season, harvesting sunflower seed, selling pounds into the oil buyer, then trying to route
+the same lot through a florist bunch channel and expecting a unit mismatch.
 
-Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention and "no runtime ledger delta measured" where a probe would appear.
-
-## Verdict
-
-Works: sunflower is a pound-quoted oilseed (25 c/lb catalog base, 30 lb/bu handling basis); harvest and drying convert through `oilseedLbPerBushel`; market channels declare `unit_by_crop: sunflower: lb` including an `oil_crush` buyer; the florist channels list only `sunflower_flowers`; the shared unit gates refuse a pound lot at a bunch channel (and vice versa); grade comes from the lot with the crop's own test-weight band; caller price/unit aliases are ignored. Low issues: the 25 c/lb profile literal is a low-confidence fallback, and the oil-crush premium is a catalog label, not a separately modelled buyer term.
+**Verdict: READY-WITH-GAPS.** The pound basis is consistently wired from catalog through
+harvest, dockage conversion, channels and settlement, and the bunch and pound products are
+kept apart by distinct crop ids and channel scopes. The gaps are observability (the sales
+slice is pruned away), dead evidence (the committed lens prices corn, not sunflower), and
+the elevator channels advertising a crop they cannot physically haul.
 
 ## Stage documents
 
-| Stage | Document | Status |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
-| 2 Oilseed lot units | [stage-2-oilseed-lot-units.md](stage-2-oilseed-lot-units.md) | works |
-| 3 Oil-manufacturer buyer | [stage-3-oil-manufacturer-buyer.md](stage-3-oil-manufacturer-buyer.md) | works |
-| 4 Unit leakage guard | [stage-4-unit-leakage-guard.md](stage-4-unit-leakage-guard.md) | works |
-| 5 Grade truth | [stage-5-grade-truth.md](stage-5-grade-truth.md) | works |
-| 6 Caller-price rejection | [stage-6-caller-price-rejection.md](stage-6-caller-price-rejection.md) | works |
-| 7 Catalog and tool wiring | [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md) | works |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | works |
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | lb is the quote unit; the sales slice is pruned. |
+| 2 | Oilseed lot units | [02-oilseed-lot-units.md](02-oilseed-lot-units.md) | 30 lb/bu midpoint converts lb↔bu with live callers. |
+| 3 | Oil-manufacturer buyer | [03-oil-manufacturer-buyer.md](03-oil-manufacturer-buyer.md) | `oil_crush` is a real lb-denominated direct channel. |
+| 4 | Unit leakage guard | [04-unit-leakage-guard.md](04-unit-leakage-guard.md) | Bunch channels are crop-scoped to `sunflower_flowers`. |
+| 5 | Grade truth | [05-grade-truth.md](05-grade-truth.md) | Grain grade gates the oil quote; no florist grade reaches it. |
+| 6 | Caller-price rejection | [06-caller-price-rejection.md](06-caller-price-rejection.md) | Price aliases are ignored and echoed. |
+| 7 | Catalog and tool wiring | [07-catalog-and-tool-wiring.md](07-catalog-and-tool-wiring.md) | Both products load; the elevator channel list over-promises. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Committed lens is a corn proxy; no sunflower settlement evidence. |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md)
+See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Evidence labels
+
+**source-verified** = read in this checkout; **committed-artifact** = committed scenario or
+baseline entry; **runtime-probed** = a fixed-seed dispatcher probe run for this audit
+(none: the operator's compute constraint ruled out a 365-day replay, and no short probe was
+indispensable). Each stage document lists the symbols inspected; findings cite file/symbol
+with the caller chain or a committed artifact.

@@ -105,6 +105,19 @@ export function nextStableAnimalId(herdId: string, tableSize: number): string {
   return stableAnimalId(herdId, tableSize);
 }
 
+/** Highest per-head sequence retained, so new rows never reuse retired ids. */
+export function highestAnimalSequence(
+  herdId: string,
+  animals: readonly AnimalState[],
+): number {
+  const prefix = `${herdId}-A`;
+  return animals.reduce((highest, animal) => {
+    if (!animal.id.startsWith(prefix)) return highest;
+    const suffix = Number(animal.id.slice(prefix.length));
+    return Number.isSafeInteger(suffix) ? Math.max(highest, suffix) : highest;
+  }, 0);
+}
+
 /** Phase idx. */
 function phaseIdx(phase: string): number {
   switch (phase) {
@@ -160,7 +173,12 @@ export function headDraw(
 /** Ensures at least one cohort; single-cohort roll-up ≡ legacy means. */
 export function ensureCohorts(herd: HerdState): readonly CohortState[] {
   const existing = herd.cohorts ?? [];
-  if (existing.length > 0) return existing;
+  if (
+    existing.length > 0 &&
+    (herd.head <= 0 || existing.some((cohort) => cohort.head > 0))
+  ) {
+    return existing;
+  }
   if (herd.head <= 0) return [];
   return [
     {
@@ -236,7 +254,11 @@ export function ensureIndividuals(
     readonly phase?: string;
   } = {},
 ): IndividualTable {
-  const existing = herd.individuals ?? [];
+  const existing = (herd.individuals ?? []).filter(
+    (animal) =>
+      (animal.status === undefined || animal.status === 'active') &&
+      animal.healthStatus !== 'dead',
+  );
   if (existing.length > 0) {
     return {
       animals: [...existing].sort((firstAnimal, secondAnimal) =>
@@ -275,7 +297,9 @@ export function ensureIndividuals(
   );
   const animals: AnimalState[] = [];
   let weightSum = 0;
+  const sequenceBase = highestAnimalSequence(herd.id, herd.individuals ?? []);
   for (let headIndex = 0; headIndex < materializedHeadCount; headIndex += 1) {
+    const animalIndex = sequenceBase + headIndex;
     const jitter = sentinel
       ? 0
       : (headDraw(
@@ -285,7 +309,7 @@ export function ensureIndividuals(
           day,
           phase,
           herd.id,
-          headIndex,
+          animalIndex,
           7,
         ) -
           0.5) *
@@ -303,7 +327,7 @@ export function ensureIndividuals(
       day,
       phase,
       herd.id,
-      headIndex,
+      animalIndex,
       8,
     );
     const isDairy = herd.speciesId === 'dairy_cow';
@@ -314,7 +338,7 @@ export function ensureIndividuals(
         ? Math.round(
             dailyMilkKg(
               {
-                id: stableAnimalId(herd.id, headIndex),
+                id: stableAnimalId(herd.id, animalIndex),
                 daysInMilk: lactationDay,
                 peakYieldKg: calibratedPeakYieldKg(),
                 somaticCellCount: scc ?? 100,
@@ -327,10 +351,10 @@ export function ensureIndividuals(
           ) / 100
         : undefined;
     animals.push({
-      id: stableAnimalId(herd.id, headIndex),
+      id: stableAnimalId(herd.id, animalIndex),
       herdId: herd.id,
       cohortId: `${herd.id}-C1`,
-      tag: `TAG-${herd.id}-${headIndex + 1}`,
+      tag: `TAG-${herd.id}-${animalIndex + 1}`,
       sex:
         herd.speciesId === 'layer'
           ? 'female'
@@ -350,7 +374,7 @@ export function ensureIndividuals(
                   day,
                   phase,
                   herd.id,
-                  headIndex,
+                  animalIndex,
                   9,
                 ) -
                   0.5) *

@@ -1,31 +1,40 @@
 # Stage 3: Best and worst field conditions (trafficability, mud, frost, wear, fuel)
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Stage verdict: Fully functional** — all claims **source-verified** from current `src/`; no runtime probe was performed.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Gate | Status | Evidence (source-verified) |
 |---|---|---|
-| Exposed | PASS | registered once, provider-visible |
-| Reachable | PASS | availability predicate admits the action |
-| Executed | PASS | handler routes to the engine writer |
-| Effective | PARTIAL | engine variable changes but a dependent read is incomplete |
-| Observable and recoverable | PARTIAL | status and codes exist; some next-step hint missing |
-| Settled and durable | PASS | posting/invariant path present |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed in this audit |
+| Exposed | PASS | condition/weather state exposed through `get_machinery_status` and observations; work-order tools carry `trafficOverride` |
+| Reachable | PASS | trafficability/fuel/cold gates evaluated at activation and in the Night wear pass |
+| Executed | PASS | `applyMachineWear`, `weatherWearMultiplier`, `machineFuelBurnL`, `machineGrounded` all called by `createMachinerySystem` |
+| Effective | PASS | condition, engineHours, `mudWorkHours`, `weatherWearDeltaPct`, fuelTankL and `outOfService` persist |
+| Observable and recoverable | PASS | `lowFuelReserveObservation`, `FUEL_RESERVE_LOW`, `MACHINE_GROUNDED` notices with enabling tools |
+| Settled and durable | PASS | canonical `withRecomputedResale` on every condition write; invariants post-invoke/tick |
+| Repeatable and economical | NOT VERIFIED | no seeded dispatcher run was executed |
 
-## Trace
+## End-to-end trace
 
-`applyMachineWear` computes `wearPoints = min(5, hours x wearFactor x 0.1 x weatherWearMultiplier)`; `weatherWearMultiplier` is 2.5 for mud (water fraction >= 0.85), 1.6 for frozen ground below 2 C, x1.5 when untrafficable ground is forced, and cold-season wear uses `COLD_WEAR_MULTIPLIER` 4 versus warm 0.5 (`src/farmbench/engine/machinery.ts#applyMachineWear`). `machineGrounded` stops work below `GROUNDED_CONDITION` 40 and `machineFuelBurnL` debits 32 L/h.
+| Step | Current source (exact symbol) | Evidence |
+|---|---|---|
+| Wear formula | `src/farmbench/engine/machinery.ts#applyMachineWear`: `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier × (1 + overloadWearUplift))`; condition and engineHours updated through `withRecomputedResale` | source-verified |
+| Weather multiplier | `src/farmbench/engine/machinery.ts#weatherWearMultiplier`: mud `waterFraction ≥ 0.85` → 2.5; frozen (`temperatureC < 2` or `freezing`) → 1.6; `trafficOverride` → ×1.5; rounded 4 dp | source-verified |
+| Cold season | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` lines 438–440: `wearFactor = (freezing ? COLD_WEAR_MULTIPLIER 4 : 0.5) × (1 + fuelQualityUpliftPct(machine))`, stamped as `appliedWearMultiplier` when freezing | source-verified |
+| Fuel | `src/farmbench/engine/machinery.ts#machineFuelBurnL` = `hours × rateLPerHour × (1+calibration+terrain+quality uplifts)` rounded; `fuelBurnAgainstReserve` honors 5 L floor and marks `dry`; `machineFuelBurnL` debits 32 L/h for `combine_class7` (`fuel_l_per_hour` 32) | source-verified |
+| Grounding | `src/farmbench/engine/machinery.ts#machineGrounded`/`GROUNDED_CONDITION 40`; `machineWorkRateFactor` returns 0 below 40; Night pass pauses bound orders `MACHINE_GROUNDED` with `repair_machine` hint | source-verified |
+| Trafficability | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` resolves `soilTrafficabilityReason(field.soil)` and pauses frozen ground unless `trafficOverride`; `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` applies the same cold/ground gates | source-verified |
+| Rock ingestion | `src/farmbench/engine/harvest.ts#rockIngestionOutcome` → 25,000¢ `ROCK_INGESTION_DAMAGE_CENTS` + 2 days `ROCK_INGESTION_DOWNTIME_DAYS`; `applyHarvestDowntime` sets `outOfService`/`readyTick`; `crop-completion-harvest.ts#postHarvestLedger` posts the 25,000¢ repairs/cash pair once | source-verified |
+| Observation | `src/farmbench/engine/machinery.ts#lowFuelReserveObservation`/`FUEL_RESERVE_LOW_ALERT_CODE`; `get_machinery_status` publishes `mudWorkHours`, `weatherWearDeltaPct`, `lowFuelReserve`, `freezingBasis`, `coldStartRiskPct` | source-verified |
 
 ## Entity-specific checks
 
-- Trafficability is a `soil.ts#isTrafficable` gate shared by work windows and dispatch.
-- Wear and fuel uplifts are bounded multipliers on the same persisted machine record.
-- Grounded or laid-up machines are excluded from binding.
+- Best case: dry trafficable field, tank above 5 L reserve, inside 500 L capacity — wear factor 0.5, no weather multiplier, no cold uplift.
+- Worst case: mud 2.5×, frozen 1.6×, forced untrafficable ×1.5, cold-season 4× all feed the same persisted condition write; grounded (<40) stops binding and work.
+- The 32 L/h rate and 500 L capacity are catalog authorities (`combine_class7.fuel_l_per_hour`, `.fuel_capacity_l`), not caller supplied.
 
 ## Findings
 
-- No stage-specific finding beyond the pack-wide items in findings-and-fixes.md.
+- No stage-specific finding.
 
-Back to the [pack index](../README.md).
+Back to the [index](README.md).

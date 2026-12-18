@@ -74,6 +74,8 @@ export const TROUGH_HEATER_COST_CENTS = 3_500;
 /** Paid ice-breaking labour when a stock-water round finds a frozen trough. */
 export const STOCK_WATER_ICE_BREAKING_CENTS = 600;
 export const MAX_FROST_ARMS_PER_NIGHT = 4;
+/** Bounded frost-arm records retained on the water-operations seam. */
+export const MAX_FROST_ARM_RECORDS = 24;
 
 // @lat: [[catalog-domains#Catalog domains#Water, sensors, and contracts]]
 /** One armed frost protection for the next night. */
@@ -335,6 +337,19 @@ function pay(
   };
 }
 
+/** Absolute crop-day ordinal a frost arm was booked for. */
+function frostArmOrdinal(arm: FrostArmRecord): number {
+  return arm.targetYearIndex * 365 + arm.targetDay;
+}
+
+/** Arms still relevant on the current ordinal; resolved/expired ones are pruned. */
+function retainedFrostArms(
+  arms: readonly FrostArmRecord[],
+  now: number,
+): readonly FrostArmRecord[] {
+  return arms.filter((arm) => frostArmOrdinal(arm) >= now);
+}
+
 /** Arms frost protection for the following night (an Evening decision). */
 export function armFrostProtection(
   state: FarmState,
@@ -371,11 +386,11 @@ export function armFrostProtection(
     };
   }
   const ops = waterOpsFor(state);
+  const now = cropDayOrdinal(clock.yearIndex, clock.day);
+  const keptArms = retainedFrostArms(ops.frostArms, now);
   const targetOrdinal = clock.yearIndex * 365 + requestedDay;
-  const pendingForNight = ops.frostArms.filter(
-    (arm) =>
-      !arm.resolved &&
-      arm.targetYearIndex * 365 + arm.targetDay === targetOrdinal,
+  const pendingForNight = keptArms.filter(
+    (arm) => !arm.resolved && frostArmOrdinal(arm) === targetOrdinal,
   );
   if (pendingForNight.some((arm) => arm.fieldId === fieldId)) {
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
@@ -390,6 +405,19 @@ export function armFrostProtection(
         targetDay: requestedDay,
         capacity: MAX_FROST_ARMS_PER_NIGHT,
         pendingArms: pendingForNight.length,
+      },
+    };
+  }
+  if (keptArms.length >= MAX_FROST_ARM_RECORDS) {
+    return {
+      ok: false,
+      state,
+      code: 'RECORD_CAP_EXCEEDED',
+      data: {
+        fieldId,
+        targetDay: requestedDay,
+        capacity: MAX_FROST_ARM_RECORDS,
+        retainedArms: keptArms.length,
       },
     };
   }
@@ -417,7 +445,7 @@ export function armFrostProtection(
         `Frost protection armed: ${fieldId}`,
         'crop_protection',
       ),
-      { ...ops, frostArms: [...ops.frostArms, record] },
+      { ...ops, frostArms: [...keptArms, record] },
     ),
     data: {
       id: record.id,
@@ -439,10 +467,15 @@ export function advanceWaterOpsNight(
 ): FarmState {
   const ops = waterOpsFor(state);
   const now = cropDayOrdinal(clock.yearIndex, clock.day);
-  const due = ops.frostArms.filter(
-    (arm) => !arm.resolved && arm.targetYearIndex * 365 + arm.targetDay <= now,
+  const keptArms = retainedFrostArms(ops.frostArms, now);
+  const due = keptArms.filter(
+    (arm) => !arm.resolved && frostArmOrdinal(arm) === now,
   );
-  if (due.length === 0) return state;
+  if (due.length === 0) {
+    return keptArms.length === ops.frostArms.length
+      ? state
+      : withOps(state, { ...ops, frostArms: keptArms });
+  }
   // A guard stamped on the previous crop-year night is still authoritative
   // today; re-resolving an arm cannot overwrite it with a weaker survival
   // factor or re-stamp an older guard as fresh.
@@ -482,7 +515,7 @@ export function advanceWaterOpsNight(
   return {
     ...withOps(state, {
       ...ops,
-      frostArms: ops.frostArms.map((arm) =>
+      frostArms: keptArms.map((arm) =>
         due.some((item) => item.id === arm.id)
           ? { ...arm, resolved: true }
           : arm,

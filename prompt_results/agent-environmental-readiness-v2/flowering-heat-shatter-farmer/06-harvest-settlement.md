@@ -2,23 +2,38 @@
 
 ## What works (source-verified)
 
-- Heat loss enters the quality product and stage history; harvest settlement
-  derives biological yield from `yieldPotentialPerAcre x cumulativeQuality`
-  (`src/farmbench/engine/yield.ts#biologicalYield`,
-  `crop-completion-harvest.ts#applyHarvestCompletion`), applies shatter and
-  stone/grade dockage, and mints the graded lot with revenue.
-- `floweringHotDays` is carried onto the harvest lot record, so the heat event
-  is auditable after the fact.
-- The harvest explain block reads the same helpers, so the published limiter
-  list matches settlement.
+- Heat loss enters `cumulativeQuality` through the daily quality product and
+  therefore harvested bushels: harvest derives biological yield from
+  `yieldPotentialPerAcre x cumulativeQuality`
+  (`src/farmbench/engine/yield.ts#biologicalYield` lines 29-34;
+  `crop-completion-harvest.ts` lines 676-679), applies moisture loss and the
+  calibrated shatter factor (lines 804-829), then mints the graded lot with a
+  value factor and revenue (`crop-quality.ts#harvestQualityOverlay`,
+  `harvest.ts#harvestToInventory`).
+- `floweringHotDays` is carried onto the harvest lot's `harvestReport`
+  (`crop-completion-harvest.ts` lines 1543-1545), so the heat event is
+  auditable after the fact, and `shatterLossPct`/`shatterFactor` are stamped
+  beside it (lines 1537-1540).
+- The harvest explain block reads the same moisture/test-weight/quality
+  helpers as settlement (`observe-views.ts#harvestExplainView`, lines
+  2970-3278), and now includes a `shatter-loss` row.
+- The zoned harvest path uses the same `harvestShatterFactor` and a single
+  yield formula (`crop-zones.ts#zoneHarvestYieldPerAcre`, lines 1189-1220;
+  `crop-zone-commit.ts` lines 614-632).
 
 ## Gaps for an agent
 
-- The heat and shatter losses appear as lot fields but not as separate limiter
-  rows with their own loss share in the explain block (Low).
-- No seasonal "heat-days at flowering" summary is retained for the year recap
-  beyond the lot stamp (Low).
+- The explain block has no row for flowering heat; the loss is hidden inside
+  `stand-quality` (`observe-views.ts` lines 3154-3158; Low, L2).
+- Standing shatter is absent from settlement entirely (High, H2), so the
+  pre-harvest dryness loss never reaches bushels or revenue.
+- The explain block re-derives the shatter formula rather than sharing
+  `harvestShatterFactor` (Low, L3).
+- `HarvestSummaryRecord` does not carry `floweringHotDays` or `shatterLossPct`,
+  so the year recap loses the heat/shatter outcome after rollover (Low, L6).
 
 ## Verdict
 
-**Functional**: both factors reach harvested bushels and revenue.
+**Functional for harvest-time factors**: heat quality loss and harvest shatter
+reach harvested bushels and revenue. Attribution (heat row) and the standing
+loss are incomplete. No runtime probe was run.

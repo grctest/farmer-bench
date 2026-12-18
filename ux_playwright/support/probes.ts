@@ -355,15 +355,18 @@ export async function unitsOnNumbers(
     params.scope === undefined
       ? await surface(page)
       : page.getByRole('region', { name: params.scope });
-  const unlabelled = await target.first().evaluate((root) => {
+  const unlabelled = await target.first().evaluate((root, unitPattern) => {
+    // The callback runs in the browser, so the module's UNIT regex cannot be
+    // referenced here - it is rebuilt from the pattern passed in.
+    const unit = new RegExp(unitPattern, 'i');
     const offenders: string[] = [];
     for (const element of root.querySelectorAll('.tabular-nums, dd, td')) {
       const text = (element.textContent ?? '').trim();
       if (!/[0-9]/.test(text)) continue;
-      if (!UNIT.test(text)) offenders.push(text.slice(0, 60));
+      if (!unit.test(text)) offenders.push(text.slice(0, 60));
     }
     return offenders.slice(0, 10);
-  });
+  }, UNIT.source);
   expect(
     unlabelled,
     'every tabular number is labelled with its unit',

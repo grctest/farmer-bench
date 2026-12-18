@@ -22,6 +22,37 @@ export interface RecapRow {
   readonly detail?: string;
 }
 
+/** The enterprises a season recap breaks out, in a fixed display order. */
+export type EnterpriseId =
+  | 'crops'
+  | 'animals'
+  | 'apiary'
+  | 'equipment'
+  | 'finance'
+  | 'land'
+  | 'people';
+
+/**
+ * One enterprise's slice of the recap: engine activation when it was
+ * published, settled versus estimated money, the decisions the journal
+ * attributed to it, and bounded evidence rows. Every figure comes from the
+ * turn context; an absent value is `not reported`, never zero, and no row
+ * claims what a different choice would have earned because the engine did not
+ * run that counterfactual.
+ */
+export interface EnterpriseRecap {
+  readonly id: EnterpriseId;
+  readonly label: string;
+  /** Engine activation from the domain coverage matrix, when published. */
+  readonly active?: boolean;
+  readonly money: {
+    readonly settled: readonly RecapRow[];
+    readonly estimated: readonly RecapRow[];
+  };
+  readonly decisions: RecapRow;
+  readonly rows: readonly RecapRow[];
+}
+
 // @lat: [[web-client#Web client#Components#Season recap dialog]]
 export interface SeasonRecap {
   readonly summary: {
@@ -48,6 +79,8 @@ export interface SeasonRecap {
   readonly inputs: readonly RecapRow[];
   /** Grid world, LOD, parity, cache and codec evidence, each pass/fail/unavailable. */
   readonly spatial: readonly RecapRow[];
+  /** Per-enterprise money, decisions and bounded evidence from the turn context. */
+  readonly enterprises: readonly EnterpriseRecap[];
   readonly next: readonly string[];
 }
 
@@ -759,6 +792,417 @@ function spatialRows(context: TurnContext | undefined): readonly RecapRow[] {
   ];
 }
 
+/**
+ * Per-enterprise recap. Each section is derived only from the served turn
+ * context (plus the bounded journal categories the run persisted). A money
+ * line is settled or estimated and says which; a figure the context does not
+ * publish is `not reported`. No row describes what a different choice would
+ * have earned, because the engine did not run that counterfactual.
+ */
+const MAX_ENTERPRISE_ROWS = 6;
+
+const ENTERPRISE_ORDER: readonly {
+  readonly id: EnterpriseId;
+  readonly label: string;
+  /** Matching engine domain in the coverage matrix, when one exists. */
+  readonly domain?: string;
+}[] = [
+  { id: 'crops', label: 'Crops' },
+  { id: 'animals', label: 'Animals', domain: 'livestock' },
+  { id: 'apiary', label: 'Apiary', domain: 'apiary' },
+  { id: 'equipment', label: 'Equipment', domain: 'machinery' },
+  { id: 'finance', label: 'Finance' },
+  { id: 'land', label: 'Land' },
+  { id: 'people', label: 'People' },
+];
+
+/**
+ * Journal category that carries an enterprise's decisions. The journal only
+ * splits crops, animals, money and other, so any other enterprise is honestly
+ * unattributed instead of being guessed from a tool name.
+ */
+const ENTERPRISE_JOURNAL_CATEGORY: Partial<
+  Record<EnterpriseId, JournalCategory>
+> = {
+  crops: 'crops',
+  animals: 'animals',
+  finance: 'money',
+};
+
+function domainCoverageEntry(
+  context: TurnContext | undefined,
+  domain: string,
+): { readonly active: boolean; readonly row: RecapRow } | undefined {
+  const coverage = context?.desks?.domainCoverage;
+  const row = coverage?.rows.find((entry) => entry.domain === domain);
+  if (row === undefined) return undefined;
+  return {
+    active: row.active,
+    row: {
+      label: 'Engine coverage',
+      state: 'reported',
+      value: `${row.state} · ${row.tools} tool(s) · ${row.opportunities} lever(s)`,
+      detail: `${row.note} · basis: ${coverage?.toolsBasis ?? 'not published'}`,
+    },
+  };
+}
+
+function enterpriseDecisionRow(
+  id: EnterpriseId,
+  journal: SeasonRecapInput['journal'],
+): RecapRow {
+  const category = ENTERPRISE_JOURNAL_CATEGORY[id];
+  if (category === undefined) {
+    return notReported(
+      'Decisions',
+      'The journal groups decisions by crops, animals, money and other, so it does not split this enterprise. Unattributed decisions stay under Other.',
+    );
+  }
+  if (journal === undefined) return notReported('Decisions', 'No journal was kept for this run.');
+  const entries = journal.filter((entry) => entry.category === category);
+  const blocked = entries.filter(
+    (entry) => !NON_FAILURE_CODES.has(entry.code),
+  ).length;
+  return {
+    label: 'Decisions',
+    state: 'reported',
+    value: `${entries.length} decision${entries.length === 1 ? '' : 's'}`,
+    detail: `${blocked} blocked · journal category "${category}"`,
+  };
+}
+
+function enterpriseMoney(
+  label: string,
+  settled: readonly RecapRow[],
+  estimated: readonly RecapRow[],
+): EnterpriseRecap['money'] {
+  return {
+    settled:
+      settled.length === 0
+        ? [
+            notReported(
+              'Settled money',
+              `No settled amount for ${label} is published in this turn context.`,
+            ),
+          ]
+        : settled,
+    estimated:
+      estimated.length === 0
+        ? [
+            notReported(
+              'Estimated money',
+              `No estimate for ${label} is published in this turn context.`,
+            ),
+          ]
+        : estimated,
+  };
+}
+
+function enterpriseRecap(
+  id: EnterpriseId,
+  context: TurnContext | undefined,
+  journal: SeasonRecapInput['journal'],
+): EnterpriseRecap {
+  const spec = ENTERPRISE_ORDER.find((entry) => entry.id === id);
+  const label = spec?.label ?? titleCase(id);
+  const coverage =
+    spec?.domain === undefined
+      ? undefined
+      : domainCoverageEntry(context, spec.domain);
+  const rows: RecapRow[] = [];
+  const settled: RecapRow[] = [];
+  const estimated: RecapRow[] = [];
+  switch (id) {
+    case 'crops': {
+      const fields = (context?.fields ?? []).map(asRecord);
+      const acres = fields
+        .map((field) => field['acres'])
+        .filter(
+          (value): value is number =>
+            typeof value === 'number' && Number.isFinite(value),
+        );
+      const totalAcres =
+        acres.length === 0 ? undefined : sumBy(acres, (value) => value);
+      const irrigation = irrigationSettlement(fields);
+      const irrigationCents = sumDefined(
+        ...irrigation.map((entry) => entry.costCents),
+      );
+      const irrigationEvents = irrigation.reduce(
+        (total, entry) => total + entry.events,
+        0,
+      );
+      rows.push(
+        fields.length === 0
+          ? notReported(
+              'Fields',
+              'No field records were served in this turn context.',
+            )
+          : {
+              label: 'Fields',
+              state: 'reported',
+              value: `${fields.length} field${fields.length === 1 ? '' : 's'}`,
+              ...(totalAcres === undefined
+                ? {}
+                : { detail: `${totalAcres} acre(s) reported across them` }),
+            },
+      );
+      const history = context?.desks?.crop?.fieldHistory;
+      if (history !== undefined) {
+        rows.push({
+          label: 'Field history',
+          state: 'reported',
+          value: `${history.length} field(s) with season records`,
+        });
+      }
+      if (irrigationEvents > 0 && irrigationCents !== undefined) {
+        settled.push({
+          ...moneyRow('Irrigation cost', irrigationCents, 'settled'),
+          detail: `Settled across ${irrigationEvents} pass${irrigationEvents === 1 ? '' : 'es'}`,
+        });
+      }
+      break;
+    }
+    case 'animals': {
+      const herds = context?.herds ?? [];
+      const head = herds.reduce(
+        (total, herd) => total + (Number.isFinite(herd.head) ? herd.head : 0),
+        0,
+      );
+      const species = [...new Set(herds.map((herd) => herd.speciesId))].sort();
+      const productUnits = sumDefined(
+        ...herds.map((herd) => herd.productUnits),
+      );
+      rows.push(
+        herds.length === 0
+          ? notReported(
+              'Herds',
+              'No herd records were served in this turn context.',
+            )
+          : {
+              label: 'Herds',
+              state: 'reported',
+              value: `${herds.length} herd(s) · ${head} head`,
+              detail:
+                species.length === 0
+                  ? "Sum of each herd's published head count."
+                  : `Species: ${species.slice(0, 6).join(', ')} · sum of published head counts`,
+            },
+      );
+      if (productUnits !== undefined) {
+        rows.push({
+          label: 'Product in store',
+          state: 'reported',
+          value: `${productUnits} unit(s)`,
+          detail: "Sum of each herd's published product units",
+        });
+      }
+      break;
+    }
+    case 'apiary': {
+      const apiary = context?.desks?.apiary;
+      if (Array.isArray(apiary)) {
+        const colonies = apiary.map(asRecord);
+        const honeyKg = sumDefined(
+          ...colonies.map((colony) =>
+            typeof colony['honeyKg'] === 'number'
+              ? colony['honeyKg']
+              : undefined,
+          ),
+        );
+        const onWithdrawal = colonies.filter(
+          (colony) => colony['withdrawalActive'] === true,
+        ).length;
+        rows.push({
+          label: 'Colonies',
+          state: 'reported',
+          value: `${colonies.length}`,
+          detail: [
+            honeyKg === undefined ? undefined : `${honeyKg} kg honey in store`,
+            `${onWithdrawal} on a withdrawal`,
+          ]
+            .filter(isDefined)
+            .join(' · '),
+        });
+      } else {
+        rows.push(
+          notReported(
+            'Colonies',
+            'No apiary records were served in this turn context.',
+          ),
+        );
+      }
+      break;
+    }
+    case 'equipment': {
+      const machines = context?.machines ?? [];
+      const resale = sumDefined(
+        ...machines.map((machine) => machine.resaleValueCents),
+      );
+      rows.push(
+        machines.length === 0
+          ? notReported(
+              'Fleet',
+              'No machine records were served in this turn context.',
+            )
+          : {
+              label: 'Fleet',
+              state: 'reported',
+              value: `${machines.length} machine(s)`,
+              detail: `${machines.filter((machine) => machine.outOfService === true).length} out of service · ${machines.filter((machine) => machine.serviceDue === true).length} service due · ${machines.filter((machine) => machine.leased === true).length} leased`,
+            },
+      );
+      if (resale !== undefined) {
+        estimated.push({
+          ...moneyRow('Fleet resale', resale, 'estimated'),
+          detail: 'Catalog condition value today; not a sale offer',
+        });
+      }
+      break;
+    }
+    case 'finance': {
+      const finance = context?.finance;
+      for (const [rowLabel, cents] of [
+        ['Cash', finance?.cashCents],
+        ['Debt', finance?.debtCents],
+        ['Operating line', finance?.operatingLineCents],
+        ['NAV', finance?.navCents],
+      ] as const) {
+        settled.push(moneyRow(rowLabel, cents, 'settled'));
+      }
+      const tax = context?.desks?.tax;
+      if (tax !== undefined) {
+        estimated.push({
+          ...moneyRow('Tax balance due', tax.balanceDueCents, 'estimated'),
+          detail: 'Engine year-to-date figure; not a filed return',
+        });
+        rows.push({
+          label: 'Tax',
+          state: 'reported',
+          value: tax.filedThisYear ? 'Filed this year' : 'Not filed this year',
+          ...(tax.extensionThisYear ? { detail: 'Extension on file' } : {}),
+        });
+      }
+      const lender = context?.desks?.lender;
+      if (lender !== undefined) {
+        estimated.push({
+          ...moneyRow('Borrowing base', lender.advanceCents, 'estimated'),
+          detail: 'Lender advance on pledged collateral; not cash in hand',
+        });
+        rows.push({
+          label: 'Lender',
+          state: 'reported',
+          value: lender.enforcementActive
+            ? 'Enforcement active'
+            : 'No enforcement',
+          detail: `Next covenant check day ${lender.nextCovenantCheckDay} · ${lender.pledgedCollateralIds.length} pledged lot(s)`,
+        });
+      }
+      break;
+    }
+    case 'land': {
+      const pasture = context?.desks?.pasture;
+      if (pasture !== undefined) {
+        const grazingRentCents = pasture.leases.reduce(
+          (total, lease) => total + lease.annualRentCents,
+          0,
+        );
+        if (pasture.leases.length > 0) {
+          estimated.push({
+            ...moneyRow(
+              'Grazing rent (annual)',
+              grazingRentCents,
+              'estimated',
+            ),
+            detail:
+              'Contracted annual rent across grazing leases; not posted rent',
+          });
+        }
+        rows.push({
+          label: 'Pasture',
+          state: 'reported',
+          value: `${pasture.pastureAcres} acre(s) · ${pasture.leases.length} lease(s)`,
+          detail: `${pasture.paddocks.length} paddock(s) · ${pasture.stocking.length} herd(s) stocked`,
+        });
+      }
+      const landEnterprise = context?.desks?.landEnterprise;
+      if (landEnterprise !== undefined) {
+        const enrolledAcres = landEnterprise.enrollments.reduce(
+          (total, enrollment) => total + enrollment.acres,
+          0,
+        );
+        const annualPayments = landEnterprise.enrollments.reduce(
+          (total, enrollment) => total + enrollment.annualPaymentCents,
+          0,
+        );
+        if (landEnterprise.enrollments.length > 0) {
+          estimated.push({
+            ...moneyRow(
+              'Land-enterprise payments (annual)',
+              annualPayments,
+              'estimated',
+            ),
+            detail:
+              'Contracted annual payment across enrollments; not received cash',
+          });
+        }
+        rows.push({
+          label: 'Land enterprise',
+          state: 'reported',
+          value: `${landEnterprise.enrollments.length} enrollment(s) · ${enrolledAcres} acre(s)`,
+          ...(landEnterprise.alerts.length === 0
+            ? {}
+            : { detail: `${landEnterprise.alerts.length} alert(s)` }),
+        });
+      }
+      break;
+    }
+    case 'people': {
+      const workers = context?.workers ?? [];
+      const labour = context?.desks?.labour;
+      rows.push({
+        label: 'Workers',
+        state: 'reported',
+        value: `${workers.length} worker record(s)`,
+      });
+      if (labour !== undefined) {
+        rows.push({
+          label: 'On call',
+          state: 'reported',
+          value: `${labour.onCallHead} hand(s)`,
+          detail: `Fresh as of day ${labour.freshAsOfDay}${labour.reserveConfigured ? ' · reserve configured' : ''}`,
+        });
+        settled.push(
+          moneyRow('Labour penalties', labour.assessedPenaltyCents, 'settled'),
+        );
+        if (labour.reserveBondCents > 0) {
+          settled.push(
+            moneyRow('Labour reserve bond', labour.reserveBondCents, 'settled'),
+          );
+        }
+      }
+      break;
+    }
+  }
+  if (coverage !== undefined) rows.push(coverage.row);
+  return {
+    id,
+    label,
+    ...(coverage === undefined ? {} : { active: coverage.active }),
+    money: enterpriseMoney(label, settled, estimated),
+    decisions: enterpriseDecisionRow(id, journal),
+    rows: rows.slice(0, MAX_ENTERPRISE_ROWS),
+  };
+}
+
+function enterpriseRecaps(
+  context: TurnContext | undefined,
+  journal: SeasonRecapInput['journal'],
+): readonly EnterpriseRecap[] {
+  return ENTERPRISE_ORDER.map((entry) =>
+    enterpriseRecap(entry.id, context, journal),
+  );
+}
+
 export function buildSeasonRecap(input: SeasonRecapInput): SeasonRecap {
   const { session, context, score, journal } = input;
   return {
@@ -769,6 +1213,7 @@ export function buildSeasonRecap(input: SeasonRecapInput): SeasonRecap {
     weather: weatherRows(context),
     inputs: inputRows(context),
     spatial: spatialRows(context),
+    enterprises: enterpriseRecaps(context, journal),
     next: [...NEXT_STEPS],
   };
 }

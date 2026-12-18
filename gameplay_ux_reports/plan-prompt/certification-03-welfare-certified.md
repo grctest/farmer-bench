@@ -1,10 +1,10 @@
 # Welfare certified - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/certification-03-welfare-certified.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/certification-03-welfare-certified.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the Certification desk already renders a dedicated Welfare certification card with the program terms, activation note, carryover warning, record count, per-herd welfare score with a text band and a meter, and the processor outlet names, and the Animals desk shows the same welfare readout per herd, but there is no processor standing, no explained standing changes, no welfare-specific records drawer, no application or audit timeline, no processor eligibility at sale, and the card prints raw product ids.
+Partially supported - the Certification desk renders a dedicated Welfare certification card with the program terms, the activation note, the carryover warning, a record count, per-herd welfare scores with a text band and a progress meter, and the processor outlet names (certification-desk.tsx:295-407, observe-views.ts:1102-1157), and the Animals desk repeats the welfare band, score, concerns and - contrary to the previous report's finding that it was dropped - the per-herd premium multiplier (animals-desk.tsx:3052-3070,3086-3106; herd-plan.ts:1664-1691). But there is no processor standing, no explained standing changes, no welfare-specific records drawer, no application or audit timeline, no processor eligibility at sale, no herd picker in the apply form, and the card still prints raw product ids and raw herd ids. This run also finds that the card's records line reads `0/0` before certification because expected records are only computed once certified (certifications.ts:337-352; certification-desk.tsx:358-362), and that the same credentials slice is dumped as a dotted-path readout on the Market desk (market-desk.tsx:1328; market-depth.tsx:1416-1471).
 
 ## What the prompt asks for
 
@@ -24,38 +24,42 @@ Partially supported - the Certification desk already renders a dedicated Welfare
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Welfare terms visible (8%, 1,500¢/ac, 1 record, 20% audit, 0 yr) | partial | partial | partial | catalog `certifications.json:60-83`; `WelfareCard` `certification-desk.tsx:294-406`; view `observe-views.ts:1087-1154`; observation type `observe.ts:2558-2594` |
-| Tied to herds and processors, not fields | partial | partial | no | herd panel with species and score (`certification-desk.tsx:362-402`); processor outlets listed as names (`:351-356`); products shown as raw ids (`:337-349`) |
-| Processor standing as a living meter with causes | no | no | no | no standing field in the view (`observe-views.ts:1087-1154`); buyer standing exists only for market counterparties (`buyer-card.tsx:35-73`) |
-| Herd welfare score with band and meter | partial | yes | partial | `WelfareCard` progress `certification-desk.tsx:387-392`; Animals desk readout `animals-desk.tsx:2961-3025`; `welfareReadout` `herd-plan.ts:1661-1690` |
-| Honest activation timing / carryover | partial | partial | no | `activationNote` and carryover warning `certification-desk.tsx:329-336`; note from `certificationActivationNote` `certifications.ts:214-230` |
-| Apply with fee and dated status | partial | partial | partial | curated `certification` action `action-catalog.ts:1125-1129`; fields `action-fields.ts:847-863`; engine `tools/registry/certification.ts:82-250` |
-| Herd picker with ear-tag/pen names, head bounds | no | no | no | wizard offers fields only (`program-application-wizard.tsx:26-41`, `:190-225`); herd id rendered `font-mono` (`certification-desk.tsx:374`) |
-| Log welfare records with evidence | no | partial | partial | `log_certification_record` (`tools/registry/certification.ts:257-390`); not curated; card shows only `n/expected` (`certification-desk.tsx:357-361`) |
-| Audit status, window, result, suspension | partial | partial | no | audit badge only (`certification-desk.tsx:313-315`); seeded schedule in `get_certifications` (`tools/registry/certification.ts:40-75`); reinstatement deadline `observe-alerts.ts:760-765` |
-| Sale premium only when eligible with a reason | no | no | no | resolved at sale `certifications.ts:1050-1200`; processor-outlet gate `certifications.ts:290-300`; result only `logistics.ts:2091-2105` |
-| Processor selection with eligibility | no | partial | no | processor list exists in the catalog (`markets.json` processors) but no client picker shows welfare eligibility |
-| Timeline of application, records, audit, sale | no | no | partial | decision trace groups tool calls (`decision-trace-panel.tsx:120-230`); no welfare timeline |
-| Receipt with standing cause and delta once | no | no | no | receipt stage exists (`action-dialog.tsx:86-90`); no standing delta to show |
-| Guided welfare card / processor relationship card | no | no | no | `suggestions.ts` has no welfare entry; card lives only in the office desk |
+| Welfare terms visible (8%, 1,500¢/ac, 1 record, 20% audit, 0 yr) | partial | partial | partial | catalog `certifications.json:62-85`; `WelfareCard` `certification-desk.tsx:295-407`; view `observe-views.ts:1102-1157`; observation type `observe.ts:2540-2568` |
+| Tied to herds and processors, not fields | partial | partial | no | herd panel with species and score `certification-desk.tsx:363-403`; processor outlets joined as names `:352-357`; products shown as raw ids `:338-351` |
+| Processor standing as a living meter with causes | no | no | no | no standing field in the view `observe-views.ts:1102-1157`; buyer standing exists only for market counterparties `market-depth.tsx:471-521,523-591` |
+| Herd welfare score with band and meter | partial | yes | partial | `WelfareCard` progress `certification-desk.tsx:388-393`; Animals desk readout `animals-desk.tsx:3052-3070,3086-3106`; `welfareReadout` `herd-plan.ts:1664-1691` |
+| Per-herd premium multiplier shown | no | yes | partial | projected `observe-views.ts:1121`, typed `observe.ts:2565`, rendered `animals-desk.tsx:3065-3067`; the certification card parser never reads it `certification-desk.tsx:231-251` |
+| Honest activation timing / carryover | partial | partial | no | `activationNote` and carryover warning `certification-desk.tsx:330-337`; note from `certifications.ts:212-226` |
+| Apply with fee and dated status | partial | partial | partial | curated `certification` action `action-catalog.ts:1128-1134`; fields `action-fields.ts:883-895`; engine `certification.ts:80-254` |
+| Herd picker with ear-tag/pen names, head bounds | no | no | no | wizard offers fields only `program-application-wizard.tsx:177-221`; apply form has no herd input `action-fields.ts:883-895`; herd id rendered `font-mono` `certification-desk.tsx:375` |
+| Log welfare records with evidence | no | partial | partial | `log_certification_record` `certification.ts:264-388`; not curated; card shows only a count `certification-desk.tsx:358-362` |
+| Audit status, window, result, suspension | partial | partial | no | audit badge only `certification-desk.tsx:314-316`; seeded schedule in `get_certifications` `certification.ts:443-496`; reinstatement deadline `observe-alerts.ts:772-781` |
+| Sale premium only when eligible with a reason | no | no | no | resolved at sale `certifications.ts:1039-1222`; processor-outlet gate `certifications.ts:301-306`; result only `logistics.ts:2090-2105`, `market-channels.ts:1353-1364` |
+| Processor selection with eligibility | no | partial | no | processor names exist in the catalog `markets.json:3-15`; no client picker shows welfare eligibility |
+| Timeline of application, records, audit, sale | no | no | partial | decision trace groups tool calls `decision-trace-panel.tsx:120-230`; no welfare timeline |
+| Receipt with standing cause and delta once | no | no | no | receipt stage exists `action-dialog.tsx:1043-1085`; no standing delta to show |
+| Guided welfare card / processor relationship card | no | no | no | `suggestions.ts` has no welfare entry; the card lives only in the office desk |
 
 Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The processor relationship is a list of names, not a relationship. `processorOutlets` is every catalog processor rendered as `join(', ')` (`certification-desk.tsx:351-356`, built `observe-views.ts:1135-1138`), with no standing, no band, no recent changes and no per-processor eligibility.
-- The per-herd `premiumMultiplier` is projected (`observe.ts:2583`) and read by the card's parser (`certification-desk.tsx:222-292`) only to be dropped - the herd panel never shows what each herd's welfare is worth at the processor.
-- Raw ids on a player surface: the covered products print `cull-cow`, `graded-carcass` and similar ids as badges (`certification-desk.tsx:337-349`), and the herd rows print `herd.herdId` in monospace (`:374`).
-- Records are a raw tool. There is no welfare records drawer and no `Add record` on the card; `log_certification_record` (`tools/registry/certification.ts:257-390`) is not curated, and the receipt cannot show a standing delta that the model does not compute.
-- No application flow of its own: Apply uses the generic program wizard with field-only acreage (`program-application-wizard.tsx:26-41`), which contradicts a herd-scoped program, and the fee total is never shown.
-- No audit experience: the card shows a percentage badge, not the window, last result or suspension recovery; `get_certifications` already computes the seeded schedule (`tools/registry/certification.ts:460-472`) but the desk does not read it.
-- No sale-side welfare story: the premium is resolved inside the sale (`certifications.ts:1050-1200`) and reported only in the result (`logistics.ts:2091-2105`); no preview line, no no-premium reason, no processor standing beside the price.
-- No timeline: the card is a static summary, so the player cannot review when the application, records, audit and sale happened in order.
-- The Guided Farm has no welfare card and no processor-relationship card; the only welfare affordances are the office desk card and the Animals desk readout.
+- (partly fixed) The per-herd `premiumMultiplier` is no longer invisible: it is projected (`observe-views.ts:1121`), typed (`observe.ts:2565`) and shown in the Animals desk as `×1.04` (`animals-desk.tsx:3065-3067` via `herd-plan.ts:1669,1686`). The welfare card's own herd panel still drops it (`certification-desk.tsx:231-251,363-403`), and no sale preview shows it.
+- (remains) The processor relationship is a list of names, not a relationship. `processorOutlets` is every catalog processor rendered as `join(', ')` (`certification-desk.tsx:352-357`, built `observe-views.ts:1143-1146`), with no standing, no band, no recent changes and no per-processor eligibility.
+- (remains) Raw ids on a player surface: the covered products print `cull-cow`, `graded-carcass` and similar ids as badges (`certification-desk.tsx:338-351`), and the herd rows print `herd.herdId` in monospace (`:375`).
+- (remains) Records are a raw tool. There is no welfare records drawer and no `Add record` on the card; `log_certification_record` (`certification.ts:264-388`) is not curated, and the receipt cannot show a standing delta that the model does not compute.
+- (remains) No application flow of its own: the card has no Apply verb, and the generic wizard uses field-only acreage (`program-application-wizard.tsx:177-221`) while the curated form offers only certification and acres (`action-fields.ts:883-895`) - no herd, no fee total.
+- (remains) No audit experience: the card shows a percentage badge, not the window, last result or suspension recovery (`certification-desk.tsx:314-316`); `get_certifications` already computes the seeded schedule (`certification.ts:460-485`) but the desk does not read it.
+- (remains) No sale-side welfare story: the premium is resolved inside the sale (`certifications.ts:1039-1222`) and reported only in the result (`logistics.ts:2090-2105`); no preview line, no no-premium reason, no processor standing beside the price.
+- (remains) No timeline: the card is a static summary, so the player cannot review when the application, records, audit and sale happened in order.
+- (remains) The Guided Farm has no welfare card and no processor-relationship card; the only welfare affordances are the office desk card and the Animals desk readout.
+- (new) The records line reads `0/0` before certification, not `0/1`: `expectedRecords` comes from `certificationExpectedRecords`, which returns 0 unless the status is `certified` (`certifications.ts:337-352`), and the card prints the 0 rather than falling back to `annualRecordRequirement` (`certification-desk.tsx:358-362`).
+- (new) The processor list names every catalog processor with no welfare-eligibility field, so an ineligible outlet is indistinguishable from an eligible one (`observe-views.ts:1143-1146`).
+- (new) The whole credentials slice is also rendered on the Market desk as dotted paths such as `certifications[0].premiumPct` (`market-desk.tsx:1328`; `market-depth.tsx:1416-1471,1478-1506`), which competes with the welfare card as a second, developer-shaped source of the same truth.
 
 ## Proposed UX
 
-- **Herd welfare card** (Animals desk and Certification desk share it): herd picker at the top (ear-tag and pen name), welfare score with a text band and a progress element, `meets standard / below standard`, the covered products in human words, and one primary action.
+- **Herd welfare card** (Animals desk and Certification desk share it): herd picker at the top (ear-tag and pen name), welfare score with a text band and a progress element, `meets standard / below standard`, the covered products in human words, the per-herd `premiumMultiplier` as `×1.04 at the processor`, and one primary action.
 - **Processor relationship panel**: one row per processor with `Welfare eligible` or `Not eligible`, a standing meter with band words (`trusted / neutral / strained`), and a dated change list (`+4 after a welfare record and a clean audit · day 88`); every row explains what moves it.
 - **Application dialog**: herd summary (species, head, welfare score), fee as a ¢ total, records required, audit chance, and the plain activation sentence - "Your premium cannot activate in this season; it carries into the next" when the engine says carryover-only.
 - **Welfare records drawer**: records by kind and day with evidence and a completeness chip; `Add record` opens a herd-scoped form with kind list, today's day and evidence picker.
@@ -65,14 +69,14 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 ## Data and server needs
 
-- Publish processor standing (score, band, recent changes with day and cause) per processor and herd, or state that it is not modelled; today only `processorOutlets[{id,name}]` exists (`observe-views.ts:1135-1138`, `observe.ts:2581-2584`).
-- Surface each herd's `premiumMultiplier` (`observe.ts:2583`) in the card and the sale preview instead of discarding it.
-- Expose the seeded audit schedule, next audit day, last result and suspension fields (`tools/registry/certification.ts:460-472`; `certifications.ts:130-180`).
-- Provide a herd picker projection (herd id, ear tag, pen name, species, head) instead of a raw id (`certification-desk.tsx:374`).
-- Curate `log_certification_record` with a herd picker and evidence prefill (`tools/registry/certification.ts:257-390`).
-- Pre-sale eligibility and withheld reason per processor from `resolveCertificationSale` (`certifications.ts:1050-1200`), including the processor-outlet gate (`certifications.ts:290-300`).
-- Type the `credentials` slice instead of `unknown` (`protocol.ts:1410`) and add `startedAt`, `certifiedAt` and days remaining.
-- Human labels for covered products come from the product catalog rather than the raw `product_ids` list.
+- Publish processor standing (score, band, recent changes with day and cause) per processor and herd, or state that it is not modelled; today only `processorOutlets[{id,name}]` exists (`observe-views.ts:1143-1146`, `observe.ts:2552-2555`).
+- Surface each herd's `premiumMultiplier` in the certification card and the sale preview instead of discarding it (`observe.ts:2565`; `animals-desk.tsx:3065-3067` shows it).
+- Expose the seeded audit schedule, next audit day, last result and suspension fields (`certification.ts:460-485`; `compliance-state.ts:19-36`).
+- Provide a herd picker projection (herd id, ear tag, pen name, species, head) instead of a raw id (`certification-desk.tsx:375`).
+- Curate `log_certification_record` with a herd picker and evidence prefill (`certification.ts:264-388`).
+- Pre-sale eligibility and withheld reason per processor from `resolveCertificationSale` (`certifications.ts:1039-1222`), including the processor-outlet gate (`certifications.ts:301-306`).
+- Type the `credentials` slice instead of `unknown` (`protocol.ts:1519`) and add `startedAt`, `certifiedAt` and days remaining.
+- Human labels for covered products come from the product catalog rather than the raw `product_ids` list (`certifications.json:72-82`).
 
 ## Accessibility
 
@@ -100,6 +104,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - **Duplicate application** - prevention: Apply is disabled once status exists; recovery: the refusal links to the existing status with no second charge.
 - **The standing meter is farmed as a score** - prevention: the band is words and every change names its event; recovery: the panel shows the event behind each move.
 - **A missing premium line reads as zero premium** - prevention: an ineligible processor prints "No welfare premium at this processor" with the reason; recovery: the line links to the missing record or the eligible processor list.
+- **A `0/0` records line reads as nothing required** - prevention: show `0 of 1 required this year` from the catalog requirement until certification, never a bare 0/0; recovery: the record form opens with the kind list.
 
 ## Emotional experience and pacing
 
@@ -134,9 +139,10 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - [ ] Herd and processor inputs are pickers with human labels; head counts are whole and bounded; no id is typed.
 - [ ] Apply and each record end in an in-dialog receipt (fee once, activation date, standing cause), and the standing delta is shown once.
 - [ ] Covered products read as human names, never raw ids.
+- [ ] The records line never reads `0/0` while the catalog requires a record.
 - [ ] At 360 px the welfare card and records drawer do not overflow horizontally, and axe is clean with the application dialog open.
 
 ## Core dependencies (out of scope)
 
-- Transition-year accounting that can make the premium unreachable in a fresh run is core-owned (`certifications.ts:189-210`); the UI discloses it, never hides it.
-- Processor welfare scoring and premium settlement are core/catalog concerns (`certifications.ts:1050-1200`); the UI reads and explains them.
+- Transition-year accounting that can make the premium unreachable in a fresh run is core-owned (`certifications.ts:186-192`); the UI discloses it, never hides it.
+- Processor welfare scoring and premium settlement are core/catalog concerns (`certifications.ts:1039-1222`); the UI reads and explains them.

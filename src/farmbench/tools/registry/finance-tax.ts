@@ -25,6 +25,7 @@ import {
   TAX_ELECTION_PREFIX,
   TAX_FILED_PREFIX,
   TAX_FILING_WINDOW_START_DAY,
+  taxPrepaidCents,
   unsupportedDeductionAssessmentCents,
   untaxedCapitalGainsCents,
   validateTaxElection,
@@ -238,7 +239,7 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
         const deductions =
           position.deductionsCents + depreciationCents + expensingCents;
         const due = position.taxDueCents;
-        const prepaid = taxState.finance.taxPrepaidCents ?? 0;
+        const prepaid = taxPrepaidCents(taxState);
         const payable = Math.max(0, due - prepaid) + unsupportedPenaltyCents;
         const refund = Math.max(0, prepaid - due);
         const prepaidAppliedReadCents = prepaidTaxCents(income, prepaid);

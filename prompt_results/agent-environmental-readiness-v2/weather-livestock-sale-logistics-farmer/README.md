@@ -3,8 +3,9 @@
 Lens: heavy rain and extreme heat causing missed processor pickups that delay
 and discount animal sales. Fixed seed, 365 days, public tools.
 
-Evidence labels: **source-verified**, **committed-artifact**,
-**runtime-probed**, **historical**. No full-season run or provider was executed.
+Re-audit after remediation. Evidence labels: **source-verified**,
+**committed-artifact**, **runtime-probed**, **historical**. This pass is static:
+**no runtime probe was run** - no tests, no check chain, no season run.
 
 ## Documents
 
@@ -21,18 +22,32 @@ Evidence labels: **source-verified**, **committed-artifact**,
 
 ## Verdict
 
-Weather really drives missed pickups with a penalty and a three-day reschedule,
-and sales settle through the guarded livestock sale path. The herd-status pickup
-risk peeks at exact future weather instead of the forecast, and the agent cannot
-reschedule or cancel a booked pickup pre-emptively. One High, two Medium, two
-Low.
+Weather really drives missed processor pickups, with a seeded miss, a 10-20%
+payment cut, a three-day reschedule and a processor-reputation hit. But the cut
+is never written off the receivable, so NAV keeps the full payment; the product
+sale's provider schema omits the required quantity and all pickup-timing
+arguments; the pickup risk band reads exact future weather while the forecast
+tool omits the climate regime; the herd pickup-history fields are never written;
+processor slot capacity is not enforced on the product pickup path; and the
+counterfactual for this lens is a herd-health proxy duplicated across twelve
+lenses. Two High, eight Medium, seven Low.
+
+Prior findings: 0 fully resolved, 1 partially resolved (oracle pickup risk now
+targets the future due day), 8 still present; 8 new.
 
 ## Key sources
 
 `src/farmbench/engine/livestock-health.ts#processorPickupOutcome`;
-`src/farmbench/engine/livestock.ts` (Night pickup settlement lines 660-730);
-`src/farmbench/engine/livestock-processing.ts#processorPickupFromSale`;
+`src/farmbench/engine/livestock.ts#createLivestockSystem` (Night pickup
+settlement ~lines 684-783);
+`src/farmbench/engine/market-system.ts#settleProcessingItems` and
+`#postMarketRealizedLoss`;
 `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`;
-`src/farmbench/tools/registry/foundation.ts` (pickup risk lines 300-355);
-`src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`;
-`lat.md/livestock.md#Dairy and processing`.
+`src/farmbench/tools/registry/foundation.ts#herdStatus`;
+`src/farmbench/tools/registry.ts#mutationToolArgKeys`;
+`src/farmbench/engine/livestock-processing.ts#processorPickupFromSale`,
+`#processorDeliverySlots`, `#withProcessorSlotBooking`;
+`src/farmbench/runner/lifecycle-drivers-environmental.ts` (lens ~line 1081);
+`lat.md/weather.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`,
+`lat.md/marketing-channels.md`, `lat.md/events-markets.md`,
+`lat.md/tool-plumbing.md`.

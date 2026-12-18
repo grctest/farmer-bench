@@ -1,76 +1,153 @@
-# Findings and fixes - The skid loader (skid_loader)
+# Findings and fixes — the skid loader (`skid_loader`)
 
 Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
 | ID | Severity | Status | Title |
 |---|---|---|---|
-| SKL-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
-| SKL-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
-| SKL-CAL-SCOPE | Low | Open | Calibration clock covers only twelve machine kinds |
-| SKL-ATTACH-UNOWNED | Medium | Open | Configure accepts a catalog attachment the farm does not own |
+| SKL-USED-NAV | Medium | Open | Used purchase mints NAV ~58.6% below its 1,575,000¢ price |
+| SKL-BREAKDOWN-DAYS | Low | Open | Breakdown ready days ignore the prompt's condition<20 rule |
+| SKL-LAYUP-AUTO | Low | Open | Night lay-up hard-codes `automatic = true`, making `layUpRequested` inert |
 
-## SKL-USED-NAV - Used purchase mints NAV far below its price
+No High or Critical finding is open. No runtime probe was performed; all evidence is source-verified or source-derived arithmetic.
 
-**Severity:** Medium  
+---
+
+## SKL-USED-NAV — Used purchase mints NAV ~58.6% below its price
+
+**Severity:** Medium
 **Status:** Open
+**Stage:** 1, 10
 
-**Claim.** A used unit costs 1575000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 3000000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 652500c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
+**Claim.** A used loader costs 1,575,000¢ but is minted at condition 58 / 2,000 engine hours with
+`fullConditionValueCents = purchase_price_cents = 3,000,000`. The engine's sale-quote basis then gives
+`resaleValueAtCondition = 1,740,000`, `appraisalResaleCents` wear 0.40 + aging 0.10 → 870,000, and the
+retained 25% haircut → **652,500¢**. Since scoring sums `machine.resaleValueCents` into NAV, the purchase
+instantly destroys 922,500¢ of NAV. The buy tool reports `purchasePriceCents`, `used`, `delivered` and a
+dealer quote, but no NAV delta, so the agent cannot price this at acquisition.
 
-**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
+**Evidence.**
+- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` buy handler lines 1162–1196
+  (used mint: condition `USED_MACHINE_CONDITION`, `engineHours: 2000`, `resaleValueCents:
+  realisticResaleValueCents(...)`, `fullConditionValueCents = purchase_price_cents`).
+- `src/farmbench/engine/machinery.ts#realisticResaleValueCents` (line 580),
+  `#resaleValueAtCondition` (line 506), `#USED_MACHINE_SALE_HAIRCUT_PCT = 0.25` (line 1897),
+  `#machineAgeYears` (line 1844).
+- `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` (line 122) — wear `min(.6, h/5000)`,
+  aging `min(.4, years×.05)`, `×(1-haircut)`.
+- `src/farmbench/engine/scoring.ts` lines 780–781 — `machinery` NAV bucket sums `resaleValueCents`.
+- `lat.md/scoring.md#Single-authority valuation adjustments` discloses that realistic resale is lower
+  than book for the opening fleet; it does not disclose a 58.6% instant drop on a *newly bought used unit*.
 
-**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
+**Fix (exact).** In `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (buy handler,
+lines 1162–1196), surface the minted NAV and its delta in the `data` return — add
+`navResaleCents: machine.resaleValueCents` and
+`navDeltaCents: machine.resaleValueCents - costCents` alongside `purchasePriceCents`/`used`. Separately,
+if the design intends a used unit to carry its purchase value into NAV at mint, change the used branch
+so `resaleValueCents` is stamped to `costCents` (the used price) rather than `realisticResaleValueCents`,
+leaving `fullConditionValueCents = purchase_price_cents` as the stable basis; then let the first wear/event
+write apply the published haircut. Choose one of these two options explicitly and document it in
+`lat.md/machinery-labor.md#Acquisition and auctions`.
 
 **Regression scenarios.**
+- Positive: Buy a used `skid_loader` at 1,575,000¢; the result reports `navResaleCents` and
+  `navDeltaCents`, and the post-buy `get_nav_breakdown.machinery` delta equals that reported figure exactly
+  once. A subsequent `sell_machine` realizes no *second* haircut beyond the published quote.
+- Negative: A used purchase followed immediately by a direct sale must never yield a cash gain above the
+  engine quote, and the opening NAV delta must not be negative-by-omission (undisclosed ~922,500¢ drop).
 
-- Positive: Buying a used unit at 1575000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
-- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
+---
 
-## SKL-COLD-CAP - No annual cap on cold-exposure condition loss
+## SKL-BREAKDOWN-DAYS — Breakdown ready days ignore the condition<20 rule
 
-**Severity:** Medium  
+**Severity:** Low
 **Status:** Open
+**Stage:** 6
 
-**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
+**Claim.** The prompt specifies breakdown readiness of 2 days, or 5 days when condition <20. Current
+source always prices a breakdown repair with `conditionGain: 20`, so `repairDowntimeDays` returns 2
+(parts in stock), 4 (ordered, off-peak) or 7 (ordered, peak) days, independent of the loader's actual
+condition. The mechanic is coherent with the published repair authority but differs from the stated rule.
 
-**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
+**Evidence.**
+- `src/farmbench/engine/machinery-system.ts` lines 488–501: `machineRepairQuote({ machine,
+  conditionGain: 20, ..., vendor: 'dealer' })` then
+  `readyTick: readyTickAfterDays(clock.ticks, repairQuote.days)`.
+- `src/farmbench/engine/machinery.ts#repairDowntimeDays` (lines 1011–1039): base 2 if gain ≤20 else 4,
+  parts delay 0/5/2, −1 express, −1 yard, floor 1.
+- No source symbol keys readiness off `machine.condition < 20`.
 
-**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
+**Fix (exact).** In `src/farmbench/engine/machinery-system.ts` (breakdown branch, lines 488–501), replace
+the fixed `conditionGain: 20` with a condition-banded gain or explicit day authority, e.g.
+`const breakdownDays = machine.condition < 20 ? 5 : 2;` and stamp
+`readyTick: readyTickAfterDays(clock.ticks, Math.max(breakdownDays, repairQuote.days))`, keeping
+`repairQuote.days` as the parts/season floor. Export `BREAKDOWN_READY_DAYS_LOW_CONDITION = 5` and
+`BREAKDOWN_READY_DAYS = 2` from `src/farmbench/engine/machinery.ts` so docs/tests share one authority.
 
 **Regression scenarios.**
+- Positive: A loader at condition 25 that breaks down is ready in 2 days; one at condition 15 is ready in
+  5 days (or the parts-delayed max, whichever is larger), with `readyTick` matching on the status tool.
+- Negative: A breakdown at condition ≥20 must never produce a 5-day readiness, and a breakdown must still
+  pause its bound work order and clear `outOfService` only when `readyTick <= clock.ticks`.
 
-- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
-- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
+---
 
-## SKL-CAL-SCOPE - Calibration clock covers only twelve machine kinds
+## SKL-LAYUP-AUTO — Night lay-up hard-codes `automatic = true`, making `layUpRequested` inert
 
-**Severity:** Low  
+**Severity:** Low
 **Status:** Open
+**Stage:** 8
 
-**Claim.** `CALIBRATION_KINDS` prices overdue calibration for twelve kinds; a machine that matches none (for example a bare tractor with no paired implement) gets no calibration consequence at all, so the 'stale calibration' worst case is unreachable for it.
+**Claim.** `applyMachineLayUp` sets `automatic = true` unconditionally. The guard
+`if (!automatic && machine.layUpRequested !== true) continue;` can never skip a machine, so every
+non-laid-up, non-out-of-service, non-busy machine is laid up and charged 8,500¢ automatically during
+freeze season whenever a covered shed exists. The agent cannot choose to keep the loader out over winter,
+and the explicit `lay_up_machine` tool's `layUpRequested` stamp has no effect on the Night pass.
 
-**Evidence.** Source-verified: `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` and `#CALIBRATION_INTERVAL_DAYS`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` requires a catalog-applicable kind.
+**Evidence.**
+- `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` lines 2442–2463 (`const automatic = true;`
+  and the dead `!automatic &&` guard; the `NOT_REQUESTED` notice branch is unreachable).
+- `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` lines 1659–1667 sets
+  `layUpRequested: false` after a successful paid lay-up, so the field is not even left true for the
+  Night pass to observe.
 
-**Fix.** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`
+**Fix (exact).** In `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`, replace the literal
+`const automatic = true;` with a resolved option from `MachinerySystemOptions`, e.g.
+`const automatic = options.layUpAutomatic === true;` (default `false` in `standard`, enabled only in a
+ruleset that documents mandatory lay-up). Restore the reachable `NOT_REQUESTED` notice and the per-machine
+`machine.layUpRequested !== true` skip, and keep the existing shed/condition/busy/cash gates. Update
+`lat.md/machinery-labor.md#Acquisition and auctions` to state which ruleset auto-lays-up.
 
 **Regression scenarios.**
+- Positive: On `standard`, an explicit `lay_up_machine` call lays up the loader and posts 8,500¢ once; a
+  loader never requested stays out (and takes the capped cold-exposure loss) with an actionable
+  `MACHINE_COLD_EXPOSURE` notice naming `lay_up_machine`.
+- Negative: Enabling auto-lay-up in a ruleset must not double-post the 8,500¢ for a machine the tool
+  already laid up, and a laid-up loader must remain unavailable to `configure_machine` and work-order
+  binding until the next year.
 
-- Positive: Every catalog machine either maps to a calibration kind or its status explicitly says calibration does not apply.
-- Negative: A paired implement's overdue calibration must change a persisted outcome, and an unpaired machine must not be able to claim a calibration benefit it never had.
+---
 
-## SKL-ATTACH-UNOWNED - Configure accepts a catalog attachment the farm does not own
+## Resolved since prior audit (not re-reported as open)
 
-**Severity:** Medium  
-**Status:** Open
+Current source was re-derived independently; the prior report in this folder is a historical lead.
+The following are resolved and are not defects today:
 
-**Claim.** `configure_machine` resolves an attachment id from the catalog even when no matching fleet record exists (`fleetMachine?.equipmentId ?? attachmentArg`), so a machine can be configured with an implement that was never purchased.
-
-**Evidence.** Source-verified in `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`: ownership is preferred but not required, and the capability/power check runs on the catalog record alone.
-
-**Fix.** `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`
-
-**Regression scenarios.**
-
-- Positive: Configuring an attachment that is not in `state.machinery.machines` returns a specific refusal naming `buy_machine`, and configuring an owned one still succeeds.
-- Negative: A caller passing a catalog attachment id without owning it must not gain its capability in `machineCapabilityVerdict`.
+1. **SKL-COLD-CAP** — `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` enforced in
+   `machinery-system.ts#applyMachineColdExposure` line 2643; lay-up cover checked line 2625.
+2. **SKL-CAL-SCOPE** — `machinery-logistics.ts#calibrationKindsForMachine` maps `loader: ['tyres']`
+   (365-day interval in `calibration.ts#CALIBRATION_INTERVAL_DAYS`).
+3. **SKL-ATTACH-UNOWNED / SKL-F01** — `machinery-configure.ts#configureMachineToolEntry` requires an
+   owned fleet record via `resolveFleetBinding` (lines 252–260), returning `UNKNOWN_MACHINE` with
+   `enablingTool: 'buy_machine'`. The prompt note naming SKL-F01 as open is stale relative to source.
+4. **COMMON-06** — `input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS.buy_machine` includes
+   `recommendationId`; `fallbackArgKeysFor` folds it into the provider schema.
+5. **COMMON-08** — `machinery-logistics.ts#layUpToolEntry` posts one 8,500¢ ledger pair and returns
+   `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` codes.
+6. **Invariants at effect/tick boundaries** — `dispatcher.ts` line 1620 calls
+   `assertStateInvariants(nextState)` on post-invoke state.
+7. **F-EQ-02** — `machinery-system.ts` line 671 runs `applyMachineOdometer` in the unconditional pass.
+8. **config-obs / struct-spread** — status publishes configure/installed options;
+   `machinery-repair.ts#repair_structure` checks delivered/grounded/out-of-service/laid-up and `construct`
+   capability (lines 536–560).
 
 Back to the [pack index](README.md).

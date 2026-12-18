@@ -1,178 +1,138 @@
 # Weeding and stone removal - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/consequences/equipment/13-weeding-and-stone-removal.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/consequences/equipment/13-weeding-and-stone-removal.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Stone and weed pass planner is one of the strongest guided surfaces, with a load-versus-ceiling meter, a 3 ac/h time cost, go/wait refusals and a crop-injury warning, but it shows neither the weed bank behind the stage nor the compaction cost of a wet pass, and depth calibration, implement wear and harvest dockage are not connected to it.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/consequences/equipment/13-weeding-and-stone-removal.e2e.ts` · 7 expected · 5 unexpected · 0 flaky · 113 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The field card shows stone load and seedbank before the first pass | gap holds | gap: the stone load is shown against tolerance, but the weed card shows only a bounded stage band - the raw seedbank is deliberately withheld and no projection stands in for it (report; weedManagementAlerts does publish seedbank and resistance alerts engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Wrong-stage and wet-ground passes show their consequences before commit | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--175e8-consequences-before-commit-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--175e8-consequences-before-commit-/error-context.md) |
-| Seed return from a seeded weed persists into the next season | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--4453f-sists-into-the-next-season-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--4453f-sists-into-the-next-season-/error-context.md) |
-| A stone load is traceable to harvest bruise dockage | gap holds | gap: post-pass bruise risk is shown, but nothing reads it at harvest or links the settled dockage back to the stone load (report; gate 4 proves stone load feeds harvest stone dockage and seeded harvester repair engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Implement wear, repair and crop sales reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--36b9c-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--36b9c-concile-once-in-the-ledger-/error-context.md) |
-| No raw implement id, tool name or JSON appears on a player surface; the implement and… | UNEXPECTED FAIL | Error: the tool name "get_nutrient_status" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "get_nutrient_status" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing… (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--4ac84-nd-pass-are-named-in-words-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--4ac84-nd-pass-are-named-in-words-/error-context.md) |
-| Depth and acres are bounded, unit-labelled and defaulted; an unpublished value reads… | gap holds | gap: the planner has no depth or acres controls at all, so nothing is bounded, unit-labelled or defaulted (report; F3: none of the three implements has a calibration routine - calibrate_equipment refuses CALIBRATION_NOT_APPLICABLE) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The pass dialog shows the deal (expected control, stone removed, compaction risk, fuel,… | gap holds | gap: the stone-pick dialog is the generic action form - no deal block with expected control, stone removed, compaction risk, fuel or cash before -> after, and no in-dialog receipt [assertion: Error: expect(locator).toBeVisible() failed] |
-| The pass dialog is 360 px overflow-free and axe serious/critical clean, and stage and… | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `Wrong-stage and wet-ground passes show their consequences before commit` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') resolved to 3 elements:.
-- **New truth** - `Seed return from a seeded weed persists into the next season` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') resolved to 3 elements:.
-- **New truth** - `Implement wear, repair and crop sales reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
-- **New truth** - `No raw implement id, tool name or JSON appears on a player surface; the implement and…` fails before its gap marker: Error: the tool name "get_nutrient_status" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "get_nutrient_status" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing….
-- **New truth** - `The pass dialog is 360 px overflow-free and axe serious/critical clean, and stage and…` was marked as a known gap but now passes; re-verify the surface and remove the marker.
-
-
-
-### Notes
-
-- Strict-mode ambiguity in 2 tests: `getByText('Weed window')` matched 3 elements (the "Stone load against tolerance, weed window and cro…" paragraph, the "Weed window" heading and "No weed window reported.").
-- Strict-mode ambiguity: `getByText('Year boundary')` matched 2 elements (the heading and the "No carryover is reported yet…" paragraph).
-- `plainLanguage` found the tool name `get_nutrient_status` in the Crop desk's Loss explanations alert: "F-001 nutrient pools have a runoff/sufficiency concern; call get_nutrient_status and get_nitrogen_balance" (not in KNOWN_TOOL_NAME_LEAKS).
-- The known-gap test passed with no error (the `pass.getByText(/tolerance/i).first()` assertion was satisfied), so its `test.fail` marker is stale.
-<!-- test-run-evidence:end -->
+Partially supported. The three implements are real, curated actions — `stone-pick`, a mechanical weed pass and a row-hoe pass, each with machine and operator pickers (`action-catalog.ts:180-222`) — and the field card can show compaction, a hidden seedbank band and a bruise-risk figure (`crop-plan.ts:151-159,334`; `field-ops-plan.ts:47-75`). But there is no field-ground card combining stone load, weed stage, moisture and compaction, no go/wait verdict before a pass, no calibration interval when the engine withholds it (`equipment-desk.tsx:1742`), and no multi-season seedbank projection on a player surface beyond an advisory (`pest-desk.tsx:1298-1299`). The notable new finding is that the passes exist while their timing consequence does not — a student can run a wet pass without ever seeing the compaction it will leave.
 
 ## What the prompt asks for
 
-- The baseline: stone picker, mechanical weeder and row hoe condition, hours, service, depth calibration, tractor pairing; field stone load, weed seedbank and stage, soil compaction and moisture, crop stage.
-- Named limits: a 75 hp tractor for all three; 2.4 m at 3 ac/h for the picker, 6.1 m for the weeder and hoe; T1 mount and acquisition cost.
-- First effects: a skipped pass raises the weed stage, a wet pass adds compaction, a stone load rises on the field card, a tine breaks.
-- Compounding and spread: seed return, stone bruise dockage, compaction, wear, breakdown hazard, missed windows; stones into the harvester, weeds into adjacent fields, compaction into the next crop, a broken implement consuming the shared tractor and crew.
-- Year-boundary memory: stone load, seedbank, resistance, compaction, wear and debt.
-- First warnings with cause, ids, deadline and action: stage rising, stone load high, wet or frozen soil, calibration overdue, tine strike.
-- Recovery once and bounded: calibrate, re-pass, treatment charge, repair with parts, hire or replace.
-- Buyer and ledger consequences: downgraded crop discounted at every outlet, a damaged implement selling low, one reconciliation of treatments, repairs, crop sales and NAV.
-- Guided surfaces: implement tiles, field-care planner, field ground card, crop-stage strip, repair shop and weed alert card.
-- Manual field-work and machinery groups with implement and field pickers and a depth/timing form; AI cockpit with the pass call, seedbank and stone deltas and any refused pass code.
-- Accessibility: keyboard path, icon-plus-text stage/stone/compaction, seeds/m², kg stones/ha, % compaction, acres and $, reduced motion, plain tooltips, 360 px and axe-clean pass dialog.
+- Baseline: stone picker, mechanical weeder and row hoe condition, hours, service, depth calibration and 75 hp tractor; field stone load, weed seedbank and stage, soil compaction/moisture and crop stage.
+- Limits: 75 hp tractor for all three; 2.4 m at 3 ac/h for the picker, 6.1 m for the others; T1 mount and acquisition cost.
+- First effect: a skipped pass raises weed stage, a wet pass adds compaction, stone load rises on the field card, a tine breaks.
+- Compound: weed seed return, bruise dockage, compaction, wear, breakdown hazard and missed-window debt.
+- Spread: stones into the harvester, weeds into adjacent fields, compaction into the next crop, a broken implement consuming the shared tractor and crew.
+- Persistence: stone load, seedbank, resistance, compaction, wear and debt after the year boundary.
+- First-warning surfaces: weed stage rising, stone load high, wet/frozen soil, calibration overdue, tine strike — cause, ids, deadline, action.
+- Recovery at a real cost: calibrate, re-pass, treatment charge, repair with parts, hire or replace.
+- Buyer parity: downgraded crop discounted at every outlet; a damaged implement sells for less.
+- Deal before commitment: acres, expected stone removed, expected weed control, compaction risk, fuel, round cost and cash before → after; unknown values "not published", never 0.
+- An in-dialog receipt with settled seedbank, stone load, compaction and implement wear, and a 360 px pass dialog that is axe clean with stage and load readable without band shading.
 
 ## Current UX support
 
+Legend: yes = named surface; partial = generic value/action; no = absent. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Stone survey with load versus ceiling and verdict | yes | partial | partial | `StoneRow` (`field-pass-planner.tsx:53-114`); `stoneSurvey` (`field-ops-plan.ts:35-79`) |
-| Stone-pass time cost at 3 ac/h | yes | no | no | `field-ops-plan.ts:4`, `:52-55`; shown `field-pass-planner.tsx:79-83` |
-| After-pass stone load and bruise risk | yes | no | no | `field-pass-planner.tsx:95-102`; engine projection (`observe-views.ts:3493-3502`) |
-| Weed window with stage, pressure and band | yes | partial | partial | `WeedRow` (`field-pass-planner.tsx:116-171`); `weedPassPlan` (`field-ops-plan.ts:104-175`) |
-| Plain refusal for broadcast, late or zero pressure | yes | partial | partial | `field-ops-plan.ts:139-149`; shown `field-pass-planner.tsx:139-141` |
-| Crop-injury warning before a pass | yes | partial | partial | `field-ops-plan.ts:151-156`; shown `field-pass-planner.tsx:145-149` |
-| Weed seedbank and multi-season return | partial | no | no | Stage band only (`observe-views.ts:3561-3582`); the raw seedbank is deliberately withheld (`:3568-3572`) |
-| Wet-ground compaction risk before a pass | no | no | no | `compaction` is published (`observe-views.ts:3441`) but the planner never reads it |
-| Implement condition, hours, service and calibration | partial | partial | no | Calibration section (`equipment-desk.tsx:1469-1557`); due interval not published (`:1557`) |
-| Tractor pairing and power gate | partial | partial | no | `machineChoices` (`machine-plan.ts:13-34`); warnings (`:42-112`); no hp pairing text |
-| Repair quote, downtime and blocked work | partial | partial | no | Repair & resume (`equipment-desk.tsx:1565-1577`); `repairTimeDays` (`machine-plan.ts:47-49`) |
-| Stone load traced to harvest bruise dockage | no | no | no | Engine only (`crop-completion-harvest.ts:913-932`, `:499-541`) |
-| Weeder/hoe pass hours, fuel and cost estimate | no | no | no | Only the stone survey has hours (`field-ops-plan.ts:52-55`) |
-| Result in the journal and ledger | partial | partial | partial | Generic action receipt (`action-dialog.tsx:883-1010`) |
-
-Legend: yes = surfaced and reachable; partial = some of it is shown or only in one mode; no = not surfaced in that mode.
+| Implement tiles: condition, hours, service, depth chip, tractor pairing | partial | partial | no | Condition gauges and parts `src/_astro/src/components/game/equipment-desk.tsx:326-333,1837-1839`; dossier `:1429-1433` |
+| Curated stone-pick / weed / row-hoe actions | yes | yes | no | `src/_astro/src/game/action-catalog.ts:180-222` with `stone_pick`/`weed` fixed args |
+| Calibration board with overdue stamps | partial | partial | no | `calibrationBoard` `equipment-desk.tsx:636-639,1658-1742`; honest note when interval unpublished `:1742` |
+| Field ground card: stone load band, weed stage, compaction, moisture | partial | partial | no | Compaction chip `src/_astro/src/game/crop-plan.ts:151-159`; seedband hidden `:334`; moisture from water desk |
+| Bruise risk from stone load | partial | partial | no | `bruiseRiskPct`/`afterPick` `src/_astro/src/game/field-ops-plan.ts:14-16,47-75`; shown on pass planner `src/_astro/src/components/game/field-pass-planner.tsx:100-102` |
+| Seedbank with multi-season projection | partial | partial | no | Stage band only `crop-plan.ts:334`; advisory projection `src/_astro/src/game/pest-plan.ts:1499,1522`, `src/_astro/src/components/game/pest-desk.tsx:1298-1299` |
+| Resistance history from repeated passes | yes | partial | no | `resistancePrograms` and advice `src/_astro/src/game/pest-plan.ts:230-411` |
+| Go/wait verdict with stage, moisture and compaction risk | no | partial | no | No pass planner verdict for these operations; `field-pass-planner.tsx` covers water/forage facts only |
+| Repair shop: quote, downtime and blocked passes | partial | partial | no | Parts/condition in equipment desk `equipment-desk.tsx:1837-1839`; no downtime quote on a repair dialog |
+| Treatment charge action | no | partial | no | Curated spray actions exist but no weed-treatment charge row |
+| Year-boundary persistence of stone/seedbank/compaction | partial | partial | no | Record field cap 14 `src/_elysia/app/src/sessions/records.ts:167,221`; seedbank honesty note `src/_elysia/app/src/sessions/observation.ts:256` |
+| Sale discount traceable to stone bruise | partial | partial | no | Engine docks bruise `src/farmbench/engine/market-sale-paths.ts:434-443`; generic gate `src/_astro/src/game/sale-estimate.ts:189` |
+| Settled receipt with wear and cost lines | partial | yes | no | Generic receipt `src/_astro/src/components/game/action-dialog.tsx:984-1007`; no wear line |
+| Estimates labelled and "not published" for unknowns | partial | partial | no | Calibration note `equipment-desk.tsx:1742`; advisor estimate labels `pest-desk.tsx:1298` |
 
 ## Gaps
 
-- The planner offers "Plan pass anyway" for a stone pass the engine will refuse: `start_work_order` returns `BELOW_STONE_CEILING` when the load is at or under the ceiling (`registry-work-orders.ts:511-523`), yet the button stays enabled (`field-pass-planner.tsx:103-111`).
-- No depth or timing input exists on the pass dialog: the catalog sends only `machine_id` and `operator` (`action-catalog.ts:176-220`), so the prompt's bounded cm depth defaulted to the calibrated setting has no home.
-- Calibration lives far away in the machine dossier (`equipment-desk.tsx:1469-1557`), and the planner never shows a calibration chip, so the student cannot connect a pass to a stale calibration.
-- Compaction is absent from the pass decision: the field publishes `compaction` (`observe-views.ts:3441`) and the machine dossier can read it (`machine-dossier.ts:1310-1318`), but the planner shows only stage, pressure, moisture-free rows and injury.
-- The weed card shows a bounded stage band, not the bank: `weedStage`, `weedPressure` (0.25/0.6/0.9) and `hoeInjuryRisk` are published, while the raw `weedSeedbank` is intentionally hidden (`observe-views.ts:3561-3582`). There is no multi-season projection anywhere.
-- Implement wear and condition are not on the planner row: condition appears only in the machine dossier and the fleet list (`equipment-desk.tsx:1138-1220`).
-- The row hoe is disabled only for a broadcast crop (`field-pass-planner.tsx:159-166`); it stays clickable in the late band even though the refusal says the hoe will bury the crop (`field-ops-plan.ts:145-149`).
-- No weed alert card, no tine-strike card and no repair-shop view of the passes a repair blocks.
-- The stone survey exists for every field (`field-pass-planner.tsx:209-212`), but a survey with no load shows "no survey" with no explanation of how to obtain one.
+- No field-ground card. Stone load, weed stage, soil moisture, compaction and crop stage are read from several places (`crop-plan.ts:151-159,334`; `field-ops-plan.ts:47-75`) but never composed into one card with a go/wait verdict.
+- The passes are timing-blind: `stone-pick`, `weed-weeder` and `weed-hoe` are fixed-arg work orders (`action-catalog.ts:180-222`) with machine/operator inputs only; no stage, moisture or depth control, so a wet pass cannot be warned about before commit.
+- Bruise risk is shown on the field-pass planner (`field-pass-planner.tsx:100-102`) but not on the harvest dialog's grade estimate, so "stones will reach harvest" is not legible at the harvest decision.
+- The seedbank is deliberately hidden (`crop-plan.ts:334`, `pest-plan.ts:1522`) and the only visible projection is a one-season advisory (`pest-desk.tsx:1298-1299`). The prompt's multi-season seedbank pay-down has no player surface.
+- Calibration is honest but incomplete: the board shows stamps and a calibrate action (`equipment-desk.tsx:1658-1742`) but says "the engine calibration interval is not published for this kind, so no due date or consequence is shown" (`:1742`).
+- Repair has no quote/downtime dialog: parts and condition appear as dossier facts (`equipment-desk.tsx:1837-1839`), but no cost/parts/blocked-pass deal is projected.
+- There is no treatment-charge verb alongside the mechanical passes, so "treat weeds" is not a priced choice.
+- A missing tractor or underpowered pairing is not written in text beside the row; the work order simply requires `machine_id` (`action-catalog.ts:188,211,222`), and availability reasons are generic in the action ribbon.
+- A disabled machine states no reason in text, and `saleFamily` routes by unit (`grain-sale-wizard.tsx:21-40`), so a damaged implement lot could be mislabelled at auction.
 
 ## Proposed UX
 
-- Turn the planner row into a single pass card with a three-part header: field id and crop stage; stone load meter or weed stage chip; and one verdict word ("pick", "wait", "skip") with the reason. Keep the detail lines under it.
-- Add a target band to the weed row: current stage on a before-window → window → late ribbon, with the seed-return arrow showing what a pass now saves and what a missed pass costs next season.
-- Read `compaction` and soil moisture into the same row: show a wet-ground warning with the compaction delta and the next dry window, and label the pass "will compact" rather than hiding it.
-- Make the pass dialog real: field and implement pickers with condition and calibration chips, a bounded depth (cm) defaulted from calibration, acres defaulted to the field, and an estimate block (acres, expected stone removed or weed control, compaction risk, fuel, hours, cost) with cash before → after.
-- Add a calibration chip and a "Calibrate" link on the implement tile that opens the existing calibration action with the machine prefilled (`equipment-desk.tsx:1520-1545` is the pattern).
-- Disable or re-label the stone pass below the ceiling: "Skip - below tolerance" with the engine's own reason (`registry-work-orders.ts:511-523`), not an enabled "Plan pass anyway".
-- Show tine strike and wear on the implement tile, with the repair quote and the field passes it blocks.
-- Add a harvest-risk chip on the field card that reads "stones: bruise dockage risk N%" from the published projection (`observe-views.ts:3493-3502`) and links to the pass.
-- Keep the cover-mix credit card (`field-pass-planner.tsx:173-199`) as the third column but collapse it when empty.
+- **Entry:** Equipment desk implement tiles plus Field desk ground card; reuse the curated actions (`action-catalog.ts:180-222`) and the calibration board (`equipment-desk.tsx:1658`) rather than a new desk.
+- **Field ground card:** stone load with band, weed seedbank and stage, compaction %, moisture and crop stage, each icon plus text. Keep the raw seedbank hidden as the engine intends (`pest-plan.ts:1522`); show the advisory band and its pay-down horizon.
+- **Pass planner:** stage, moisture, expected control, compaction risk, fuel and a plain go/wait verdict; depth bounded in cm defaulted to the calibrated setting, acres defaulted to the full field. The tractor picker refuses an underpowered pairing in text, not a greyed row.
+- **Deal before commitment:** acres, expected stone removed, expected weed control, compaction risk, fuel, round cost and cash before → after in one block; "not published" for any field the engine withholds (`equipment-desk.tsx:1742` pattern).
+- **Receipt:** settled seedbank, stone load, compaction, wear and cost lines with "Do another" (`action-dialog.tsx:1043,1129`).
+- **Repair shop:** quote, parts, downtime and the passes it blocks, with the reason in text when parts are short.
+- **Weed alert card:** species, stage, seed-return projection and the tools that would control it, sourced from the advisory (`pest-desk.tsx:1183-1195`).
+- **Plan queue:** stage stone pick → weed → row hoe → scout with each verdict visible before it runs (`plan-tray.tsx`).
+- **Empty state:** "No field-care implements yet. Buy a mechanical weeder and a 75 hp tractor from the Shop."
 
 ## Data and server needs
 
-- The field observation already publishes `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `stoneAfterPick`, `stoneBruiseRiskAfterPickPct`, `weedStage`, `weedPressure`, `rowCrop`, `rowSpacingM`, `hoeInjuryRisk`, `weedControl.nextEnablingTool` and `compaction` (`observe-views.ts:3441`, `:3488-3582`); the planner needs to consume them, not new engine work.
-- `start_work_order` needs a depth argument (cm) for stone/weed passes, wired to the calibrated setting; today the schema has no depth (`action-catalog.ts:176-220`).
-- The calibration board (`equipment-desk.tsx:596-606`) and `calibrationBoard` already expose stamps per machine kind; surface the latest stamp in the planner row.
-- `BELOW_STONE_CEILING` and the weed refusals already carry `fieldId`, `stoneLoad` and `ceiling` (`registry-work-orders.ts:511-523`); translate them through `language.ts` rather than showing the raw code.
-- Elysia/protocol: expose the per-machine implement condition and calibration in the same view the planner reads, instead of requiring the Equipment desk dossier.
-- Harvest bruise dockage is settled in the engine (`crop-completion-harvest.ts:913-932`); the UI can only show the pre-harvest projection until the lot is graded.
+- Publish a field-ground view combining stone load, weed stage/band, compaction and moisture; compaction exists (`crop-plan.ts:151`) but the combined card does not.
+- Publish the engine's seed-return horizon and resistance factor on the field observation so the multi-season consequence is visible without reconstructing the raw seedbank (`observation.ts:256`).
+- Publish a go/wait verdict with expected control, stone removed, compaction risk and fuel for each pass.
+- Publish repair quotes (cost, parts, downtime, blocked passes) and a treatment charge.
+- Publish calibration intervals when known; keep the honest "not published" note when not (`equipment-desk.tsx:1742`).
+- Redaction/privacy: contractor rates and dealer prices are counterparty terms; only the player's own quotes are shown.
 
 ## Accessibility
 
-- Keyboard path: Crop desk → Stone and weed pass planner → field row → Weeder/Row hoe/Plan stone pass → pass dialog → Confirm; rows are `li` groups with buttons (`field-pass-planner.tsx:103-111`, `:150-168`).
-- The stone meter is a native `<meter>` with `aria-valuetext` and a text "value / tolerance" line (`field-pass-planner.tsx:30-48`), so the band is not the only signal.
-- Stage, pressure and injury are text with badges (`field-pass-planner.tsx:126-149`); keep them icon plus words when adding the weed ribbon.
-- Units are explicit where present (h, ac/h, m rows, % pressure); the pass estimate block must always print seeds/m², kg/ha, %, acres, L and $ with tabular figures.
-- Reduced motion: the planner has no animation today; any new stone-band or stage ribbon must settle instantly under `prefers-reduced-motion`.
-- 360 px: the planner is a two-column grid at `lg` (`field-pass-planner.tsx:232`) and collapses below it; the new pass card must keep the button row wrapping and the meter full width.
+- Keyboard path: field card → planner → pass → confirm; depth steppers and Confirm are 44 px targets.
+- Seedbank, stone, compaction and stage are icon plus text with numbers ("stage 3 — seeding", "stones high — 2.1 t/ha"), so band shading is never the only signal.
+- Seeds/m², kg stones/ha, % compaction, acres and $ use tabular figures with units.
+- At 360 px the field ground card and pass planner have no horizontal overflow; axe is serious/critical clean in the pass dialog.
+- Reduced motion settles field strips instantly with no shaking on a strike (`global.css:216`); sound is opt-in (`ui-state.ts:85`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** weeds multiply if they seed; stones damage machines and crops; wet soil compacts; a pass must be timed to the crop.
-- **Likely misconception:** "one pass solves weeds." The card must show the seedbank as a bank that pays out over years, so one pass reads as a deposit, not a cure (`observe-views.ts:3561-3582` gives the band; the projection is the missing piece).
-- **First success:** a timely weed pass that visibly lowers the stage and the seed return (`field-pass-planner.tsx:126-137`).
+- **Likely misconception:** "one pass solves weeds." The card must show the seedbank as a bank that pays out over years, so one pass is a deposit, not a cure.
+- **First success:** a timely weed pass that visibly lowers the stage and the seed return.
 - **Teaching order:** stage and timing → depth and calibration → stones → compaction → seedbank over seasons → resistance.
-- **Safe practice:** practice mode; every pass is previewed; treatment and repair are quoted (`equipment-desk.tsx:1565-1577`).
+- **Safe practice:** practice mode; passes are previewed, treatment and repair are quoted.
 
 ## Usability risks
 
-- **A pass is run at the wrong stage** - prevention: the planner's go/wait verdict and stage chip (`field-ops-plan.ts:127-149`); recovery: crop injury shows on the field card after the pass.
-- **The seedbank is mistaken for the visible weeds** - prevention: separate "weeds now" from "seed return next season" on the card; recovery: the multi-season projection shows when it pays down.
-- **A wet pass is completed as if dry** - prevention: show moisture and compaction risk before commit; recovery: the compaction stays on the field and the next dry pass is offered.
-- **A stone pass is booked below tolerance** - prevention: disable the pass with the ceiling reason (`registry-work-orders.ts:511-523`); recovery: the refusal keeps the field selected and points to the survey.
-- **The expected control is read as settled** - prevention: label the estimates until the work order settles (`action-dialog.tsx` preview state); recovery: the receipt shows the settled values with the difference explained.
-- **Depth is applied from a stale calibration** - prevention: calibration chip plus due warning on the picker; recovery: Calibrate before the pass.
+- **A pass is run at the wrong stage** - prevention: the planner shows stage and a go/wait verdict; recovery: crop injury is shown on the field card.
+- **The seedbank is mistaken for visible weeds** - prevention: separate current weeds from the seedbank and projected return; recovery: the advisory shows when it pays down.
+- **A wet pass is completed as if dry** - prevention: moisture and compaction risk are shown before commit; recovery: compaction stays on the field and the next dry pass is offered.
+- **Stone damage surprises at harvest** - prevention: the stone band appears on the field from day one; recovery: the harvester dockage names it.
+- **The pass is blocked by a missing tractor with only a greyed row** - prevention: write the reason in text ("no 75 hp tractor free — 2 busy") beside the list; recovery: keep field and implement selected.
 
 ## Emotional experience and pacing
 
-- **Before:** a practical, grounded mood - a field, a tool, a decision.
-- **During:** the steady rhythm of a good pass; a wince at a strike or a wrong stage.
+- **Before:** a practical, grounded mood — a field, a tool, a decision.
+- **During:** the steady rhythm of a good pass; a wince at a strike or wrong stage.
 - **After:** quiet satisfaction at a cleaner field, or a lesson learned from a seeded weed.
-- **Peak and ending:** the peak is a clean, timely pass on dry ground; the ending is next season's seedbank. Remove tedium: the pass should be one clear decision, not a spreadsheet.
+- **Peak and ending:** the peak is a clean, timely pass on dry ground; the ending is next season's seedbank. Remove tedium — the pass is one clear decision, not a spreadsheet.
 
 ## Juice and feedback moments
 
-- **Weed pass completes** (level 2): the weed stage chip drops and the row's seed-return arrow shortens; reduced motion: final chip; sound: soft tine rustle, opt-in.
-- **Stone load cleared** (level 2): the stone meter falls and the harvest-risk chip dims; reduced motion: final meter; sound: clatter into the hopper, opt-in.
-- **Crop injury** (level 2): the field card holds an amber injury note naming the stage that caused it; reduced motion: static note; no sound.
+- **Weed pass completes** (level 2): the stage chip drops and the field strip clears to the settled seed return; reduced motion: final strip; sound: a soft tine rustle, opt-in (`ui-state.ts:85`).
+- **Stone load cleared** (level 2): the band falls and the harvest-risk chip dims; reduced motion: final band; sound: a clatter into the hopper, opt-in.
+- **Crop injury** (level 2): the field card holds an amber note with the stage that caused it; reduced motion: static note; sound: none. Intensity policy `src/_astro/src/game/juice.ts:11`.
 
 ## Open questions
 
-- Should the seedbank be a number, a band or a species list?
-- How many seasons should a student see before weed pressure feels real?
-- Is row-hoe crop injury too punishing for a first pass, or the right lesson?
+- Should seedbank be a number, a band, or a species list, given the raw value is deliberately withheld today?
+- How many seasons should the player see before weed pressure feels real?
+- Is row-hoe crop injury too punishing for a first pass, or the right lesson, and where would the warning live on a 360 px planner?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] A student can complete the core task without reading JSON, a tool name or an id.
+- [ ] Every expensive or irreversible action has a preview and a confirmation ending in a receipt.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] The field card shows stone load and seedbank before the first pass.
 - [ ] Wrong-stage and wet-ground passes show their consequences before commit.
-- [ ] Seed return from a seeded weed persists into the next season and is visible.
+- [ ] Seed return from a seeded weed persists into the next season.
 - [ ] A stone load is traceable to harvest bruise dockage.
 - [ ] Implement wear, repair and crop sales reconcile once in the ledger.
-- [ ] No raw implement id, tool name or JSON appears on a player surface.
 - [ ] Depth and acres are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
 - [ ] The pass dialog shows the deal before Confirm and ends in a receipt with "Do another".
-- [ ] The pass dialog is 360 px overflow-free and axe serious/critical clean, and stage and stone load read without the band shading.
+- [ ] The pass dialog is 360 px overflow-free and axe serious/critical clean, and stage/stone load read without band shading.
 
 ## Core dependencies (out of scope)
 
-- Seedbank advance, weed stage, stone damage, bruise dockage, compaction and crop injury are engine models (`field-ops-plan.ts` only reads them); the UI displays them.
-- Calibration stamps, implement condition and settlement are engine/catalog truth.
-- A multi-season seedbank projection needs an engine view; the UI must not compute one from the hidden raw bank.
+- Seedbank advance, weed stage, stone damage, bruise dockage, compaction and crop injury are engine models (`src/farmbench/engine/market-sale-paths.ts:434-443`); the UI only displays them.
+- Calibration stamps, implement condition and settlement are engine/catalog truth (`equipment-desk.tsx:1742`).
+- Any value the engine does not publish keeps an honest unavailable state rather than a UI estimate.

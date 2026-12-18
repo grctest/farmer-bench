@@ -1,10 +1,10 @@
 # Crop consultant / agronomist - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-11-crop-consultant-agronomist.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-11-crop-consultant-agronomist.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported: the paid crop consult, the conflict-disclosed reply and the gated spray/fertilize actions all exist, but there is no crop-health entry point for the agronomist, no action plan, and the two surfaces that publish her price disagree on her reply lag.
+Partially supported: the paid crop consult, the conflict-disclosed reply, the gated spray/fertilize actions and the Pest desk's scouting plus triage wizard all exist, and the reply card now shows confidence, reply state, second-opinion state and a data-driven "Act on this" button. But there is still no crop-health entry point for the agronomist, no action plan, no spray-day confirm, and the two surfaces that publish her price disagree on her reply lag.
 
 ## What the prompt asks for
 
@@ -23,32 +23,33 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Crop health card with scouting findings and "Ask an agronomist" | partial | partial | no | The Pest desk shows scouting records and a triage wizard (`pest-desk.tsx:155-230,347-360`; `pest-triage-wizard.tsx:24,59-67,209-230`), and the Crop desk shows nutrient checks (`crop-desk.tsx:851-870`), but neither offers a consult verb. |
-| $150 fee, three-day reply, topic crop | partial | partial | partial | `SPECIALISTS.agronomist` is $150/3 days (`consultation.ts:44-51`), while the information-source table publishes $150 but a one-day lag (`info-network.ts:76-84`). The fee is shown only after booking (`info-desk.tsx:304-309`). |
-| Conflict of interest visible before acting | partial | partial | partial | The reply card shows a conflict note (`info-desk.tsx:339-346`) and the source table says "sells what it recommends" (`:1748`), but the booking form shows neither. The engine forces `seek_second_opinion` for conflicted crop `treat`/`change_plan` replies (`consultation.ts:700-706`). |
-| Advice versus intervention kept separate | partial | partial | no | The reply maps to an enabling tool by suggestion (`consultation.ts:1200-1213`) and the card is labelled as a reply, but there is no "advice only - your crop has not changed" banner. |
-| Second-opinion flow | partial | partial | no | The resolver accepts crop consults (`consultation.ts:1076-1085`) but without a second paid id it reads the free extension bulletin (`:1115-1177`); the card offers it only when the enabling tool is `resolve_second_opinion` (`:1207-1208`). |
-| Action plan card linking to spray or fertilize | partial | partial | no | "Act on this" pre-fills the enabling tool in the generic dialog (`info-desk.tsx:237-254,347-365`); there is no plan card with expected cost or gates. |
-| Spray-day panel with PHI, REI and cost | partial | partial | no | The Pest desk label catalog shows PHI/REI/rainfast/buffer (`pest-desk.tsx:1976-1977,2056`), the Crop desk shows field PHI/REI checks (`crop-desk.tsx:1196-1203`), and spray gates are hard (`field-work.ts:369-377`; `application-constraints.ts:632-636`). Nothing combines rate x acres, total cost, PHI/REI dates and weather in one confirm surface. |
-| Scout field | yes | yes | partial | `scout_field` is a first-class action (`field-work.ts:698-703`) surfaced by the Pest desk and its triage wizard. |
-| Brief composer with symptoms and live summary | no | partial | partial | The brief is a plain string on the generic form (`registry/consultation.ts:55`; `action-catalog.ts:2676-2683`); minimum length is server-side only (`consultation.ts:102-103,414-416`). |
-| Pending consult and overdue "still waiting" | yes | partial | partial | The countdown goes negative as "reply was due N days ago" (`info-desk.tsx:268-277`), inside the generic inbox (`:1797-1815`). |
-| Agronomist standing visible | partial | partial | no | Booking and settlement adjust `agronomist` and `crop_consultant` (`consultation.ts:558-572,776-779`) and `cropConsultantStanding` exists (`:1687-1699`), but only the generic reputation slice (`observe-views.ts:5426-5443`) and counterparty plan (`counterparty-plan.ts:498-539`) show it. |
-| Professional-fee ledger line | partial | yes | partial | The $150 posts to `professional_fees` (`consultation.ts:524-540`), visible only in the generic journal/ledger (`integrity-desk.tsx:456`). |
-| AI conflict-handling decision line | no | no | no | The trace humanizes tool names only (`decision-trace-panel.tsx:44-60`), and `manage_consultation` maps to no domain (`decision-trace.ts:1-20`). |
+| Crop health card with scouting findings and "Ask an agronomist" | partial | partial | no | The Pest desk shows scouting records, a scouting count and a triage wizard (`pest-desk.tsx:159,307,320-333`; `pest-triage-wizard.tsx:22,234,286-291,354-387`), and the Crop desk shows nutrient gauges and the nutrient check (`crop-desk.tsx:718-719,809-844,856-908`), but neither offers a consult verb. |
+| $150 fee, three-day reply, topic crop | partial | partial | partial | `SPECIALISTS.agronomist` is $150/3 days (`consultation.ts:45-52`), while the information-source table publishes $150 but a one-day lag (`info-network.ts:73-81`). The fee is shown only after booking (`info-desk.tsx:305-310`). |
+| Conflict of interest visible before acting | partial | partial | partial | The reply card shows the conflict note (`info-desk.tsx:340-347`) and the source catalog says "sells what it recommends" (`:1747-1751`), but the booking form shows neither. The engine forces `seek_second_opinion` for conflicted crop `treat`/`change_plan` replies (`consultation.ts:694-700`). |
+| Advice versus intervention kept separate | partial | partial | no | `consultEnablingTool` maps crop suggestions to real tools (`consultation.ts:1186-1199`) and the reply card opens the enabling action (`info-desk.tsx:237-255,348-366`), but there is no "advice only - your crop has not changed" banner. |
+| Second-opinion flow | partial | partial | no | The resolver accepts crop consults (`consultation.ts:1084-1166`) but without a second paid id reads the free extension bulletin (`:1103,1144-1165`); the reply card has no second-opinion button, only "Act on this" (`info-desk.tsx:348-366`). |
+| Action plan card linking to spray or fertilize | partial | partial | no | "Act on this" pre-fills the enabling tool in the generic dialog (`info-desk.tsx:237-255,348-366`); there is no plan card with expected cost or gates. |
+| Spray-day panel with PHI, REI and cost | partial | partial | no | The Pest desk label catalog shows PHI/REI/rainfast/buffer (`pest-desk.tsx:1996-1999,2081`), the Crop desk shows field PHI/REI checks (`crop-desk.tsx:1190-1222`), and spray gates are hard (`field-work.ts:375`; `application-constraints.ts:629-643,1549-1558`). Nothing combines rate x acres, total cost, PHI/REI dates and weather in one confirm surface. |
+| Scout field | yes | yes | partial | `scout_field` is a first-class action (`field-work.ts:699`) surfaced by the Pest desk and its triage wizard (`pest-desk.tsx:320-333`). |
+| Brief composer with symptoms and live summary | no | partial | partial | The brief is a plain string on the generic form (`registry/consultation.ts:77`; `action-catalog.ts:2694-2716`); minimum length is server-side only (`consultation.ts:105,413-416`). |
+| Pending consult and overdue "still waiting" | yes | partial | partial | The countdown renders "reply in N days" or "reply was due N days ago" (`info-desk.tsx:268-278`), inside the generic inbox (`:1793-1819`). |
+| Agronomist standing visible | partial | partial | no | Booking and settlement adjust `agronomist` and `crop_consultant` (`consultation.ts:558-572,771-783`) and `cropConsultantStanding` exists (`:1671-1682`), but only the generic reputation slice (`observe-views.ts:5412-5426`) and counterparty plan (`counterparty-plan.ts:501-620`) show it. |
+| Professional-fee ledger line | partial | yes | partial | The $150 posts to `professional_fees` (`consultation.ts:523-540`), visible only in the generic journal/ledger (`journal-panel.tsx`). |
+| AI conflict-handling decision line | no | no | no | `domainOfTool` has no `manage_consultation` mapping (`decision-trace.ts:94-103`); the panel groups tool calls by domain only (`decision-trace-panel.tsx:351-381`). |
 
 ## Gaps
 
-- No "Ask an agronomist" verb exists on a crop, a field or a pest record; the only path is the generic specialist action list (`action-catalog.ts:2657-2688`).
-- The form asks for `specialistId: agronomist`, `topic: crop` and `brief` as free text with no pickers and no suggested values (`action-catalog.ts:2677-2683`).
-- The brief is silently truncated to 500 characters when stored (`consultation.ts:512`), and no 4000-character maximum is enforced, so a detailed symptom narrative loses detail the reply never mentions.
-- The two published surfaces contradict each other on reply lag: one day (`info-network.ts:76-84`) versus three (`consultation.ts:44-51`). A student who plans around the wrong number misses the reply.
-- The conflict badge appears at reply time, not at booking, and the source table's warning is a different wording on a different tab (`info-desk.tsx:1748` versus `:339-346`).
-- The reply card does not show that the crop is unchanged, and it does not show the consultant's confidence band or bias numerically (`info-desk.tsx:153-172`).
-- The second opinion is not a second paid opinion by default: it reconciles against the free extension bulletin (`consultation.ts:1115-1177`), which undercuts the "pay for a conflicting view" lesson.
-- No spray-day confirm surface exists; PHI/REI live in a label catalog and a field check, separate from the spray form (`pest-desk.tsx:1976-1977`; `crop-desk.tsx:1196-1203`).
-- A missing nutrient is silently omitted from the gauge row instead of labelled "not tested" (`crop-desk.tsx:816-820`), so a student cannot tell an unmeasured value from a healthy one.
-- The budget counters the alert carries are dropped by the card (`consultation.ts:1447-1460` versus `info-desk.tsx:153-172`), so the 24/6 budget is invisible at the moment of spending.
+- No "Ask an agronomist" verb exists on a crop, a field or a pest record; the only path is the generic specialist action list (`action-catalog.ts:2694-2716`).
+- The form asks for `specialistId: agronomist`, `topic: crop` and `brief` as free text with no pickers and no suggested values (`action-catalog.ts:2694-2716`; `registry/consultation.ts:77`).
+- The brief is silently truncated to 500 characters when stored (`consultation.ts:511`), and no 4000-character maximum is enforced, so a detailed symptom narrative loses detail the reply never mentions.
+- The two published surfaces contradict each other on reply lag: one day (`info-network.ts:73-81`) versus three (`consultation.ts:45-52`). A student who plans around the wrong number misses the reply.
+- The conflict badge appears at reply time, not at booking, and the source catalog's warning is a different wording on a different tab (`info-desk.tsx:1747-1751` versus `:340-347`).
+- (partly fixed) The reply card now shows confidence (`info-desk.tsx:311-316`), but it still does not show that the crop is unchanged, and the consultant's bias is not shown on the reply (`:153-173`).
+- The second opinion is not a second paid opinion by default: it reconciles against the free extension bulletin (`consultation.ts:1103,1144-1165`), which undercuts the "pay for a conflicting view" lesson.
+- No spray-day confirm surface exists; PHI/REI live in a label catalog and a field check, separate from the spray form (`pest-desk.tsx:1996-1999`; `crop-desk.tsx:1190-1222`).
+- A missing nutrient is silently omitted from the gauge row (`crop-desk.tsx:823-825`) and from the nutrient-check sentence (`:865-887`), so a student cannot tell an unmeasured value from a healthy one.
+- The budget counters the alert carries are dropped by the card (`consultation.ts:1398-1405,1441-1445` versus `info-desk.tsx:153-173`), so the 24/6 budget is invisible at the moment of spending.
+- (new) The two aliases `manage_consultation` and `request_consultation` remain separately advertised (`registry/consultation.ts:32-34`; `registry.ts:922-925,936-940`), so the player can see two near-identical consult forms and no clue which one carries status/cancel.
 
 ## Proposed UX
 
@@ -64,12 +65,12 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 ## Data and server needs
 
-- Publish one agronomist projection combining `SPECIALISTS.agronomist` (`consultation.ts:44-51`), `cropConsultantStanding` (`:1687-1699`) and the `crop_consultant` source entry (`info-network.ts:76-84`) so price, lag and bias cannot disagree.
-- Extend `ConsultationAlert` (`consultation.ts:1394-1434`) with `bias`, `accuracy`, `adviceOnly`, `replyKind` and the conflict flag already available on the record.
-- Surface the budget fields already emitted (`consultation.ts:1447-1460`) in the frontend card interface (`info-desk.tsx:153-172`).
-- Route `consultEnablingTool` for crop replies to the real gated tool by suggestion and publish its cost preview (`consultation.ts:1200-1213`).
+- Publish one agronomist projection combining `SPECIALISTS.agronomist` (`consultation.ts:45-52`), `cropConsultantStanding` (`:1671-1682`) and the `crop_consultant` source entry (`info-network.ts:73-81`) so price, lag and bias cannot disagree.
+- Extend `ConsultationAlert` (`consultation.ts:1380-1419`) with `bias`, `accuracy`, `adviceOnly`, `replyKind` and the conflict flag already available on the record.
+- Surface the budget fields already emitted (`consultation.ts:1398-1405,1441-1445`) in the frontend card interface (`info-desk.tsx:153-173`).
+- Route `consultEnablingTool` for crop replies to the real gated tool by suggestion and publish its cost preview (`consultation.ts:1186-1199`).
 - Expose a spray preview from `application-constraints.ts` (PHI/REI dates, label limits, pollinator risk) so the panel does not recompute labels.
-- Allow a paid second opinion: create a second record with its own brief and fee, then reconcile with `secondId` (`consultation.ts:1117-1155`).
+- Allow a paid second opinion: create a second record with its own brief and fee, then reconcile with `secondId` (`consultation.ts:1105-1143`).
 - Record the player's no-action decision in the consultation record so the journal and recap can cite it.
 
 ## Accessibility
@@ -94,7 +95,7 @@ Legend: yes = a dedicated, legible path in that mode; partial = reachable throug
 
 - **Acting on a conflicted "treat" suggestion** - prevention: a conflicted or low-confidence reply makes "Second opinion" primary; recovery: the action plan links to the gated spray with PHI/REI and cost.
 - **Assuming the fee fixed the crop** - prevention: the reply card says "advice only - your crop has not changed"; recovery: the journal ties any change to the treatment, not the consult.
-- **Spraying inside a PHI window** - prevention: the spray-day panel shows PHI and REI dates; recovery: the block names the dates and the harvest risk (`application-constraints.ts:632-636`).
+- **Spraying inside a PHI window** - prevention: the spray-day panel shows PHI and REI dates; recovery: the block names the dates and the harvest risk (`application-constraints.ts:629-643`).
 - **Trust risk: two prices for one consultant** - prevention: one projection feeds the panel and the directory; recovery: a mismatch is treated as a defect, not a rounding.
 - **A missing confidence or bias value shown as neutral** - prevention: with no confidence the card says "confidence not stated" instead of filling a green meter; recovery: the second-opinion path stays primary.
 - **An unmeasured nutrient read as 0** - prevention: untested values read "not tested"; recovery: the panel offers a soil test and the reply names what was assumed.

@@ -1,26 +1,30 @@
-# Stage 7 — Profit
+# Stage 7 — Profit (diverse vs tight sequences, settlement, NAV, repeatability)
 
-**Verdict: partially functional (technical); economic viability not established.**
+**Stage verdict: Partial (technical support present; economic viability not established).** Source shows the cost → quality/yield → graded-lot → inventory → dual-basis NAV chain is live, and a second season is reachable with four-season history bounds and year-boundary persistence. No fixed-seed dispatcher probe or test was run, so no profitability claim (seed 1 or otherwise) is made. The advisory acceptance gate (RP-01) and the double zone penalty (RP-05) materially change the economics of tight vs diverse sequences and are carried into this stage.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-|---|---|---|---|
-| Work-order costs | pass | planting/harvest consume seed, machine hours, fuel and wages | source-verified |
-| Crop quality/yield | pass | rotation factor enters management quality; continuous-corn ceiling at harvest | source-verified |
-| Graded lot settlement | pass | `harvestToInventory`, `settledLotPriceCents` | source-verified |
-| Inventory/NAV | pass | `scoreFarmRun` values lots; dual-basis NAV | source-verified |
-| Second season | pass | field history is year-indexed and bounded to four seasons; second-year planting sees the prior season | source-verified |
-| Year-boundary persistence | pass | history, plans, lots persist in run state | source-verified |
-| 365-day terminal state | not probed | no authorized run | not re-probed |
-| Diverse vs tight comparison | not established | requires a fixed-seed run pair | not verifiable |
+| Gate | Public tool/action + schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Executed (cost) | `plant_field`/zoned plant orders bind seed and post seed expense once when first bound | Work orders registered in `TOOL_REGISTRY`; `availableToolsForState` applies phase/capacity/cash gates | `createPlantingWorkOrder` etc. | `runScheduler` posts seed/fuel/wear; `createAgronomySystem` gates completion | `runScheduler` per tick, Night `runNightAutomations` first | `state.workOrders` bounded; `assertCoverageInvariants` | Activation/recovery notices (`withActivationView`) | `ledger.ts#postLedgerEntry` debits `crop_protection`/`seed`, credits `cash`; `#accountBalanceCents` | `scheduler/index.ts#runScheduler`, `ledger.ts#postLedgerEntry`, `#accountBalanceCents` | source-verified |
+| Effective (yield/grade) | Harvest orders mature stands into graded lots | `createZonedHarvestWorkOrder`, `harvest_field`, `harvestToInventory` | `applyHarvestCompletion` (`crop-completion-harvest.ts`), `harvestZone` | `harvestedYield` with rotation context; `harvestQualityOverlay`; lot `valueCents` | Scheduler completion; Night grade aging | `state.inventory` lots; `assertHarvestSummaryState`, bounded harvest summaries | `harvestExplainView` limiter block | `settledLotPriceCents`, `GRADE_DISCOUNTS`, moisture dockage | `crop-completion-harvest.ts#applyHarvestCompletion`, `harvest.ts#harvestToInventory`, `market-sale-paths.ts#settledLotPriceCents`, `crop-quality.ts#harvestQualityOverlay` | source-verified |
+| Effective (sale/NAV) | `sell_spot`, elevator ticket, direct/delivery sale paths | Registered sale tools; caller price rejected / echoed as ignored | Sale handlers | Cash, receivables, inventory decremented; NAV holding + forced-liquidation marks | Night settlement systems | `ledger`, `inventory`, `receivables`; `assertStateInvariants` | Sale results, settlement ticket | `scoreFarmRun` dual basis; `SCORING_POLICY_HASH` | `market-sale-paths.ts#settledLotPriceCents`, `scoring.ts#scoreFarmRun`, `ledger.ts#postLedgerEntry` | source-verified |
+| Settled/durable | Phase/year rollover, four-season bounds, invariants, snapshots | Horizon guards in `end_phase`/`end_day` (`dispatcher.ts:1397–1420`) | — | History bound 4 seasons; harvest summaries retain 4 years | Night sees all 1,460 kernel slices; archive checksum refreshed | `assertStateInvariants`, `assertFarmPlanState`, `assertTillageState`; `RunStore` snapshots | Year recap via `manage_harvest status` | Scoring includes growing crops, lots, parcels, plans as records (not as cash) | `field-history.ts#withFieldHistory`, `harvest-summary.ts#assertHarvestSummaryState`, `scoring.ts#scoreFarmRun`, `state/invariants.ts#assertStateInvariants` | source-verified |
+| Repeatable/economical | Second season path exists; tight vs diverse sequence both move yield via rotation factors | — | — | `ROTATION_INTERVAL_YEARS` + `continuousCornFactorForHistory` change with history; zone penalty Z² from season 2 (RP-05) | — | Bounded stores cannot overflow within 4 seasons | `rotation_interval_short` warning; `rotationAcceptance` advisory (RP-01) | — | `crop-quality.ts#refinedRotationQualityFactor`, `yield.ts#continuousCornFactorForHistory`, `field-history.ts#zonedRotationPenaltyFactor` | source-verified |
 
-## Trace
+## Complete trace
 
-- Harvest/settlement: `crop-completion.ts#applyCropWorkOrderCompletion`, `harvest.ts#harvestToInventory`, `market-sale-paths.ts#settledLotPriceCents`.
-- Invariants: `assertStateInvariants`, `assertFarmPlanState`, `assertTillageState`.
-- Symbols: `scoreFarmRun`.
+1. **Cost → work order.** Planting work orders validate seed/acre units and bind a machine/operator or queue with an actionable path (`scheduler/index.ts#runScheduler`); seed expense posts once on first bind (`scheduler.md` §Work orders). No caller-supplied price becomes cash: sale paths use `settledLotPriceCents` from persisted lot evidence. **PASS (source-verified).**
+2. **Quality/yield → lot.** Biological yield derives from `yieldPotentialPerAcre × cumulativeQuality` (`crops.md` §Yield and harvest; `crop-completion.ts#yieldPotential`), `harvestedYield` applies the continuous-corn ceiling with recorded history (`yield.ts:76`, `crop-completion-harvest.ts:824`), and `harvestToInventory` is the single lot-mint choke point refusing cover crops/no-price crops and stamping engine-derived grade/identity. **PASS (source-verified).**
+3. **Lot → cash/NAV.** `settledLotPriceCents` and `GRADE_DISCOUNTS` price every outlet from persisted lot quality; `postLedgerEntry`/`accountBalanceCents` move cash once; `scoreFarmRun` publishes holding and forced-liquidation marks with `SCORING_POLICY_HASH`. **PASS (source-verified).**
+4. **Repeatability.** Field/zone history is bounded to four seasons (`withFieldHistory` slice(-4), `withZonedHistory` slice(-4)); harvest summaries retain four crop years with invariants asserting reconciliation; the horizon guard in `end_phase` pins the terminal absolute day. A second corn season engages `-5%` continuous-corn; a 3-year potato rotation clears the interval penalty. Year-boundary persistence is structural. **PASS (source-verified).**
+5. **Diverse vs tight economics.** Both sequences move yield/quality through live factors, so technical differentiation exists. But (a) the acceptance gate does not refuse a tight sequence by default (RP-01), so a undisciplined plan is only *priced*, not stopped; (b) on zoned fields the acre-weighted penalty compounds as Z² from season 2 (RP-05); and (c) the diversity index itself never pays (RP-04). These change the comparison but cannot be quantified without a runtime probe. **PARTIAL.**
+6. **Economic viability.** Not established. No fixed-seed dispatcher probe was authorized and no test was run. Neither seed 1 nor generic reference profitability establishes this persona's profitability. No NAV/cash figure is claimed here.
 
-## Notes
+## Finding references
 
-The engine can prove that rotation factors change quality and that zoned fields are penalised twice; it cannot prove that a diverse plan out-earns a tight one without a run. No seed establishes profitability.
+- RP-01, RP-04, RP-05 carry into economic comparison; no separate profit finding is raised.
+
+## Limits
+
+Runtime not re-probed; no seed/ruleset/opening scenario consumed. All statements are source-verified static structure, not runtime outcomes.

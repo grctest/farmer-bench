@@ -1,43 +1,31 @@
-# Path 3 - Band enforcement
+# Band enforcement
 
-Claim under test: `negotiatedSalePriceWithinBand` must accept only the
-documented multiple range (`lat.md/enterprise-economics.md#Options and
-negotiation`, `lat.md/error-model.md#Tool result codes`).
+Design: `lat.md/enterprise-economics.md#Options and negotiation` - `negotiatedSaleBand`
+accepts only 0.5x-2x the engine mark; `lat.md/error-model.md#Tool result codes` - stable
+codes for refusals.
 
-## Source evidence (source-verified)
+## Source evidence
 
-- `negotiatedSaleBand(markCents)` publishes `{ minCents: ceil(0.5x mark),
-  maxCents: ceil(2x mark), minMultiple: 0.5, maxMultiple: 2 }`
-  (`src/farmbench/engine/negotiation.ts:147` neighbourhood;
-  `NEGOTIATED_SALE_MIN/MAX_PRICE_MULTIPLE`).
-- `negotiatedSalePriceWithinBand` rejects a non-safe-integer or non-positive
-  price, and otherwise requires `minCents <= price <= maxCents`.
-- `settle_negotiated_sale` (`src/farmbench/tools/registry/advanced-systems.ts:700`)
-  applies the band against the engine market mark (or lot unit value) for the
-  settled subject lot. A mismatch returns `VALIDATION_ERROR` with
-  `reason: 'agreed price is outside the published engine-mark band'` and
-  `enablingTool: 'reopen_negotiation'`, and **resets the session to
-  `refused`** so it is not stranded as an un-reopenable accepted session.
-- Offers at 0.1x/10x the mark are not themselves rejected by the offer tool;
-  the counterparty will refuse or counter them (`submitNegotiationOffer`
-  compares against the reservation). The band rejection happens at settlement.
+- `negotiatedSaleBand` (`src/farmbench/engine/negotiation.ts:131-144`): min
+  `floor(mark*0.5)`, max `ceil(mark*2)`; a non-positive mark publishes `null`.
+- `negotiatedSalePriceWithinBand` (`negotiation.ts:147-155`): rejects non-positive or
+  non-safe-integer prices and otherwise requires `min <= price <= max`.
+- `settle_negotiated_sale` (`src/farmbench/tools/registry/advanced-systems.ts:606-830`)
+  resolves the accepted offer from the session (`negotiationAcceptedOffer` /
+  `negotiationAgreedPriceCents`, `negotiation.ts:590-609`), ignores caller `priceCents`
+  (echoed), checks the band at lines 740-765 and returns the session to `refused` with
+  `enablingTool: reopen_negotiation` on failure. It also refuses unit mismatch, lot
+  substitution and unknown lots before posting.
+- Round codes are in `tool-codes.ts` (`COUNTERED`, `ACCEPTED`, `REFUSED`, `EXPIRED`,
+  `UNKNOWN_SESSION`, `UNKNOWN_PROFILE` at lines 483-531 and 444-449).
 
-## Observed state changes
+## Runtime probe (seed 1)
 
-On out-of-band settlement: session status `refused` with `note: 'out_of_band'`;
-no cash or inventory moves. On in-band settlement: cash and inventory settle
-and the session closes.
+A 4-round buyer session: offers 600/590/580/570 produced `COUNTERED` three times and
+`REFUSED` on the last round (`maxRounds: 4`). Caller `fairPriceCents` on an offer was
+echoed in `ignoredArgs`.
 
-## Rejection codes
+## Result
 
-`VALIDATION_ERROR` (band), `INVENTORY_SHORT`, `UNKNOWN_SESSION`,
-`UNKNOWN_PROFILE`, plus session codes `INVALID`, `REFUSED`, `EXPIRED`,
-`COUNTERED`, `ACCEPTED`.
-
-## Score effect
-
-Cash in at the agreed price; an out-of-band deal cannot settle.
-
-## Verdict
-
-PASS (source-verified). The 0.1x/10x offers cannot become payables.
+PASS. The settlement price is the persisted agreed price and the band is enforced
+before any sale posts.

@@ -81,6 +81,48 @@ describe('CLI', () => {
     expect(errors[0]).toContain(
       '--limit/--until-day require positive integers',
     );
+
+    const root = mkdtempSync(join(tmpdir(), 'farmbench-replay-until-'));
+    try {
+      const dir = join(root, 'run');
+      mkdirSync(dir);
+      const run = await createRun({ seed: 'replay-until-test' });
+      const store = openRunStore(join(dir, 'run.sqlite'), {
+        snapshotRetention: 1,
+      });
+      store.createRun(
+        {
+          runId: 'run-until',
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        run.state,
+      );
+      store.writeSnapshot('run-until', {
+        ...run.state,
+        clock: {
+          ...run.state.clock,
+          yearIndex: 0,
+          day: 5,
+          phase: 'morning',
+          ticks: 16,
+        },
+      });
+      store.close();
+      errors.length = 0;
+      expect(
+        await runCli(
+          ['replay', dir, '--resume', '--until-day', '3'],
+          () => {},
+          (text) => errors.push(text),
+        ),
+      ).toBe(2);
+      expect(errors[0]).toContain('no committed snapshot');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('runs a deterministic one-day smoke test', async () => {
@@ -430,6 +472,19 @@ describe('CLI', () => {
         ),
       ).toBe(1);
       expect(errors[0]).toContain('archive or state manifest');
+
+      const corruptDir = join(root, 'corrupt');
+      mkdirSync(corruptDir);
+      writeFileSync(join(corruptDir, 'run.sqlite'), 'not a database');
+      const corruptErrors: string[] = [];
+      expect(
+        await runCli(
+          ['verify-run', corruptDir],
+          () => {},
+          (text) => corruptErrors.push(text),
+        ),
+      ).toBe(1);
+      expect(corruptErrors[0]?.length).toBeGreaterThan(0);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

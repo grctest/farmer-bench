@@ -681,6 +681,17 @@ function clampNumber(value: number, input: GameInput): number {
   return next;
 }
 
+/** Whether typed number text can be sent as-is (finite, in range, whole). */
+function numberRepresentable(text: string, input: GameInput): boolean {
+  if (text.trim() === '') return true;
+  const parsed = Number(text);
+  if (!Number.isFinite(parsed)) return false;
+  if (input.min !== undefined && parsed < input.min) return false;
+  if (input.max !== undefined && parsed > input.max) return false;
+  if (input.integer === true && !Number.isInteger(parsed)) return false;
+  return true;
+}
+
 function NumberControl({
   input,
   value,
@@ -697,13 +708,23 @@ function NumberControl({
   onChange: (value: unknown) => void;
 }) {
   const numeric = typeof value === 'number' ? value : undefined;
+  const usable = numeric !== undefined && Number.isFinite(numeric);
+  const [draft, setDraft] = useState<
+    { readonly key: string; readonly text: string } | undefined
+  >(undefined);
+  const draftText =
+    draft !== undefined && draft.key === input.key ? draft.text : undefined;
   const step = input.step ?? 1;
   const cents =
     /cents/i.test(input.key) ||
     (input.unit ?? '').toLowerCase().includes('cents');
+  const commit = (next: number | undefined): void => {
+    setDraft(undefined);
+    onChange(next);
+  };
   const nudge = (direction: -1 | 1): void => {
-    const base = numeric ?? input.min ?? 0;
-    onChange(clampNumber(base + direction * step, input));
+    const base = usable ? numeric : (input.min ?? 0);
+    commit(clampNumber(base + direction * step, input));
   };
   return (
     <div className="text-sm">
@@ -729,18 +750,21 @@ function NumberControl({
           min={input.min}
           max={input.max}
           step={input.step}
-          value={numeric === undefined ? '' : numeric}
-          onChange={(event) =>
-            onChange(
-              event.target.value === ''
-                ? undefined
-                : Number(event.target.value),
-            )
-          }
+          value={draftText ?? (numeric === undefined ? '' : String(numeric))}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setDraft({ key: input.key, text: raw });
+            onChange(raw === '' ? undefined : Number(raw));
+          }}
           onBlur={() => {
-            if (numeric !== undefined) {
-              const clamped = clampNumber(numeric, input);
-              if (clamped !== numeric) onChange(clamped);
+            // Never round or clamp a typed value behind the player's back:
+            // an unrepresentable value keeps its text and its inline error,
+            // which also blocks Review. Only clean input is canonicalised.
+            if (
+              draftText !== undefined &&
+              numberRepresentable(draftText, input)
+            ) {
+              setDraft(undefined);
             }
           }}
         />
@@ -768,8 +792,8 @@ function NumberControl({
           min={input.min}
           max={input.max}
           step={input.step ?? 1}
-          value={numeric ?? input.min}
-          onChange={(event) => onChange(Number(event.target.value))}
+          value={usable ? numeric : (input.min ?? 0)}
+          onChange={(event) => commit(Number(event.target.value))}
         />
       ) : null}
       {input.quickValues === undefined ? null : (
@@ -779,7 +803,7 @@ function NumberControl({
               key={quick}
               type="button"
               className="rounded border px-1.5 py-0.5 text-xs tabular-nums hover:bg-muted"
-              onClick={() => onChange(quick)}
+              onClick={() => commit(quick)}
             >
               {quick}
             </button>
@@ -792,7 +816,7 @@ function NumberControl({
         <button
           type="button"
           className="text-xs text-primary underline-offset-2 hover:underline"
-          onClick={() => onChange(suggested)}
+          onClick={() => commit(suggested)}
         >
           Use suggested {suggested}
         </button>

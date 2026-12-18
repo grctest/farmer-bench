@@ -94,7 +94,7 @@ Covers [[tests/unit/catalog/livestock-crossrefs.test.ts]] with 4 tests.
 
 Verifies catalog bundle loader: loads every catalog and returns a stable content hash; hashes independently of object key insertion order.
 
-Covers [[tests/unit/catalog/loader.test.ts]] with 7 tests.
+Covers [[tests/unit/catalog/loader.test.ts]] with 9 tests.
 
 ## market catalog channels
 

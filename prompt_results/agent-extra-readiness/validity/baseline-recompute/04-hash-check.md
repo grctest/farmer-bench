@@ -1,25 +1,52 @@
 # Stage 4 - Hash check
 
-## Is the recomputed finalHash compared to the supplied finalHash?
+## Contract (docs)
 
-**Yes (source-verified).** baselines.ts:265-272:
+`lat.md/validity-evidence.md#Baselines` (line 11): the committed reference artifact records hashes
+and `scripts/check-reference-year.ts` verifies them against a fresh dispatcher run. For the
+operator baseline, the doc says the supplied evidence is independently recomputed before it can
+pass.
 
-```ts
-if (measured.navCents !== baseline.navCents ||
-    measured.finalHash !== baseline.finalHash) {
-  mismatches.push(`${driverId}:${seed} evidence mismatch (supplied nav=... hash=...; recomputed nav=... hash=...)`);
-}
+## What the code does
+
+**Operator baseline path.** `src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate`
+(lines 265-272) compares the rerun's `finalHash` with the supplied `finalHash` by strict string
+equality and records a mismatch naming both values:
+
+```
+${baseline.driverId}:${baseline.seed} evidence mismatch
+(supplied nav=... hash=...; recomputed nav=... hash=...)
 ```
 
-A mismatch is a failure string, and `pass` requires `mismatches.length === 0`
-(baselines.ts:285-290). The measured `outcome` is also compared (273-277).
+`finalHash` is `stateHash(session.run.state)` over the whole canonical state
+(`src/farmbench/runner/lifecycle-drivers.ts#runPhaseLoop`, lines 1718-1729), produced by
+`src/farmbench/engine/facade.ts#stateHash` -> `src/farmbench/core/canonical.ts#canonicalHash`.
+There is no tolerance for the operator hash.
 
-## What is not compared
+**Heuristic path.** `recomputeHeuristicNavs` compares only NAV, with
+`HEURISTIC_NAV_TOLERANCE_CENTS = 1` (line 104, used at 324-329). No finalHash or outcome is
+recorded or compared for the survivalist rerun.
 
-- No `stateHash` chain, no per-phase hashes, no archive root - only the
-  driver's reported finalHash/NAV/outcome.
-- The finalHash is the driver's own returned value; nothing re-verifies it
-  against a persisted archive.
-- If a supplied baseline row names a seed that the driver rejects (e.g. an
-  unknown opening), `runLifecycleDriver` throws and the gate rejects by
-  exception rather than a structured failure.
+**Scripted-year path.** `scripts/check-reference-year.ts` (lines 151-230) compares each attempt's
+`finalHash`, `outcome`, `profitable`, opening/terminal NAV, profit and harvested-lot count against
+a fresh `runScriptedFarmYears` run, and fails on any drift. It has a live caller in
+`package.json` (`reference:check`) and in `scripts/release.ts#RELEASE_COMMANDS` (line 184).
+
+## Verdict
+
+**Hash checking works on both paths that exist.** A tampered operator hash is detected by the
+recompute, and a drifted reference-year hash is detected by the checker. The weaknesses are that
+the heuristic rerun has no hash identity, and that the committed operator hashes cannot be
+independently checked statically - they are only ever compared at release time.
+
+## Findings
+
+- **L7** (Low): the survivalist heuristic is accepted within one cent and carries no
+  `finalHash`/`outcome`, so one cent of nondeterminism or a different run with the same rounded NAV
+  would be masked.
+
+## Fix
+
+Extend `OperatorBaseline`-style verification to the heuristic: record the survivalist
+`finalHash`/`outcome` beside its NAV and compare them exactly, then keep the 1-cent tolerance only
+for the NAV field.

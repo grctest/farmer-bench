@@ -628,7 +628,14 @@ export function crewHoursAfterReserves(
   );
   return Math.max(
     0,
-    Math.round((afterRoster - parlorHoursForState(state)) * 1000) / 1000,
+    Math.round(
+      (afterRoster -
+        reservePhaseShareHours(
+          parlorHoursForState(state),
+          capacity.windowHours,
+        )) *
+        1000,
+    ) / 1000,
   );
 }
 

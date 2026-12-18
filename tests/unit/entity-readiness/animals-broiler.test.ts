@@ -192,7 +192,10 @@ describe('BR-01: batch minimums, cap and incubator planning hint', () => {
         { catalog, seed: SEED },
       );
     })();
-    expect(result.code).toBe('CAPACITY_EXCEEDED');
+    expect(result.code).toBe('OK');
+    const planned = herdIn(result.state, 'H-001').poultryCycle?.batches ?? [];
+    expect(planned).toHaveLength(2);
+    expect(planned.reduce((sum, batch) => sum + batch.eggsSet, 0)).toBe(501);
     const hints = poultryAlerts(withCycle).filter(
       (alert) => alert.id === 'poultry:eggs_per_batch:H-001',
     );

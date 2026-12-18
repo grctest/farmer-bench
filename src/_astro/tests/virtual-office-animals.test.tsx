@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { EntityRecordView, TurnContext } from '../src/api/types.ts';
 
-// @lat: [[unit-dashboard-web#Web dashboard tests#virtual-lists]]
+// @lat: [[unit-dashboard-web#Web dashboard tests#virtual-office-animals]]
 // Same happy-dom harness as virtual-lists.test.tsx: no layout, so the
 // components pass defaultHeight values and the animation-frame loop is a
 // no-op stub.

@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   FAILED_BARN_CAPACITY_LOSS_HEAD,
@@ -20,6 +21,15 @@ import {
 } from '../../../src/farmbench/runner/dispatcher.ts';
 
 const catalog = await loadCatalogBundle();
+
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
 
 /** Failed barn asset paired with a funded opening state. */
 function withFailedBarn(state = buildStartingState(catalog)) {
@@ -157,7 +167,7 @@ describe('remaining gap items', () => {
     ];
     const seeded = {
       ...base,
-      clock: { ...base.clock, phase: 'night' as const },
+      clock: clockOn(base.clock.yearIndex, base.clock.day, 'night'),
       inventory: [lot],
       structures,
     };

@@ -10,8 +10,10 @@ import {
   quarterlyCropGdd,
 } from '../../../src/farmbench/engine/agronomy.ts';
 import { isWhiplashSequence } from '../../../src/farmbench/engine/calibrated-weather.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   convertFieldToEnergy,
+  ENERGY_SETTLEMENT_DAYS,
   energyWeatherSeedForState,
 } from '../../../src/farmbench/engine/diversified-enterprises.ts';
 import {
@@ -62,7 +64,7 @@ function withSolarSite(state: FarmState): FarmState {
   if (!converted.ok) throw new Error(converted.code);
   return {
     ...converted.state,
-    clock: { ...converted.state.clock, day: 200 },
+    clock: clockAtTick((ENERGY_SETTLEMENT_DAYS - 1) * 4),
   };
 }
 
@@ -334,13 +336,7 @@ describe('A3 costed campaign arming and regime-aware GDD', () => {
 
   test('the climate system is the single catalog-aware regime authority', async () => {
     const run = await createRun({ seed: 'a3-authority' });
-    const clock = {
-      ...run.state.clock,
-      yearIndex: 1,
-      day: 1,
-      phase: 'night' as const,
-      ticks: 1_460,
-    };
+    const clock = clockAtTick(1_460 + 3);
     const state = { ...run.state, clock };
     const without = runTick(state, [createAgronomySystem(10)], {
       seed: run.seed,

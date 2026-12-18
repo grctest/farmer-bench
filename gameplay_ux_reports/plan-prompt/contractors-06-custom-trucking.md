@@ -1,10 +1,10 @@
 # Custom trucking - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-06-custom-trucking.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-06-custom-trucking.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported: the real haul path exists end to end (delivery booking, haul and settlement wizards, elevator destination board, CDL readiness on the people desk), but the trucking crew is a recorded-only cost with no link to that path, no delivery-planner hand-off, no driver-rule badge beside the load and no freight reconciliation, so the player can easily read "crew booked" as "grain moved".
+Partially supported, with no material movement since the previous audit: the real haul path exists end to end (delivery booking, haul and settlement wizards, elevator destination board with fill and queue, CDL-exempt radius on the people desk, CDL and axle glossary entries), but the trucking crew is still a recorded-only cost with no link to that path, no delivery-planner hand-off, no driver-rule badge beside the load and no freight reconciliation. The trucking row in the shared contractor list still binds by regex rather than to `hire_contractor service=trucking`, the recorded-only warning is still dead code, and the player can still read "crew booked" as "grain moved".
 
 ## What the prompt asks for
 
@@ -23,36 +23,39 @@ Partially supported: the real haul path exists end to end (delivery booking, hau
 
 ## Current UX support
 
-Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw data is reachable but not taught, gated or reconciled; no = nothing player-facing.
-
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Filling-bin notice and storage-tight warning | partial | partial | no | The Storage desk searches lots, bins and dryers (`storage-desk.tsx:20-22,550+`) and the elevator board shows fill (`destination-board.tsx:58-90`); no "storage tight" alert or "Move grain" verb is wired to trucking. |
-| Three-path comparison (owned / elevator / hired crew) | partial | partial | no | Owned haul and delivery actions exist (`action-catalog.ts:716-726`), but the contractor board never compares them; trucking is one shared service row (`contractor-desk.tsx:43,59`). |
-| Book crew with locked cost and contract card | partial | partial | no | The wizard books via the generic hire form (`contractor-booking-wizard.tsx:73-93`); the contract card shows `status · cap · day/week` with status hard-coded `locked` (`contractor-desk.tsx:113-121,353-395`; `observe-views.ts:5475`). |
-| "Crew does not move grain" stated at booking | no | no | no | Trucking is recorded-only in the engine (`hire-contractor.ts:61-65,624-647,785-796`; `contractor-capacity.ts:76`), but the board's warning is dead code (`contractor-desk.tsx:311-315`) and the wizard only says "estimate only" (`contractor-booking-wizard.tsx:121-144`). |
-| Next-step hand-off to the delivery path | no | no | no | `nextEnablingTool` is projected (`observe-views.ts:5468-5477`) but filtered out of visible hints (`contractor-desk.tsx:24-25`); no chip opens the haul/delivery wizard. |
-| Delivery planner with tonnes, axle, driver rule, who moves it | partial | partial | no | The Haul & settle wizard picks a lot and delivery action with an estimate (`haul-settle-wizard.tsx:15-120`) and the destination board shows elevator queue/handling (`destination-board.tsx:45-120`); there is no axle bar, driver-rule badge or "Who moves it?" segment in one planner. |
-| Driver-rule and axle warnings inline | partial | partial | no | CDL-exempt radius appears on the people desk (`people-desk.tsx:425-438`) and CDL/axle are glossary terms (`glossary.ts:624-640`); the delivery form carries no badge or over-limit clamp. |
-| Deal shown before Confirm | partial | partial | no | The haul wizard shows a settlement estimate (`haul-settle-wizard.tsx:96-140`); the grain sale wizard shows a sale estimate (`grain-sale-wizard.tsx:38-90`); neither shows distance, driver rule, receivable and bin after together. |
-| Separate booking and delivery receipts linked together | partial | partial | no | The generic action dialog has a receipt stage (`action-dialog.tsx:86,443-449`), but the contractor wizard exits to the form (`contractor-booking-wizard.tsx:91-92`) and no surface links the two receipts. |
-| Freight reconciliation (hire vs freight vs receivable) | no | no | no | No panel exists; the journal shows separate ledger lines only (`journal-panel.tsx`). |
-| No phantom delivery on cancel or failure | partial | partial | no | The engine guards settlement and lot quantity (`hire-contractor.ts:829-841`); `cancel_contractor_booking` is not in the Astro catalog, so there is no cancel path or receipt. |
+| Filling-bin notice and storage-tight warning | partial | partial | no | Storage desk lists lots and storage `storage-desk.tsx`; destination board shows elevator fill `destination-board.tsx:38-51`; no "storage tight" alert or "Move grain" verb is wired to trucking |
+| Three-path comparison (owned / elevator / hired crew) | partial | partial | no | owned delivery actions exist (`schedule_delivery`, `haul_load`, `action-catalog.ts:719-732`), but the contractor board never compares them; trucking is one shared service row (`contractor-desk.tsx:52`, `:359-372`) |
+| Book crew with locked cost and contract card | partial | partial | no | the wizard books via the generic hire form (`contractor-booking-wizard.tsx:74-94`); the contract card shows `status · cap · day/week` with status hard-coded `locked` (`contractor-desk.tsx:119-127`, `:461-503`; `observe-views.ts:5477`) |
+| "Crew does not move grain" stated at booking | no | no | no | trucking is recorded-only in the engine (`hire-contractor.ts:628-694`; next tool `haul_load`, `contractor-capacity.ts:66`), but the board warning is dead code (`contractor-desk.tsx:419-423`) and the wizard only says "estimate only" (`contractor-booking-wizard.tsx:123-126`) |
+| Next-step hand-off to the delivery path | no | no | no | `nextEnablingTool` is projected (`protocol.ts:1710-1711`; `observe-views.ts:5490`) and never rendered in the contractor desk |
+| Delivery planner with tonnes, axle, driver rule, who moves it | partial | partial | no | the Haul & settle wizard picks a lot and a delivery action with an estimate (`haul-settle-wizard.tsx:97-267`; `haul-plan.ts:7-25`) and the destination board shows elevator queue and handling (`destination-board.tsx:89-196`); no axle bar, driver-rule badge or "Who moves it?" segment |
+| Driver-rule and axle warnings inline | partial | partial | no | CDL-exempt radius on the people desk (`people-desk.tsx:426-439`); CDL and axle glossary terms (`glossary.ts:626-643`); the delivery form carries no badge or over-limit clamp |
+| Deal shown before Confirm | partial | partial | no | the haul wizard shows a settlement estimate (`haul-settle-wizard.tsx:114-147`); the grain sale wizard shows a sale estimate (`grain-sale-wizard.tsx:71-152`); neither shows distance, driver rule, receivable and bin after together |
+| Separate booking and delivery receipts linked together | partial | partial | no | the generic action dialog has a receipt stage (`action-dialog.tsx:492-505`), but the contractor wizard exits to the form (`contractor-booking-wizard.tsx:74-94`) and no surface links the two receipts |
+| Freight reconciliation (hire vs freight vs receivable) | no | no | no | no panel exists; the journal shows separate ledger lines only |
+| No phantom delivery on cancel or failure | partial | partial | no | the engine guards the haul lot and bushels (`hire-contractor.ts:830-845`); `cancel_contractor_booking` is not in the Astro catalog, so there is no cancel path or receipt |
+
+Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw data is reachable but not taught, gated or reconciled; no = nothing player-facing.
 
 ## Gaps
 
-- The trucking row does not open the trucking service: the per-service Book button binds by word match against a generic hire action and is disabled (`contractor-desk.tsx:251-264,317-326`); the Hauling row can even bind the elevator inspection quote because its description says "before hauling" (`action-catalog.ts:726-729`).
-- The recorded-only truth (`recordedOnly`, `nextEnablingTool`) never reaches the player, so the hire looks like a haul (`contractor-desk.tsx:311-315`; `protocol.ts:1530-1545`).
-- The delivery and settlement wizards live in the Settlement/Market desks with no back-link to the crew booking, so the double spend has no shared home (`haul-settle-wizard.tsx`; `grain-sale-wizard.tsx`).
-- Driver rules and axle limits are documented (glossary, people desk) but not enforced or previewed in the delivery form the player actually uses.
-- There is no tonnes/axle clamp, no "largest legal load" default and no disabled-with-reason treatment.
-- Bookings freeze at `status: 'locked'`, and no freight table reconciles hire, freight, elevator fees and receivables.
+- None of the previous report's six gaps is fixed; each is re-verified below with current evidence.
+- The trucking row does not open the trucking service: the per-service Book button binds by regex against the shared contractor tool list (`contractor-desk.tsx:359-372`, `:425-434`), and the Hauling row can even bind the elevator inspection quote because its description says "before hauling" and its tool name contains "quote" (`action-catalog.ts:733-739`).
+- The recorded-only truth (`recordedOnly`, `nextEnablingTool`) never reaches the player, so the hire looks like a haul (`contractor-desk.tsx:419-423`; `protocol.ts:1710-1713`).
+- The delivery and settlement wizards live in other desks with no back-link to the crew booking, so the double spend has no shared home (`haul-settle-wizard.tsx`; `grain-sale-wizard.tsx`).
+- Driver rules and axle limits are documented (glossary `glossary.ts:626-643`, people desk `people-desk.tsx:426-439`) but not enforced or previewed in the delivery form the player actually uses.
+- There is no tonnes/axle clamp, no "largest legal load" default and no disabled-with-reason treatment (`haul-settle-wizard.tsx:201-214` is the only quantity input, `min={0}`, no max).
+- Bookings freeze at `status: 'locked'` (`observe-views.ts:5477`), and no freight table reconciles hire, freight, elevator fees and receivables.
+- (new) The trucking quote's `nextAvailableWeek` (`protocol.ts:1683`) and the booking's `nextEnablingTool` (`:1710-1711`) are projected but unread, so peak-week and hand-off facts exist only in the payload.
+- (new) The Haul & settle wizard's delivery step advances whenever an action exists, regardless of quantity (`haul-settle-wizard.tsx:41-44`, `:64`), so an empty or over-stock load is not stopped before the form opens.
 
 ## Proposed UX
 
 - **Bin card grain line:** "Bin 2: 4,000 bu · 92% full · next buyer window Tue" with two verbs, "Move grain" and "Book a crew"; the storage-tight chip appears when the bin passes 80%.
-- **Trucking board card:** truck glyph, "Custom trucking", "Books a hauling crew - the delivery is separate", "$9-$22.50/acre by demand" (base $9, 2.5x ceiling), next week and a capacity pill.
-- **Trucking drawer:** base rate, peak week 31 (post-harvest), the 8-week strip, "What this does / does not do" (reserves crew-days and posts cost; does not move grain, waive driver rules or raise axle limits), and the standing meter.
+- **Trucking board card:** truck glyph, "Custom trucking", "Books a hauling crew - the delivery is separate", "$9-$22.50/acre by demand" (base $9 from `contractor-capacity.ts:86`, 2.5x ceiling), next week and a capacity pill.
+- **Trucking drawer:** base rate, peak week 31 post-harvest (`contractor-capacity.ts:100`), the 8-week strip, "What this does / does not do" (reserves crew-days and posts cost; does not move grain, waive driver rules or raise axle limits), and the standing meter.
 - **Wizard Review:** adds the split banner, "This is a crew reservation, not a delivery", and a "Next: schedule delivery" line; no offer can add crew-days.
 - **Confirm receipt:** week, crew-days, locked cost, "grain not moved yet", with "Schedule delivery" and "Done".
 - **Delivery planner (one sheet):** buyer by name and window, bin, tonnes (bounded by bin stock and the axle-safe load, defaulted to the largest legal load), distance, "Who moves it?" segment (Hired crew / Owned truck / Elevator), an axle bar, a driver-rule badge (CDL / farm exemption within X km), freight estimate, receivable estimate and bin after. Over-limit entries clamp with the reason shown; unavailable segments are disabled with their reason.
@@ -64,11 +67,11 @@ Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw 
 
 ## Data and server needs
 
-- Surface `recordedOnly`, `nextEnablingTool`, `lockedCostCents`, `crewDays` and `cancellationPenaltyCents` from `ContractorBookingView` (`protocol.ts:1520-1545`) and stop hard-coding `status: 'locked'` (`observe-views.ts:5475`).
+- Surface `recordedOnly`, `nextEnablingTool`, `lockedCostCents`, `crewDays` and `cancellationPenaltyCents` from `ContractorBookingView` (`protocol.ts:1689-1714`) and stop hard-coding `status: 'locked'` (`observe-views.ts:5477`).
 - Project the bin's stock, fill percent and receiving window from the storage/elevator views already behind `destination-board.tsx` and `storage-desk.tsx`.
-- Expose axle-safe load and driver-rule status (CDL or farm exemption radius) from the people/trucking readiness fields (`crew-plan.ts:974,1020-1050`; `people-desk.tsx:425-438`), with a clamp reason.
+- Expose axle-safe load and driver-rule status (CDL or farm exemption radius) from the people/trucking readiness fields (`people-desk.tsx:426-439`), with a clamp reason.
 - Add a freight reconciliation projection joining crew hire cost, posted freight, elevator fees and receivables per season.
-- Expose `cancel_contractor_booking` (`machinery.ts:2006`) in the Astro action catalog with a penalty and standing preview.
+- Expose `cancel_contractor_booking` (`machinery.ts:1986`) in the Astro action catalog with a penalty and standing preview.
 - Keep estimated freight and receivable labelled "(estimate)" until the delivery settles; a missing figure reads "not published", never 0.
 
 ## Accessibility
@@ -134,6 +137,6 @@ Legend: yes = a dedicated, legible path in that mode; partial = the desk or raw 
 
 ## Core dependencies (out of scope)
 
-- Full truck routing, distance-based freight, axle-weight physics and CDL/exemption enforcement are engine-owned; this prompt requires their outcomes to be surfaced, not reimplemented.
+- Full truck routing, distance-based freight, axle-weight physics and CDL/exemption enforcement are engine-owned. This prompt requires their outcomes to be surfaced, not reimplemented.
 - Whether a trucking crew should ever unlock owned-truck dispatch is a core design choice; here the crew is only capacity and cost.
 - The catalog has no named trucking company identity; a named provider with a portrait would be content/catalog work.

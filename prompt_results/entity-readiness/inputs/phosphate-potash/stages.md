@@ -1,27 +1,20 @@
-# fertilizer-p2o5 / fertilizer-k2o - stage trace
+# Stage documents — index (superseded summary)
 
-Evidence class: source-verified (no runtime probe). Gates E/R/X/F/O/S/P.
+This file was the prior audit's single-stage summary and is retained only as a
+navigation stub. The current, source-verified audit uses one document per
+section-3 stage; those documents supersede every verdict previously recorded
+here.
 
-## Stage 1 - Identity and catalog
-All gates pass. Both rows exist in the three-product fertilizer catalog; `isFertilizerProductId` validates them; caller prices are untrusted.
+| # | Stage | Current document | Current result |
+|---|---|---|---|
+| 1 | Identity and catalog | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | fully functional |
+| 2 | Purchase and inventory | [stage-02-purchase-inventory.md](stage-02-purchase-inventory.md) | fully functional |
+| 3 | Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | partially functional |
+| 4 | Best and worst use | [stage-04-best-worst-use.md](stage-04-best-worst-use.md) | partially functional |
+| 5 | Enterprise interaction | [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md) | partially functional |
+| 6 | Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | partially functional |
+| 7 | Failure modes and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) | fully functional |
+| 8 | Profit, invariants, repeatability | [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) | not verifiable |
 
-## Stage 2 - Purchase and inventory
-All gates pass. Order debits cash once and delivers integer units; a rejected order posts nothing.
-
-## Stage 3 - Application mechanics
-All gates pass. `applyNutrients` moves P/K; P runoff threshold 12 kg/ha and K 90 kg/ha via `soil.ts#phosphorusPotassiumRunoffKgHa`; Liebig min sufficiency.
-
-## Stage 4 - Best and worst use
-All gates pass. Over-application is capped by the pool/burn thresholds; P/K runoff is charged on managed fields; stale lime lowers pH sufficiency.
-
-## Stage 5 - Enterprise interaction
-All gates pass. `cumulativeBetaUptake` and `applyCropNutrientUptake` draw P/K; harvest export is capped by the pool.
-
-## Stage 6 - Observation and alerts
-All gates pass. Input market read and field nutrient readouts.
-
-## Stage 7 - Failure modes and recovery
-Gates: E/R/X/F/O pass; S partial; P pass. A rate above max is enforced but its `RATE_ABOVE_MAX` rejection is unregistered, so it can surface as a harness error (PK-10).
-
-## Stage 8 - Profit and repeatability
-Gates E/R/X/F/O/S pass; P not verified. No fixed-seed P/K response run executed.
+Overall **Partially functional**; see [README.md](README.md),
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

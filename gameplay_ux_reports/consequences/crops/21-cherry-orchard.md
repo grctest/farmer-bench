@@ -1,174 +1,139 @@
 # Cherry orchard block - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/consequences/crops/21-cherry-orchard.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/consequences/crops/21-cherry-orchard.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Perennial desk already shows a cherry block's age, bearing countdown, crop load against the 68% engine target, chill hours, resale value and wrap-aware prune/thin windows, but the five-year horizon is only stated after establishment (and with wrong copy), and there is no structure panel, yield-slot history, lien chip or in-dialog care receipt.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/consequences/crops/21-cherry-orchard.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 178 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The five-year bearing horizon and no in-run sale path are stated before establishment | gap holds | gap: no horizon card exists in the establish flow; the only horizon copy is a post-hoc disabled Harvest title that hard-codes "year 4" although cherry bears at year 5 [assertion: Error: expect(locator).toBeVisible() failed] |
-| Harvest before age 5 is rejected as not bearing, with the bearing year named | gap holds | gap: the not-bearing reason lives in a title attribute on a disabled button and the copy says "year 4 or later", so neither keyboard nor touch players see the bearing year named; the engine refuses with NOT_BEARING [assertion: Error: expect(locator).toBeVisible() failed] |
-| The wrap-around prune window is reachable and readable | gap holds | gap: the window strip is a static role="img" bar (work-window-strip.tsx:42-68) that is not focusable or arrow-steppable, and the prune/thin dialogs do not restate the window or next open day [assertion: Error: expect(locator).toHaveAttribute(expected) failed] |
-| A refused or liened lot cannot be sold, and disposal posts once | UNEXPECTED FAIL | Error: POST /sessions/2b1654ef-0674-4bb2-8a1c-f8bd5d2510db/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_abcbc457-455d-42fc-a288-00d7a05e8feb","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte… (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-crops-21-cher-688b4-ld-and-disposal-posts-once-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-crops-21-cher-688b4-ld-and-disposal-posts-once-/error-context.md) |
-| Stamps, yield history and structure value survive the year boundary | gap holds | gap: the vintage table is not the four yield slots and advisory/skipped records are not marked, and no structure value is carried across the year boundary on the desk - gate 5 confirms they persist in state [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON or id appears on a player surface; block ids stay in a title | verified | passed end to end |
-| Establish states the five-year horizon and no in-run sale path before the cost is… | gap holds | gap: the establish dialog carries no horizon or no-sale-path note, and there is no bounded acre field defaulted from the field [assertion: Error: expect(locator).toBeVisible() failed] |
-| Harvest before age 5 is disabled with "juvenile - first crop year 5" in text; a test… | gap holds | gap: the disabled Harvest reason is a title attribute on a disabled button (perennial-desk.tsx:566-586), invisible to keyboard and touch, and the copy says "first fruit in year 4 or later" instead of cherry's year 5 [assertion: Error: expect(locator).toBeVisible() failed] |
-| Prune and Thin are bounded to their wrap-aware windows; each care action ends in an… | gap holds | gap: CH-01 - prune/thin days are raw numbers with no window bounds, an in-window thin at the 68% target cannot raise the factor, and the generic wizard receipt shows a code and money lines only - no posted prune/thin stamp [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px there is no horizontal overflow and axe is clean of serious or critical… | verified | passed end to end |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `A refused or liened lot cannot be sold, and disposal posts once` fails before its gap marker: Error: POST /sessions/2b1654ef-0674-4bb2-8a1c-f8bd5d2510db/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_abcbc457-455d-42fc-a288-00d7a05e8feb","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte….
-
-
-
-### Notes
-
-- `sell_perennial_fruit` is called with `lotId`, which the tool rejects as an unknown argument (`TURN_INVALID`), so the refused/liened-lot test never reaches its assertions - the same call fails on the apple, grape, peach and strawberry specs.
-<!-- test-run-evidence:end -->
+Partially supported, with an important honesty gap. The Perennials desk already computes bearing status from `yearsToBearing` and shows structure NAV/resale and chill hours, so a cherry block can say "not bearing (N yr to bearing)". What it never says is that the payback is beyond this run and there is no in-run sale path — and the block hub actively misleads by hard-coding "first fruit in year 4 or later" (`perennial-desk.tsx:632`) for a crop that bears in year 5. The refusal copy `NOT_BEARING` is generic ("the tree or vine is not bearing yet", `language.ts:771-772`) and names no bearing year. The notable new finding is that the data to state the horizon truth is already in the view model; only the copy and the disclosure are missing.
 
 ## What the prompt asks for
 
-- A cherry card showing acres, training system, age, load against 68%, prune and thin stamps, four yield slots, structure resale, chill hours toward 1000, a lien chip and the next window.
-- A horizon card at establishment: "First harvest in year 5. This run ends sooner. Payback is beyond the horizon; there is no in-run sale path", acknowledged before the confirm button enables.
-- A wrap-aware season dial for prune 355-65 and thin 105-165 as one focusable control with today's marker and the next open day.
-- Prune, thin, harvest, sell, dispose and remove dialogs with per-acre cost, owner hours, expected load or structure effect, and an in-dialog receipt (stamp, structure change, journal line, "Do another").
-- Harvest disabled until age 5 with "juvenile - first crop year 5" written in text beside the current age, then a bearing-year harvest into a fruit lot.
-- Sell fruit through named buyers; a refused or liened lot cannot be sold; disposal posts exactly once.
-- Warnings that stay visible: late prune, thin closing, load over 68%, bloom frost, not bearing, lien, likely refusal.
-- A structure panel with condition, resale basis and what removal would release, plus a remove confirmation that never implies establishment cost comes back.
-- A cherry-specific empty state and a block id kept in a title rather than a label.
-- Units everywhere (acres, %, chill hours, dollars, owner hours), icon-plus-words for overdue and not-bearing, reduced motion on the structure chart, and a 360 px layout with 44 px care targets and an axe-clean establish dialog.
+- Scene: acres, training system, age, load against 68%, prune and thin stamps, four yield slots, structure resale, cash and NAV.
+- Failures to make legible: prune outside 355–65, thin outside 105–165, overload, bloom frost or a cold winter, a skipped bearing year, a relabel or lien, and a removal.
+- First mark: a stamp, load, record, structure condition and ledger line — a notice alone is not a mark.
+- Stacking: ×0.85 unpruned, the overload term, the 0.1 biennial correction and the age term inside the clamp.
+- Reach: structure NAV, owner hours, other blocks, any fruit lot, liens and the next crop on the field.
+- Carry-over: stamps, up to four records, age, condition, resale and an unharvested year.
+- Timely notices: overdue prune or thin, the window, block id and severity after 30 days, with the enabling tool.
+- Repair at a price: prune, thin, harvest only when bearing, sell, repair or remove once.
+- Gates: refused grades stay refused, liens block sales, disposal costs money.
+- A horizon card at establishment stating "first harvest in year 5, payback beyond the run, no in-run sale path" that must be read before Confirm enables.
+- A wrap-aware prune/thin control, load against 68%, one-touch structure value, and a disabled Harvest that says "juvenile — first crop year 5" in text.
 
 ## Current UX support
 
+Legend: yes = named surface; partial = generic value/action; no = absent. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Block card: age, bearing, load vs engine target, chill, resale | yes | partial | partial | `perennial-desk.tsx:532-646`; `perennial-plan.ts:182-398` |
-| Horizon truth before establishment | no | no | no | `action-dialog.tsx:542-576`; `action-summary.ts:452-488`; wrong post-hoc copy `perennial-desk.tsx:638` |
-| Wrap-aware prune/thin window | partial | partial | no | `perennial-plan.ts:457-511`; `work-window.ts:57-117`; non-operable strip `work-window-strip.tsx:42-68` |
-| Four yield slots, advisory marked | no | no | no | `perennial-plan.ts:400-426` shows the last five vintages, no advisory flag |
-| Structure condition/resale/removal release | partial | partial | no | `perennial-plan.ts:297-304` (NAV only); `perennial-blocks.ts:1331-1465` salvage |
-| Harvest gate text | partial | partial | partial | `perennial-desk.tsx:633-639`; `perennial-blocks.ts:986-993` |
-| Care/sale receipts | partial | partial | no | generic wizard receipt `action-dialog.tsx:883-981` |
-| Fruit lot: grade, value, lien, buyer, refusal | partial | partial | no | `perennial-desk.tsx:496-530` shows id/product/quantity/value/grade only |
-| Frost / late-window warnings | partial | partial | no | `perennial-desk.tsx:233-235,262`; `perennial-plan.ts:347-395` |
-| Cherry-specific empty state | no | n/a | n/a | generic copy `perennial-desk.tsx:533-537` |
-| Units, tabular numbers, 360 px, 44 px | partial | partial | partial | `perennial-desk.tsx:327-336`; care buttons are `size="sm"` |
-
-Legend: yes = present and usable; partial = exists but incomplete, ambiguous or unreachable; no = absent. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+| Cherry card: age, bearing, load vs 68%, chill toward 1000, lien | partial | partial | no | `blockPlan` age/chill/load/bearing `src/_astro/src/game/perennial-plan.ts:207-347`; no lien chip |
+| Horizon card with no in-run sale path, acknowledged before Establish | no | partial | no | `yearsToBearing` gives "Not bearing (N yr to bearing)" `perennial-plan.ts:308-336`; no horizon disclosure |
+| Correct year-5 bearing year on the card | no | no | no | Hard-coded "first fruit in year 4 or later" `src/_astro/src/components/game/perennial-desk.tsx:632` |
+| Wrap-aware prune 355–65 / thin 105–165 day control | partial | partial | no | `WorkWindowStrip` `src/_astro/src/components/game/work-window-strip.tsx:15,46`; no day input |
+| Load vs 68% with overload direction | partial | partial | no | `cropLoad` vs engine target `perennial-plan.ts:260-293`; card copy names the engine target only |
+| Structure panel: condition, resale basis, removal release | partial | partial | no | NAV/resale line `perennial-plan.ts:299-305`; remove is generic |
+| Four yield slots with advisory entries marked | partial | no | no | `vintageTimeline` `perennial-plan.ts:403`; last five records `perennial-desk.tsx:402-424` |
+| Harvest disabled with "juvenile — first crop year 5" | partial | partial | no | Generic `NOT_BEARING` copy `src/_astro/src/game/language.ts:771-772`; no year named |
+| Owner-hour capacity card and crew view | partial | partial | no | Workforce panel `src/_astro/src/islands/GameScreen.tsx:1107-1121`; no per-block cap |
+| In-dialog receipt with posted stamp for prune/thin/remove | partial | yes | no | Receipt stage `src/_astro/src/components/game/action-dialog.tsx:1043,1129`; no stamp line |
+| Refused/liened lot and disposal | no | partial | no | Lien/refusal copy `language.ts:131-136,327-332`; `fruitLots` has no lien field `perennial-plan.ts:431-457` |
+| Plan queue has no harvest step until the gate opens | partial | n/a | n/a | Plan tray `src/_astro/src/islands/GameScreen.tsx:1124-1139`; no bearing-aware step |
+| Year-boundary stamps, history and structure value | partial | partial | no | Record field cap 14 `src/_elysia/app/src/sessions/records.ts:167,221`; no structure carry line |
 
 ## Gaps
 
-- The disabled Harvest reason is a `title` attribute on a disabled button (`perennial-desk.tsx:566-586`), so keyboard and touch players never see it; disabled buttons are also removed from tab order.
-- That reason hard-codes "first fruit in year 4 or later" (`perennial-desk.tsx:638`) although cherry bears at year 5 (`perennial-blocks.ts:163-178`) and strawberry at year 1 (`perennial-blocks.ts:184-199`) - the copy teaches the wrong fact on both blocks.
-- Prune, Thin and Harvest are found by the first global `/prune|thin|harvest/` match (`perennial-desk.tsx:552-560`), not by tool name, so the block button can open an annual field tool.
-- There is no horizon card and no acknowledgment in the establish flow; `establish_perennial_block` is a generic target plus training-system form (`action-dialog.tsx:542-576`), and the "deal" section has no perennial branch (`action-summary.ts:452-488`).
-- The block plan says "Not bearing (N yr to bearing)" (`perennial-plan.ts:313-322`) but never compares that to the one-year run horizon (`perennial-blocks.ts:107-111`), and there is no "harvest in N years" phrase.
-- The window strip is a static `role="img"` bar (`work-window-strip.tsx:42-68`); it is not focusable, not arrow-steppable, and the prune/thin dialogs do not restate the window or next open day.
-- Yield history is a five-row vintage table (`perennial-plan.ts:400-426`) rather than four slots, and advisory or skipped records are not marked even though the engine keeps them separate (`perennial-blocks.ts:1501-1509`).
-- No structure condition, resale basis or removal preview appears anywhere; `remove_perennial_block` is not classified irreversible (`action-catalog.ts:2475-2495`) even though it releases the NAV structure at salvage (`perennial-blocks.ts:1331-1465`).
-- Fruit lots show no lien, buyer reply, refusal code, provisional tag or dispose action; only a raw id, product, quantity, value and grade (`perennial-desk.tsx:496-530`).
-- The record page is a generic field dump capped at 14 fields and 12 links (`sessions/records.ts:14,223-224`), so a block with crop, acres, age, chill, load, target, NAV, bearing, prune, thin and windows loses exactly the rows the cherry card needs.
-- The empty state names "orchard, vineyard or strawberry stand" but not the long-horizon cherry decision (`perennial-desk.tsx:533-537`).
+- The horizon truth is absent. `blockPlan` computes `yearsToBearing` (`perennial-plan.ts:308-336`) but nothing states "payback beyond the run, no in-run sale path", and there is no acknowledgement gate on Establish. The one sentence the prompt says must be read before the cost is confirmed has no surface.
+- The block hub hard-codes "first fruit in year 4 or later" (`perennial-desk.tsx:632`) — wrong for cherry's year 5. This is a direct trust defect on the card a student reads first.
+- Harvest refusal is generic: `NOT_BEARING` reads "the tree or vine is not bearing yet. Wait for its bearing year" (`language.ts:771-772`) and does not name year 5 or the structure value still held.
+- Load is engine-target driven (`perennial-plan.ts:269-293`), not a named 68%; the player has no stated target if the engine does not publish one.
+- The prune/thin control is a static `role="img"` strip (`work-window-strip.tsx:46`) with no wrap-aware day picker, no arrow stepping and no load preview.
+- Fruit lots read only product/quantity/unit/grade/valueCents (`perennial-plan.ts:431-457`) — no lien, buyer reply, refusal or dispose, though a long-run bearing year could create one.
+- Yield history is the last five year records (`perennial-desk.tsx:402-424`), not four slots with advisory entries marked.
+- Stamps, the ×0.85 unpruned factor, the 0.1 biennial correction and the age factor have no card; `blockPlan` shows no stamp list.
+- A disabled care action states no reason in text; availability is only a greyed ribbon row (`field-desk.tsx:468-477` pattern).
 
 ## Proposed UX
 
-- **Cherry card header:** "Cherry orchard · PERENNIAL-F-03" with chips `3 yr`, `First crop year 5 · in 2 yr`, `Load 61% of 68%`, `Chill 780 of 1000 h`, `Structure NAV $24,000 · condition 82%`, `Lien` (destructive outline, icon plus word). Block id stays in the header title.
-- **Horizon card in the establish dialog:** for any block whose `bearsWithinHorizon` is false, a bordered card above the confirm: "This run ends in N days. A cherry block first bears in year 5, after this run. Payback is beyond the horizon and there is no in-run sale path. What you keep is a structure worth its resale value." An explicit "I understand" checkbox gates the confirm, as the irreversible acknowledgment already does (`action-dialog.tsx:732-746`).
-- **Establish deal lines:** acres from the field, training system with its yield and cost factors, per-acre establishment cost times acres, owner hours, the structure that will be created, and the first bearing year - all beside the button, not in a post-purchase notice.
-- **Season dial:** replace the static strip with a labelled "Care year" control: two rows (Prune, Thin), each a wrap-split band with today marker and "opens day 355 · closes day 65 · next open in N days". Arrow keys step the window, Home/End jump to its ends, Enter opens the matching care dialog with the block prefilled.
-- **Yield slots:** exactly four rows from the block's yield history: Year, Factor, "advisory - excluded" or "skipped - no harvest", and "unharvested" for a bearing year with no record. Below: "The biennial dip uses real harvests only."
-- **Structure panel:** condition, resale basis, "removing this block releases about $X at salvage", "a pledged structure is refused until the lien is released", and a Remove button that opens a preview dialog with the salvage line and a once-only confirmation.
-- **Prune dialog:** window state (open/closing/late with the ×0.85 consequence named), per-acre cost, owner hours left, current prune stamp, expected factor change; receipt keeps the stamp, new load, journal line and "Do another".
-- **Thin dialog:** load bar with the 68% target and an overload direction ("above target - fruit size suffers"), a bounded percent input, per-acre cost and the expected factor change; receipt shows old to new load.
-- **Harvest:** disabled inline with "Juvenile - first crop year 5 (age 3)"; in a bearing year the receipt shows pounds, grade and the lot id in a title, and links to the lot.
-- **Fruit lot card:** grade, pounds, book value, lien, buyer reply, and two verbs - "Sell fruit" and "Dispose" - each with an in-dialog ticket; a refusal keeps the lot selected and names disposal.
-- **Warnings rail:** one amber/red list above the actions for frost, late prune, thin closing, overload and lien, each with the effect in words.
-- **Empty state:** "No cherry block yet. Cherries first bear in year 5; establish one only for the long term or to hold its structure value."
+- **Entry:** Perennials desk → Cherry block card; reuse `blockPlan` lines (`perennial-plan.ts:184-347`) and add a horizon card, not a new desk.
+- **Horizon card (at Establish):** "First harvest in year 5. This run ends sooner. Payback is beyond the horizon; there is no in-run sale path." Require acknowledgement before Confirm enables; restate it permanently on the block card and in the structure panel. Source the year from `yearsToBearing` (`perennial-plan.ts:308`), never a literal.
+- **Cherry card:** age, bearing status, load against the published target (name 68% when published), chill toward 1000, structure condition and resale, lien chip and the horizon note. Replace the hard-coded year-4 copy (`perennial-desk.tsx:632`).
+- **Season dial:** two wrap-split rows for prune 355–65 and thin 105–165, one focusable control with arrow stepping, today's marker and the next open day in text.
+- **Care dialogs:** bounded day, per-acre cost, owner hours left, expected load/structure effect and an in-dialog receipt with the posted stamp (`action-dialog.tsx:1043,1129`). Keep the care surface calm (level 1).
+- **Structure panel:** condition, resale basis and exactly what removal releases; never imply recovery of establishment cost.
+- **Harvest:** disabled with "juvenile — first crop year 5" in text, plus the structure value still held (`language.ts:771-772` needs fruit-specific copy).
+- **Plan queue:** no harvest step until the bearing gate opens, and say so on the tray (`plan-tray.tsx`).
+- **Empty state:** "No cherry block yet. Establish an orchard for the long term; cherries crop from year five."
 
 ## Data and server needs
 
-- The block projection must carry what `perennialBlockView` already computes (`perennial-blocks.ts:1528-1605`): age years, years to bearing, crop load, target load, stand health, disease pressure, last prune/thin year, next tool, next harvest year, horizon years and `bearsWithinHorizon`; today only a subset reaches `TurnContext.fields[].perennialBlock` through `blockChoices` (`perennial-plan.ts:126-179`).
-- Publish spendable structure condition and resale basis on the `PERENNIAL-<fieldId>` structure record (`perennial-blocks.ts:274-279`), plus any lien/pledge id so the chip is a fact, not a guess.
-- Publish the four yield-history entries with `advisory` and `skipped` flags (`perennial-blocks.ts:1501-1509`; cap `MAX_BLOCK_YIELD_HISTORY = 4` at line 262).
-- Publish prune/thin window start/end and next open day per block in the observation, not only in a tool result (`careWindowData`, `tools/registry/perennial-blocks.ts:120-134`).
-- Fruit-lot projection needs `provisional`, `provisionalHaircutPct`, `provisionalUnhaircutValueCents`, lien id and buyer reply (`perennial-blocks.ts:1078-1085`); the record projection's 14-field cap (`sessions/records.ts:223`) will otherwise truncate them.
-- A `NOT_BEARING` entry in the plain-language code table with the bearing year interpolated (`language.ts:3-371`) so a rejection never reads as "Not bearing."
-- `remove_perennial_block` should be classified irreversible, or given its own preview risk, in `action-catalog.ts:2475-2495`.
+- Publish `yearsToBearing` on the block observation and use it for every bearing-year statement (`perennial-plan.ts:308-336`); retire the hard-coded year-4 copy (`perennial-desk.tsx:632`).
+- Publish the run's remaining years and a "no in-run sale path" flag so the horizon card can be honest without a client-side guess.
+- Publish prune/thin stamps, the unpruned, biennial and age factors as labelled engine values.
+- Add lien, buyer reply and disposal to the fruit-lot projection for long-run bearing years (`perennial-plan.ts:431-457`).
+- Publish per-acre care costs and owner-hour capacity.
+- Redaction/privacy: structure value and liens are the player's own; never surface another operator's orchard terms.
 
 ## Accessibility
 
-- Keyboard path: farm map field -> Perennial desk -> block row -> care button -> dialog -> receipt -> focus back to the block row; today the disabled Harvest button is skipped entirely.
-- The season dial must be one focusable control with Left/Right stepping, Home/End, an accessible name that includes the window and days-left text, and Escape returning focus to the block card.
-- Load, chill hours, dollars, acres and owner hours stay tabular with units; frost and overdue states use icon plus words, never the red badge alone.
-- Reduced motion for any structure chart or load-bar transition; no flashing on bloom-frost warning.
-- At 360 px the block hub, structure panel and horizon card stack in one column; care buttons need a 44 px target (current `size="sm"` buttons are smaller); the establish dialog must be axe-clean with the horizon card open.
+- Keyboard path: field list → cherry card → care action → confirm; the horizon card is announced before the Establish confirm.
+- "Harvest in N years" is written in words as well as a number; load, chill, dollars and hours are tabular with units.
+- Overdue and not-bearing states are icon plus words, never colour alone (`global.css:216`).
+- The wrap dial is one focusable control stepped with arrows; Escape returns focus to the cherry card.
+- At 360 px the horizon card and structure panel stack with no horizontal overflow; care buttons stay 44 px targets; axe is serious/critical clean in the establish dialog.
+- Reduced motion freezes the structure chart with no flashing on bloom frost; sound is opt-in (`ui-state.ts:85`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** perennials are multi-year assets, structure value is real NAV, and this run has a one-year horizon (`perennial-blocks.ts:107-111`).
-- **Likely misconception:** "Good care will make it fruit this year." The horizon card and the "first crop year 5" chip must answer this before the first prune, not after.
-- **First success:** the first prune inside the wrap window, with the overdue chip clearing and the factor stamp updating.
-- **Teaching order:** establish with horizon truth -> prune -> thin -> load -> structure value -> removal or long-run bearing.
-- **Safe practice:** a practice session block; the removal preview and the horizon card are read-only until confirmed.
+- **Prerequisites:** orchards are multi-year assets; some blocks will not bear within a run; structure value is real NAV.
+- **Likely misconception:** "good care will make it fruit this year." The horizon card says plainly that the bearing year is beyond the run, so care reads as stewardship of value.
+- **First success:** the first prune and thin in-window, seeing the structure value and care record hold.
+- **Teaching order:** establish → horizon truth → prune → thin → load → structure value → removal or long-run bearing.
+- **Safe practice:** a practice block; the horizon card is always on screen and removal is previewed.
 
 ## Usability risks
 
-- **The player invests before learning the block cannot bear** - prevention: horizon card plus acknowledgment before confirm; recovery: the structure panel shows what is still owned.
-- **The wrap prune window is missed** - prevention: dial shows both ends and the next open day; recovery: a late prune dialog that names the ×0.85 penalty (`perennial-blocks.ts:1487`).
-- **Load is read as a quality score** - prevention: "target 68% - above target costs fruit size, below is not better"; recovery: the thin preview moves the bar toward target.
-- **Trust risk: Harvest opens the wrong tool or the "year 4" copy contradicts cherry** - prevention: bind by `harvest_perennial_block` and interpolate the crop's own bearing age; recovery: the receipt names the block and lot.
+- **The player feels cheated after investing in a block that cannot bear** - prevention: the horizon card states the payback gap before the first dollar; recovery: the structure panel shows what is still owned.
+- **The wrap-around prune window is missed** - prevention: the dial shows both ends and the next open day; recovery: a late prune with the penalty named.
+- **Harvest is disabled with no reason** - prevention: state "juvenile — first crop year 5" in text with current age; recovery: show the structure value still held.
+- **Removal is expected to recover establishment cost** - prevention: the remove dialog shows resale basis, not cost; recovery: the ledger shows one salvage posting.
+- **The horizon is skipped and read as a normal orchard** - prevention: make the card unmissable in Establish and require acknowledgement; recovery: the structure panel restates the gap after establishment.
 
 ## Emotional experience and pacing
 
 - **Before:** a deliberate, almost romantic commitment to a long horizon.
-- **During:** calm stewardship - pruning and thinning for a future the run may not see.
-- **After:** quiet satisfaction in a well-kept structure, with a small pang at the horizon.
-- **Peak and ending:** the first in-window prune is a small peak; selling the fruit in a long run or removing the block is the ending. Remove the feeling of being tricked by the wait.
+- **During:** calm care with the background knowledge that this is for later.
+- **After:** quiet satisfaction in a well-kept structure; a pang at the horizon.
+- **Peak and ending:** the first prune in its window is a small peak; selling or removing the block is the ending. Remove the feeling of being tricked by the wait — the truth was stated before purchase.
 
 ## Juice and feedback moments
 
-- **Block established** (level 2): the rows appear and the horizon card settles beside the structure value; reduced motion: static card; sound: a soft planting thud, opt-in.
-- **Prune in the wrap window** (level 1): the overdue chip clears and the stamp updates; reduced motion: static stamp; sound: none.
-- **Thin completes** (level 1): the load bar settles toward 68%; reduced motion: final bar; sound: none.
-- **Structure value milestone** (level 3, rare): the NAV panel marks a new tier; reduced motion: static tier; sound: one warm low chime, opt-in.
+- **Block established** (level 2): rows appear and the horizon card settles beside the structure value; reduced motion: static card; sound: a soft planting thud, opt-in (`ui-state.ts:85`).
+- **Prune in the wrap window** (level 1): the overdue chip clears and stamps update; reduced motion: static; sound: none.
+- **Structure value milestone** (level 3, rare): the NAV panel marks a new tier; reduced motion: static tier; sound: one warm low chime, opt-in. Earned-only policy `src/_astro/src/game/juice.ts:11`.
 
 ## Open questions
 
 - Should a cherry block be offered at all in a standard-length run, or only in a long-horizon mode?
-- How can juvenile care be satisfying without a harvest to anchor it - is structure value enough?
-- Does the horizon card work better at establishment or at the moment the player first opens the Perennial desk?
-- Should removal be reversible within the same day so a misclick does not destroy NAV?
+- How can juvenile care be satisfying without a harvest to anchor it, when structure value is the only reward?
+- Is structure value a strong enough second reward, or does the block need a mid-run milestone?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The five-year bearing horizon and the no in-run sale path are stated and acknowledged before establishment.
-- [ ] Harvest before age 5 is disabled with "juvenile - first crop year 5" in text beside the current age; a test names that reason.
-- [ ] Prune and thin windows, including the wrap, are readable and operable from the keyboard.
-- [ ] Each care action ends in an in-dialog receipt with the posted stamp and the factor change.
-- [ ] The structure panel shows resale basis and the salvage a removal would release; remove is previewed and confirmed.
-- [ ] A refused or liened lot cannot be sold and disposal posts once.
-- [ ] Stamps, four yield slots and structure value survive the year boundary.
-- [ ] No raw tool name, JSON or id appears on a player surface; block and lot ids stay in a title.
-- [ ] Load, chill hours, dollars and owner hours carry units and tabular figures.
-- [ ] At 360 px there is no horizontal overflow and axe is clean of serious or critical violations with the establish dialog open.
+- [ ] A student can complete the core task without reading JSON, a tool name or an id.
+- [ ] Every expensive or irreversible action has a preview and a confirmation ending in a receipt.
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] The five-year bearing horizon and no in-run sale path are stated before establishment, with acknowledgement.
+- [ ] Harvest before the bearing year is refused with the bearing year named in text.
+- [ ] The wrap-around prune window is reachable and readable.
+- [ ] A refused or liened lot cannot be sold, and disposal posts once.
+- [ ] Stamps, yield history and structure value survive the year boundary.
+- [ ] No card hard-codes a bearing year other than the engine's published one.
+- [ ] Prune and Thin are bounded to wrap-aware windows; each care action ends in an in-dialog receipt.
+- [ ] At 360 px there is no horizontal overflow and axe is clean with the establish dialog open.
 
 ## Core dependencies (out of scope)
 
-- Block growth, biennial, age and quality factors are engine calibration (`perennial-blocks.ts:1469-1518`); the UI displays them.
-- Owner-hour capacity, care windows and the bearing gate are engine truth (`tools/registry/perennial-blocks.ts:120-134,220-235`).
-- Buyer grades, liens and structure salvage are engine truth; the UI never recomputes NAV (`perennial-blocks.ts:1331-1465`).
+- Block growth, biennial, age and quality factors are engine calibration (`src/farmbench/engine/perennial-blocks.ts`); the UI only displays published values.
+- Owner-hour capacity, care windows and the bearing gate are engine truth.
+- Run horizon, buyer grades, liens and structure salvage are engine truth; the UI never recomputes NAV.
+- Any value the engine does not publish keeps an honest unavailable state rather than a UI estimate.

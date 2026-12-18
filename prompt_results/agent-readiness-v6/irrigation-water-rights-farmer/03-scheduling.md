@@ -1,41 +1,29 @@
-# Stage 3 - Scheduling
+# Stage 3 — Scheduling
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
+**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days · **evidence class: source-verified**.
 
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `irrigate_field`, `schedule_irrigation`, `inspect_pivot` registered |
-| Reachable | Pass - M/A/E; machine/operator, right, well, no burst |
-| Executed | Pass (source) - work order binds or queues with activation hint |
-| Effective | Pass (source) - stage weight and uniformity shape effective mm |
-| Observable/recoverable | Pass - pump-dependent order block code, feasibility rejection |
-| Settled/durable | Pass (source) - one irrigation event per order id, rights updated |
-| Repeatable/economical | Not established |
+**Stage verdict: Partially functional.** The `irrigate_field` order path is complete (bounded mm, shared gate, runnable binding, Night completion, energy ledger) but has no in-function idempotency guard (F27-08). `schedule_irrigation` and `inspect_pivot` are exposed; the schema-driven provider cannot express the sensor tool's core arguments (F27-02).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Order-time gates are shared by irrigate/schedule/fertigation | `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` | SV |
-| Caller moisture/grade/price/permit keys are echoed as ignored | `src/farmbench/engine/water-rights.ts#resolveIrrigationCallerInputs`, `#resolveWaterCallerInput` | SV |
-| Stage weights peak 1.5 corn flowering, 1.4 soybean/potato fill, 1.3 sugar beet | `#IRRIGATION_STAGE_WEIGHTS`, `#irrigationStageWeight` | SV |
-| Pivot uniformity floors delivered depth at 0.5 | `#pivotUniformityFactor` | SV |
-| Pump-dependent orders are re-checked at Night | `src/farmbench/engine/infrastructure-assets.ts#applyPumpDependentOrderExposure` | SV |
-| Burst pipe refuses irrigation until repaired | `#pipeBurstIrrigationGate`, `#PIPE_BURST_IRRIGATION_CODE` | SV |
+| Claim | Public tool / action | Registration & availability | Handler → engine mutation | Scheduler / Night caller | Observation | Evidence class |
+|---|---|---|---|---|---|---|
+| Bounded-mm irrigation order with machine/operator binding | `irrigate_field` (`action: 'irrigate'`), phase `M/A/E` | `field-work.ts#fieldWorkToolEntries` order 15.1 (L468–488); hand-written `schemaWithExtraArgs('irrigate_field','field_work', ZONE_SCOPE_PROPERTIES)` L477–481; required `[['field_id','fieldId'],['mm','depthMm','depth_mm']]` (registry.ts L520–523) | `createIrrigateWorkOrder` (registry-work-orders.ts L2350–2445) → `assertIrrigationOrderGates` (field-work-irrigation-gates.ts L26–137) → `maybeActivateCropWorkOrder(requireRunnable:true)` | `scheduler/index.ts:2675–2696` calls `applyCropWorkOrderCompletion` only for `status === 'complete'` | `PIVOT_UNIFORMITY`, `IRRIGATION_CAPACITY_CLAMPED`, `IRRIGATION_OVERAPPLICATION` notices | source-verified |
+| Noisy sensor advice | `schedule_irrigation`, phase `M/A/E` | **registered in `crop-animal-expansion.ts` order 146.5 (L292–345), not in `field-work.ts`** (prompt's location expectation is stale; no duplicate exists) | `sensorIrrigationAdvice` (sensor-irrigation.ts L239–268) → `assertIrrigationOrderGates(createIrrigateWorkOrder(...))` | same scheduler path | `advice.observedMoistureMm` is noisy; exact hidden `field.soil.waterMm` never returned | source-verified |
+| Pivot inspection / service | `inspect_pivot` (`*`), `manage_water_ops action:'pivot'` (`M/A/E`) | lat.md/tool-catalog.md + `water-operations.ts#waterOpsToolEntries` L85–413 | `servicePivot` (water-operations.ts L662–724) raises uniformity to `PIVOT_MAINTAINED_UNIFORMITY_PCT=95` or `+PIVOT_SERVICE_GAIN=8` for 6,000c | `waterSystemStatus` / `pivotUniformityFactor` at settlement | Post-day-280 warning `winterisation_overdue:pivot_service_does_not_winterise` (registry/water-operations.ts L232–244) | source-verified |
+| Well/pump failures and setbacks reject safely | shared gate | `assertIrrigationOrderGates` is the single order-time gate for `irrigate_field`, `schedule_irrigation`, `schedule_fertigation` (lat.md/land-water.md L33) | Failed well/pump → `IRRIGATION_ASSET_FAILED` + `repair_infrastructure_asset` (gate L40–60); setback breach → warnings / 3rd-breach neighbour complaint (L79–125) | `applyPumpDependentOrderExposure` rechecks at Night (lat.md/land-water.md L89) | `PUMP_DEPENDENT_ORDER_BLOCKED_CODE` at most once/field/day | source-verified |
+| Retries cannot double-count water | — | — | `effectData.mm` clamped to `min(mm, remainingRightMm, remainingCapacityMm)` (water-rights.ts L1814–1817); event id `IRR-<order.id>` | Single-shot only because scheduler filters complete orders (scheduler/index.ts L2675) | No in-function dedup (F27-08) | source-verified |
 
-## Trace
+## Complete trace
 
-- Tools: `irrigate_field` (M/A/E), `schedule_irrigation` (M/A/E, sensor advice), `inspect_pivot` (`*`).
-- Availability: right with remaining allocation, serviceable well/pump, no burst, trafficable.
-- Handler/engine mutation: creates `irrigate` work order; completion consumes water.
-- Scheduler/Night: scheduler dispatch; Night re-check of pump-dependent orders.
-- Persisted state: `WaterState.rights[].usedMl`, irrigation events bounded to `MAX_IRRIGATION_EVENTS`.
-- Observation: pivot uniformity, water window advice, block notices.
-- Ledger/NAV: pumping energy cost at completion.
-- Rejection/recovery: over-allocation records a violation while clamping; capacity shortfall notice.
+1. `irrigate_field` invokes `assertIrrigationOrderGates(state, createIrrigateWorkOrder(state, args), context)` (field-work.ts L482–488). `createIrrigateWorkOrder` bounds mm to `(0,100]` (registry-work-orders.ts L2360–2375), resolves zone acres via `acresForZoneCreate` ≤ `field.acres` (L2376–2393), validates `uniformityPct` 0–100 and `growthStage` string (L2396–2423), then builds `effectData = {kind:'irrigate_field', mm, uniformityPct?, growthStage?}` and binds with `requireRunnable:true` (L2424–2444).
+2. `assertIrrigationOrderGates` (gate L26–137): skips non-OK/QUEUED results; checks `failedInfrastructureKinds(state, field.id)` for `well`/`pump` (L40–60); calls `checkIrrigationFeasibility` with state clock, `order.acres`, state-derived `droughtSeverityForState`, parcel features (L64–75); checks `fieldWaterSetbackCheck` for persisted distances and escalates a 3rd repeat breach to `community_complaint` (L79–125); returns `water: feasibility.water` so the reservation is visible to later calls in a batch.
+3. Night/activation: `maybeActivateCropWorkOrder` binds free machine/operator when none supplied, or `activateOperationWorkOrder` checks capability and queues on capacity (registry-work-orders.ts L2656–2806). Completion is driven by `scheduler/index.ts:2675–2696` → `crop-completion.ts#applyCropWorkOrderCompletion` L1769–1771 → `water-rights.ts#applyIrrigateCompletion`.
+4. `applyIrrigateCompletion` (water-rights.ts L1726–2090): burst gate; `ensureFieldWater`; clamp applied mm; stage weight × uniformity × setback efficacy → `deliveryFactor`; VRI settlement (stage 4); soil water `waterMm` clamped at field capacity; `volumeMl = irrigationVolumeLitres(appliedMm, order.acres)/1e6`; energy kWh and cost from persisted well tariff; right `usedMl += volumeMl`; `IRR-<order.id>` event; notices; balanced `utilities`/`cash` ledger post.
+5. `inspect_pivot`'s data effect reaches `field.pivotUniformityPct`, which `pivotUniformityFactor` uses at settlement (floor 0.5 for a clogged pivot, water-rights.ts L987+). `servicePivot` refuses dryland (`NO_IRRIGATION_SYSTEM`, L682–693) and refuses cash-poor farms (L694–696).
 
-## Notes
+## Findings at this stage
 
-Over-allocation is "free will but inspectable": the pass is clamped and a violation is recorded for the inspection lottery.
+- **F27-02 [High]** — `mutationToolArgKeys` (`registry.ts#mutationToolArgKeys` L392–413) drops handler keys whose words are absent from the description/name/action. Consequence: `schedule_irrigation`'s exported provider schema omits `field_id` and `mm` (description says "soil-moisture reading…probe…moisture", never "field" or "mm"). Dispatcher validation still accepts those args via the broad domain schema, but a schema-driven provider cannot discover them. Fix/regressions in `findings-and-fixes.md`.
+- **F27-08 [Medium]** — `applyIrrigateCompletion` appends the `IRR-<order.id>` event and increments `usedMl`/cash unconditionally (water-rights.ts L1933–1953, L2082–2088); a repeated direct call would duplicate event IDs (invariant at `invariants-sensing-marketing-water.ts:417` throws), double-count the right and double-debit cash. Single-shot today only because the scheduler filters complete orders.
+- **F27-06** also applies here through the shared gate (caller drought severity in the pure helper).

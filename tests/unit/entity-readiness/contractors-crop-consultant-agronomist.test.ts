@@ -2,6 +2,10 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  clockAtTick,
+  PHASES,
+} from '../../../src/farmbench/engine/clock.ts';
+import {
   advanceConsultationNight,
   CONFIDENT_CONSULT_SUGGESTIONS,
   type ConsultationRecord,
@@ -71,16 +75,18 @@ function book(
   );
 }
 
+function clockOn(state: FarmState, yearIndex: number, day: number) {
+  return clockAtTick(
+    (yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(state.clock.phase),
+  );
+}
+
 function dueState(state: FarmState): FarmState {
   const arrival = consultationsFor(state)[0];
   if (arrival === undefined) throw new Error('no consult to resolve');
   return {
     ...state,
-    clock: {
-      ...state.clock,
-      yearIndex: arrival.arrivalYearIndex,
-      day: arrival.arrivalDay,
-    },
+    clock: clockOn(state, arrival.arrivalYearIndex, arrival.arrivalDay),
   };
 }
 
@@ -228,7 +234,7 @@ describe('contractors/crop-consultant-agronomist entity-readiness fixes', () => 
     const stale = withFreshScouting(
       {
         ...gated,
-        clock: { ...gated.clock, day: staleDay },
+        clock: clockOn(gated, gated.clock.yearIndex, staleDay),
       },
       staleDay,
     );
@@ -591,7 +597,7 @@ describe('contractors/crop-consultant-agronomist entity-readiness fixes', () => 
     const fresh = await base();
     const late: FarmState = {
       ...fresh,
-      clock: { ...fresh.clock, day: 364 },
+      clock: clockOn(fresh, fresh.clock.yearIndex, 364),
     };
     const rejected = requestConsultation(
       late,

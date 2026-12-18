@@ -1,29 +1,57 @@
 # Findings and fixes - catalog-pin and config-provenance probe
 
-Severity-ranked. No guard weakened, no fixture edited.
+Severity-ranked. No guard weakened, no catalog edited, no source changed.
 
-## F1 - HIGH: provenance hardcodes ruleset/detail/cell size instead of recording the run's config
+## F1 - MEDIUM (comparability): stance and inspection probability are outside every comparison digest
 
-- Where: `src/farmbench/runner/results.ts#buildResultProvenance` (589-591) sets `rulesetId: 'realism_v1'`, `livestockDetail: 'cohort'`, `spatialCellM: 1`; the matching `ResultProvenanceInput` fields (552-556) are never read.
-- Why it matters: the engine defaults to `individual` livestock detail (`src/farmbench/engine/run-config.ts#resolveLivestockDetail`), so published provenance can claim a configuration the run did not use. A sealed result that misstates its own configuration undermines comparability evidence.
-- Fix: pass `input.rulesetId`, `input.livestockDetail` and `input.spatialCellM` through (omitting undefined), and have the attempt builder supply the resolved values from `state.runConfig`.
+- Evidence: runtime-probed (`/tmp/opencode/probe56.ts`) + source-verified.
+- Where: `src/farmbench/runner/results.ts#adapterConfigDigest` (724-738),
+  `src/farmbench/validity/bundles.ts#detectAdapterDrift` (86-116),
+  `src/farmbench/runner/results.ts#resultProvenanceIdentityKey` (1148-1158);
+  `src/farmbench/season/attempt.ts#attemptRunConfigIdentity` (84-109) and
+  `src/farmbench/season/orchestration.ts#RUN_CONFIG_IDENTITY_FIELDS` (56-65)
+  for resume; consumers `validity/disclosure.ts#evaluateDisclosureGate`
+  (177-201) and `buildLeaderboard` (1160-1210).
+- Why it matters: both knobs are recorded in `ResultProvenance` and both change
+  run behaviour (stance changes the prompt directive, inspection probability
+  changes inspection draws), yet two runs differing only in them share the
+  adapter digest, are not flagged as drift, can share one board identity, and a
+  resumed season can reuse a terminal attempt from the other configuration.
+  Probe: differing stance/inspection -> provenance JSON differs,
+  `requiresNewEntry: false`, digests equal.
+- Fix: fold the full provenance (or at least stance and inspection probability)
+  into `adapterConfigDigest` and the drift comparison, and add it to the board
+  identity key - or include both in `rulesHash`/`seasonCommitment` at attempt
+  build time. Regression: two provenances differing only in
+  `inspectionProbability` must produce `requiresNewEntry: true`.
 
-## F2 - MEDIUM: behaviour-affecting run-config flags are absent from provenance and drift detection
+## F2 - LOW (config resolution): `runConfig` override precedence contradicts its contract
 
-- Where: `ResultProvenanceSchema` (`results.ts` 191-248), `#adapterConfigDigest` (680-694), `src/farmbench/validity/bundles.ts#detectAdapterDrift` (86-116); flags set by `src/farmbench/engine/facade.ts#createRun` (172-186) and `run-config.ts`.
-- Why it matters: two runs differing only in an opt-in physics/visibility flag (`sprayStandingPricingEnabled`, `strictLODEnforcementEnabled`, `shardParityCheckEnabled`, `variableRegimeEnabled`, `enablePowerAvailabilityBucket`, `reservedRasterKernels`, `polygonCoverageMasking`, `microclimateGridCoupling`, ...) share every provenance hash and digest, so they land on one leaderboard row.
-- Fix: add one canonical `runConfigHash` (hash of `state.runConfig`) to provenance and to `adapterConfigDigest`/`detectAdapterDrift`; schema bump, then regenerate result fixtures.
+- Evidence: source-verified.
+- Where: `src/farmbench/engine/facade.ts#CreateRunOptions.runConfig` comment
+  (99) says explicit selection fields win; `#mergeRunConfig` (231-252) spreads
+  the override after the base, so the override wins for `rulesetId`, `spatial`,
+  `livestock` and the optional flags (only difficulty, observability and shock
+  multiplier are dropped).
+- Why it matters: a caller passing both `spatial: {cellM: 5}` and a
+  `runConfig` with `cellM: 1` gets 1, not 5. The override also bypasses
+  `resolveRunConfig`, so it can select `cellM: 5` / `herd` even though the
+  documented single mode forces 1 m / individual. The invariant hub only bounds
+  the values; it does not force the defaults.
+- Fix: either run the override through `resolveRunConfig` (clamping/forcing the
+  single mode) or change the comment to "override wins" and document the
+  allowed deviations. Regression: `createRun({spatial:{cellM:5}, runConfig:{...cellM:1}})`
+  must have one documented outcome.
 
-## F3 - LOW: manifest records only four run-mode fields
+## F3 - INFO (manifest scope): the manifest binds `runConfig` indirectly only
 
-- Where: `src/farmbench/persistence/run-manifest.ts#writeRunManifest` (73-90) records rulesetId, difficulty, observability and perturbation; `verifyRunManifest` (134-140) can only check those.
-- Why it matters: stance, inspection probability, livestock detail, cell size and flags cannot be verified from the manifest.
-- Fix: write `runConfigHash` (or the full run-mode provenance) into the manifest and compare it in `verifyRunManifest`.
-
-## Checks that held
-
-- The catalog hash is stamped at creation and refused on restore on mismatch.
-- Catalog caching fingerprints content, and a live run keeps its loaded bundle, so an on-disk swap cannot reprice it.
-- State never embeds catalog objects; references are checked at dispatch and commit.
-- `verifyRunManifest` and `verifyRunArchive` recompute hashes rather than trusting stored flags.
-- Replay reads persisted snapshots; it does not re-price from the current catalog.
+- Evidence: source-verified.
+- Where: `persistence/run-manifest.ts#writeRunManifest` (83-104) records only
+  ruleset, difficulty, observability and perturbation explicitly, but stores
+  `canonicalHash(state)`, and `runConfig` is part of state - so cell size,
+  livestock detail and every opt-in flag are transitively pinned.
+- Why it matters: a reader may think those fields are unverified; they are
+  verified through `stateHash`. Session-only knobs (stance, inspection
+  probability) are the ones genuinely absent, which is F1's subject.
+- Fix: document the transitive binding (or add an explicit `runConfigHash` for
+  readability).

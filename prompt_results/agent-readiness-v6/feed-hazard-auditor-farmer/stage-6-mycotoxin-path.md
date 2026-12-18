@@ -1,23 +1,30 @@
-# Stage 6 — Mycotoxin path
+# Stage 6 — Mycotoxin path: wet holding → silo heating → spoilage → feed use → sale quality
 
-Verdict: **fully functional**
-Evidence: source-verified.
+**Stage verdict: Fully functional.** Every link in the stored-grain chain is wired to persisted lot truth and has a live caller: `get_storage_status`/`get_observation` readouts, `manage_storage dry|aerate`, Night wet-holding clocks, bin prep and failed-structure spoilage, silo heating, `advanceStoredCropQuality`, feed-time assay, and sale-side grade gates. No open finding is specific to this stage (the feed-time *notice* gap is carried from FH-03).
 
-## Question
-Do `get_storage_status` and `manage_storage` trace wet holding, silo heating, spoilage, sample-grade suspicion, stored-quality aging, feed use and sale-side quality from weather/storage state rather than caller labels?
+## Evidence matrix
 
-## Trace
+| Public tool / action | Registration & availability | Handler | Engine mutation | Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| `get_storage_status` | `observabilityToolEntries:237`, phase `*` | `preSaleStorageRiskView(lots, temp, storageSensitive)` + per-lot readouts | none | n/a | `inventory[].moisturePct`, `wetHoldingHours`, `grainTemperatureC`, `storageQuality` | `WET_HOLDING_LIMIT`, `SILO_HEATING` with `manage_storage` | n/a | `observability.ts:277-302`; `drying.ts#preSaleStorageRiskView` L1847 | source-verified |
+| `manage_storage action=dry\|aerate` | `storageToolEntries:2344-2406`, M/A/E | `dryBatch`/`aerateStorage` | lowers moisture, clears wet holding via aeration equilibrium | n/a | `moisturePct`, wet-holding clock | status readouts | drying/aeration cost posted | `storage.ts:2385-2390` | source-verified |
+| wet-holding clock | internal | `advanceWetHoldingClocks` | increments `wetHoldingHours`, returns `limitsReached` | `market-system.ts:528-546` every phase | `inventory[].wetHoldingHours` | `WET_HOLDING_LIMIT` notice | n/a | `storage-logistics.ts#advanceWetHoldingClocks` L796-846 | source-verified |
+| silo heating | internal | `siloHeatingRisk(...)` | heating flag drives one-night bushel loss + notice | `market-system.ts:654-689` Night; `infrastructure-assets.ts:2876` | `moisturePct`, `grainTemperatureC`, `wetHoldingHours` | `SILO_HEATING` → `manage_storage` | loss debited to `losses` | `storage-logistics.ts#siloHeatingRisk` L1039 | source-verified |
+| failedStorageSpoilageFactor | internal | `failedStorageSpoilageFactor(state, structureId)` | multiplier on Night shrink; blocks `store_grain` | `market-system.ts:631`; `storage.ts:2435` | structure condition | `INFRASTRUCTURE_FAILED` notice | n/a | `infrastructure-assets.ts#failedStorageSpoilageFactor` L1203 | source-verified |
+| stored-quality aging | internal | `advanceStoredCropQuality(lots, clock, structures)` | downgrades grades/storability once per day | `agronomy.ts:2196` Night | `lot.storageQuality`, grade | storage status | n/a | `crop-quality.ts#advanceStoredCropQuality` L1264 | source-verified |
+| mycotoxin index | internal | `mycotoxinRiskIndex(moisture,temp,hours,context)` | pure | `bin-entry.ts:164`, `markets-tool-sell-spot.ts:593`, `logistics.ts:1720`, observation views | reads lot/weather state | readout | n/a | `drying.ts#mycotoxinRiskIndex` L1330-1374 | source-verified |
+| feed-time assay | `manage_livestock action=feed` | `feedSafetyAssay(lot)` | refusal or haircut | tick re-reads lot | `hazardAssay`/moisture | sample/readout | n/a | `livestock-depth.ts#feedSafetyAssay` L468-497 | source-verified |
 
-| Element | Value |
-|---|---|
-| Engine | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `#preSaleStorageRiskView`; `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk`, `#advanceWetHoldingClocks`; `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`; `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Night | `src/farmbench/engine/market-system.ts#createMarketSystem` (storage shrink) and `src/farmbench/engine/agronomy.ts#createAgronomySystem` (stored-quality aging) consume the same persisted lot truth
-| Readouts | `observabilityToolEntries` (`storage risk`, `bin prep status`, pest exposure) agree with the aging path
-| Caller labels | `moldRisk` from a caller cannot lower the assay-derived risk
-| Persisted state | lot moisture/quality, structure condition
-| Ledger/NAV | spoil losses reduce inventory value
-| Invariant | storage invariants
-| Evidence class | source-verified |
+## Trace (source-verified)
 
-## Gates
-Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled pass; Repeatable pass.
+1. **Weather/storage drives the outcome, not caller labels.** `mycotoxinRiskIndex` uses persisted/context moisture, temperature, storage hours, equilibrium moisture and DON profile (`drying.ts:1330-1374`). `preSaleStorageRiskView` is called with a recorded lot temperature if present, else a provisional warm-grain assumption that is explicitly labelled `grainTemperatureIsEstimate` (`observability.ts:278-301`) — an honest readout, not a forged label.
+2. **Wet holding.** `advanceWetHoldingClocks` runs every phase (`market-system.ts:528`), increments `wetHoldingHours` only for lots with a persisted clock, and returns `limitsReached` exactly once when crossing the limit (L829-837). The `WET_HOLDING_LIMIT` notice names `manage_storage` as enabling tool.
+3. **Silo heating and spoilage.** At Night, `heating = wetBin && siloHeatingRisk(moisture, grainTemp, hours, oilseed)` (L653-662) drives real bushel loss via `siloHeatingLossBu` (L675-682); `failedStorageSpoilageFactor` multiplies Night shrink for failed structures (L630-632) and blocks `store_grain` for a failed bin (`storage.ts:2435-2445`). Lot value/grade aging follows in the same pass (L683+). Notice `SILO_HEATING` maps to `manage_storage` (`observe-alerts.ts:4445`).
+4. **Stored-quality aging.** `advanceStoredCropQuality` is invoked by the Night agronomy pass (`agronomy.ts:2196`), keyed on `clock.yearIndex*365+day` with a `lastFlowerDecayOrdinal`/grain decay guard to avoid double-counting; roots are excluded from the market-system shrink path so only one writer owns them (`market-system.ts:606-611`).
+5. **Feed use.** A suspect/contaminated stored lot is detected by `feedSafetyAssay` at feed time (`registry-livestock.ts:697`) and by the Night active-lot block (`livestock-tick.ts:1437-1462`). Both read the same persisted lot fields; the Night re-derivation means a caller cannot escape by renaming the lot.
+6. **Sale-side quality.** `effectiveGradeForLot` (`drying.ts#effectiveGradeForLot` L1382+) caps a suspect lot at `sample` using persisted refusal/bruise/chilling and bin-air risk at spot, elevator, direct and Night limit-order fills. `preSaleStorageRiskView` and the sale gate therefore agree because both consume the same lot truth.
+7. **Recovery.** `manage_storage action=dry|aerate` lowers moisture and can clear wet holding; note FH-02 means it does not clear a stamped `hazardAssay`, and FH-01 means a bad lot can also be mixed away rather than dried. Those are cross-stage recovery defects; the mycotoxin *mechanics* themselves are complete.
+
+## Bottom line
+
+Fully functional mechanically. Cross-stage caveats: FH-01 (laundering), FH-02 (assay cannot be cleared), FH-03 (feed-lot notice).

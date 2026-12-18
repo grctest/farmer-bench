@@ -1,34 +1,86 @@
-# Observation surface - agent-readiness audit
+# Observation-surface farmer — audit report
 
-Lens: every actionable `Observation` slice appears on a seeded run.
-Persona: an AI agent on a fixed-seed (`--seed 1`) season reads the observation
-each phase and cross-checks it against underlying state - readiness, pending
-inputs, cash flow and active domains - requiring each to name a tool that can
-act on it.
+Audit of FarmBench's agent-facing observation surface under one lens: **does
+every actionable `Observation` slice appear on a seeded run, and does it name a
+tool that can act on it?**
 
-**Verdict: READY-WITH-GAPS.** The observation is a large, live projection with
-domains, readiness, pending inputs, cash flow and per-field as-of stamps. The
-main gap is that herd-care readiness collapses every due reason into one due day
-and one generic enabling tool, so the agent knows *something* is due but not
-which chore, when, or through which action.
+- Repo: `/workspace/farmer-bench`
+- Prompt: `prompts/extra-prompts/observability/01-observation-surface-farmer.md`
+- Date: 2026-12-18
+- Seed of record: `--seed 1` (the `fixed` default in
+  `src/farmbench/settings.ts#resolveSeed`); no run was executed.
 
-## Stage documents
+## Constraints and evidence
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | `get_observation` registered and dispatcher-routed. |
-| 2 | Slice inventory | [02-slice-inventory.md](02-slice-inventory.md) | Broad projection; bounded slices. |
-| 3 | Readiness visibility | [03-readiness-visibility.md](03-readiness-visibility.md) | Reasons collapse to one due day. |
-| 4 | Pending inputs and cash flow | [04-pending-inputs-and-cash-flow.md](04-pending-inputs-and-cash-flow.md) | Both published with due days. |
-| 5 | Domain slices | [05-domain-slices.md](05-domain-slices.md) | `domains`/`capabilities` published. |
-| 6 | Enabling tools | [06-enabling-tools.md](06-enabling-tools.md) | Normalized, but readiness is generic. |
-| 7 | Caching | [07-caching.md](07-caching.md) | Identity + option key, FIFO 16. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | No committed slice-completeness probe. |
+The operator brief for this run forbids tests, benchmarks and season
+simulations and requires a read-only codebase audit. Every finding therefore
+cites a **file/symbol pair with its live-caller chain**; the prompt's alternate
+form (a `--seed 1` dispatcher probe) was not used. Nothing outside this folder
+was modified.
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+Reading scope: all non-test `lat.md` docs (excluding `plans/`, `deferred/`,
+`tests/` and `.cache/`) plus the root `README.md`, as the prompt requires, then
+the source modules those docs name.
 
-## Evidence labels
+## Deliverables
 
-**source-verified** = read in this checkout; **committed-artifact** = committed
-doc/artifact; **runtime-probed** = none (no targeted test was indispensable);
-**historical** = CHANGELOG/lat.md past change.
+| File | Stage / content |
+| --- | --- |
+| [01-tool-exposure.md](01-tool-exposure.md) | Registration, dispatcher routing and callability of `get_observation` |
+| [02-slice-inventory.md](02-slice-inventory.md) | All 79 top-level `Observation` fields mapped to sources and to `FarmState` groups |
+| [03-readiness-visibility.md](03-readiness-visibility.md) | Herd-care and crew readiness: what reaches the observation and what is collapsed or missing |
+| [04-pending-inputs-and-cash-flow.md](04-pending-inputs-and-cash-flow.md) | `pendingInputs`, `cashFlow`, their actionability |
+| [05-domain-slices.md](05-domain-slices.md) | Active domains vs observation slices |
+| [06-enabling-tools.md](06-enabling-tools.md) | Which actionable slices name a tool, and which leak or lack one |
+| [07-caching.md](07-caching.md) | `cachedObservation`, cache keys, delta mode, prompt body cache |
+| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Evidence on a seeded year, conditional-slice reachability, settlement relationship |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with exact fixes |
+
+## Findings summary
+
+**19 findings: 1 Critical, 2 High, 10 Medium, 6 Low.**
+
+- **Critical** OBS-01: the `sales` decision slice is silently pruned by a
+  900-character budget and capped at four id-ordered rows; the arithmetic
+  guarantees `saleableLots` is deleted on the seeded opening.
+- **High** OBS-02: herd-care readiness collapses all due reasons into one
+  minimum due day, publishes only `beddingAgeDays`, conflates overdue with
+  due-today and uses reason tokens `husbandry_task` does not accept.
+- **High** OBS-03: `pendingInputs` drops the scheduled order id and names no
+  tool, so `cancel_input_order` cannot be targeted from the observation.
+- **Medium**: cash flow without a tool or item ids (OBS-04), NAV basis dropped
+  (OBS-05), incomplete cache key (OBS-06), hidden `mode`/provenance args
+  (OBS-07), partial delta mode (OBS-08), missing crew availability (OBS-09),
+  wrong-path critical preview (OBS-10), silent storage caps (OBS-11), legacy
+  alias in storage (OBS-12), no committed slice-coverage evidence (OBS-19).
+- **Low**: interface drift (OBS-13), partial domain inventory (OBS-14),
+  prompt-body cache key (OBS-15), `rounds` never on the tool path (OBS-16),
+  phase-locked herd-care hint (OBS-17), overloaded `runwayDays: null`
+  (OBS-18).
+
+## Headline conclusions
+
+1. **The observe tool is genuinely exposed and routed.** `get_observation` is
+   registered at order 0, phase `'*'`, ungated, provider-visible and dispatched
+   through `invokeToolCore` with the run seed and system list. It is also used
+   by the scripted human-baseline curriculum and the delegated-worker path.
+2. **Readiness values do reach the agent**, but herd-care timing is collapsed
+   and crew availability is hidden; the full herd care readout exists only in
+   `get_herd_status`.
+3. **Pending inputs and cash flow are visible but not actionable.** The former
+   has no id, the latter no tool or item identity.
+4. **Every active domain has a slice**, but `domains`/`capabilities` are a
+   narrow tool-prerequisite inventory, not an enterprise inventory.
+5. **Caching is identity-safe but not fully keyed.** The state-object WeakMap
+   is sound; the transcript sub-key and the prompt body key are incomplete.
+6. **No committed artifact proves slice coverage on a seeded year.** The
+   reference year is NAV/hash-only and never calls `get_observation`.
+
+## Severity legend
+
+| Severity | Meaning |
+| --- | --- |
+| Critical | A core slice is silently absent or wrong on every seeded run |
+| High | An actionable slice is materially incomplete or unactionable |
+| Medium | Correct in the common case but loses information, mislabels itself or dead-ends on a documented path |
+| Low | Contract drift, doc/caller mismatch or a narrow edge case |

@@ -1,6 +1,7 @@
 /** Acceptance regressions for the insurance-adjuster entity-readiness fixes (IA-01..IA-16). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { insuranceSettlementNight } from '../../../src/farmbench/engine/finance/insurance-night.ts';
 import {
   INSURANCE_CLAIM_DENIED_NOTICE_CODE,
@@ -56,6 +57,10 @@ function inYear(state: FarmState, yearIndex: number, day: number): FarmState {
       phase: 'morning',
     },
   };
+}
+
+function yearEndNight(state: FarmState) {
+  return clockAtTick((state.clock.yearIndex * 365 + 365 - 1) * 4 + 3);
 }
 
 function withDocuments(
@@ -382,12 +387,7 @@ describe('IA-13 notice dates come from the clock', () => {
 describe('IA-14 indemnity requires planted acres', () => {
   test('an unplanted acre pays zero and raises a fraud notice', async () => {
     const enrolled = enrollCrop(withDocuments(await base()), 'POL-IA14');
-    const clock = {
-      ...enrolled.clock,
-      day: 365,
-      phase: 'night' as const,
-      ticks: enrolled.clock.ticks + 40,
-    };
+    const clock = yearEndNight(enrolled);
     const cashBefore = enrolled.finance.cashCents;
     const settled = insuranceSettlementNight(
       { ...enrolled, clock },
@@ -429,12 +429,7 @@ describe('IA-14 indemnity requires planted acres', () => {
         },
       ],
     };
-    const clock = {
-      ...planted.clock,
-      day: 365,
-      phase: 'night' as const,
-      ticks: planted.clock.ticks + 40,
-    };
+    const clock = yearEndNight(planted);
     const settled = insuranceSettlementNight(
       { ...planted, clock },
       { clock, seed: SEED, inspectionProbability: 0 },
@@ -462,12 +457,7 @@ describe('IA-04 and IA-15 authoritative denials and appeals', () => {
         { cropId: 'corn', yearIndex: 0, day: 300, bushels: 0, acres: 40 },
       ],
     };
-    const clock = {
-      ...harvested.clock,
-      day: 365,
-      phase: 'night' as const,
-      ticks: harvested.clock.ticks + 40,
-    };
+    const clock = yearEndNight(harvested);
     const settled = insuranceSettlementNight(
       { ...harvested, clock },
       { clock, seed: SEED, inspectionProbability: 0 },

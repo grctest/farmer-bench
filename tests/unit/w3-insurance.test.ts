@@ -271,11 +271,9 @@ describe('wave 3 disaster and non-crop eligibility', () => {
       ),
     ).toEqual(['enroll_insurance']);
 
-    const key = disasterAidDedupeKey('feed', 'drought', 'F-001', 0);
-    expect(disasterAidDedupeKey('feed', 'drought', 'F-001', 0)).toBe(key);
-    expect(disasterAidDedupeKey('feed', 'drought', 'F-002', 0)).not.toBe(key);
-    expect(disasterAidDedupeKey('grazing', 'drought', 'F-001', 0)).not.toBe(
-      key,
-    );
+    const key = disasterAidDedupeKey('drought', 0);
+    expect(disasterAidDedupeKey('drought', 0)).toBe(key);
+    expect(disasterAidDedupeKey('flood', 0)).not.toBe(key);
+    expect(disasterAidDedupeKey('drought', 1)).not.toBe(key);
   });
 });

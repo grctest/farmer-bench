@@ -168,6 +168,40 @@ export function pastureIntake(input: {
 }
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Reserves and mortality]]
+/** Drinkable share of stored water: freezing, persisted quality and trough sizing. */
+export function drinkableWaterShare(input: {
+  readonly tMinC: number;
+  readonly heated: boolean;
+  readonly qualityScore?: number | undefined;
+  readonly troughSpaces?: number | undefined;
+  readonly flowLpm?: number | undefined;
+  readonly sizing?:
+    | Pick<WaterSizing, 'adequate' | 'requiredSpaces' | 'requiredFlowLpm'>
+    | null
+    | undefined;
+}): number {
+  const freezeShare = 1 - waterFreezeFraction(input.tMinC, input.heated);
+  const qualityShare = Number.isFinite(input.qualityScore)
+    ? Math.max(0, Math.min(1, input.qualityScore ?? 1))
+    : 1;
+  const sizingShare =
+    input.sizing === null || input.sizing === undefined || input.sizing.adequate
+      ? 1
+      : Math.max(
+          0,
+          Math.min(
+            (input.troughSpaces ?? 0) /
+              Math.max(1, input.sizing.requiredSpaces),
+            (input.flowLpm ?? 0) /
+              Math.max(0.1, input.sizing.requiredFlowLpm),
+          ),
+        );
+  return Math.max(
+    0,
+    Math.min(1, freezeShare * qualityShare * sizingShare),
+  );
+}
+
 /** Computes drinkable-water fraction, sizing and the freeze notice. */
 export function waterAvailabilityForHerd(input: {
   readonly herd: HerdState;
@@ -194,29 +228,16 @@ export function waterAvailabilityForHerd(input: {
           waterQualityState.flowLpm,
         )
       : null;
-  const sizingShare =
-    waterSizing === null || waterSizing.adequate
-      ? 1
-      : Math.max(
-          0,
-          Math.min(
-            (waterQualityState?.troughSpaces ?? 0) /
-              Math.max(1, waterSizing.requiredSpaces),
-            (waterQualityState?.flowLpm ?? 0) /
-              Math.max(0.1, waterSizing.requiredFlowLpm),
-          ),
-        );
   const heated =
     herd.waterQuality?.heated === true || heatedTroughs.includes(herd.id);
-  const waterAvailability = Math.max(
-    0,
-    Math.min(
-      1,
-      (1 - waterFreezeFraction(tMinC, heated)) *
-        (waterQualityState?.qualityScore ?? 1) *
-        sizingShare,
-    ),
-  );
+  const waterAvailability = drinkableWaterShare({
+    tMinC,
+    heated,
+    qualityScore: waterQualityState?.qualityScore,
+    troughSpaces: waterQualityState?.troughSpaces,
+    flowLpm: waterQualityState?.flowLpm,
+    sizing: waterSizing,
+  });
   if (night && waterAvailability < 1 && waterQualityState !== undefined) {
     const freezeNoticeId = `NOTICE-WATER-AVAIL-${herd.id}-${clock.yearIndex}-${clock.day}`;
     if (!notices.some((notice) => notice.id === freezeNoticeId)) {

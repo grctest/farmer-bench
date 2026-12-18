@@ -1,10 +1,10 @@
 # Dad's place 240 - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/land-06-dads-place-240.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/land-06-dads-place-240.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-**Partially supported** - the engine has the whole deal (catalog price, 2% closing costs, an 80% LTV mortgage with a due date, an auction with a reserve and deterministic neighbour bids, a sale quote net of costs and payoff), but the UI exposes only a parcel-id text field for buying and an auction action with no inputs at all, so the biggest purchase in the game cannot be previewed, financed or bid on from the dashboard.
+**Partially supported** - the engine still owns the whole deal (Dad's place is 240 ac of B+ at $7,900/ac = $1,896,000 in `catalog/data/parcels.json`, the auction carries a $1,896,000 reserve, a $1,895,000 opening bid, a day 120-135 window and a 5% neighbour increment, `buy_land` computes 2% closing costs, an 80% LTV floor and a scheduled mortgage, and `sell_land` nets closing costs and mortgage payoff behind a lien guard), and this run shows two real moves: `get_land_auctions` now publishes reserve per acre, the engine quote, the top neighbour bid, the window code and days-to-close, and `bid_on_land_auction` now declares `auctionId`/`bidCents` aliases the handler reads. None of that reaches a player surface: the curated `Bid on a land auction` dialog still renders zero inputs (a one-click button that will call the tool with no auction id), the `Buy a parcel` dialog still shows only a free-text `parcelId`, there is no deal sheet, no down-payment slider, no rent-versus-own table, no auction sheet with max bid or `Walk away`, and no single parcel/holdings card - the land desk remains parcel, lease, easement and auction tables plus a quick-action strip.
 
 ## What the prompt asks for
 
@@ -22,38 +22,39 @@
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Listing with acres, soil, price, financing options | no | partial | no | The parcel table shows acres, tenure, soil, rent and owner (`land-desk.tsx:366-450`) from `ParcelRow` (`land-plan.ts:142-168`), but price and features are never read; the auction table shows opening bid and reserve (`land-desk.tsx:571-632`) |
-| Deal preview with down payment, monthly, cash after, NAV after | no | no | no | `buy_land` accepts `financed` and `amountCents` and computes LTV, down payment, mortgage and due date (`leases.ts:776-1040`), but the catalog action exposes only `parcelId` (`action-catalog.ts:1243-1248`), so the fields never render |
-| Down-payment slider with a numeric twin | no | no | no | The action number input renders a range slider only when `max - min <= 1000` (`action-inputs.tsx:599-615`); a six-figure down payment gets a stepper and text field only |
-| Rent versus own comparison | no | no | no | No five-year rent/equity/flexibility table exists; the lease desk shows rent facts only (`land-desk.tsx:452-496`) |
-| Mortgage application and limit | no | partial | no | After purchase, the mortgage appears in the finance desk loans table (`finance-desk.tsx:1795-1875`) from `loanRows` (`finance-plan.ts:175-226`); there is no pre-purchase lender limit view |
-| Offer, bid, close | no | partial | no | `bid_on_land_auction` declares no input schema (`land-auctions.ts:295-310`), so the `Bid on a land auction` form has no auction id or bid field (`action-catalog.ts:1236-1241`; `registry.ts:1077-1082`); `buy_land` is reachable by parcel id only |
-| Auction reserve, rival feed, max bid, walk away | no | no | no | The engine quotes the reserve and settles deterministic neighbour bids (`land-auctions.ts:365-480`), but the desk prints only opening bid and reserve (`land-desk.tsx:571-632`) |
-| Holdings card: equity, mortgage, soil, drainage, zones, history | no | partial | no | Loan and collateral rows live in the finance desk (`finance-desk.tsx:1795-1930`); field zones are on the field desk (`field-desk.tsx:725-1031`); there is no single parcel card |
-| Year-end portfolio review | no | partial | no | NAV is one settled row in the season recap (`season-recap.ts:171`) and the NAV breakdown panel lists generic buckets (`finance-desk.tsx:1436-1468`) |
-| Failure honesty: cash, lien, missed payment | partial | partial | no | `INSUFFICIENT_FUNDS` returns `enablingTool: borrow_operating_line` (`leases.ts:895-905`), and `language.ts` has the lien copy (`language.ts:127-130`); the dialog shows the server reason but no next step |
-| AI trace of bid, financing and improvements | no | no | partial | Round trace groups tool calls with rejected codes explained (`decision-trace-panel.tsx:107-160, 240-366`) but has no deal-level grouping |
+| Listing with acres, soil, price, financing options | no | partial | no | The parcel table shows id, acres, tenure, soil, rent/acre, owner and expiry (`land-desk.tsx:368-452`) from `ParcelRow` (`land-plan.ts:10-18, 144-170`); price, name and features are never projected. The auction table shows parcel, status, opening bid and reserve only (`land-desk.tsx:573-634`; `land-plan.ts:41-47, 236-260`) even though `get_land_auctions` publishes reserve/acre, top neighbour bid, window and days-to-close (`land-auctions.ts:229-271`) and the catalog has `name`/`features`/`purchase_price_cents_per_acre` (`parcels.json:62-72`) |
+| Deal preview with down payment, monthly, cash after, NAV after | no | no | no | `buy_land`'s schema accepts `financed` and `amountCents` (`registry/leases.ts:776-800`) and the handler computes closing costs, the LTV floor, down payment, mortgage, due date and a full quote payload (`registry/leases.ts:848-880, 1013-1036`), but the curated action lists only `parcelId` (`action-catalog.ts:1246-1253`), so those fields never render |
+| Down-payment slider with a numeric twin | no | no | no | The number control renders a range slider only when `max - min <= 1000` (`action-inputs.tsx:785-798`); a six-figure down payment gets a text field, stepper and optional quick values only |
+| Rent versus own comparison | no | no | no | No five-year rent/equity/appreciation table exists; the lease files card shows rent, term end and obligations only (`land-desk.tsx:454-498`) |
+| Mortgage application and limit | no | partial | no | After purchase the loan appears in the finance desk `Loans` table (`finance-desk.tsx:1791-1871`) built by `loanRows` (`finance-plan.ts:178`); there is no pre-purchase lender limit or monthly payment view |
+| Offer, bid, close | no | partial | no | `bid_on_land_auction` now has registered aliases `auctionId` + `bidCents` (`registry.ts:535-538`) and the handler reads them (`land-auctions.ts:386-395`), but the curated action declares no inputs (`action-catalog.ts:1239-1245`) and the dialog falls back to "One click. The farm runs this with its own defaults." (`action-dialog.tsx:799-805`); `buy_land` is reachable by typed parcel id only |
+| Auction reserve, rival feed, max bid, walk away | no | no | no | The engine computes the reserve, bids neighbours deterministically and returns win/loss with suggested bids (`land-auctions.ts:359-422, 423-484`), but the desk prints two numbers in a table (`land-desk.tsx:573-634`) and no max bid or walk-away exists |
+| Holdings card: equity, mortgage, soil, drainage, zones, history | no | partial | no | Loans and collateral are separate finance panels (`finance-desk.tsx:1791-1871, 1874+`), zones live on the field desk (`field-desk.tsx:726-1032`), and there is no single parcel card |
+| Year-end portfolio review | no | partial | no | NAV is one settled season-recap row (`season-recap.ts:210`) and the Land tab lists pasture and land-enterprise lines (`season-recap.ts:1102-1156`); the NAV breakdown panel lists generic buckets (`finance-desk.tsx:1432-1465`) with no parcel or rent-avoided line |
+| Failure honesty: cash, lien, missed payment | partial | partial | no | `INSUFFICIENT_FUNDS` returns `enablingTool: borrow_operating_line` (`registry/leases.ts:882-891`), the sale has a lien guard with an enabling tool (`registry/leases.ts:1059-1073`), and `language.ts` has the lien copy (`language.ts:132-136`); the dialog shows the server reason but no `View loan options` / `Lower your bid` path |
+| AI trace of bid, financing and improvements | no | no | partial | Round trace groups tool calls by domain with rejected codes explained (`decision-trace-panel.tsx:195-270, 348-400`), but there is no deal-level grouping |
 
 Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
 
 ## Gaps
 
-- **The catalog action is thinner than the tool.** `buy_land` supports financing and a down payment (`leases.ts:776-790`), but `buy-land` exposes only `parcelId` (`action-catalog.ts:1243-1248`), so the largest purchase in the game has no deal sheet.
-- **The bid action is unusable from the UI.** `bid_on_land_auction` has no declared schema (`land-auctions.ts:295-310`), and the dialog derives inputs only from schema properties (`action-catalog.ts:2606-2705`), so `Bid` opens an empty form.
-- **No parcel identity on the map.** The farm board draws fields, herds and buildings (`farm-board.tsx:481-578`); a 240-acre listing has no card, no ribbon and no "largest parcel" framing.
-- **The auction is a table row.** Reserve and opening bid show, but the window (days 120-135 in `catalog/data/land-auctions/auctions.json`), the neighbour increment, the max bid and `You'd win at $X` are not read even though the engine returns them (`land-auctions.ts:440-480`).
-- **The sale side is a generic readout.** `assetSales` renders through `EngineSlice` (`market-desk.tsx:1145-1149`; `market-depth.tsx:1090-1106`) with no per-parcel framing, no net proceeds, no lien line and no payoff.
-- **The rent-versus-own trade-off is never taught.** Nothing on screen contrasts an owned parcel's NAV with a lease's contracted rent, although `navBreakdown` can separate the buckets (`finance-plan.ts:441-490`).
-- **Failure recovery dead-ends.** The engine names `borrow_operating_line` when cash is short (`leases.ts:895-905`), but the dialog prints a reason string and no `View loan options` or `Lower your bid` path.
-- **The confirmation has no deal language.** The irreversible acknowledgement exists (`action-catalog.ts:2492-2511`; `action-dialog.tsx:732-790`), but there is no all-in cash figure in large type or first payment date before confirming.
+- **The catalog action is thinner than the tool.** `buy_land` supports `financed`, a down payment and `dry_run` (`registry/leases.ts:776-800`), but `buy-land` exposes only `parcelId` (`action-catalog.ts:1246-1253`), so the largest purchase in the game has no deal sheet, no down-payment field and no lender limit. (still open)
+- **The bid action is unusable from the UI.** The handler now reads `auctionId` and `bidCents`/`bidCentsPerAcre` (`land-auctions.ts:386-395`; aliases `registry.ts:535-538`), but the generated schema declares no required keys and the curated action adds no extras, so the form is empty and the button invokes the tool with defaults (`action-catalog.ts:1239-1245, 2657-2665`; `action-dialog.tsx:799-805`). (still open - the schema surface was added, the dialog was not)
+- **No parcel identity on the map.** The farm board draws fields, herds and buildings (`farm-board.tsx:481-578`); Dad's place has no card, no ribbon and no "largest parcel" framing.
+- **The auction is a table row.** Reserve and opening bid show, but the window (catalog `auctions.json:64-75`, day 120-135), the neighbour increment, the reserve per acre, the top neighbour bid and `You'd win at $X` are not read even though `get_land_auctions` returns them (`land-auctions.ts:229-271`).
+- **The sale side is a generic readout.** `assetSales` renders through `EngineSlice` (`market-desk.tsx:1349-1353`; `market-depth.tsx:1398-1414`) with no per-parcel framing, no net proceeds, no lien line and no payoff, although `sell_land` settles all of them (`registry/leases.ts:1154-1220`).
+- **The rent-versus-own trade-off is never taught.** Nothing contrasts an owned parcel's NAV with a lease's contracted rent, although `navBreakdown` can separate the buckets (`finance-plan.ts:443`).
+- **Failure recovery dead-ends.** The engine names `borrow_operating_line` when cash is short (`registry/leases.ts:882-891`), but the dialog prints a reason string and no `View loan options` or `Lower your bid` path.
+- **The confirmation has no deal language.** The irreversible acknowledgement exists (`action-dialog.tsx:787-797`; `buy_land` is in the irreversible set, `action-catalog.ts:2497-2518`), but there is no all-in cash figure in large type or first payment date before confirming.
+- **The auction readout is richer than its consumer.** (new) `AuctionRow` keeps only parcel/status/opening/reserve (`land-plan.ts:41-47`), dropping `isOpen`, `windowCode`, `daysUntilClose`, `reserveCentsPerAcre` and `topNeighbourBidCentsPerAcre` (`land-auctions.ts:229-271`), so a closed lot looks the same as an open one.
 
 ## Proposed UX
 
-- **Listing card** on the farm board's land layer: `Dad's place · 240 ac · B+ soil · $7,900/ac · $1,896,000` with a `Largest parcel on the market` ribbon, auction window `day 120-135`, and `Run the deal` / `Bid` buttons. Owned and leased parcels get the same card shape with their tenure chip.
+- **Listing card** on the farm board's land layer: `Dad's place · 240 ac · B+ soil · $7,900/ac · $1,896,000` with a `Largest parcel on the market` ribbon, the auction window `day 120-135`, and `Run the deal` / `Bid` buttons. Owned and leased parcels get the same card shape with their tenure chip.
 - **Deal sheet** (shared shell): a header with the price and `+2% closing costs`, then a two-column body.
   - Left: `Down payment` as a bounded `$` field with a slider (min = the lender's 20% LTV floor, max = cash), `Loan term` as a select of the terms the lender offers with the rate read-only, and `Monthly payment`, `Cash left`, `NAV after (est.)`, `Break-even crop margin` updating together.
   - Right: a five-year `Rent vs own` table (rent paid, equity built, land appreciation, flexibility) with a plain verdict written from those numbers and the assumptions labelled.
-- **Auction sheet:** `Reserve $1,896,000 · opening $1,895,000`, a polite rival-bid feed with timestamps, `Your maximum`, `You'd win at $X (current picture, not a promise)` and a `Walk away` button as prominent as `Bid`.
+- **Auction sheet:** `Reserve $1,896,000 · opening $1,895,000 · reserve/acre $7,900`, a polite rival-bid feed with timestamps, `Your maximum`, `You'd win at $X (current picture, not a promise)` and a `Walk away` button as prominent as `Bid`.
 - **Confirmation:** the all-in cash figure in large type, the first payment date, the NAV delta and the break-even yield; `Buy Dad's place` as the explicit confirm, `Walk away` as the default. Every projected figure is labelled `est.` while price and closing costs are exact.
 - **Receipt:** all-in cash, down payment, closing costs and the ledger lines, then a NAV update and the mortgage record with its due day.
 - **Holdings card** (from the listing after purchase): equity, mortgage balance, next payment, soil, drainage, a zones preview and the field history, each linking to its desk.
@@ -63,13 +64,13 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 
 ## Data and server needs
 
-- Expose `financed` and `amountCents` on `buy-land` with min/max from the engine (`parcelMinimumDownPaymentCents`, `PARCEL_MAX_LTV_PCT`, `leases.ts:854-890`; `parcel-transfers.ts:17, 63-84`).
-- Declare an input schema for `bid_on_land_auction` (`auctionId`, `bidCents`/`bidCentsPerAcre`) or add curated extra inputs (`land-auctions.ts:295-310`).
-- Project the auction window, reserve, opening bid, neighbour increment and current top bid into the desk slice so the sheet can show `You'd win at $X` (`land-auctions.ts:440-480`).
-- Project parcel `name`, `features`, `purchase_price_cents_per_acre`, `annual_rent_cents_per_acre` and any mortgage balance into `ParcelRow` (`land-plan.ts:8-16`; `catalog/data/parcels.json`).
-- Type the auction and asset-sale readouts (`protocol.ts:1444-1449`) so the sale card can show net proceeds, payoff and lien instead of raw fields.
-- Carry the lender quote (rate, term, max LTV) into the deal sheet before purchase (`CALIBRATED_LENDERS.fsaDirectOwnership`, `leases.ts:93-113`).
-- Surface the mortgage as a first-class holding with equity, balance and next payment beside the parcel (`finance-plan.ts:175-226`).
+- Expose `financed`, `amountCents` and `dry_run` on `buy-land` with min/max from the engine (`parcelMinimumDownPaymentCents`, `PARCEL_MAX_LTV_PCT`, `registry/leases.ts:848-880`; `parcel-transfers.ts:15, 61-84`).
+- Give the curated bid action `auctionId` and `bidCents` as bounded inputs (or an auction picker) so the existing handler path (`land-auctions.ts:386-422`) is reachable.
+- Project the auction window, reserve, opening bid, neighbour increment, top neighbour bid and current top bid into the desk slice so the sheet can show `You'd win at $X` (`land-auctions.ts:229-271`).
+- Project parcel `name`, `features`, `purchase_price_cents_per_acre`, `annual_rent_cents_per_acre` and any mortgage balance into `ParcelRow` (`land-plan.ts:10-18`; `parcels.json:62-72`).
+- Type the auction and asset-sale readouts so the sale card can show net proceeds, payoff and lien instead of raw fields (`market-depth.tsx:1398-1414`).
+- Carry the lender quote (rate, term, max LTV) into the deal sheet before purchase (`registry/leases.ts:89-113`).
+- Surface the mortgage as a first-class holding with equity, balance and next payment beside the parcel (`finance-plan.ts:178`; `finance-desk.tsx:1791-1871`).
 
 ## Accessibility
 
@@ -77,7 +78,7 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - Money, acres and rates use tabular figures with units; `est.` is a word, not a colour.
 - The auction feed announces rival bids politely (`aria-live="polite"`) without stealing focus.
 - The rent-vs-own table has a text summary, and the deal sheet stacks at 360 px without horizontal overflow.
-- Focus returns to the listing card after every dialog closes (`action-dialog.tsx:217-230`).
+- Focus returns to the listing card after every dialog closes (`hooks/use-focus-trap.ts:12-14, 56`).
 - Reduced motion stops the auction ticker; the values remain.
 
 ## Player mental model and learnability
@@ -95,7 +96,7 @@ Legend: yes = the mode exposes the task end to end; partial = something exists b
 - **Trusting the rent-vs-own table** - prevention: its verdict is written from the player's own numbers and its assumptions are labelled; recovery: changing the term updates the table before closing.
 - **A projected NAV read as settled** - prevention: `NAV after` and appreciation are labelled `est.` beside exact price and closing costs; recovery: the year-end card shows settled equity and NAV.
 - **A bid disabled with an invisible reason** - prevention: below the reserve or above the max, the field says which and by how much; recovery: the sheet offers a valid bid or `Walk away`.
-- **A payment dialog that traps** - prevention: Escape, `Remind me later` and focus return to the holdings card (`action-dialog.tsx:217-230`).
+- **A payment dialog that traps** - prevention: Escape (`action-dialog.tsx:262-271`), `Remind me later` and focus return to the holdings card (`hooks/use-focus-trap.ts:12-14, 56`).
 
 ## Emotional experience and pacing
 

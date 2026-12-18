@@ -1,142 +1,142 @@
 # Flower enterprise budget - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/finance-08-flower-enterprise-budget.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/finance-08-flower-enterprise-budget.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the Florist bench already prints an engine-owned budget with revenue, cost, margin, labour, cooler, packing and cull loss, per-crop rows with a provenance cost stack, demand headroom, a grade-mix bar, cull rows and a sale gate; but it hides when the enterprise is empty, has no week/season split, no margin bridge, no demand meter, no cut preview, no weekly report and no asset/NAV panel, and none of the flower tools appear as guided actions.
+**Partially supported, and close to crossing the convenient chasm.** The server publishes a rich flower-enterprise slice — revenue, labour, cooler, packing, cull loss, total cost, margin, cull share, demand cap, settled and headroom bunches, per-crop rows with a bounded cost stack, and an optional grade ladder with haircuts (`protocol.ts:3598-3619`, `observation.ts:4105-4144`). Both a thin "Flower enterprise" panel in Money (`finance-desk.tsx:1386-1430`) and a dedicated `FloristBench` render these numbers, including grade mix with A/B/C/cull names, a cull rule, and explicit `NotPublished` cards for the price ladder and value-added margins (`florist-bench.tsx:137-215`, `:489-535`). What is missing is the lesson itself: no margin bridge from revenue down to net, no per-bunch or per-acre margin, no "This week / Season to date / Per crop" tabs, no cut planner with demand headroom and cooler space before commitment, and no weekly enterprise report. Raw crop ids and enabling-tool names still reach the player surface.
 
 ## What the prompt asks for
 
 - Teach gross revenue versus net margin, one bunch at a time.
-- Make every cost of a cut visible: seed and plugs, fertility, cutter hire, per-cut labour, cooler nights, grading and packing, packaging and cull.
-- Respect demand: the florist buys only so many bunches, and unsold bunches still cost money.
-- Show what the enterprise owns - the cooler, the grading line - and how those assets count in NAV.
-- Reward stewardship: better grades, less cull, smarter cutting and cooler discipline.
-- Guided Farm: a `Flower enterprise` card with `This week`, `Season to date` and `Per crop` tabs, plus `Plan a cut`, `Harvest flowers`, `Grade and pack` and `Sell bunches` chore group, a Journal line and a weekly Inbox report.
-- Manual: flower actions with crop, field, grade and bunch-count pickers, plus a read-only `Enterprise` view linked to each ledger line.
-- AI cockpit: an enterprise analyst panel with per-cut revenue, costs, cull share, demand headroom, net margin and a replay of the model's decisions.
-- Accessibility: grade as letter + name + pattern, a table alternative for the bridge, exact bar values, a keyboard path, units, reduced motion, 360 px stacking and axe-clean surfaces.
+- Make every cost visible: seed/plugs, fertility, cutter hire, per-cut labour, cooler nights, grading/packing, packaging, cull.
+- Respect demand: the florist buys only so many bunches and unsold bunches still cost money.
+- Show the cooler and grading line as assets counted in NAV.
+- Reward stewardship: better grades, less cull, smarter cutting and cooler discipline improve the bottom line.
+- Guided Farm: Flower enterprise card with three tabs, chore group, Journal margin changes and a weekly Inbox report.
+- Manual: More tools → Crops/Markets, read-only Enterprise view linked to ledger lines.
+- AI cockpit: Enterprise analyst panel with per-cut revenue, costs, cull share, demand headroom, net margin and a replay.
+- Stem count bounded by standing stems, grade mix percentages summing to 100, named pickers, in-dialog receipts and deal visible before commitment.
 
 ## Current UX support
 
+Legend: yes = end to end; partial = data or generic form present but the player step is incomplete; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Enterprise budget with margin and cost stack | partial | yes | no | `FloristBench` header and budget (`florist-bench.tsx:150-217`); `FlowerEnterpriseView` (`protocol.ts:3123-3146`); engine provenance (`flower-enterprise.ts:860-924`) |
-| This week / season to date / per crop tabs | no | no | no | One year-to-date block (`florist-bench.tsx:180-196`); per-crop rows are prose paragraphs (`:197-212`), not tabs |
-| Margin bridge with `Why?` per bar | no | no | no | Only flat cost lines (`florist-bench.tsx:186-193`); no bridge or step-down visual |
-| Demand meter with cap, amber/red and unsold cost | partial | partial | no | Text `settled N of M bunch cap · headroom` (`florist-bench.tsx:194-196`); the engine refuses above headroom and culls unsold supply (`diversification.ts:600-640`); no meter |
-| Grade board with A/B/C/cull names and prices | partial | partial | no | Grade-mix bar with counts (`florist-bench.tsx:76-90,161-178`); shelf by grade (`:449-480`); per-grade price is explicitly unpublished (`:493-499`); grade ladder table (`:493-530`) |
-| Cull shown as its own loss, never grade A | yes | yes | no | Cull rows and actions (`florist-bench.tsx:319-380`); cull tray (`flower-cull-tray.ts:1-156`); buyer rule text (`:532-535`) |
-| Bunch flow strip (cut -> graded -> cooled -> packed -> sold) | no | no | no | Nothing tracks the chain per lot; only grade and vase life are on the lot row (`florist-bench.tsx:240-300`) |
-| Cooler and grading assets with `Counts in NAV` | no | no | no | Cooler records and temperatures are read (`florist-bench.tsx:101-140`), but NAV lives in the finance desk (`finance-plan.ts:441-479`); no asset panel in the enterprise |
-| Plan a cut with labour and cooler preview | no | no | no | No cut tool is in the catalog; labour postings are read after the fact (`flower-enterprise.ts:826-855`) |
-| Sell bunches with demand-capped ticket | partial | yes | no | `settle_florist_demand` (`diversification.ts:600-640`); no action-catalog entry, so the Guided Farm cannot reach it; no ticket UI |
-| Weekly enterprise report in the Inbox | no | no | no | No report generator exists; the budget is read-only on demand |
-| AI enterprise analyst and replay | no | no | partial | Trace has no flower domain mapping (`decision-trace.ts:1-99`); transcript lists tool names only (`RunDetail.tsx:655-680`) |
-| Empty state | no | no | no | The component returns `null` when there are no lots and no active enterprise (`florist-bench.tsx:72`) |
-
-Legend: yes = the mode exposes the task end to end; partial = data or a generic form exists but the decision-critical piece is missing; no = absent from that mode.
+| Enterprise totals: revenue, cost, margin | yes | yes | no | Money panel and Florist bench budget lines (`finance-desk.tsx:1390-1427`, `florist-bench.tsx:177-194`) |
+| Per-crop rows with margin and cuts | yes | yes | no | Money panel byCrop and Florist bench byCrop (`finance-desk.tsx:1420-1427`, `florist-bench.tsx:195-209`) |
+| Cost stack (labour, cooler, packing, cull loss) | partial | partial | no | Named lines in the bench (`florist-bench.tsx:185-190`), bounded costStack in `byCrop` (`:203-207`) |
+| Demand cap, settled, headroom | yes | yes | no | "settled N of M bunch cap · H headroom" (`florist-bench.tsx:191-194`) |
+| Grade mix A/B/C/cull with names | yes | yes | no | `GRADE_WORD`, grade mix bar and counts (`florist-bench.tsx:27-46`, `:160-176`) |
+| Grade ladder and haircuts | yes | yes | no | Table with caption and `NotPublished` price ladder (`florist-bench.tsx:489-525`) |
+| Cull rule ("cull never sells as premium") | yes | yes | no | Plain-language rule + `flowerSaleGate` (`florist-bench.tsx:527-531`, `flower-plan.ts:28-102`) |
+| Sale gate on a flower lot | yes | yes | no | `SaleGateBanner` on the bench (`florist-bench.tsx:304`, `sale-gate-banner.tsx:48-141`) |
+| Unpublished margins are not invented | yes | yes | no | `NotPublished` for price ladder and bouquet margins (`florist-bench.tsx:491-494`, `:532-535`) |
+| Margin bridge visual | no | no | no | No bridge symbol; totals appear as text lines only |
+| Per-bunch / per-acre margin | no | no | no | No such figure in the slice (`protocol.ts:3598-3619`) |
+| Three tabs / weekly report | no | no | no | No tabbed enterprise card and no report in the Inbox |
+| Cut planner with demand headroom + cooler space preview | no | partial | no | No planner; "Settle florist demand" is a curated action (`action-catalog.ts:1326-1332`) |
+| Cooler / grading assets counted once in NAV | no | no | no | NAV table is generic (`finance-desk.tsx:1432-1469`); no flower asset label |
+| AI replay of cut-to-sale margin | no | no | partial | `settle_florist_demand` → generic `market` (`decision-trace.ts:79`) |
+| No raw crop id or tool name on player surfaces | no | no | no | `row.cropId` and raw `enablingTools.join(' · ')` (`florist-bench.tsx:200`, `:210-213`) |
 
 ## Gaps
 
-- **The enterprise is buried and conditional.** `FloristBench` renders only inside the Processing desk (`processing-desk.tsx:818`) and disappears entirely when there are no flower lots or crop rows (`florist-bench.tsx:72`); there is no Money desk card and no teaching empty state.
-- **No weekly framing.** The budget is year-to-date only (`florist-bench.tsx:180-212`); the prompt's week tab, weekly report and margin bridge have no data window.
-- **No margin bridge.** Costs are one muted line (`:186-193`), so "revenue is not profit" is asserted, not shown.
-- **No demand meter and no pre-cut warning.** Headroom is text (`:194-196`); nothing turns amber before a cut, and the unsold-cost warning appears only as engine behaviour after settlement (`diversification.ts:600-640`).
-- **No cut planning.** There is no action to plan stems, crew or cooler space, so the labour and cooler costs can only be read after they post.
-- **No per-grade price or grade meaning.** The ladder table publishes haircuts (`florist-bench.tsx:493-530`) but the per-grade settled price is named as not projected (`:493-499`), and clicking a grade explains nothing.
-- **No assets/NAV panel.** The cooler is a temperature reading and a record, not an enterprise asset with a `Counts in NAV` label; the NAV bucket lives elsewhere (`finance-plan.ts:441-479`).
-- **No flower actions in the catalog.** `get_flower_enterprise_budget` and `settle_florist_demand` exist as tools (`diversification.ts:563-640`) but not as `GameActionView` entries, so the Guided Farm has no `Sell bunches` chore.
-- **No weekly Inbox report.** Nothing writes the three `What helped` / `What hurt` bullets.
-- **No AI enterprise panel.** The trace cannot even name a flower call, since the tools fall to `other` (`decision-trace.ts:1-99`).
+- **The lesson is not drawn.** The prompt's "oh, that's why grade C loses money" moment needs a bridge from revenue down through each cost to net. `florist-bench.tsx:180-190` prints revenue/cost/margin and a comma list of costs as text; there is no bridge, no `% of revenue` per bar and no `Why?` per step.
+- **No per-bunch or per-acre margin.** `FlowerEnterpriseView` has no such fields (`protocol.ts:3598-3619`), so the prompt's core unit economics cannot be shown without a projection change.
+- **No tabs or weekly report.** The Money panel (`finance-desk.tsx:1386-1430`) is a single summary, and there is no "This week / Season to date / Per crop" card or weekly enterprise report in the Inbox.
+- **No cut planner.** `settle_florist_demand` is curated (`action-catalog.ts:1326-1332`) but there is no preview of expected stems, grade mix, labour hours, cooler space after and estimated net at three price points. `costLine` honestly says "1 round · priced in preview" (`action-intents.ts:104-116`), but that preview has no flower-specific numbers.
+- **NAV treatment is invisible.** The NAV table is generic (`finance-desk.tsx:1432-1469`); there is no `Counts in NAV` label for a cooler or grading line and no reconcile note.
+- **Raw names leak.** `row.cropId` is printed verbatim (`florist-bench.tsx:200`) and `enterprise.enablingTools.join(' · ')` prints tool names as "Next:" (`:210-213`), despite `toolLabel` being available (`tool-labels.ts:66-68`).
+- **Cull grading is enforced but not taught as a cost.** `flowerSaleGate` refuses cull at the premium outlet (`flower-plan.ts:77-84`) and the bench states the rule (`florist-bench.tsx:527-531`), but cull loss is only a money line, not a traceable lost-revenue explanation.
+- **No AI enterprise panel.** `settle_florist_demand` maps to generic `market` (`decision-trace.ts:79`).
 
 ## Proposed UX
 
-- **Money desk > Flower enterprise card:** a compact header (`margin this week`, `season to date`, `bunches sold`, `cull share`) with three tabs. `This week` shows the margin bridge; `Season to date` shows the year budget; `Per crop` is a small table of bunch mix, margin per bunch and per acre.
-- **Margin bridge:** revenue at the top, one step per cost (seed/plugs, fertility, cutter hire, per-cut labour, cooler, grading/packing/packaging, cull), net at the bottom; each bar carries an amount, a percent of revenue and a `Why?` drawer that names the ledger line.
-- **Demand meter:** `Florist demand left this week: 80 bunches`, amber near the cap, red at it, with the note "unsold bunches still cost cooling and may be culled".
-- **Cut planner:** stem count bounded by standing stems and defaulted to what demand and cooler space can absorb, a crew picker, and a preview with expected yield (as an estimate), labour hours, cooler space after and estimated net at three price points.
-- **Grade board:** A/B/C/cull chips with letter, name, pattern, count and price (or `not published`); clicking a grade explains what makes it and where it can sell.
-- **Sale ticket:** gross, demand cap applied, packaging, grade discount and net, with the cash or receivable line linked.
-- **Assets panel:** cooler and grading line with value, condition and a `Counts in NAV` label shown once, plus a reconcile note.
-- **Weekly report:** a printable card with a short summary and three `What helped` / three `What hurt` bullets, delivered to the Inbox.
-- **Empty state:** "No flower enterprise yet. Flowers sell by the bunch, need cooling and grading, and have their own costs. Start a flower enterprise."
+- **Flower enterprise card (extend the Money desk, no new desk):** three tabs — `This week`, `Season to date`, `Per crop` — using the existing revenue/cost/margin and byCrop rows (`finance-desk.tsx:1386-1430`). Header shows net margin this week, season to date, bunches sold and cull share with trend arrows where the engine publishes history.
+- **Bunch flow strip:** cut → graded → cooled → packed → sold with counts at each step, so losses are visible before they become money. Reuse the grade-mix bar (`florist-bench.tsx:160-176`).
+- **Cost stack and margin bridge:** horizontal bars for each cost with amount and `% of revenue`, then a bridge from revenue down through each step to net, with a `Why?` drawer on each bar and a table alternative carrying the same numbers (`florist-bench.tsx:489-525` is the table pattern). Keep the `NotPublished` cards honest for unprojected prices and bouquet margins.
+- **Demand meter:** "Florist demand left this week: 80 bunches", amber near the cap and red at it, with the standing note that unsold bunches still cost cooling (`florist-bench.tsx:191-194` supplies headroom). A demand alert is advisory only (`suggestions-panel.tsx:13-79`).
+- **Cut planner (reuse `ActionDialog`):** crop/field strip/stem count/crew pickers, stem count bounded by standing stems and defaulting to what demand and cooler space can take, labour hours and cooler space after, estimated net at three price points, and a confirm that creates the work order. Grade mix percentages must sum to 100 before the pack step confirms.
+- **Sale ticket:** grade prices, demand cap, packaging, grade discount and net; the gate banner names cull, warm storage or a pledge block (`florist-bench.tsx:304`). End in a staying-open receipt (`action-dialog.tsx:1043-1134`).
+- **Assets:** label the cooler and grading line `Counts in NAV` once in the NAV breakdown (`finance-desk.tsx:1432-1469`) with a reconcile note.
+- **Modes:** Guided Farm gets the bridge and a level-2 sale ticket; Manual gets a dense enterprise table linked to ledger lines; AI cockpit gets an Enterprise analyst timeline with `AI`/`Human` labels (`PlayScreen.tsx:485`).
+- **Never:** a raw crop id or tool name as the "Next:" hint, cull counted as grade A, or a guessed margin for unprojected products.
 
 ## Data and server needs
 
-- A weekly budget window beside the year-to-date one; the engine currently aggregates by year (`flower-enterprise.ts:792-924`).
-- A per-grade settled price and grade definition, or an explicit `not published` per grade carried from the catalog (the UI already refuses to guess, `florist-bench.tsx:493-499`).
-- An asset/NAV projection for the cooler and grading line with one `Counts in NAV` flag, so the enterprise and the finance desk cannot double count (`finance-plan.ts:441-479`).
-- A cut-plan preview route returning expected yield, labour hours, cooler space and net at three prices before the work order confirms.
-- Flower actions in the action catalog (`settle_florist_demand`, cut, pack) so the Guided Farm chore group exists (`diversification.ts:563-640`).
-- A weekly report generator with the helped/hurt bullets derived from the budget deltas, not invented text.
-- A decision-trace domain mapping for flower tools (`decision-trace.ts:1-99`).
+- `FlowerEnterpriseView` (`protocol.ts:3598-3619`) and `flowerEnterpriseView` (`observation.ts:4105-4144`) already supply totals, per-crop cost stacks and the grade ladder. Extend them with per-bunch and per-acre margin, a weekly series and a `Counts in NAV` flag for cooler/grading assets.
+- Publish per-cut revenue, cost provenance (ledger line ids behind each cost bar), demand headroom before a cut, and the demand-cap fallback rule so the UI does not guess (`florist-bench.tsx:482-485` currently says wrapper cost and labour are excluded from gross).
+- Publish a dry-run cut preview with expected stems, grade mix, labour hours, cooler space after and net at three price points; the current preview only reports changed sections (`action-dialog.tsx:530-549`).
+- Publish a structured sale-gate reason for cull, warm storage and pledge with enabling tools (`flower-plan.ts:28-102`).
+- Add a `flower`/`enterprise` domain to `domainOfTool` (`decision-trace.ts:94-103`) and a typed enterprise replay section to the run report.
+- Privacy: buyers and crops are game entities; no personal data. Turn context is bounded to 40 rows / 64 keys (`observation.ts:301-303`).
 
 ## Accessibility
 
-- Grade identity uses a letter, a name and a pattern, never colour alone; the mix bar has a text equivalent.
-- The margin bridge has a table alternative with the same numbers; bars include exact values in text.
-- Keyboard path tab -> card -> action -> preview -> confirm; focus returns to the card.
-- Numbers use currency, units and separators; `per bunch` and `per acre` are always labelled.
-- Reduced motion removes bar animation but keeps the final values.
-- At 360 px the tabs, cost stack and bridge stack in one column with 44 px targets and no horizontal overflow.
+- Grade identity uses a letter, a name and a pattern, not colour alone (`florist-bench.tsx:29-46` has letter and name; add the pattern). The margin bridge has a table alternative with the same numbers.
+- Bars include exact values in text; numbers use currency, units and separators, with `per bunch` and `per acre` always named where shown.
+- Keyboard path: tab → card → action → preview → confirm; focus trapped in the planner and returned to the enterprise card.
+- Reduced motion removes bar animation but keeps final values; sound opt-in.
+- 360 px: tabs, cost stack and margin bridge stack in one column with 44 px tab/stepper targets and no horizontal overflow; the bridge's table alternative is the 360 px view. Axe serious/critical clean on the enterprise card and weekly report.
+- Accessible names match visible content ("Grade A, 40 bunches"), not `row.cropId` or tool names (`florist-bench.tsx:200`, `:210-213`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows flowers sell by the bunch and that a business has revenue and costs.
-- **Likely misconception:** revenue is profit; the bridge must step from revenue to net with cull as its own loss.
-- **First success:** sell one bunch, read the ticket, then find the same number in the bridge.
-- **Teaching order:** the ticket, the cost stack, the demand meter, grade and cull, the bridge, then cooler and NAV.
-- **Safe practice:** a small flower block with a local florist demand cap high enough for the first sale.
+- **Prerequisites:** flowers sell by the bunch and a business has revenue and costs.
+- **Likely misconception:** revenue is profit. The bridge must show each cost step from revenue to net, with cull as its own loss (`florist-bench.tsx:527-531` already states the cull rule).
+- **First success:** sell one bunch, read the ticket and find the same number in the margin bridge.
+- **Teaching order:** ticket → cost stack → demand meter → grade and cull → margin bridge → cooler and NAV.
+- **Safe practice:** a small flower block with a florist demand cap high enough for the first sale; the dry-run cut preview confirms before labour is booked.
 
 ## Usability risks
 
-- **Cutting past demand** - prevention: the demand meter shows headroom before the cut and turns amber near the cap; recovery: `Hold in cooler` with its cost or `Cut fewer next time`.
-- **Reading cull as grade-A revenue** - prevention: the grade board gives cull its own row and a zero price; recovery: the cull tip explains the outlet.
-- **Leaving bunches warm** - prevention: the cooler band shows on the schedule; recovery: the warm-storage line names the lost grade and the cooler action.
-- **Double-counting the cooler in NAV** - prevention: the assets panel labels `Counts in NAV` once; recovery: the reconcile note explains the line.
-- **A disabled `Sell bunches` with no reason** - prevention: the button names the block (no buyer demand, pledged lot, warm storage); recovery: each link goes to hold, release or the cooler action.
-- **A missing price read as $0 revenue** - prevention: an unpublished grade price says `not published` and the bunch stays unsold; recovery: the ticket explains the held line.
+- **Cutting past demand** - prevention: demand meter shows headroom before the cut and turns amber near the cap; recovery: "Hold in cooler" with its cost or "Cut fewer next time".
+- **Reading cull as grade A revenue** - prevention: grade board gives cull its own row and the sale gate refuses the premium outlet (`flower-plan.ts:77-84`); recovery: the cull tip explains the correct outlet.
+- **Trust risk: missing price read as $0 revenue** - prevention: `NotPublished` card for the unprojected price ladder (`florist-bench.tsx:491-494`) rather than a zero; recovery: the ticket explains the held line.
+- **Disabled option with an invisible reason** - prevention: `Sell bunches` names the block (no demand, pledged lot, warm storage) beside the button instead of only in `title` (`action-dock.tsx:57-92`); recovery: each links to hold, release or the cooler action.
+- **Double-counting the cooler in NAV** - prevention: `Counts in NAV` once with a reconcile note; recovery: the NAV table shows the single line.
+- **Leaving bunches warm** - prevention: cooler band shown on the schedule; recovery: the warm-storage line names the lost grade and the cooler action.
 
 ## Emotional experience and pacing
 
 - **Before:** entrepreneurial curiosity.
-- **During:** busy coordination - cut, grade, cool, sell.
+- **During:** busy coordination — cut, grade, cool, sell.
 - **After:** the "oh, that's why grade C loses money" insight.
 - **Peak and ending:** the margin bridge is the peak; the weekly report is the ending.
 
 ## Juice and feedback moments
 
-- **Sale ticket** (level 2): grade prices and the net line settle into the card; reduced motion: instant ticket; sound: register, opt-in.
-- **Grade board update** (level 2): A, B, C and cull counts shift with names and patterns; reduced motion: instant counts; sound: none.
-- **Margin bridge** (level 1): each cost bar steps from revenue to net; reduced motion: same; sound: none.
-- **Demand cap** (level 1): the meter turns amber with the unsold-cost note; reduced motion: same; sound: none.
+- **Sale ticket** (level 2): grade prices and net settle into the card; reduced motion: instant ticket; sound: register, opt-in.
+- **Grade board update** (level 2): A/B/C/cull counts shift with names and patterns; reduced motion: instant counts; sound: none.
+- **Margin bridge** (level 1): each cost bar steps down from revenue to net; reduced motion: same; sound: none — this is a decision/learning surface.
+- **Demand cap** (level 1): meter turns amber with the unsold-cost note; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Is one bunch enough to teach gross versus net, or does it need a whole cut?
 - Which grade mix makes the cull lesson land without feeling unfair?
-- Does the demand meter read as a market force or as an arbitrary cap?
+- Does the demand meter read as a market force or an arbitrary cap?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every irreversible or expensive action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] A student can explain the difference between gross bunch revenue and net margin.
+- [ ] A student can plan a cut, grade, sell and read the margin without JSON or a tool name.
+- [ ] A student can explain gross bunch revenue versus net margin.
 - [ ] Every cost in the stack is traceable to a ledger line or a lost-revenue explanation.
-- [ ] Demand headroom is visible before the player commits to a cut.
-- [ ] Cull is never counted as first-grade revenue and unsold bunches still show their cost.
-- [ ] The cooler and grading assets count once in NAV.
-- [ ] The AI cockpit can replay the model's cut-to-sale choices and the resulting margin bridge.
-- [ ] No raw tool name, JSON or lot id appears on the enterprise card, ticket or report; grades read A/B/C/cull as words.
+- [ ] Demand headroom is visible before committing to a cut; unsold bunches still show their cost.
+- [ ] Cull is never counted as first-grade revenue; cooler and grading assets count once in NAV.
+- [ ] No raw tool name, JSON, crop id or lot id appears on the card, ticket or report; grades read A/B/C/cull as words.
+- [ ] Every number is bounded and unit-labelled (stems, bunches, `$`, `%`, nights), with `per bunch`/`per acre` named where shown.
+- [ ] The cost stack and margin bridge reconcile to ledger lines; the cut preview shows demand headroom and cooler space before commitment.
+- [ ] The AI cockpit can replay the model's cut-to-sale choices and the resulting bridge.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px and axe is serious/critical clean.
 - [ ] A test names the cull-not-grade-A rule and the demand-cap fallback.
 
 ## Core dependencies (out of scope)
 
 - Per-bunch pricing, grade discounts, demand capacity and cull rules are engine and catalog owned.
-- A flower enterprise economic view with per-cut revenue, cost stack and provenance is needed; the UI cannot assemble a trustworthy margin from raw tool output alone.
-- Per-cut labour, cutter hire, cooler nights and packing costs must reach the enterprise ledger as real postings.
-- The demand cap and unsold-lot fallback must be an engine rule, not a UI guess.
-- Cooler and grading assets need a NAV treatment the UI can read and reconcile.
+- A flower enterprise economic view with per-cut revenue, cost stack and provenance is needed; `FlowerEnterpriseView` is a start but lacks per-bunch/per-acre margins and a weekly series (`protocol.ts:3598-3619`).
+- Per-cut labour, cutter hire, cooler nights and packing costs must reach the enterprise ledger as real postings; the bench currently states wrapper cost and labour are excluded from gross (`florist-bench.tsx:482-485`).
+- The demand cap and unsold-lot fallback must be an engine rule, not a UI guess (`flower-plan.ts:28-102`).
+- Cooler and grading assets need a NAV treatment the UI can read and reconcile; a dry-run cut preview is an engine dependency.

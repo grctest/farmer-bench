@@ -1,140 +1,137 @@
 # Schema-version migration gate - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/integrity/11-schema-version-migration-gate-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/integrity/11-schema-version-migration-gate-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the run store migrates forward from v1 to v10 in order and refuses any store newer than the supported schema on both read and write opens (`run-store.ts:838-889`), and the Runs page shows a schema badge with refusal copy (`RunDetail.tsx:796-821`), but the player never sees a version card before opening a farm, a migration log, a future-save read-only card, a per-commit gate verdict, a backup notice or a version report.
+Partially supported, and only on the read side. The run-evidence Records tab shows a version badge (`schema {schemaVersion} / {latestSchemaVersion}`) and a clear plain-language refusal — "A save from a newer schema is refused rather than read with guessed fields" (`src/_astro/src/islands/RunDetail.tsx:887-912`; `src/_elysia/app/src/protocol.ts:825-827`). The wire carries a schema-version constant (`src/_elysia/app/src/protocol.ts:40,47`; `src/_elysia/app/src/sessions/manager.ts:89,396`) and the runs route reads it from the store (`src/_elysia/app/src/routes/runs.ts:785`). What is absent is the entire opening experience: no Open Farm dialog with a version card, no migration steps or rows-read log, no future-save read-only action, no per-read/commit gate verdict, no backup notice, no "updating your save" copy, and no version report export. The player can see *that* a save is too new, but cannot walk a legacy save forward through migrations.
 
 ## What the prompt asks for
 
-- The store's current schema version and the latest supported version, before opening a farm.
-- A legacy store walks every migration in order before any row is read.
-- A store newer than this build is refused or opened read-only, never accepted.
-- The v5 watermark gate is crossed only after migration; a legacy row cannot bypass it.
-- Every read and commit entry point shows a version-gate verdict.
-- A migration log records each step, rows touched, duration and result.
-- A version badge, migration step list, future-save card, gate rows for read and commit, backup notice and empty state.
-- Open dialog preview: version path (4 -> 5), backup location, rows expected, before Continue is enabled.
-- Failure recovery: a failed step leaves the original save unchanged; restore the backup; "unavailable" never reads as "current".
-- Keyboard path, 360 px stacking, icon + word states, reduced motion, 44 px targets.
+- Store current schema version and latest supported version before opening a farm.
+- Legacy stores run migrations in order before any snapshot is read; every row read after migration.
+- Future stores are rejected or opened read-only, never silently accepted or downgraded.
+- The v5 watermark gate is crossed only after migration; no legacy row bypasses it.
+- Every read and commit entry point consults the version gate with a visible verdict.
+- A migration log with each step, rows touched, from/to and result.
+- Open dialog preview: version path (4 → 5), backup location and rows expected, before Continue.
+- Receipt after open: each step, rows touched, final version and where the backup is.
+- A "not published"/"unavailable" version state, never "current" by default.
+- Disabled Continue with a visible reason; keyboard tab order, 44 px targets and 360 px stacked log.
 
 ## Current UX support
 
+Legend: yes = a designed player-facing surface exists; partial = raw or partial data is shown; no = nothing in the frontend. Guided Farm = `GameScreen`/`OfficeDialog`; Manual = `PlayScreen`; AI cockpit = `AIScreen`/`JobList`; Evidence = `RunDetail`.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Version before opening a farm | no | no | no | "Continue a farm" lists status, day, practice, resumable only (`session-list.tsx:39-59`) |
-| Legacy store migrates in order | partial | partial | no | `migrate` loops `MIGRATIONS` (`run-store.ts:838-873`); runs silently on resume (`manager.ts:1656`) |
-| Future store refused or read-only | partial | partial | partial | `migrate` throws when newer (`run-store.ts:841-845`); read-only open also throws (`:876-889`) |
-| Version gate per read and commit | no | no | no | Gate runs once at open; no per-call verdict in `RunStore` |
-| Migration log with rows touched | no | no | no | No log is persisted; `migrate` only bumps `PRAGMA user_version` |
-| Backup of the original save | no | no | no | No backup step in `migrate` or `writeSnapshotImpl` |
-| Version table in a run view | no | no | partial | Badge `schema {n} / {latest}` in the Records tab (`RunDetail.tsx:797-815`) |
-| Future-save card with read-only | no | no | no | `assertCurrentSchema` refuses both older and newer in read-only mode (`run-store.ts:876-889`) |
-| Gate row with guarded range | no | no | no | `RunCommitRowView` has seq/tick/clock/state hash, no gate (`protocol.ts:727-733`) |
-| Honest unavailable version | no | no | partial | View type has numbers only (`protocol.ts:753-756`); no unavailable state |
-| Resume blocked on catalog mismatch | partial | partial | no | Refused with a message (`manager.ts:1678`), unrelated to schema |
-
-Legend: yes = fully served; partial = some published data or a generic surface exists; no = no player-facing affordance.
+| Current vs latest supported version visible | partial | partial | no | `src/_astro/src/islands/RunDetail.tsx:887-896`; `src/_elysia/app/src/protocol.ts:826-827` |
+| Future save refused / read-only | partial | no | no | Refusal sentence at `src/_astro/src/islands/RunDetail.tsx:906-912`; no read-only action |
+| Version path preview before Continue | no | no | no | No Open Farm dialog; `src/_astro/src/components/game/start-farm-screen.tsx:192` lists sessions only |
+| Migration steps and rows touched | no | no | no | No migration log component anywhere in `src/_astro/src` |
+| Gateway crossed after migration | no | no | no | No gate row or watermark verdict in the frontend |
+| Per-read/commit gate verdict | no | no | no | `BoundaryCard` says reload "validates the saved state but records no verdict" (`src/_astro/src/components/game/integrity-desk.tsx:290-293`) |
+| Backup notice and original unchanged | no | no | no | No backup surface in the frontend |
+| Store version on the wire | yes | yes | yes | `src/_elysia/app/src/protocol.ts:40,47,543`; `src/_elysia/app/src/sessions/manager.ts:89,396` |
+| Runs route reads version from store | no | no | no | `src/_elysia/app/src/routes/runs.ts:785` (server-only; no player surface) |
+| "No free slot"/failed step recovery | no | no | no | No failed-step UI; nearest pattern is generic `ErrorState` (`src/_astro/src/components/common/states.tsx`) |
+| Unavailable version shown as "unavailable" | no | no | no | `src/_astro/src/game/format.ts:57-58` provides the vocabulary; no version-specific use |
+| Continue disabled with visible reason | no | no | no | No Continue control; generic `disabled={!action.available}` with `title={reason}` (`src/_astro/src/components/game/integrity-desk.tsx:1820-1828`) |
+| Version report export | no | no | no | "Report" copies a finding (`src/_astro/src/components/game/integrity-desk.tsx:1298-1304`); no version report |
+| Plain words before "migration" | partial | no | no | `RunDetail.tsx:908-911` says "this build writes X" but never "updating your save" |
 
 ## Gaps
 
-- The store has ten ordered migrations (`migrations.ts:14-199`, asserted contiguous at `:216-235`), yet `migrate` writes no record of which steps ran, how many rows each touched or how long each took (`run-store.ts:838-873`); the only trace is `PRAGMA user_version`.
-- No backup is taken before migration. A failed step rolls back its own transaction, but there is no untouched original copy to restore, and the UI has nowhere to say where one is.
-- A future save is not offered read-only inspection: `inspectRun` opens read-only (`run-manager.ts:175-193`), and `assertCurrentSchema` throws for any version that is not exactly the latest (`run-store.ts:876-889`). The Runs page therefore errors on both a legacy and a future store instead of showing a card.
-- A legacy save is silently migrated on resume: `manager.ts:1656` opens the store writable, `migrate` runs, and the player is never shown the version path or asked to confirm.
-- The `STORE_SCHEMA` error code exists in the envelope union and status map (`protocol.ts:23`, `errors.ts:17`) but is never thrown; schema failures surface as generic `INTERNAL` errors.
-- The Guided Farm front door has no version card: `StartFarmScreen` renders "Continue a farm" from `SessionList` (`start-farm-screen.tsx:191`, `session-list.tsx:39-59`), and a paused farm says "This farm is paused. Open it from the sessions list to resume." - circular copy with no version or migration information (`GameScreen.tsx:792-793`).
-- The session metadata reader treats any `schemaVersion` other than 1 as no metadata at all: `readSessionMeta` returns `undefined` (`manager.ts:388-406`), so a future save is silently ignored rather than refused.
-- `SCHEMA_VERSION = 1` (`version.ts:8`) travels in every API envelope (`protocol.ts:35-53`) but is never displayed; it is also distinct from the store's migration version, and no surface explains the difference.
-- The only version display is the Records tab badge after Verify, which already carries the right refusal sentence ("A save from a newer schema is refused rather than read with guessed fields", `RunDetail.tsx:815-821`), but it appears after the save has already been opened.
-- The commit rows in the same tab show seq, tick, clock and hash (`RunDetail.tsx:839-875`, `runs.ts:722-732`) with no version verdict or row range guarded, so the prompt's "every read and commit shows the gate" has no surface.
+- **No Open Farm dialog.** `StartFarmScreen` offers "Continue a farm" via `SessionList` (`src/_astro/src/components/game/start-farm-screen.tsx:192`); no version card, version path or backup location is shown before a farm is opened.
+- **No migration log.** A grep across `src/_astro/src` finds no step list, rows-touched count or from/to version row. The only version display is a badge in the run-evidence Records tab (`src/_astro/src/islands/RunDetail.tsx:887-896`).
+- **No read-only path for a future save.** The refusal sentence exists (`RunDetail.tsx:906-912`) but offers no "Read-only" button, so the player cannot inspect a future save even though the engine supports refusal.
+- **No per-read/commit gate verdict.** `BoundaryCard` says reload "validates the saved state but records no verdict" (`src/_astro/src/components/game/integrity-desk.tsx:291-293`), which is the honest current state; the prompt wants a verdict row per door.
+- **No backup notice.** `sessions/manager.ts` handles schema-version checks server-side (`src/_elysia/app/src/sessions/manager.ts:89,396`), but no backup location or "original unchanged on failure" copy reaches the UI.
+- **Version constants are server-side only.** `SCHEMA_VERSION` appears in `src/_elysia/app/src/protocol.ts:40,47` and `src/_elysia/app/src/errors.ts:51,63`; the client only sees the two numbers in `RunIntegrityView` (`protocol.ts:826-827`).
+- **"Unavailable" is unused for version.** `src/_astro/src/game/format.ts:57-58` models an unavailable value, but the version badge has no third state — a missing version would render as a blank, exactly the failure the prompt names.
 
 ## Proposed UX
 
-- **Version card** in the Open Farm dialog (the "Continue a farm" list): each save row shows `Save version 4 · supported 10` and a status word - `current`, `will update`, `newer than this game`, `unavailable`. Open carries the version, not just the name.
-- **Migration preview** after choosing a legacy save and before Continue: the path (`4 -> 10`), the step count, a backup line ("A copy is kept at …"), and the note "No rows are read before the last step." Continue is disabled with a visible reason until the version check returns.
-- **Migration log** in the run report after open: one row per step - from, to, step name, rows touched, duration, `done` / `failed` - with the final version and the backup location. The log stays until dismissed.
-- **Future-save card**: "This save is from version 12; this game supports 10. It can be inspected read-only." with a Read-only button and no Play button. If the store cannot be read, "unavailable" occupies the version slot.
-- **Gate row** on each read and commit in the Records tab: `read` or `commit`, the version check verdict, and the row range it guarded; a commit after migration gets a small version stamp.
-- **Failure card**: "Step 7 -> 8 failed. Your original save is unchanged." with Retry and Restore backup.
-- **Primary flow:** pick a save -> see the version and status -> read the migration path and backup -> Continue -> watch the steps complete -> read the final version -> export the version report.
+- **Open Farm dialog (reuse Records / More Tools):** before opening, show the save's version, the latest supported version and the migration path (4 → 5) in plain words ("updating your save"), with the backup location and expected rows. Continue stays disabled with "waiting for the version check" underneath until the check returns.
+- **Migration log:** after open, keep a step list (from, to, step name, rows touched, result) with a final version and the backup location, until dismissed. A step that fails leaves the original unchanged and says so.
+- **Future save card:** show the save version and supported version with a "Read-only — inspect without playing" action and no play button.
+- **Gate rows:** on each read and commit row, show "gate checked — rows N–M" or "not published" with a reason; never a green badge without a verdict.
+- **Receipt and export:** the migration log stays as the receipt; a version report (path and rows read after each step) is copyable text.
 - **Empty state:** "No save yet. Your first save will record its version."
+- **AI cockpit:** brief store-open and commit rows with the version verdict; no celebration for a migration.
 
 ## Data and server needs
 
-- Publish `storeVersion` and `supportedVersion` on the session/run list item, not only on `RunIntegrityView` (`protocol.ts:753-756`); the store already exposes `readSchemaVersion` and `expectedSchemaVersion` (`run-store.ts:821-828`).
-- Record a migration log (version, rows touched, duration, result) during `migrate` (`run-store.ts:838-873`), or persist it beside the store and read it back.
-- Take a backup before the first migration and return its path; the store owns this, the UI only displays it.
-- Allow a read-only open of a store whose version is not the latest: either a `readOnlyInspection` option beside `assertCurrentSchema` (`run-store.ts:876-889`) or a route that reads `PRAGMA user_version` before opening and reports it without touching rows.
-- Map schema failures to the existing `STORE_SCHEMA` code (`errors.ts:17`) so the client can render the future-save card instead of a generic error.
-- Make `readSessionMeta` return a typed `future` / `legacy` result instead of `undefined` on a version mismatch (`manager.ts:388-406`).
-- Commit gate verdicts need a per-call check or a recorded verdict on `RunCommitRowView` (`protocol.ts:727-733`); today the gate is open-time only.
+- Publish an open-save version projection: `saveVersion`, `latestSupportedVersion`, `migrationPath[]`, `backupLocation`, `expectedRows`, `canPlay` / `readOnlyReason`.
+- Publish a migration log with `from`, `to`, `stepName`, `rowsTouched`, `result` and a final version.
+- Publish a gate verdict per read/commit entry point with the guarded row range; extend the existing `RunIntegrityView` (`src/_elysia/app/src/protocol.ts:825-843`) rather than inventing a parallel source. Reuse the server's `readSchemaVersion` (`src/_elysia/app/src/routes/runs.ts:785`).
+- Add a read-only open route and a practice-copy migration route so the original is never overwritten.
+- Add an `unavailable` version state with a last-updated time, using the existing `format.ts:57-58` vocabulary.
+- Privacy: save paths/backup locations are operator-facing; no personal data should be published.
 
 ## Accessibility
 
-- Versions are plain text with the words "save version" and "supported version", never a bare number.
-- The migration log is a keyboard list; Enter opens a step's row count and result.
-- Current, legacy, future, failed and unavailable are icon + word, never colour alone.
-- 360 px: the log stacks step name over row count with no horizontal scroll; Read-only and Continue are 44 px targets whose names include the save version.
-- Reduced motion: steps check off without a progress animation; sound is opt-in.
-- Plain words first: "updating your save" before "migration", "newer than this game" before "future schema".
+- Version numbers are plain text with the words "save version" and "supported version"; plain words ("updating your save") come before "migration".
+- The migration log is a keyboard list; each step opens for its row count; current, legacy, future and failed are icon + word, never colour alone.
+- Keyboard path: version badge opens the gate card, Tab reaches Read-only and Continue, Escape closes the dialog and returns focus to the save row.
+- Reduced motion: steps check off without a progress animation; sound is opt-in (one soft chime at completion) with a visual twin.
+- At 360 px the migration log stacks step name over row count with no horizontal scroll; Read-only and Continue are 44 px targets whose names include the save version; axe is clean.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a save file has a format that can change between game versions.
-- **Likely misconception:** "an old save just works" - the preview says it updates forward first, and the backup line says why.
-- **First success:** opening an old save and watching each step complete before the farm appears.
-- **Teaching order:** version badge -> legacy open -> migration log -> future save -> commit gate.
-- **Safe practice:** open a copy; the original is backed up before any step, and the read-only card never writes.
+- **Likely misconception:** an old save just works. The preview says it migrates forward first; today the only signal appears *after* a run already exists (`RunDetail.tsx:906-912`), which is too late to teach.
+- **First success:** opening an old save and watching each migration step complete.
+- **Teaching order:** version badge → legacy open → migration log → future save → commit gate.
+- **Safe practice:** open a copy; the original is backed up before any step.
 
 ## Usability risks
 
-- **A future save opens and corrupts the season** - prevention: refusal or a read-only card with a clear label; recovery: restore the backup.
-- **A row is read before migration** - prevention: the log shows read counts per step and Continue is blocked until the last step; recovery: file the finding with the row range.
-- **Migration is silent** - prevention: the preview and the step log; recovery: the version report.
-- **Trust risk: a version badge that does not reflect the store** - prevention: the value is read from the store and shown with its source; recovery: re-read and report the mismatch.
-- **Continue is disabled with no visible reason** - prevention: the reason sits under the button ("waiting for the version check"); recovery: a retry action.
-- **A missing version reads as current** - prevention: "unavailable" occupies the version slot, never a blank; recovery: re-read the store and show the last update time.
+- **A future save opens and corrupts** — prevention: refusal or read-only with a clear label (`RunDetail.tsx:906-912` states refusal); recovery: restore the backup.
+- **A row is read before migration** — prevention: log read counts per step; recovery: file the finding.
+- **Migration is silent** — prevention: preview and step log; recovery: the version report.
+- **Trust risk: a version badge that does not reflect the store** — prevention: read from the store and show its source (`routes/runs.ts:785` is the source); recovery: report the mismatch.
+- **Continue is disabled with no visible reason** — prevention: reason under the button ("waiting for the version check"); recovery: retry.
+- **A missing version reads as current** — prevention: "unavailable" occupies the version slot (`src/_astro/src/game/format.ts:57-58`); recovery: re-read from the store and show the last update time.
 
 ## Emotional experience and pacing
 
-- **Before:** cautious - old saves are where data goes missing.
-- **During:** patient as each step reports and the backup line reassures.
+- **Before:** cautious — old saves are where data goes missing.
+- **During:** patient as each step reports; the dialog stays calm at level 1.
 - **After:** confident when the log is complete and the farm opens.
 - **Peak and ending:** the peak is the final step completing; the ending is a version report with no gaps.
 
 ## Juice and feedback moments
 
-- **Migration completes** (level 2): steps check off in order, one at a time; reduced motion: the final list appears static; sound: one soft chime, opt-in.
+- **Migration completes** (level 2): steps check off in order; reduced motion: static list; sound: one soft chime, opt-in.
 - **Future save refused** (level 1): a calm card with the two versions; reduced motion: instant; sound: none.
-- **Commit after migration** (level 1): a small version stamp on the commit row; reduced motion: same; sound: none.
+- **Commit after migration** (level 1): a version stamp on the commit row; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Should students see version numbers, or only "updating your save"?
 - Should a future save ever be playable, or always read-only?
-- How long are backups kept, and where does the player find them?
+- How long should backups be kept, and where are they shown?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every irreversible or expensive action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The store version and the latest supported version are visible before opening.
+- [ ] The store version and latest supported version are visible before opening.
 - [ ] A legacy store migrates forward before any row is read.
 - [ ] A future store is refused or opened read-only, never silently accepted.
 - [ ] Every read and commit shows a version-gate verdict.
-- [ ] A failed migration leaves the original save unchanged and the backup is named.
+- [ ] A failed migration leaves the original save unchanged.
 - [ ] The Open dialog shows the save version, the supported version and the migration path before Continue.
 - [ ] Continue is disabled with a visible reason until the version check returns.
-- [ ] A future save offers read-only inspection and never a Play button.
-- [ ] An unavailable version says "unavailable", never "current".
+- [ ] A future save offers read-only inspection and never a play button.
+- [ ] Every read and commit row shows the gate verdict and the row range it guarded.
 - [ ] A test would fail if a row were read before its migration step.
 
 ## Core dependencies (out of scope)
 
-- Schema version reading, the migration table and the snapshot watermark gate are engine authority (`persistence/migrations.ts`, `persistence/run-store.ts`); the UI displays the version path and the gate verdict.
+- Schema version reading, the migration table and the snapshot watermark gate are engine authority (`src/farmbench`); the UI displays the version path and the gate verdict.
 - The backup and restore of the original save belong to the store; the UI only says where it is.
-- A read-only open for a non-latest store needs a store-level option, not a client workaround.
+- The open dialog, migration log, gate rows and version report need server publication; today only two numbers and a refusal sentence are projected (`src/_astro/src/islands/RunDetail.tsx:887-912`).
 - If the store does not publish a version, the badge keeps an honest unavailable state.

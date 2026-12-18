@@ -1,11 +1,32 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-**Verdict: PASS**
+**Required proof:** the first effect changes a persisted health, condition, quality, contamination, capacity or liability field.
 
-- Evidence class: source-verified.
-- First persisted effect: herd health episodes are persisted rows `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState` (pathogen, `startedYearIndex`, `startedDay`, optional `herdId`, `materialLotId`, `vectorKind`), written by `src/farmbench/engine/livestock-movements.ts#appendMaterialVectorEpisode`.
-- Field soil: `src/farmbench/engine/state/field-state.ts#FieldState` carries compaction, `deepCompaction`, weed seedbank, herbicide carryover and bounded `fieldHistory`; written by `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` and Night soil passes.
-- Inventory: `src/farmbench/engine/state/storage-state.ts#InventoryLotState` carries `wetHoldingHours`, `heatDamageApplied`, `lotHoldUntilTick`, grade and source ids.
-- Records: `src/farmbench/engine/state/record-state.ts#NoticeState` carries `yearIndex` and optional `enablingTool`.
-- The first effect is a state mutation, not a notice: notices are appended beside the mutation (for example `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` posts the ledger entry before the notice).
-- No caller label was found as the first writer in the sampled paths; grade/hold writers read persisted lot state (`src/farmbench/engine/drying.ts#effectiveGradeForLot`).
+**Verdict: Fully functional** (source-verified).
+
+## Trace tuple
+
+| Trace element | Evidence |
+|---|---|
+| Public tool/action and schema | `manage_livestock action:treat` / `action:feed` / `action:water` (`src/farmbench/tools/livestock/livestock.ts`) · `manage_storage action:dry_batch` (`src/farmbench/tools/registry/storage.ts`, `dryGrainLot` wiring) |
+| Registration and availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` → `#availableToolsForState` (livestock domain prerequisite via `hasDomain(state,'livestock')`) |
+| Handler | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock` · `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` · `src/farmbench/tools/registry/storage.ts` `manage_storage` entry (inline `invoke`, line 2354) |
+| Engine mutation | `src/farmbench/engine/care.ts#recordCareTask` writes `HerdCareState.lastFed*`/`lastWaterCheck*`/`recentTasks` and clamped `healthPct` · `src/farmbench/engine/livestock-health.ts#recordTreatment` appends a `TreatmentRecord` with `startedTick` + `withdrawalTicks` · `src/farmbench/engine/drying.ts#dryGrainLot` writes `moisturePct`, `quantity`, `grade`, `heatDamageApplied` |
+| Scheduler/Night caller | Night `livestock` system (`src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`) reads care state and writes health/mortality debt; `agronomy` advances the wet clock (`src/farmbench/engine/storage-logistics.ts` wet-holding advance) |
+| Persisted state | `HerdState.healthPct`, `HerdState.care`, `HerdState.treatments` · `InventoryLotState.moisturePct`, `grade`, `heatDamageApplied` |
+| Observation/alert | `careOverdueNotice` emitted by the livestock tick when `careStatus(...).healthPenaltyPerDay > 0`; `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` publishes withdrawal ticks and sale-gate state |
+| Recovery action | further care chores (`recordCareTask`), `recordTreatment`, `dryGrainLot` |
+| Buyer/disposal gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` reads treatments; `src/farmbench/engine/drying.ts#effectiveGradeForLot` reads lot state |
+| Ledger/NAV settlement | treatment/vet fees post through `src/farmbench/engine/ledger.ts#postLedgerEntry`; NAV reads herd value and lot value in `src/farmbench/engine/scoring.ts#collectRawSums` |
+| Exact source symbol | `src/farmbench/engine/care.ts#recordCareTask`; `src/farmbench/engine/livestock-health.ts#recordTreatment`; `src/farmbench/engine/drying.ts#dryGrainLot` |
+| Evidence class | source-verified |
+
+## What the first effect is
+
+- A `treat` call persists a withdrawal record on the herd before any sale can run: `TreatmentRecord { id, groupId, product, startedTick, withdrawalTicks }` (`src/farmbench/engine/livestock-health.ts#TreatmentRecord`). The gate reads the record, not the tool's response.
+- A `feed`/`water` call persists care stamps; the next Night derives `careStatus` from those stamps (`src/farmbench/engine/care.ts#careStatus`), so neglect is a consequence of persisted omissions.
+- A `dry_batch` call persists moisture/grade/heat-damage on the lot; no caller-supplied moisture or grade is read (`src/farmbench/engine/drying.ts#dryGrainLot`, `#dryingHeatDamageApplies`).
+
+## Boundary
+
+Handler responses are not the state: the dispatcher commits only the returned `FarmState` after `assertStateInvariants` (`src/farmbench/runner/dispatcher.ts#invokeToolCore`). A handler that returns a notice without a state write cannot create a consequence.

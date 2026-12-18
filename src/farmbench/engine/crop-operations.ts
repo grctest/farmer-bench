@@ -104,11 +104,13 @@ import type { FarmState } from './state/types.ts';
 import { tillagePolicyFor } from './tillage-policy.ts';
 import { ROLL_WINDOW_DAYS } from './timing-curves.ts';
 import {
+  type DailyWeather,
   dailyWeather,
   driftDepositionFactor,
   driftSetbackDistanceM,
   fieldLocationFromId,
   fieldWeather,
+  fieldWeatherProfileForField,
 } from './weather.ts';
 
 // @lat: [[crop-operations#Crop operations#Operation handlers]]
@@ -837,6 +839,26 @@ function consumeFertilizerInventory(
   return { inventory, valueCents: consumedValueCents };
 }
 
+// @lat: [[compliance-trade#Compliance and trade integrity#Application label checks]]
+/**
+ * Field weather authority for spray decisions: regional weather composed with
+ * the field's own microclimate. Booking label checks and settlement must both
+ * read this rather than the regional series.
+ */
+export function sprayDecisionWeather(
+  field: FarmState['fields'][number],
+  seed: string,
+  day: number,
+): DailyWeather {
+  return fieldWeather(
+    dailyWeather(seed, day),
+    seed,
+    field.id,
+    day,
+    fieldWeatherProfileForField(field),
+  );
+}
+
 /** Consumes spray inventory when a spray order completes; efficacy is read from completed orders by agronomy. */
 function applySprayWorkOrderCore(
   state: FarmState,
@@ -1008,11 +1030,9 @@ function applySprayWorkOrderCore(
     // A downwind target at 2x the label buffer estimates what leaves the swath.
     let driftFactor = 0;
     try {
-      const regional = dailyWeather(seed ?? 'farmbench', completedClock.day);
-      const local = fieldWeather(
-        regional,
+      const local = sprayDecisionWeather(
+        field,
         seed ?? 'farmbench',
-        field.id,
         completedClock.day,
       );
       const labelBufferM = driftSetbackDistanceM({
@@ -2169,7 +2189,7 @@ export function applyFieldOperationCompletion(
       lastRollOrdinal === null ||
       lastRollOrdinal < cropOrdinal(stand.plantingYear, stand.plantingDay);
     const earnsBonus = inWindow && !tooWet && rollLegAvailable;
-    const crustPenalty = inWindow && tooWet;
+    const crustPenalty = inWindow && tooWet && rollLegAvailable;
     // Rolling works the surface itself: a fit pass breaks the crust and its
     // 48-hour rain accumulator, letting emerged plants recover; a wet pass
     // caps the surface and adds both. All inputs are persisted stand truth.

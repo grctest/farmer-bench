@@ -1,105 +1,109 @@
 # Rotation-planner farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/89-rotation-planner-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/89-rotation-planner-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Crop desk already shows each field's bounded four-season history, distinct-crop count, diversity percentage, a rotation verdict with penalty factor, consecutive years and interval, and a per-field detail card that names its reasons, but there is no plan board, no crop-plan entry, no amendment with variance and no budget-assumption surface, so the player can read rotation but cannot plan it.
+**Partially supported.** The Crops desk gives a field-by-year crop history table and a single labelled "engine rotation verdict" with accepted / rejected / penalised wording, a penalty factor, consecutive years, required interval, reasons and advice, plus an honest note that per-year penalty in bushels/dollars is not published. It also has `record_farm_plan` and `get_farm_plan_variance` actions and a `set_tillage_system` action. Missing are the planning objects the prompt centres on: no crop-plan board (there is no `record_crop_plan` catalog entry), no diversity meter, no amendment dialog with numbered revisions and variance, no budget-assumption markers, and no distinguishability between "advised against" and "refused" - the current verdict says "rejected/penalised".
 
 ## What the prompt asks for
 
-- A Rotation desk with a field-history grid, a Crop plan board, a Diversity meter, a Penalty explainer per field and zone, and an Amend dialog.
-- Field history: what grew where, years since each crop, current stands and soil constraints.
-- Recording a crop plan per field and a whole-farm plan, with budgets clearly marked as assumptions and defaulted from last season's actuals where published.
-- Acceptance feedback that distinguishes refused plantings from advised-against ones.
-- A diversity meter that says whether diversity changes quality and yield or is only a readout.
-- Penalty explanation for root-crop intervals, continuous-corn ceilings, pathogen and weed pressure, zone-weighted.
-- Amendments that re-baseline the plan after reality intrudes and show the variance, with numbered revisions that supersede the old plan.
-- Zone-level history and penalty rows, plus crop-guide notes per crop.
+- Field history: what grew where, years since each crop, current stand and soil constraints.
+- Plan and budget: a per-field crop plan and whole-farm plan, with budgets marked as assumptions.
+- Acceptance: which plantings are refused and which are only advised against, worded identically in preview and plant dialog.
+- A diversity meter that says whether it changes anything or is readout-only.
+- Penalty explainer per field/zone: pathogen, weed, root-crop interval, continuous-corn ceiling with factors and causes.
+- Amendment dialog creating a numbered revision that supersedes the old plan with a variance view.
+- Plan previews with verdict, penalty change, diversity change and budget effect; receipts with revision number and `Do another`.
+- Advisory verdicts worded "advised against", never as a refusal; unavailable crops disabled with a reason.
+- Missing readings worded, never zero; 360 px grid fallback to a per-field list.
+- A multi-season recap.
 
 ## Current UX support
 
+Legend: yes = named surface; partial = generic/flat; no = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field-history grid for the last four seasons | partial | partial | no | The field conditions card prints "History corn → soy → corn · 3 crops · diversity 42%" per field (`crop-desk.tsx:1881-1888`) from the bounded four-season projection (`observation.ts:3789-3830`, `protocol.ts:2795-2797` (`FieldHistoryView` at `:3043`)); no grid, no years-since tooltip |
-| Record a crop plan per field and a farm plan | no | partial | no | `record_crop_plan` is an engine tool (`field-work.ts:1802`) with no Guided surface; `record_farm_plan` lives on the Finance desk (`finance-desk.tsx:710-713`, `farm-plan.ts:22`) as a revenue/expense assumption, not a rotation plan |
-| Plan board by year and field | no | no | no | The Rotation & calendar card groups only currently planted fields by crop (`crop-desk.tsx:1742-1795`); no future-year cells exist |
-| Acceptance verdict, advisory vs enforced | partial | partial | no | The verdict line reads accepted / rejected / penalised with reasons and advice (`crop-desk.tsx:1995-2022`); the words do not separate "refused" from "advised against" consistently |
-| Diversity meter with band and what moves it | partial | no | no | A single percentage in a text line (`crop-desk.tsx:1887`, `crop-plan.ts:1018-1050`); no band, no "what moves it" note, no readout-only label |
-| Penalty explainer per field and zone | partial | partial | no | Reasons and a penalty factor on the field row (`crop-desk.tsx:1893-1907`); zone rows exist on the Field desk (`field-desk.tsx:725-963`) but carry no rotation penalty |
-| Amend dialog with numbered revisions and variance | no | no | no | No plan revisions exist in the UI; `get_farm_plan_variance` is a Finance desk action (`finance-desk.tsx:710-713`) over the financial plan only |
-| Plan vs actual divergence | partial | partial | no | The field row shows the current stand and the plan verdict together; there is no divergence list |
-| Crop guide notes | yes | yes | no | `ProduceGuideCard` and the Crop guide list render `cropGuide` traits (`crop-desk.tsx:284-385`, `:1686-1740`, `crop-plan.ts:546-585`) |
-| Zone-level history | partial | partial | no | Zone Board rows on the Field desk (`field-desk.tsx:725-963`); history is per field, not per zone |
-
-Legend: yes = a player-facing surface covers the requirement; partial = something exists but not the full requirement; no = nothing player-facing exists.
+| Field history by year | partial | partial | partial | `src/_astro/src/components/game/crop-desk.tsx:1939-1984` Year/Crop/Yield table |
+| Years since each crop / current stand | partial | partial | no | rotation hint `src/_astro/src/game/crop-plan.ts:516-570`; field conditions `src/_astro/src/components/game/crop-desk.tsx:1814-1843` |
+| Rotation verdict with penalty factor and reasons | yes | partial | partial | `src/_astro/src/components/game/crop-desk.tsx:1985-2025` accepted/rejected/penalised, ×factor, consecutive years, interval |
+| Advisory vs enforced wording | no | no | no | verdict uses "rejected"/"penalised" (`:1998-2002`) |
+| Crop plan board per field/year | no | no | no | no `record_crop_plan` in `src/_astro/src/game/action-catalog.ts` (grep = 0) |
+| Whole-farm plan | partial | partial | no | `record_farm_plan` `src/_astro/src/game/action-catalog.ts:1414-1420`; variance `:1422-1427` |
+| Diversity meter | no | no | no | no diversity component in Crops desk |
+| Penalty explainer per zone | partial | partial | no | factors/reasons in rotation timeline `:2013-2024`; no zone view |
+| Amendment with numbered revision | no | no | no | no revision UI; `AmendmentDrawer` `src/_astro/src/components/game/crop-desk.tsx:480-509` is soil amendments, not plan revisions |
+| Budget assumptions marked | no | no | no | no budget field in the rotation surfaces |
+| Tillage system | partial | partial | no | `set_tillage_system` `src/_astro/src/game/action-catalog.ts:358-363` |
+| Honest unpublished penalty money | yes | no | no | `src/_astro/src/components/game/crop-desk.tsx:2027-2030` |
+| In-dialog receipt with `Do another` | partial | partial | partial | `src/_astro/src/components/game/action-dialog.tsx:1043-1133` generic |
+| Multi-season recap | no | no | no | `src/_astro/src/components/game/season-recap.tsx` has no rotation section |
 
 ## Gaps
 
-- **No plan board.** A crop plan can be recorded through `record_crop_plan` but never appears as a year-by-field cell, so a multi-year sequence is invisible.
-- **No plan entry on the Crop desk.** The only Guided route to a plan is the generic tool dialog; `record_farm_plan` sits on Finance with revenue and expense fields only (`action-fields.ts:1054-1086`).
-- **No amendments or revisions.** Nothing numbers a revision or strikes through a superseded plan, so the prompt's "old and new plans are never confused" has no surface.
-- **Diversity is a percentage with no meaning.** No band word, no "what moves it", no statement of whether it changes quality or yield (`crop-plan.ts:1018-1050`).
-- **Verdict wording is ambiguous.** The row says "rejected" when the engine may only penalise; an advisory verdict is not worded as "advised against - planting is allowed".
-- **No zone-weighted penalty.** Zone rows show quality and nutrient values, not rotation pressure per zone.
-- **No budget assumptions.** A plan has no budget cell, so nothing can be labelled as an assumption against actuals.
-- **No years-since readout.** The history list shows crops, not a per-crop years-since count.
-- **Per-year penalty in bushels and dollars is not published** - the detail card says so honestly (`crop-desk.tsx:2055-2059`), which leaves the penalty as a factor only.
+- No crop-plan board: `record_crop_plan` has zero catalog entries; the Crops desk groups current fields by crop (`src/_astro/src/components/game/crop-desk.tsx:1749-1797`), which is not a multi-year plan.
+- No diversity meter exists in `src/_astro/src/components/game/crop-desk.tsx`, so the prompt's central "does diversity change anything?" question is unanswerable.
+- The rotation verdict uses "rejected" and "penalised" (`src/_astro/src/components/game/crop-desk.tsx:1998-2002`) rather than "advised against - planting is allowed" versus "refused"; a student cannot tell enforced from advisory.
+- No amendment dialog with revisions, supersedes chip or variance view. `AmendmentDrawer` (`src/_astro/src/components/game/crop-desk.tsx:480-509`) handles soil amendments, not plan revisions - reusing it without relabelling would mislead.
+- No budget assumption marker anywhere; a budget figure, if published in a form, would read as a forecast.
+- Zone-level penalty views are absent from the rotation timeline; zone data appears in the Field desk's ZoneBoard (`src/_astro/src/components/game/field-desk.tsx:726-870`) but is not joined to the verdict.
+- No multi-season rotation recap.
+- Field and crop ids are used as primary labels in the history table (`src/_astro/src/components/game/crop-desk.tsx:1970-1974`); names are resolved through `names.get` where available but fall back to `titleCase(cropId)`.
+- The receipt is generic (`src/_astro/src/components/game/action-dialog.tsx:1043-1133`) with no revision number or variance line.
+- A missing reading is printed "not reported" (`:1959-1960, 1976-1978`), which is good, but there is no "not enough fields planned" wording for diversity since diversity does not exist.
 
 ## Proposed UX
 
-- **Rotation section on the Crop desk** (below the catalog): a **field-history grid** - fields as rows, the last four seasons as crop chips with a years-since tooltip, a tight-rotation flag as word plus icon, and a current-stand chip.
-- **Plan board:** a year-by-field table where each cell is a planned crop chip with an assumption marker on its budget; a whole-farm row at the bottom. Cells read planned, planted or diverged.
-- **Record / amend dialog:** field and zone pickers, crop from the crop guide, year defaulted to next season, budget as a bounded dollar field with a visible "assumption" marker and a default from last season's actual labelled as such. Amending picks the plan by revision number and shows old versus new per changed cell only.
-- **Diversity meter:** a per-field and farm number with a band word and one line of "what moves it", and an explicit line if it is readout-only.
-- **Penalty explainer:** per field and zone, pathogen pressure, weed pressure, root-crop interval and continuous-corn ceiling, each with its factor and the crop that caused it.
-- **Verdict vocabulary:** "refused" when the engine blocks, "advised against - planting is allowed" when it only advises, used identically here and on the plant dialog.
-- **Primary flow:** read the grid -> pick a field -> choose next season's crop -> see acceptance, penalty and diversity deltas -> record -> read the receipt -> amend when the actual planting diverges.
+- **Rotation desk as a tab in the existing Office dialog** (not a new top-level screen): field-history grid (fields as rows, last four seasons as columns of crop chips) with a per-field list fallback at 360 px.
+- **Crop plan board**: a year-by-field table where each cell is a planned crop with an assumption marker; a whole-farm row reuses `record_farm_plan` and `get_farm_plan_variance`. Cells show planned / planted / diverged.
+- **Diversity meter**: per-field and farm number with a band word and "what moves it" note; explicitly labelled "readout only" if the engine does not let it affect quality or yield.
+- **Penalty explainer**: per field and zone rows for pathogen, weed, root-crop interval and continuous-corn ceiling, each with factor, cause and "advised against" vs "refused", matched word-for-word in the plant dialog.
+- **Amend dialog** reusing `ActionDialog`: plan picker with revision number, old vs new per changed cell, a supersedes chip that strikes through the old plan, and a variance chip linking the two.
+- **Plan preview** shows current history and stand beside the chosen crop with verdict, expected penalty factor and budget effect; budgets are always marked "your assumption, last season's actual where published".
+- **Receipt** names field, crop, year, verdict, penalty/diversity change and the new revision number, with `Do another` and an in-place cell update.
+- **Reused building blocks**: Office dialog, Shop, Records, More Tools, plan queue, suggestions, inbox, farm map, holdings, crew panel, weather, action dialog, schema-driven forms, entity pickers, AI cockpit.
 
 ## Data and server needs
 
-- Project `fieldHistoryView` (`observation.ts:3796-3830`) with years-since counts per crop, and the current stand, into a typed crop desk slice (`protocol.ts:2795-2797` (`FieldHistoryView` at `:3043`) is the current carrier).
-- Publish `rotationAcceptance` verdicts for a *candidate* crop, not only the current stand (`observation.ts:3789-3830`), so the plan preview can show the verdict before planting.
-- Surface `record_crop_plan` (`field-work.ts:1802`) and `get_farm_plan_variance` (`farm-plan.ts`) as plan actions with dry-run previews.
-- Publish plan revisions with their supersedes link and variance from the farm-plan state.
-- Publish zone-level penalty factors if the engine has them; otherwise the zone rows keep an honest "not published" line (`field-desk.tsx:957-963`).
-- Add a diversity advisory band and a flag saying whether it affects quality or yield (`rotationDiversityAdvisory`, `observation.ts:3789`).
-- Add crop-plan rejection codes to `language.ts` for plain-language recovery.
+- Expose `record_crop_plan` in the Guided Farm catalog with field, zone, crop, year and budget-assumption keys; publish revision numbers and supersedes links.
+- Publish a diversity index with a band and an `affectsOutcome` flag so the UI can say "readout only" when true.
+- Publish zone-level pathogen/weed pressure, root-crop interval and continuous-corn factor with the causing crop and an advisory-vs-enforced flag.
+- Publish budget defaults with their source ("last season's actual") and keep them visibly separate from engine yield/price truth; the current honest "not published" note at `src/_astro/src/components/game/crop-desk.tsx:2027-2030` is the model to follow.
+- Publish planned vs actual divergence per field for the variance view.
+- Field and crop names are published labels; ids stay secondary text through `src/_elysia/app/src/redact.ts:47-95`.
 
 ## Accessibility
 
-- Full keyboard path: Office -> Crops -> field row -> season cell -> action -> dialog -> confirm; focus is trapped and restored (`action-dialog.tsx:217-230`).
-- No colour-only flags: each year cell carries a crop letter or short name, and the tight flag has a word.
-- Units everywhere: acres, bu/ac, $, years - tabular figures.
-- The grid has a text list mode; the diversity meter has a numeric readout.
-- Reduced motion stops the row-highlight animation; the state is final.
-- 360 px: the history grid becomes a per-field list with no horizontal overflow, and the plan board stacks years under each field; 44 px targets on each cell and the amend actions.
-- Axe must be clean on the Rotation section and with the amend dialog open; each year cell's accessible name spells out the crop it shows.
+- Keyboard: map → Rotation desk tab → field row → cell → action → dialog → confirm; focus trapped and restored (`src/_astro/src/components/game/office-dialog.tsx:643`).
+- No colour-only flags: each year cell has a crop letter and the tight flag has a word.
+- Units everywhere: acres, bu/ac, $, years, tabular figures (`src/_astro/src/components/game/crop-desk.tsx:1939`).
+- Grid has a text list mode; diversity meter has a numeric readout; reduced motion stops row highlight (`src/_astro/src/styles/global.css:216`).
+- 360 px: grid becomes a per-field list, plan board stacks years under each field, no horizontal overflow; 44 px cells; accessible names spell out crop letters; axe clean.
+- Unavailable crops stay listed disabled with the interval reason; missing readings are worded, not zero.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** crops take different nutrients; pests build up when the same crop repeats; a plan is not a guarantee.
-- **Likely misconception:** a plan is a promise; the board must show actual versus planned and an amend path, and label advisory acceptance clearly.
-- **First success:** recording a plan and seeing the acceptance verdict explain itself.
-- **Teaching order:** read history, plan one field, read acceptance, add a second field for diversity, then penalties and amendments.
-- **Safe practice:** practice mode; plans can be amended and are never destructive to history.
+- **Likely misconception:** a plan is a promise. Show actual vs planned and an amend path, and label advisory acceptance clearly.
+- **First success:** record a plan and see the acceptance verdict explain itself.
+- **Teaching order:** history → one field plan → acceptance → second field for diversity → penalties → amendments.
+- **Safe practice:** practice mode; plans amendable and never destructive to history.
 
 ## Usability risks
 
-- **An advisory rejection is read as a hard block** - prevention: the verdict label says "advised against" versus "refused"; recovery: the plant dialog shows the same verdict.
-- **The plan is assumed planted** - prevention: cells show planned, planted or diverged; recovery: the variance view lists the differences.
-- **A budget is trusted as a yield or price forecast** - prevention: every budget figure carries the assumption marker and the source "your input"; recovery: the field budget shows actual results beside it.
-- **Old and new plans are confused after an amendment** - prevention: revisions are numbered and the superseded plan is struck through; recovery: the variance chip links them.
-- **A missing diversity reading shows as zero** - prevention: "not enough fields planned" is worded instead of 0; recovery: the meter says which fields would move it.
-- **A crop is unavailable but the picker does not say why** - prevention: unavailable crops stay listed disabled with the reason (interval not met, not in guide); recovery: the crop guide explains the interval.
-- **The budget default is read as a forecast** - prevention: the default is labelled "last season's actual, your assumption to edit"; recovery: the field budget shows actuals beside it.
-- **A zone penalty is attributed to the wrong zone** - prevention: each zone row names its zone and its causing crop; recovery: the field total reconciles to the zone sum or says it cannot.
+- **An advisory rejection is read as a hard block** - prevention: "advised against" vs "refused" wording; recovery: plant dialog uses the same verdict.
+- **The plan is assumed planted** - prevention: cells show planned / planted / diverged; recovery: variance view lists differences.
+- **Trust risk: a budget is trusted as a yield or price forecast** - prevention: assumption marker and "your input" source; recovery: field budget shows actuals beside it.
+- **Old and new plans are confused after amendment** - prevention: numbered revisions and struck-through superseded plan; recovery: variance chip links them.
+- **A missing diversity reading shows as zero** - prevention: "not enough fields planned" wording; recovery: meter says which fields would move it.
+- **A crop is unavailable but the picker does not say why** - prevention: unavailable crops listed disabled with the interval reason; recovery: crop guide explains it.
 
 ## Emotional experience and pacing
 
 - **Before:** curiosity about the farm's history.
-- **During:** the satisfying puzzle of fitting crops to fields year after year.
-- **After:** confidence when the plan holds, and a healthy humility when reality diverges.
+- **During:** the satisfying puzzle of fitting crops to fields year after year; decision surfaces at level 1.
+- **After:** confidence when the plan holds, humble clarity when reality diverges.
 - **Peak and ending:** the peak is a full-farm plan with high diversity and no tight flags; the ending is the multi-season recap. Remove guilt: a tight rotation is explained, not scolded.
 
 ## Juice and feedback moments
@@ -121,22 +125,20 @@ Legend: yes = a player-facing surface covers the requirement; partial = somethin
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] Field history for the last four seasons is visible before a plan is recorded.
-- [ ] Acceptance verdicts distinguish advisory from enforced.
+- [ ] Acceptance verdicts distinguish advisory from enforced in identical words everywhere.
 - [ ] Budgets are labelled as assumptions wherever they appear.
 - [ ] Amendments create numbered revisions with a variance view.
-- [ ] Plan versus actual divergence is shown per field.
-- [ ] No raw tool name, JSON, field id or crop id appears on the Rotation desk; fields read by name and crops by common name.
-- [ ] Field, zone, crop and year are pickers or selects; budget figures are bounded, dollar-labelled and marked as assumptions.
-- [ ] The plan preview shows the field's history and current stand beside the chosen crop, with the acceptance verdict, penalty change and diversity effect before commitment.
-- [ ] Recording or amending ends in an in-dialog receipt with the new revision number and `Do another`.
-- [ ] An advisory verdict is worded "advised against" everywhere, never as a refusal; an unavailable crop is disabled with its reason.
-- [ ] A missing reading is worded, not zero; the diversity meter says whether it is readout-only.
-- [ ] The desk and amend dialog render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
-- [ ] A test names the behaviour: corn on corn for a third year records with the continuous-corn penalty shown, and an amendment increments the revision and links the variance.
+- [ ] Plan vs actual divergence is shown per field.
+- [ ] No raw tool name, JSON, field id or crop id is a primary label.
+- [ ] Field, zone, crop and year are pickers; budget figures bounded, dollar-labelled and marked assumptions.
+- [ ] The plan preview shows history and stand beside the crop with verdict, penalty and diversity effect.
+- [ ] The desk and amend dialog render at 360 px without overflow and pass axe clean.
+- [ ] A test names the behaviour: third-year corn records with the continuous-corn penalty shown, and an amendment increments the revision and links variance.
 
 ## Core dependencies (out of scope)
 
-- Rotation acceptance, pathogen and weed pressure, continuous-corn factors and soil memory are engine models.
-- Diversity index and zone penalty weighting are engine rules.
+- Rotation acceptance, pathogen/weed pressure, continuous-corn factors and soil memory are engine models.
+- Diversity index and zone penalty weighting are engine rules; if diversity cannot affect outcome it must be labelled readout-only.
 - Field history storage and its four-season bounds are engine state.
 - Plan budgets are player assumptions; engine yield and price truth come from the crop and market engines.
+- Exposing `record_crop_plan` in the Guided Farm catalog is a frontend/server action-surface change; the engine tool already exists.

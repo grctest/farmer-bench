@@ -19,12 +19,14 @@ import {
   setGreenhouseClimate,
 } from '../../../src/farmbench/engine/greenhouse-climate.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { visibleProfitOpportunities } from '../../../src/farmbench/engine/profit-opportunities.ts';
 import {
   buildProtectedStructure,
   protectedYieldFactor,
 } from '../../../src/farmbench/engine/protected-cultivation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
@@ -305,20 +307,16 @@ describe('GH-03 beneficial release gates', () => {
     expect(greenhouseFor(first.state, built.fieldId)?.beneficialReleases).toBe(
       1,
     );
-    const capped: FarmState = {
-      ...withCrop,
-      fields: withCrop.fields.map((field) =>
-        field.id === built.fieldId
-          ? {
-              ...field,
-              greenhouseClimate: {
-                ...field.greenhouseClimate!,
-                beneficialReleases: MAX_BENEFICIAL_RELEASES_PER_FIELD,
-              },
-            }
-          : field,
-      ),
-    };
+    const capped = Array.from({
+      length: MAX_BENEFICIAL_RELEASES_PER_FIELD,
+    }).reduce<FarmState>((state) => {
+      const released = releaseGreenhouseBeneficials(state, built.fieldId);
+      if (!released.ok) throw new TypeError('release failed');
+      return released.state;
+    }, withCrop);
+    expect(greenhouseFor(capped, built.fieldId)?.beneficialReleases).toBe(
+      MAX_BENEFICIAL_RELEASES_PER_FIELD,
+    );
     expect(
       resultCode(releaseGreenhouseBeneficials(capped, built.fieldId)),
     ).toBe('RECORD_CAP_EXCEEDED');
@@ -347,6 +345,79 @@ describe('GH-03 beneficial release gates', () => {
         beneficialId: 'parasitic_wasp',
       }).code,
     ).toBe('INCOMPATIBLE_BENEFICIAL');
+  });
+});
+
+describe('GH-12 greenhouse stands and valuation terms', () => {
+  function withStand(
+    state: FarmState,
+    fieldId: string,
+    stand: FarmState['fields'][number]['cropStand'],
+  ): FarmState {
+    return {
+      ...state,
+      fields: state.fields.map((field) =>
+        field.id === fieldId
+          ? { ...field, ...(stand === undefined ? {} : { cropStand: stand }) }
+          : field,
+      ),
+    };
+  }
+
+  function soybeanStand() {
+    return createCropStand({
+      cropId: 'soybean',
+      baseTempC: 10,
+      gddTarget: 1000,
+      plantingDay: 1,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 50,
+      yieldUnit: 'bu',
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: 1000,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    });
+  }
+
+  test('a valued soybean stand in a greenhouse field prices into NAV', async () => {
+    const built = buildGreenhouse(await base());
+    const stand = {
+      ...soybeanStand(),
+      gddAccrued: 500,
+      biologicalYieldPerAcre: 25,
+    };
+    const state = withStand(
+      enable(built.state, built.fieldId),
+      built.fieldId,
+      stand,
+    );
+    expect(computeNav(state).growingCrops).toBeGreaterThan(0);
+  });
+
+  test('a legacy soybean stand with no valuation terms is refused at zero', async () => {
+    const built = buildGreenhouse(await base());
+    const { valuation: _omitted, ...unvalued } = {
+      ...soybeanStand(),
+      gddAccrued: 500,
+      biologicalYieldPerAcre: 25,
+    };
+    void _omitted;
+    const state = withStand(
+      enable(built.state, built.fieldId),
+      built.fieldId,
+      unvalued,
+    );
+    expect(() => computeNav(state)).not.toThrow();
+    expect(computeNav(state).growingCrops).toBe(0);
   });
 });
 

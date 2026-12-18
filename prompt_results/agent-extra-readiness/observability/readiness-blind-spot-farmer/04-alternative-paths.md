@@ -1,32 +1,82 @@
 # Stage 4 - Alternative paths
 
-**Verdict:** BROKEN (declared but never emitted)
-**Evidence:** source-verified; runtime-probed: none.
+**Question:** when a capability is blocked, does readiness name a usable
+alternative tool rather than a dead end?
+
+**Verdict: BROKEN.** The alternative fields exist on three readiness shapes but
+no engine writer fills them; the agent learns the alternative only by failing a
+call (H3, H4).
+
+## Design-doc expectations
+
+- The prompt's lens: readiness must name "the tool or capability needed to
+  satisfy it, including alternatives when a capability is blocked".
+- `lat.md/tools.md` (Tool contracts and perception): `noticeEnablingTool`
+  normalises hints so a text-only agent never follows a phantom tool.
+- `lat.md/community-welfare.md#Animal care` and `lat.md/livestock.md#Herds`
+  describe care as an actionable read, not a status label.
+
+## Evidence
+
+### Declared but never produced
+
+| Shape | Declaration | Producer |
+|---|---|---|
+| `HerdCareObservation.blockedCapabilities`/`alternatives` | observe.ts:1944-1945 | none |
+| `CrewReadinessObservation.blockedCapabilities`/`alternatives` | observe.ts:1815-1816 | none |
+| `Observation.owner.blockedCapabilities`/`alternatives` | observe.ts:3359-3360 | none |
+
+A search of `src/farmbench` finds only those declarations (plus unrelated locals
+in `elevator.ts` and `info-network.ts`). The UI reads them and always gets empty
+arrays: `src/_astro/src/game/herd-plan.ts:133-134`,
+`src/_astro/src/game/crew-plan.ts:1021-1022`.
+
+### Where the real alternatives live (only after failure)
+
+`husbandry_task` (`src/farmbench/tools/registry/animal-care.ts`):
+
+| Blocker | Published alternative | Lines |
+|---|---|---|
+| water source outage | `manage_water_ops` (`WATER_EMPTY`) | 405-421 |
+| missing/failed water system | `repair_infrastructure_asset` (`PREREQUISITE`) | 422-443 |
+| unqualified/unavailable operator | `hire_worker` or `manage_workforce` | 444-495 |
+| no crew hours left in phase | `assign_task` | 496-535 |
+| no kg ration lot | `order_input` | 563-583 |
+| insufficient cash | `borrow_operating_line` | 555-562 |
+
+`manage_livestock` water mirrors the same water blockers and adds
+`waterAction: 'repair'` as a hint (registry-livestock.ts:2125-2150).
+
+### Named tool versus surfaced tool
+
+`HerdCareObservation.enablingTool` is `husbandry_task` (observe-views.ts:4815),
+but `prompt.ts#visibleToolNames` front-loads `manage_livestock` for a due herd
+(prompt.ts:350-352). That is the opposite mapping from the doc claim
+(`lat.md/providers.md` line 81).
 
 ## What works
 
-- The types declare `blockedCapabilities`/`alternatives` on
-  `HerdCareObservation` (observe.ts:1943-1945) and on the owner readiness block
-  (observe.ts:3359-3360), and `OwnerCapability` has the same pair
-  (observe.ts:1815-1816) - so the design anticipates "blocked chore -> alternative".
-- `ownerStatusPayload` does publish `blockedCapabilities`/`alternatives` for owner
-  capability when injury is active (`lat.md/tools.md#Observations`: "owner work
-  capability when an injury is active").
+- Once a refusal happens, the handler names a concrete alternative and, in the
+  water case, a second working route (`manage_livestock waterAction: 'repair'`).
+- `noticeEnablingTool` validates mapped notice tools against the live registry.
 
 ## What is broken or missing
 
-- No code in `src/farmbench/engine/observe-views.ts` (the herdCare builder at
-  4748-4804) or in `herdCareWithDueDay` (observe.ts:3793-3844) ever sets those
-  fields: a grep for `blockedCapabilities|alternatives` finds only type
-  declarations in observe.ts, never a producer for herd care.
-- Consequently, when the owner is exhausted or the herd is quarantined, the
-  readiness row still names only `husbandry_task` - no alternative (hire a hand,
-  delegate, wait) is offered.
+- No readiness row ever carries a blocked capability or alternative; the fields
+  are dead on herd, crew and owner.
+- The named tool is not the promoted tool, and alternatives such as
+  `order_input`, `manage_water_ops`, `repair_infrastructure_asset`, `hire_worker`
+  or `assign_task` are invisible until the agent has already spent a round on a
+  failing call.
+- Owner load is disclosed as fatigue/stress/hours, but any owner capability block
+  and its alternative are not: `status`, `unavailable`, `recoveryDaysRemaining`,
+  `coverageHint`, `blockedCapabilities` and `alternatives` are declared on the
+  owner view (observe.ts:3352-3360) and never populated.
 
 ## Fix
 
-- Populate the fields in the herdCare builder from the same gate that refuses
-  the chore (owner availability, quarantine, withdrawal, skill,
-  certification), with concrete alternatives such as
-  `delegate_work_order`, `hire_worker`, `call_vet`, `move_herd`; add a test that
-  a blocked row exposes at least one alternative.
+Extract the predicates behind each refusal into an engine module (e.g.
+`careBlockersFor(state, herd)` returning `{code, enablingTool, alternatives,
+required}`), consume it in both `husbandry_task` and `herdCare`/
+`crewReadiness`/`owner`, and publish the results on the readiness rows. See
+[findings-and-fixes.md](findings-and-fixes.md) H3, H4.

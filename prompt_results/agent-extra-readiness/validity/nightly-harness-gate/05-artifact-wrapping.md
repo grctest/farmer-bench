@@ -1,26 +1,24 @@
 # Stage 5 - Artifact wrapping
 
-## Is `buildNightlyArtifact` called anywhere to produce a reviewable content-hashed artifact?
+`buildNightlyArtifact(masterSeed, report)` returns `{schemaVersion: 1, masterSeed, reportHash, report}` where `reportHash = canonicalHash(report)` (`src/farmbench/validity/nightly-harness.ts:413-432`).
 
-**Yes, once (source-verified).** Callers of `buildNightlyArtifact`
-(nightly-harness.ts:422): `scripts/validity-gates.ts:34,207` only. It returns
-`{schemaVersion: 1, masterSeed, reportHash: canonicalHash(report), report}`.
+## What the loop expects
 
-## Is it reviewed or compared?
+The prompt's question is whether the content-hashed artifact is ever **compared against a committed baseline (`--check`), or only written**.
 
-- `runNightly` embeds it in the printed JSON and in `--out`.
-- `--check <artifact.json>` reads a prior artifact's `reportHash` and optional
-  `seedSetHash`/`report.seedSetHash` and reports `artifactCheck.matched`
-  (validity-gates.ts:218-256). A mismatch sets exit 1.
-- **No committed nightly artifact exists in the repo** and the release command
-  does not pass `--check` (release.ts:170-182). So in the release path the
-  artifact is written and forgotten: nothing compares it with a baseline.
-- `dist/release.json` records only `nightly: {blocked, reportHash}`
-  (release.ts:510-517) - another hash recorded, never checked against a prior value.
+## What works
 
-## Consequence
+- **Wrapping is implemented and deterministic.** `canonicalHash` is the repo's canonical JSON hash (`src/farmbench/core/canonical.ts`), so the same report yields the same `reportHash`, and the artifact includes the master seed and the full report - counts, failure groups, driver samples, seed-set hash - making it genuinely reviewable.
+- **It is written and printed.** `runNightly` builds it (`scripts/validity-gates.ts:208`), embeds it in the printed envelope and in `--out` (`:258-275`). The release command writes it to `dist/nightly-report.json` (`scripts/release.ts:171-183`).
+- **One live caller.** `buildNightlyArtifact` is imported and called only by `scripts/validity-gates.ts#runNightly` (grep over all `.ts`). Its output type `NightlyArtifact` has no other consumer.
 
-A regression that still satisfies the absolute invariants (e.g. a driver band
-shift that stays inside its wide provisional band, or a different but still
-deterministic hash) is invisible. Only a seed-set/report-hash comparison against
-a committed artifact would catch it.
+## What is broken or missing
+
+- **F-02 (High) - it is only written.** No code reads `NightlyArtifact.reportHash` for a decision outside the optional `--check` branch, and `--check` itself has no caller in the release workflow. `scripts/release.ts#writeReleaseJson` reads the artifact file but keeps only `blocked` and `reportHash` as inert metadata (`scripts/release.ts:469, 511-518`); `nightlyEvidenceFrom` drops the hash before V11 (`nightly-harness.ts:384-411`). The artifact's hash therefore never changes any decision.
+- **F-15 (Low) - the export inventory records it as unconsumed.** `scripts/unused-exports-baseline.json:239-241` lists `buildNightlyArtifact`, `generateHarnessSeeds` and `runRandomizedExamples` as unused exports, which is consistent with the absence of any in-`src` consumer and with the artifact being a write-only side effect of a script.
+- **F-12 (Low) - `--out` does not write the artifact shape the help implies.** The help says "`--out` writes the full artifact to a file" (`scripts/validity-gates.ts:82-83`), but the code writes the entire envelope (`{kind, ...scope, blocked, reportHash, exampleFailures, ..., artifact}`), not the `NightlyArtifact`. `--check` compensates by accepting both the top-level and nested `seedSetHash`, but a consumer expecting `schemaVersion`/`masterSeed` at the top level of `dist/nightly-report.json` will not find them.
+
+## How to fix
+
+1. Make the artifact the decision input: persist it at a committed path, compare it in `--check` during release, and feed `reportHash`/`seedSetHash` into `ValidityEvidence['nightly']` so V11 can see it (`gates.ts:644-668`).
+2. Write `NightlyArtifact` itself to `--out` (or change the help), and rename the envelope's `reportHash` to avoid two different hashes with the same name.

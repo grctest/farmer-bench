@@ -22,6 +22,7 @@ import {
   powerExportSettlementOnceKey,
   reportGridOutage,
   settlePowerExport,
+  standalonePowerSurplusKwh,
 } from '../../../src/farmbench/engine/power-system.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -159,6 +160,39 @@ describe('power continuity', () => {
     expect(powerReadout(fuelledOutage.state).pausedAutomation).toEqual([]);
   });
 
+  test('a failed generator adds no exportable surplus and a down grid cannot export', () => {
+    const powered = installGenerator(buildStartingState(catalog), 20, 100);
+    expect(standalonePowerSurplusKwh(powered, 10_000)).toBe(480);
+    const failedGenerator: FarmState = {
+      ...powered,
+      extendedSystems: {
+        ...powered.extendedSystems,
+        infrastructure: {
+          ...powered.extendedSystems?.infrastructure,
+          assets: [
+            {
+              id: 'IF-generator',
+              kind: 'generator',
+              conditionPct: 10,
+              dueDay: 365,
+              repairCostCents: 1_000,
+            },
+          ],
+        },
+      },
+    };
+    expect(standalonePowerSurplusKwh(failedGenerator, 10_000)).toBe(0);
+
+    const metered = creditPowerExportMeter(powered, 100);
+    const outage = reportGridOutage(metered, 2);
+    if (!outage.ok) throw new Error(outage.code);
+    const refused = settlePowerExport(outage.state, outage.state.clock);
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.code).toBe('GRID_DOWN');
+    expect(outage.state.extendedSystems?.power?.exportMeterKwh).toBe(100);
+  });
+
   test('a metered export is zero unless a site settlement exists', () => {
     const state = installGenerator(buildStartingState(catalog), 20, 100);
     expect(powerExportQuoteCents(state).exportableKwh).toBe(0);
@@ -169,9 +203,11 @@ describe('power continuity', () => {
     expect(oncePostings(state, 'power-export-settlement:')).toHaveLength(0);
 
     const siteState = convertedSolar();
-    const settled = settleEnergyContracts(siteState, siteState.clock, {
-      solarMjSeasonTotal: 1_000,
-    });
+    const settled = settleEnergyContracts(
+      siteState,
+      { ...siteState.clock, day: 365 },
+      { solarMjSeasonTotal: 1_000 },
+    );
     expect(settled.ok).toBe(true);
     if (!settled.ok) return;
     const metered = settled.state.extendedSystems?.power?.exportMeterKwh ?? 0;
@@ -181,9 +217,11 @@ describe('power continuity', () => {
 
   test('settlement replay posts once per year and meter sequence', () => {
     const siteState = convertedSolar();
-    const settled = settleEnergyContracts(siteState, siteState.clock, {
-      solarMjSeasonTotal: 1_000,
-    });
+    const settled = settleEnergyContracts(
+      siteState,
+      { ...siteState.clock, day: 365 },
+      { solarMjSeasonTotal: 1_000 },
+    );
     expect(settled.ok).toBe(true);
     if (!settled.ok) return;
 

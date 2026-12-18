@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { PHASES_PER_DAY } from '../../../src/farmbench/core/calendar.ts';
 import { uniform } from '../../../src/farmbench/core/rng.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
 import { createNeighbourState } from '../../../src/farmbench/engine/community.ts';
@@ -81,7 +82,12 @@ describe('C2-01 storm tile blowouts and repair', () => {
 
     const state = {
       ...run.state,
-      clock: { ...run.state.clock, day, phase: 'evening' as const },
+      clock: {
+        ...run.state.clock,
+        day,
+        phase: 'night' as const,
+        ticks: (day - 1) * PHASES_PER_DAY + 3,
+      },
       fields: [
         {
           ...field,

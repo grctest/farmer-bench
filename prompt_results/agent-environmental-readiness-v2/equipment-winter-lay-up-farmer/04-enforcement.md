@@ -4,15 +4,42 @@ Question: does lay-up actually protect machines through winter, or is it notice-
 
 ## What works
 
-- **source-verified** `layUpProtectionActive` returns true for a laid-up machine in the lay-up year (or through a recorded `layUpThroughYearIndex`), and the cold-soak loss path skips protected machines. So lay-up is not a notice: it changes the condition-loss outcome.
-- **source-verified** the `MACHINE_LAID_UP` notice is emitted beside the state change, not instead of it.
+- **source-verified** lay-up is not notice-only. `layUpCoverActive`
+  (`machinery-system.ts:2408-2419`) requires `layUpProtectionActive` (laid up for the current
+  year or through a recorded `layUpThroughYearIndex`) and, when a shed id is recorded, a
+  structure whose condition is above `STRUCTURE_FAILED_CONDITION_PCT` (20,
+  `infrastructure-service.ts:27`). The cold-soak map skips protected machines
+  (`machinery-system.ts:2622-2627`).
+- **source-verified** `MACHINE_LAID_UP` is emitted beside the state mutation, not instead of it
+  (`machinery-system.ts:2541-2550`; `machinery-logistics.ts:1689-1702`).
+- **source-verified** laid-up machines are also exempt from the Night fire ignition roll
+  (`machinery-system.ts:1691`) and are spared storm damage while the shed stands
+  (`infrastructure-assets.ts:1453-1469`).
 
 ## Gaps
 
-- Protection is year-scoped; there is no automatic spring release tool notice, and a machine can stay `laidUp` into the next year with `layUpThroughYearIndex` undefined (protection lapses but `laidUp` remains true, so it still occupies shed space and reads as stored).
-- No enforcement that a machine must be laid up before a freeze: the automatic pass does it for you, and a machine kept busy through winter simply takes exposure.
+- **source-verified** there is no spring release. `laidUp` is cleared only by
+  `unlay_machine`/`draw_machine_from_layup` (`machinery-logistics.ts:1827-1845, 1918-1936`) and
+  never by the Night pass. Protection is `layUpYearIndex === year || layUpThroughYearIndex >=
+  year` (`machinery-system.ts:2389-2399`), so a machine laid up in year 0 stays covered through
+  year 1 and is then uncovered in year 2 while still reading `laidUp: true`, still occupying a
+  shed slot (`machinery-system.ts:2435-2439`), still fire-exempt, and still shown as stored by
+  the alert (`observe-alerts.ts:1678-1686`).
+- **source-verified** the predicates diverge: `machineLaidUpForYear` (`machinery.ts:733-738`)
+  gates work by exact year; `layUpProtectionActive`/`layUpCoverActive` decide cold soak;
+  `machineStormSheltered` (`infrastructure-assets.ts:1453-1469`) treats an undefined
+  `layUpYearIndex` as current cover; and the fire roll and shed occupancy read the bare
+  `laidUp` flag. A machine can be work-available, fire-immune, storm-sheltered and occupying a
+  shed at once.
+- **source-verified** when the shed drops to/below 20 condition, cover silently ends
+  (`layUpCoverActive`) with no machine-level notice; `coveredShedForNightLayUp` then returns
+  null and emits only a generic `NO_COVERED_SHED`.
+- **source-verified** no `LAY_UP_EXPIRED` or `LAY_UP_COVER_LOST` notice code exists.
 
 ## Fix
 
-- Clear or re-stamp `laidUp` at the spring boundary in the Night pass (or set
-  `layUpThroughYearIndex` explicitly on lay-up), and publish a `LAY_UP_EXPIRED` notice.
+- One exported predicate for "stored this year" (protection + cover + work gate) consumed by
+  cold soak, storm shelter, fire exemption, shed occupancy, alerts and scheduler gates.
+- Clear or re-stamp `laidUp` at the spring boundary and publish `LAY_UP_EXPIRED`; publish
+  `LAY_UP_COVER_LOST` when the referenced shed fails.
+- Count only currently protected machines against shed capacity.

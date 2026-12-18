@@ -96,7 +96,6 @@ import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
 import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
 import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
 import {
-  livestockSaleBookValueEntries,
   livestockWriteOffEntries,
   processedLotProvenance,
   removeHeadAndValue,
@@ -261,21 +260,44 @@ function removeHead(
   };
 }
 
-/** Record sale and derecognize the removed animals' book value. */
+/** Record sale proceeds against the removed animals' book value. */
 function recordSale(
   state: FarmState,
   amountCents: number,
   memo: string,
   livestockBookValueCents = 0,
 ) {
+  const proceedsCents = Math.max(0, Math.round(amountCents));
+  const bookValueCents = Math.max(0, Math.round(livestockBookValueCents));
+  const marginCents = proceedsCents - bookValueCents;
   const entries: LedgerEntry[] = [];
-  if (amountCents > 0) {
-    entries.push(
-      { accountId: 'cash', direction: 'debit', amountCents },
-      { accountId: 'livestock_sales', direction: 'credit', amountCents },
-    );
+  if (proceedsCents > 0) {
+    entries.push({
+      accountId: 'cash',
+      direction: 'debit',
+      amountCents: proceedsCents,
+    });
   }
-  entries.push(...livestockSaleBookValueEntries(livestockBookValueCents));
+  if (bookValueCents > 0) {
+    entries.push({
+      accountId: 'livestock',
+      direction: 'credit',
+      amountCents: bookValueCents,
+    });
+  }
+  if (marginCents > 0) {
+    entries.push({
+      accountId: 'livestock_sales',
+      direction: 'credit',
+      amountCents: marginCents,
+    });
+  } else if (marginCents < 0) {
+    entries.push({
+      accountId: 'livestock_sales',
+      direction: 'debit',
+      amountCents: -marginCents,
+    });
+  }
   if (entries.length === 0) return state;
   const ledger = postLedgerEntry(state.ledger, state.clock, memo, entries);
   return {

@@ -1,16 +1,20 @@
 # Field zones (`field.zones`) — entity readiness audit
 
-Prompt: `prompts/plan-prompt/land-07-field-zones.md`. Snapshot `04d291f4c`.
+Prompt: `prompts/plan-prompt/land-07-field-zones.md`. Current source snapshot: `4c62961e3` (2026-12-16). Prior audit snapshot: `04d291f4c` (direct ancestor; **no `src/farmbench/engine/**` files changed between the two commits**, verified with `git diff --stat 04d291f4c..HEAD -- src/farmbench/engine/`).
 
 ## Verdict
 
 | Axis | Verdict |
 |---|---|
 | Overall | **Partially functional** |
-| Technical support | **Partially functional** — bounded zone creation, per-zone soil/history, zoned work orders, rollup and NAV are wired under `realism_v1`, with `standard` determinism preserved; `zoneStandPlanterParity` has no live caller and the zone-history mirror can lag. |
-| Economic viability | **Not verifiable** — no authorized fixed-seed `realism_v1` run. |
+| Technical support | **Partially functional** — bounded zone creation, per-zone soil/history, zoned work orders and block gates, rollup readers, and zone-aware NAV are wired under `realism_v1`; `standard` (zone-key absent) paths stay neutral. Seven source-verified findings remain (3 Medium, 4 Low). |
+| Economic viability | **Not verifiable** — no authorized fixed-seed dispatcher probe was run; a source-only audit cannot establish per-zone season profitability or a second-season repeat. |
 
-Persona record: seed `1`, `realism_v1`, `--cellM 10`, `standard` opening scenario, 365-day horizon. No probe run; runtime **not re-probed**.
+Persona record (evidence context, not a probe): seed `1`, ruleset `realism_v1`, `--cellM 10` (allowed 1/5/10), default `standard` opening scenario (zones/grid materialized by the single mode), horizon 365 days / 1,460 ticks. Runtime **not re-probed** (operator forbids tests and no dispatcher probe was authorized). All material claims are **source-verified** unless explicitly marked otherwise.
+
+## Entity definition used
+
+The entity is the per-field spatial `zones` array (1–6 zones, each with its own soil, `yieldPotentialPct`, stand and history), not a purchasable parcel. Land parcels, leases and auctions are audited only where the zone path depends on them.
 
 ## Documents
 
@@ -18,4 +22,4 @@ Persona record: seed `1`, `realism_v1`, `--cellM 10`, `standard` opening scenari
 
 ## Key source anchors
 
-`src/farmbench/engine/field-zones.ts` · `src/farmbench/engine/field-history.ts` · `src/farmbench/engine/crop-zones.ts` · `src/farmbench/engine/zone-fanout.ts` · `src/farmbench/engine/crop-zone-commit.ts` · `src/farmbench/engine/scheduler/work-orders.ts` · `src/farmbench/engine/realism/zone-nav.ts` · `src/farmbench/engine/realism/zone-observation.ts` · `src/farmbench/engine/state/invariants-extra.ts` · `src/farmbench/engine/scoring.ts#computeNav`.
+`src/farmbench/engine/field-zones.ts` · `field-history.ts` · `crop-zones.ts` · `crop-zone-commit.ts` · `zone-fanout.ts` · `tile-drainage.ts` · `soil.ts` · `lease-engine.ts` · `lease-shared.ts` · `leases.ts` · `scoring.ts#computeNav` · `realism/zone-nav.ts#zoneCropValues` · `realism/zone-observation.ts#zoneBriefingAlerts` · `state/invariants-advanced-systems.ts#assertRealismContracts` · `state/invariants-extra.ts#assertHistoryAndGradedLots` · `tools/registry.ts#TOOL_REGISTRY` · `tools/registry/advanced-systems.ts` · `tools/registry/observability.ts` · `runner/dispatcher.ts#invokeToolCore`.

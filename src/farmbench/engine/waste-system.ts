@@ -4,6 +4,7 @@
  * cannot be applied, and a notice-to-comply has a hard deadline before a fine.
  */
 
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
@@ -117,14 +118,30 @@ const DUTY_COST_CENTS: Record<WasteDutyKind, number> = {
   noxious_weeds: 9000,
 };
 
-/** Checks whether accumulated waste is due for collection. */
+/**
+ * Zero-based absolute run-day ordinal for a waste date. The due day may run
+ * past the crop-year end, so this accepts any non-negative day rather than
+ * clamping to 365.
+ */
+function wasteDayOrdinal(yearIndex: number, day: number): number {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
+  }
+  requireDay(day, 'day');
+  return yearIndex * DAYS_PER_CROP_YEAR + day - 1;
+}
+
+/** Checks whether accumulated waste is due for collection, across year rollovers. */
 export function wasteCollectionDue(
   day: number,
   collectionDay: number,
+  yearIndex = 0,
+  collectionYearIndex = 0,
 ): boolean {
-  requireDay(day, 'day');
-  requireDay(collectionDay, 'collection day');
-  return day >= collectionDay;
+  return (
+    wasteDayOrdinal(yearIndex, day) >=
+    wasteDayOrdinal(collectionYearIndex, collectionDay)
+  );
 }
 
 /** Returns the next collection day at or after `day` in a fixed schedule. */
@@ -142,11 +159,17 @@ export function nextCollectionDay(
   return null;
 }
 
-/** Reports whether a scheduled collection was missed entirely. */
-export function collectionMissed(day: number, scheduledDay: number): boolean {
-  requireDay(day, 'day');
-  requireDay(scheduledDay, 'scheduled collection day');
-  return day > scheduledDay;
+/** Reports whether a scheduled collection was missed entirely, across year rollovers. */
+export function collectionMissed(
+  day: number,
+  scheduledDay: number,
+  yearIndex = 0,
+  scheduledYearIndex = 0,
+): boolean {
+  return (
+    wasteDayOrdinal(yearIndex, day) >
+    wasteDayOrdinal(scheduledYearIndex, scheduledDay)
+  );
 }
 
 /** Returns the provisional handling cost of a waste duty. */
@@ -258,15 +281,21 @@ export function spillReportStatus(spill: { readonly quantity: number }): {
 }
 
 /**
- * Deterministic per-tick liability posting marker for one spill and crop
- * year. Single stamp shared by the Night pass and any tool-time posting, so
- * one tick's accrual for one release posts once.
+ * Deterministic per-tick liability posting marker for one spill. Single stamp
+ * shared by the Night pass and any tool-time posting, so one tick's accrual
+ * for one release posts once while later ticks can accrue the remainder.
  */
-export function wasteLiabilityStamp(
-  spillId: string,
-  yearIndex: number,
-): string {
-  return `waste_liability_posted:${spillId}:${yearIndex}`;
+export function wasteLiabilityStamp(spillId: string, clock: SimClock): string {
+  return `waste_liability_posted:${spillId}:${clock.yearIndex}:${clock.day}:${clock.phase}`;
+}
+
+/**
+ * Persisted cumulative liability already posted for one spill. The counter is
+ * not year-scoped, so a remainder carried past a rollover is never re-charged
+ * or lost.
+ */
+export function wasteLiabilityPostedKey(spillId: string): string {
+  return `waste_liability_posted:${spillId}`;
 }
 
 /**
@@ -450,10 +479,10 @@ export function wasteDutyTotalCents(kinds: readonly WasteDutyKind[]): number {
 }
 
 /**
- * Nightly waste tick: a missed collection emits a one-per-year
- * COLLECTION_MISSED notice, and each uncontained spill posts its
- * spillPenaltyCents charge plus a neighbour-complaint notice through the
- * standard notice path (no new event types). Absent waste state is a no-op.
+ * Nightly waste tick: a missed collection emits a once-per-due-event
+ * COLLECTION_MISSED notice, and each uncontained spill posts its capped
+ * liability accrual plus a neighbour-complaint notice through the standard
+ * notice path (no new event types). Absent waste state is a no-op.
  */
 export function advanceWasteNightTick(
   state: FarmState,
@@ -463,90 +492,103 @@ export function advanceWasteNightTick(
   if (waste === undefined) return state;
   let next = state;
   const applications = [...(next.programsState?.applications ?? [])];
+  const funds = { ...(next.programsState?.funds ?? {}) };
   let applicationsChanged = false;
+  let fundsChanged = false;
 
   // Missed collection: the last recorded pickup plus the provisional weekly
-  // cadence is the next due date; a miss accrues incrementally once per due
-  // day with an idempotency stamp keyed on the due day (not once per year),
-  // so each missed due date posts exactly one notice.
+  // cadence is the next due date on the absolute run-day axis, so a miss that
+  // straddles a year rollover is still seen. A miss accrues once per due event
+  // with an idempotency stamp keyed on the due ordinal, so each missed due date
+  // posts exactly one notice.
+  const lastCollectionDay = waste.lastCollectionDay;
+  const lastCollectionYearIndex = waste.lastCollectionYearIndex;
   if (
-    waste.lastCollectionDay !== undefined &&
-    waste.lastCollectionYearIndex === next.clock.yearIndex &&
-    collectionMissed(
-      clock.day,
-      waste.lastCollectionDay + WASTE_COLLECTION_INTERVAL_DAYS,
-    )
+    lastCollectionDay !== undefined &&
+    lastCollectionYearIndex !== undefined
   ) {
-    const dueDay = waste.lastCollectionDay + WASTE_COLLECTION_INTERVAL_DAYS;
-    const marker = `waste_collection_missed:${clock.yearIndex}:${dueDay}`;
-    if (!applications.includes(marker)) {
-      applications.push(marker);
-      applicationsChanged = true;
-      next = {
-        ...next,
-        notices: [
-          ...next.notices,
-          {
-            id: uniqueNoticeId(
-              `NOTICE-WASTE-MISSED-${clock.yearIndex}-${dueDay}`,
-              next.notices,
-            ),
-            day: clock.day,
-            yearIndex: clock.yearIndex,
-            phase: clock.phase,
-            code: 'COLLECTION_MISSED',
-            message: `Waste collection missed (last pickup day ${waste.lastCollectionDay}, due day ${dueDay})`,
-            enablingTool: 'collect_waste',
-          },
-        ],
-      };
+    const dueOrdinal =
+      wasteDayOrdinal(lastCollectionYearIndex, lastCollectionDay) +
+      WASTE_COLLECTION_INTERVAL_DAYS;
+    const dueYearIndex = Math.floor(dueOrdinal / DAYS_PER_CROP_YEAR);
+    const dueDay = (dueOrdinal % DAYS_PER_CROP_YEAR) + 1;
+    if (collectionMissed(clock.day, dueDay, clock.yearIndex, dueYearIndex)) {
+      const marker = `waste_collection_missed:${dueOrdinal}`;
+      if (!applications.includes(marker)) {
+        applications.push(marker);
+        applicationsChanged = true;
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-WASTE-MISSED-${dueOrdinal}`,
+                next.notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'COLLECTION_MISSED',
+              message: `Waste collection missed (last pickup ${lastCollectionYearIndex}/${lastCollectionDay}, due ${dueYearIndex}/${dueDay})`,
+              enablingTool: 'collect_waste',
+            },
+          ],
+        };
+      }
     }
   }
 
   // Uncontained spills: clamped per-tick liability accrual for one reportable
-  // release, bound to its soil/water spread. Each posts at most
-  // WASTE_NIGHT_LIABILITY_CAP_CENTS per Night pass via postLedgerEntry, net of the pollution rider, stamped once (wasteLiabilityStamp).
+  // release, bound to its soil/water spread. Each tick posts at most
+  // WASTE_NIGHT_LIABILITY_CAP_CENTS via postLedgerEntry, net of the pollution
+  // rider and of what was already posted for the spill, stamped once per tick
+  // (wasteLiabilityStamp) so the remainder accrues on later Nights.
   for (const spill of waste.spills ?? []) {
     if (spill.containedAt !== undefined) continue;
     const status = spillReportStatus(spill);
     if (!status.reportable) continue;
-    const stamp = wasteLiabilityStamp(spill.id, clock.yearIndex);
+    const postedKey = wasteLiabilityPostedKey(spill.id);
+    const alreadyPostedCents = funds[postedKey] ?? 0;
+    const stamp = wasteLiabilityStamp(spill.id, clock);
     if (applications.includes(stamp)) continue;
     const rider = pollutionRiderFor(next);
     const accrual = wasteNightLiabilityAccrualCents({
       spillSize: spill.quantity,
-      alreadyPostedCents: 0,
+      alreadyPostedCents,
       riderActive: rider.riderActive,
       riderCapCents: rider.riderCapCents,
     });
-    if (accrual > 0) {
-      const ledger = postLedgerEntry(
-        next.ledger,
-        clock,
-        `Spill penalty: ${spill.id} (soil/water spread)`,
-        [
-          {
-            accountId: 'fines',
-            direction: 'debit',
-            amountCents: accrual,
-          },
-          { accountId: 'cash', direction: 'credit', amountCents: accrual },
-        ],
-        wasteChargeOnceKey('spill-penalty', `${spill.id}:${clock.yearIndex}`),
-      );
-      next = {
-        ...next,
-        ledger,
-        finance: {
-          ...next.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
+    if (accrual <= 0) continue;
+    const postCents = alreadyPostedCents + accrual;
+    const ledger = postLedgerEntry(
+      next.ledger,
+      clock,
+      `Spill penalty: ${spill.id} (soil/water spread)`,
+      [
+        {
+          accountId: 'fines',
+          direction: 'debit',
+          amountCents: accrual,
         },
-      };
-    }
+        { accountId: 'cash', direction: 'credit', amountCents: accrual },
+      ],
+      wasteChargeOnceKey(
+        'spill-penalty',
+        `${spill.id}:${clock.yearIndex}:${clock.day}:${clock.phase}`,
+      ),
+    );
+    funds[postedKey] = postCents;
+    fundsChanged = true;
     applications.push(stamp);
     applicationsChanged = true;
     next = {
       ...next,
+      ledger,
+      finance: {
+        ...next.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
       notices: [
         ...next.notices,
         {
@@ -555,7 +597,7 @@ export function advanceWasteNightTick(
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'SPILL_PENALTY',
-          message: `Uncontained reportable spill ${spill.id} accrued ${accrual}c soil/water liability (threshold ${status.threshold}, cap ${WASTE_NIGHT_LIABILITY_CAP_CENTS}c/tick)`,
+          message: `Uncontained reportable spill ${spill.id} accrued ${accrual}c soil/water liability (${postCents}c posted, threshold ${status.threshold}, cap ${WASTE_NIGHT_LIABILITY_CAP_CENTS}c/tick)`,
           enablingTool: 'contain_spill',
         },
         {
@@ -712,12 +754,12 @@ export function advanceWasteNightTick(
     }
   }
 
-  if (applicationsChanged) {
+  if (applicationsChanged || fundsChanged) {
     next = {
       ...next,
       programsState: {
         applications,
-        funds: next.programsState?.funds ?? {},
+        funds,
       },
     };
   }

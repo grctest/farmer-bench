@@ -5,7 +5,7 @@ barn loss rate per month (`lat.md/crops.md#Forage enterprise`).
 
 ## Source evidence (source-verified)
 
-`FORAGE_STORAGE` (`src/farmbench/engine/forage-constants.ts`):
+`src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE`:
 
 | kind | label | monthlyLossPct | costCentsPerKg | capacityKg |
 |---|---|---|---|---|
@@ -14,27 +14,35 @@ barn loss rate per month (`lat.md/crops.md#Forage enterprise`).
 | bag | Wrapped bag | 1.5 | 2 | 35,000 |
 | bunker | Silage bunker | 2.5 | 1 | 80,000 |
 
-`advanceForageNight` (`src/farmbench/engine/forage.ts:773`) reads
+`src/farmbench/engine/forage.ts#advanceForageNight` (773-967) reads
 `FORAGE_STORAGE[lot.storageId]`, computes
 `dailyLossRate = monthlyLossPct * (moisturePct > 22 ? 1.6 : 1) / 100 / 30`,
 consumes `floor(trackedKg * dailyLossRate)` kg from the ordinary hay inventory
-lot, and updates the provenance lot.
+lot, and sets the provenance lot to `trackedKg - lossKg`. The pass is wired into
+the Night domain passes by `src/farmbench/engine/labor-system.ts:536`.
 
 ## Observed state changes
 
-Each Night the lot's `quantityKg` falls and the hay inventory lot shrinks; at
-zero the provenance lot is marked `depleted`.
+Each Night the provenance `quantityKg` and the hay inventory lot shrink; at zero
+the lot is dropped as depleted (`lotsWithResults.filter(!depleted)`).
 
 ## Rejection codes
 
-`STORAGE_FULL` (intake beyond capacity, with `nextStorage` or a `sell_forage`
-hint), `UNKNOWN_ID` for a bad storage id, `WET_BALING_COMBUSTION_RISK` at or
-above the severe gate.
+`STORAGE_FULL` at intake (with `nextStorage` or a `sell_forage` hint),
+`UNKNOWN_ID` for a bad storage id, `WET_BALING_COMBUSTION_RISK` at or above the
+severe gate, `PREREQUISITE` for a non-ready windrow without salvage.
 
 ## Score effect
 
-Losing feed mass lowers inventory NAV; the lot also becomes unusable as ration.
+Lost feed mass lowers inventory NAV and the lot stops covering ration.
+
+## Findings
+
+F5: the moisture multiplier hardcodes 22 instead of
+`WET_BALING_SEVERE_MOISTURE_PCT` (line 805), so a catalog change would desync the
+loss multiplier from the severe gate.
 
 ## Verdict
 
-PASS (source-verified). Field stacking is eight times the barn rate and faster still when wet.
+PASS (source-verified): field stacking is eight times the barn rate and faster
+when wet.

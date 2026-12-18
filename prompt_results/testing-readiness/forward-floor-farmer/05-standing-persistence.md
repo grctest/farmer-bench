@@ -1,43 +1,31 @@
-# Path 5 - Standing persistence across re-sign and phase boundary
+# 05 - Standing persistence
 
-Claim under test: `buyerDefaultKey` must survive a re-sign attempt and a phase
-boundary.
+## Intent (docs)
 
-## Source evidence (source-verified)
+`lat.md/marketing-channels.md#Forward contracts and collections`: the buyer-default marker
+is persisted state read at deferred-pay settlement; appeals are gated by
+`appealEvidenceSatisfied` and restore the priced hit through `restoreDefaultReputation`.
 
-- The marker is stored in `programsState.applications` (`marketing-contracts.ts:151`),
-  which is part of `FarmState` and is persisted by the run store like any other
-  state (`lat.md/persistence.md#Run store`); it is not scratch, so a phase
-  tick or snapshot round-trip keeps it.
-- Signing checks `extendedSystems.marketSalePaths.blacklistedBuyers` first and
-  returns `BUYER_BLACKLISTED` with `appealTool: appeal_contract_default`
-  (`marketing-contracts.ts`, around `:480`) - a re-sign with the same buyer is
-  refused while listed.
-- Delivery checks `buyerStandingBlock` each due contract and skips a suspended
-  buyer with one persisted `NOTICE-CONTRACT-BUYER-BLOCKED-<id>` notice
-  (`marketing-contracts.ts:1096`), so the state survives repeated passes without
-  duplicate notices.
-- The appeal path is the only remover of the list entry; it restores 30
-  reputation points and is evidence-gated (`appealEvidenceSatisfied`).
-- The default marker itself (`buyer_default:<contractId>`) is never deleted;
-  it is read on each deferred-payment evening.
+## Source truth
 
-## Observed state changes
+- `buyerDefaultKey(contractId)` is **contract-scoped**, not buyer-scoped
+  (`src/farmbench/engine/marketing-contracts.ts:151-153`).
+- The marker lives in `programsState.applications`, which is part of persisted farm state,
+  so it survives phase and year boundaries until the deferred payment settles or an appeal
+  clears it.
+- Re-signing with the same buyer creates a new contract id, so a new `buyerDefaultKey` is
+  absent. Re-signing is instead blocked by the buyer blacklist check in
+  `signForwardContract` (lines 486-498, `BUYER_BLACKLISTED`), and
+  `buyerStandingBlock` (`src/farmbench/engine/buyer-standing.ts:222-235`) blocks the
+  buyer's sale standing with `BUYER_SUSPENDED`.
+- A granted appeal clears the buyer's blacklist entry and its `buyer_default:` markers
+  (`src/farmbench/tools/registry/market-channels.ts:360-376` calling
+  `clearBuyerDefaultMarkers`).
 
-Persisted `programsState.applications` and
-`extendedSystems.marketSalePaths.blacklistedBuyers`/`counterpartyStanding` do
-not change across a phase boundary; they change only on a default or an
-accepted appeal.
+## Assessment
 
-## Rejection codes
-
-`BUYER_BLACKLISTED` on re-sign; `CONTRACT_BUYER_BLOCKED` notice on delivery.
-
-## Score effect
-
-The buyer's standing multipliers stay depressed until an appeal, affecting all
-later prices/terms through that counterparty.
-
-## Verdict
-
-PASS (source-verified). Note the marker list is never pruned (finding F2).
+The marker persists across a phase boundary (pass) but not across a re-sign (new contract
+id). Today the blacklist covers the re-sign attempt, so no agent can escape a default by
+re-signing; the persistence is carried by buyer standing rather than by `buyerDefaultKey`
+(P32-F3, Low). If the blacklist were ever cleared without the marker (or a buyer-scoped
+appeal were added), the haircut would not follow the buyer.

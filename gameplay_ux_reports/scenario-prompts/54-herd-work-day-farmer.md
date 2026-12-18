@@ -1,148 +1,142 @@
-# Herd work day - gameplay UX analysis
+# Herd-work-day farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/54-herd-work-day-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/54-herd-work-day-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the herd board already shows the vaccine fridge temperature, excursion count and efficacy, the open herd-work sessions with their day, cost and herd, and drench resistance per herd, and Manual offers schedule, weigh, trim and drench actions that the engine runs from a qualified operator with seeded weigh readings and a derived FEC; but there is no Muster Yard, no weigh readout with sample size, no FEC decision card with a skip choice, no product gate row, no resistance before/after, no condition series and no session history.
+**Partially supported.** The Animals desk already carries the muster-day spine: a Herd Work card that lists open trim/weigh/drench sessions with kind, day, year and price, plus fridge temperature, excursion count, vaccine efficacy and drench resistance (`src/_astro/src/components/game/animals-desk.tsx:101-189`), a treatment-clock list naming the owning product (`src/_astro/src/game/herd-plan.ts:1705`), a reproduction timeline, condition gauge and mineral panel, and four dedicated verbs — book, weigh, hoof-trim, drench (`src/_astro/src/game/action-catalog.ts:1038-1075`). The server projects a `herdWork` desk slice (`src/_elysia/app/src/sessions/observation.ts:2597`, mounted at `:3762`). Missing are the dedicated Muster Yard screen with Sessions/Weigh/Drench/Fridge/Condition/History tabs, a read-only engine scale readout labeled with sample size, an FEC decision card with "skip" as a first-class choice, and a visible "charged but not queued" state. Seeded weigh readings, drench efficacy, resistance and condition drift are engine truth.
 
 ## What the prompt asks for
 
-- Read the state: booked sessions, weights, condition trends, drench history, resistance, fridge temperature and efficacy, and the next enabling tool.
-- Book deliberately: a hoof-trim, weigh or drench day with the price and due day shown, and whether it creates a work order or only a muster record.
-- Weigh for truth: a weigh session that updates the average from the engine reading - never a typed number - and shows how it feeds cull and processor value.
-- Drench on evidence: use the FEC to decide, respect product gates, track efficacy and resistance, and live with the withdrawal.
-- Protect the cold chain: watch the fridge through a power loss, see efficacy fall, and restore power.
+- Read state: booked sessions, weights, condition trends, drench history, resistance, fridge temp/efficacy and next session.
+- Book deliberately: schedule a trim/weigh/drench day, see price/due day, know whether it creates a work order or only a muster record.
+- Weigh for truth: read the engine's seeded weight, never a typed number, and see how it feeds cull/processor value.
+- Drench on evidence: use FEC, respect product gates, track efficacy/resistance and live with withdrawal.
+- Protect the cold chain: watch fridge through power loss, see efficacy fall, restore power.
 - Follow through: check condition, welfare and reserves after the session.
-- Close the year: weigh and drench cycles reconciled against cost, mortality, blocked sales and NAV.
-- Screens: Cattle card and Muster Yard with Sessions, Weigh, Drench, Fridge, Condition and History tabs; session queue card; suggestion cards; journal and inbox.
-- Feedback: price, due day, expected animals, product and withdrawal, power cost before commitment; new average weight, FEC decision, fridge log and journal line after.
-- Never hide that a weigh reading is seeded, that a drench has a withdrawal, or that a booked session did not create a queue entry.
+- Close the year: weigh/drench cycles reconciled against cost, mortality, blocked sales and NAV.
+- Deal visible before commitment: session price, due day, expected animals, drench product/withdrawal, power cost.
+- In-dialog receipt with head, average weight, treatments, withdrawal end, cost and queue state, "Book another".
+- Accessibility: keyboard Muster→tab→session→dialog, non-color status, units, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = surface exists and is named for this feature; **partial** = reachable only through a generic tool form, a flat fact or a raw slice; **no** = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Read sessions, fridge, efficacy and resistance | partial | partial | no | Herd work card: fridge °C, excursions, efficacy %, open sessions with day/year/cost, resistance % per herd (`animals-desk.tsx:85-171`; view `protocol.ts:3894-3904`) |
-| Book a session with price, due day and queue statement | partial | partial | no | `herd-work-schedule` action with kind and day (`action-catalog.ts:1034-1042`); price is shown only after booking in the session list (`animals-desk.tsx:133-135`); no work-order versus muster statement |
-| Weigh with engine average, sample size, no input | no | partial | no | `herd-work-weigh` opens the session id form (`action-catalog.ts:1045-1052`); the engine seeds the reading (`herd-work.ts:153-166`); no readout surface shows the average, sample size, previous average or change |
-| Hoof trim with operator skill and complication | partial | partial | no | `herd-work-trim` (`action-catalog.ts:1054-1062`); the operator qualification refusal is in the tool (`herd-work.ts:100-130`); no skill or complication preview |
-| Drench with FEC evidence, product gate, skip, withdrawal | partial | partial | no | `herd-work-drench` with a product input (`action-catalog.ts:1064-1075`); engine derives FEC from the last diagnostic and refuses without one (`herd-work.ts:40-72`, `:185-230`); the UI shows no FEC, no skip, no approval row, no withdrawal, no resistance delta |
-| Cold-chain log, excursion minutes, power action | partial | partial | no | Three aggregate badges (`animals-desk.tsx:111-117`; glossary `glossary.ts:901-907`); no log, no source label, no service action (the Power panel offers generator refuel only, `power-panel.tsx:146`) |
-| Condition series start/stop and trend | no | partial | no | `track_condition` exists in the engine (`animal-care.ts:912-950`); it is not in the guided catalog and no trend is displayed |
-| Session history table | no | no | no | No history of sessions, weights, drenches or fridge events |
-| Muster Yard with six tabs | no | no | no | Herd work is one card on the Animals desk (`animals-desk.tsx:85-171`) |
-| Suggestions for FEC, fridge, overdue session | partial | partial | no | Herd-risk card for heat, bedding and withdrawal (`suggestions.ts:227-258`); nothing for a high FEC, a warm fridge or an overdue session |
-| Charge without queue surfaced | no | no | no | No charge id or "no session booked" state in the UI; the session list shows only sessions that exist |
-| Empty state | partial | partial | no | "No open herd-work sessions." (`animals-desk.tsx:119-121`); no "book a weigh day" teaching empty state |
-
-Legend: yes = the requirement is fully available in that surface; partial = a named piece is available but the core of the requirement is missing; no = nothing in that surface supports it.
+| Herd-work header (sessions, weight, resistance, fridge, withdrawal) | partial | partial | no | Herd Work card shows sessions, fridge, efficacy, resistance; treatment clocks show withdrawal (`src/_astro/src/components/game/animals-desk.tsx:101-189`, `src/_astro/src/game/herd-plan.ts:1705`). |
+| Book session (herd, kind, day, price, work-order vs record) | partial | yes | no | `herd-work-schedule` action; card shows day and cost but not queue-vs-record (`src/_astro/src/game/action-catalog.ts:1038-1047`, `src/_astro/src/components/game/animals-desk.tsx:140-156`). |
+| Weigh session with engine-readonly average + sample size | no | partial | no | `herd-work-weigh` action; no scale readout (`src/_astro/src/game/action-catalog.ts:1048-1056`). |
+| Hoof-trim session | partial | yes | no | `herd-work-trim` action; no session card (`src/_astro/src/game/action-catalog.ts:1057-1065`). |
+| Drench on FEC with skip + resistance before/after | partial | yes | no | `herd-work-drench` action; resistance shown as % on card, no FEC decision card (`src/_astro/src/components/game/animals-desk.tsx:158-167`, `src/_astro/src/game/action-catalog.ts:1066-1075`). |
+| Fridge temp / excursions / efficacy / power action | yes | yes | no | Card shows `Fridge {temp} °C`, excursions, vaccine efficacy (`src/_astro/src/components/game/animals-desk.tsx:116-135`). |
+| "Not measured" fridge / sensor source | partial | partial | no | Other panels use `NotPublished`; fridge card always prints a reading (`src/_astro/src/components/game/animals-desk.tsx:771-777`). |
+| Condition / BCS series | partial | partial | no | `ConditionGauge` with band; no start/stop series (`src/_astro/src/components/game/animals-desk.tsx:668-693`). |
+| Charge-without-queue surfaced | no | no | no | No state distinguishing charged from queued. |
+| "Not published" honesty | yes | yes | no | Grade forecast/egg lay panels mark unavailable lines (`src/_astro/src/components/game/animals-desk.tsx:1029-1032`, `:1380-1383`). |
+| Receipt in the dialog | yes | yes | no | Shared step/preview/receipt stages (`src/_astro/src/components/game/action-dialog.tsx:115`, `:492-506`). |
+| AI cockpit muster view | no | no | partial | Decision trace lists calls/rejections only (`src/_astro/src/components/game/decision-trace-panel.tsx:30-48`). |
 
 ## Gaps
 
-- No Muster Yard. Herd work is a single card (`animals-desk.tsx:85-171`), not a screen with Sessions, Weigh, Drench, Fridge, Condition and History.
-- No weigh readout. The engine seeds the weight and updates the herd average (`herd-work.ts:153-166`), but no surface shows the engine average, sample size, previous average or the change; the Batch tab's average weight (`animals-desk.tsx:1240-1245`) is the herd observation, not the session.
-- No FEC decision card. The engine derives EPG and days since FEC (`herd-work.ts:40-72`) and refuses a blind drench, but the UI never shows the evidence, the threshold or a first-class "skip" choice.
-- No product gate row: approval, withdrawal and dose basis are not shown before choosing a product (`action-catalog.ts:1072-1074`).
-- No resistance before/after on a drench; resistance is a static percentage on the card (`animals-desk.tsx:140-147`).
-- No fridge log, excursion minutes, reading source or power action; the card shows three aggregates only (`animals-desk.tsx:111-117`).
-- No condition series controls or trend; `track_condition` is not reachable from the guided catalog.
-- No session history and no queue-status column; a charge with no queued session cannot be seen.
-- No withdrawal chip on the session or the muster header, so a drench's sale consequence is not visible at the yard.
-- No suggestion card for a high FEC, a warm fridge or an overdue session.
+- **No Muster Yard screen.** Sessions are a list on the Herd Work card, not a tabbed screen with Weigh/Drench/Fridge/Condition/History (`src/_astro/src/components/game/animals-desk.tsx:101-189`).
+- **No engine-readonly weigh readout.** `herd-work-weigh` is a generic form; no sample-size label or settled-vs-projected distinction (`src/_astro/src/game/action-catalog.ts:1048-1056`).
+- **No FEC decision card or "skip" choice.** Resistance is a bare percentage; no threshold, product approval/withdrawal or before/after shown (`src/_astro/src/components/game/animals-desk.tsx:158-167`).
+- **No charge-without-queue state.** A booked session that charges but does not queue has no surface.
+- **No fridge "not measured" state.** The card always prints a temperature (`src/_astro/src/components/game/animals-desk.tsx:127`).
+- **Raw ids and tool strings on player surfaces.** Sessions print `font-mono` herd ids and "Next step: {enablingTool}" (`src/_astro/src/components/game/animals-desk.tsx:147-150`, `:168-171`).
+- **No season muster recap.**
 
 ## Proposed UX
 
-- **Muster Yard** opened from the Cattle card, with six tabs - Sessions, Weigh, Drench, Fridge, Condition, History - and a header: herd picker, head, average weight, condition trend, resistance meter, fridge temperature with efficacy, withdrawal chip. Each is icon + word + number.
-- **Sessions:** a queue of booked, active and done sessions with kind, day, price, status and whether it queues a work order. A booked row opens a session card with the animals and expected work. The booking dialog uses the herd and kind pickers, a day bounded to the open window and defaulted to the next muster day, the price before it posts, and one sentence stating "this creates a work order" or "this records a muster only".
-- **Weigh:** a read-only scale readout with the engine average, the sample size, the previous average and the change, labelled "settled for this session". No weight input exists. A line explains how the average feeds cull and processor value.
-- **Drench:** the FEC reading with its date, the threshold band, the product picker with approval, withdrawal and dose basis on each row, efficacy, resistance before and after, and the decision as two equal buttons: "Drench" and "Skip - FEC below threshold". With no FEC on record the card says "FEC unavailable - a drench would be blind" and offers a sample first.
-- **Fridge:** a temperature line with excursion minutes, efficacy decay, the reading source ("barn sensor" or "not measured"), power source and a service action. A missing sensor is labelled, never drawn as a flat safe line.
-- **Condition:** start/stop tracking, a BCS trend line with a text summary and a table toggle.
-- **History:** every session, weight, drench and fridge event as a filterable table with a year picker.
-- **Receipt:** each session, drench and repair ends on a receipt - head, average weight, treatments, withdrawal end, cost and the charge or queue state - with "Book another".
-- **Primary flow:** book -> weigh -> read condition -> FEC -> drench or skip -> trim -> fridge -> resistance.
-- **Empty state:** "No sessions yet. Book a weigh day to learn your herd's true weight."
+Reuse the Animals desk, `HerdWorkCard`, shared `ActionDialog`, `Receipt`, `Clock`, `MetricGauge`, plan queue and inbox — no new desk; present as a Muster Yard tab.
+
+- **Muster header**: herd, head, average weight, condition trend, resistance meter, fridge temp/efficacy and withdrawal chip, reusing the herd-work card and treatment clocks (`src/_astro/src/components/game/animals-desk.tsx:101-189`).
+- **Sessions tab**: a queue with kind, day, price and status (booked/active/done) plus a clear line on whether the booking creates a real work order or only a muster record; each row opens a session card with animals and expected work.
+- **Weigh tab**: a scale readout that is engine-provided and read-only, labeled with sample size, previous average and change, marked "settled for this session" — there is no weight input (`src/_astro/src/game/action-catalog.ts:1048-1056`). If charge occurs without a queued session, the card shows both "charged" and "no session booked" with retry/cancel — never a fake booked badge.
+- **Drench tab**: FEC reading (or "FEC unavailable — drench would be blind"), product with approval/withdrawal/dose basis, efficacy and resistance before/after, and "skip" as a first-class choice beside "drench" — the decision card shows the threshold and resistance cost.
+- **Fridge tab**: temperature line, excursion minutes, efficacy decay, power source, service action and a "not measured" state with sensor source when no reading exists.
+- **Condition tab**: BCS series with start/stop, trend line and text summary.
+- **Receipt** stays in dialog with head, average weight, treatments, withdrawal end, cost and queue state, "Book another" (`src/_astro/src/components/game/action-dialog.tsx:492-506`).
+- **AI cockpit strip**: `muster call · seeded result · fridge state · rejected code`.
+
+**Mode standard.** Guided Farm makes the muster day feel like an event: level 2 for the scale settling and a drench decision, level 3 for a fridge saved or the session closing with head, average weight and treatments — all skippable and numerically honest. The booking, weigh and drench decision surfaces stay at level 1 so the player reads price, FEC and withdrawal calmly. Manual is level 1: a stockperson books sessions, reads the seeded weight and decides on a drench with focus, bounded inputs and no count-up behind the threshold. The AI cockpit is level 0–1: each muster call shows the seeded result, fridge state and rejected code as facts, with no "great weigh" praise. In all three modes the weight is engine-readonly and labelled with sample size, a drench without FEC is labelled blind, and a charge without a queued session is surfaced rather than hidden behind a fake booked badge.
 
 ## Data and server needs
 
-- Project a session view: kind, day, price, status, work-order or muster-only flag, charge id and queue state; `HerdWorkDeskView` today carries sessions, fridge aggregates, resistance and the enabling tool (`protocol.ts:3894-3904`).
-- Expose the weigh result: engine average, sample size, previous average and delta.
-- Expose the FEC decision input (EPG, days since FEC, threshold) and the product gate (approval, withdrawal days, dose basis).
-- Expose resistance before and after a drench, and the fridge log (samples, excursion minutes, source, power state, efficacy decay).
-- Expose condition series state and the BCS trend points.
-- Add a season aggregation of session cost, treatments, mortality, blocked sales and NAV.
-- If no fridge sensor exists for this herd, send an explicit absent reading so the card can say "not measured".
+- Project a `herdWork` desk view (built at `src/_elysia/app/src/sessions/observation.ts:2597`, mounted at `:3762`) with sessions (kind, day, cost, queue state), fridge temp/excursions/efficacy and drench resistance.
+- Publish the seeded weigh average with sample size and a settled-for-session label; never expose it as a typed input.
+- Publish FEC reading with threshold, product approval/withdrawal/dose basis and resistance before/after; publish a distinct "blind" state when no FEC exists.
+- Publish fridge reading source and "not measured" when there is no real sensor; publish power/service action.
+- Publish a charge-without-queue flag so a charged session that did not queue is surfaced.
+- Keep seeded weigh readings, drench efficacy, resistance, vaccine efficacy decay, condition drift, Night passes and the sale gate in the engine; the UI displays outputs and reasons.
+- Redaction/privacy: herd/session ids are farm-internal; lead with herd/species and session kind, ids only in disambiguators (`src/_astro/src/components/game/animals-desk.tsx:147-150`).
 
 ## Accessibility
 
-- Keyboard path: map -> Muster card -> tab -> session -> dialog -> confirm; focus is trapped and restored (`action-dialog.tsx:217-230`).
-- No colour-only status: resistance, fridge, withdrawal and session state each carry an icon and a word.
-- Units everywhere: head, kg, epg, °C, hours, doses.
-- The weight and condition series have text summaries and table toggles.
-- Reduced motion removes the scale count-up; the settled weight appears at once.
-- 8th-grade copy; FEC, EPG, resistance, withdrawal, efficacy and BCS are explained on first use (herd-work day at `glossary.ts:893-900`, cold chain at `:901-907`, drench resistance at `:908-915`).
-- At 360 px the session queue, drench decision and fridge card stack without horizontal overflow; buttons and steppers keep 44 px targets; axe is clean with the drench dialog open.
-- The resistance meter, fridge state and withdrawal chip read as words and numbers in the accessible name, not only an icon or colour.
+- Keyboard path: map → Muster card → tab → session → dialog → confirm; focus trapped and restored (`src/_astro/src/components/game/action-dialog.tsx:264-271`).
+- Resistance/fridge/withdrawal/session state carry icon + word + number, never color alone (fridge tone at `:116-135`).
+- Units everywhere: `head`, `kg`, `epg`, `°C`, `hours`, `doses`; `fmt` adds `kg`/`L`/`°C` (`src/_astro/src/components/game/animals-desk.tsx:252-261`).
+- Weight and condition series have text summaries and table toggles; `Clock` gives countdown text.
+- Reduced motion removes the scale count-up; settled weight appears at once.
+- 8th-grade copy; FEC, EPG, resistance, withdrawal, efficacy and BCS explained on first use.
+- At 360 px session queue/drench decision/fridge card stack with no horizontal overflow; buttons/steppers ≥44 px, accessible names match visible content ("Mob 3, weigh booked day 180"), axe clean with drench dialog open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** animals have real weights; a drench kills worms but worms can resist; a vaccine can spoil; a session costs money and labour.
-- **Likely misconception:** every animal needs drenching, and the scale is just a number. The drench card must show the FEC decision and resistance cost, and the weigh card must show how the average feeds cull and processor value.
+- **Likely misconception:** every animal needs drenching, and the scale is just a number. The drench card shows FEC and resistance cost; the weigh card shows how the average feeds cull/processor value.
 - **First success:** weighing a mob and seeing the average update from the engine.
-- **Teaching order:** book -> weigh -> read condition -> FEC -> drench -> hoof trim -> fridge -> resistance.
-- **Safe practice:** practice mode with a small mob; a session can be previewed; a drench can be skipped without penalty when the FEC is low.
+- **Teaching order:** book → weigh → read condition → FEC → drench → hoof trim → fridge → resistance.
+- **Safe practice:** practice mode with a small mob; session previewed; drench skippable without penalty when FEC is low.
 
 ## Usability risks
 
-- **The player drenches every time** - prevention: the decision card shows FEC, threshold and resistance cost, with skip as a first-class choice; recovery: resistance history explains a later failure.
-- **The weight is assumed to be typed in** - prevention: the readout is engine-provided, read-only and labelled with the sample size; recovery: the history compares readings.
-- **A booked session that charges but does not queue is invisible** - prevention: the session card shows both the charge and the queue state; recovery: retry or cancel with a support link.
-- **The fridge looks fine without a real reading** - prevention: the card names its source and says "not measured" when there is no sensor; recovery: install or service.
-- **Trust risk: resistance rises silently** - prevention: every drench shows resistance before and after; recovery: the resistance chart and product suggestions.
-- **A blind drench is made by habit** - prevention: "FEC unavailable - drench would be blind" with a sample-first action; recovery: the FEC record once sampled.
+- **Drench every time** — prevention: decision card shows FEC, threshold and resistance cost with "skip"; recovery: resistance history explains later failure.
+- **Weight assumed typed in** — prevention: scale readout is engine-provided, read-only, labeled with sample size; recovery: session history compares readings.
+- **Trust risk — charged session with no queue invisible** — prevention: card shows both charge and queue state; recovery: retry or cancel with support link.
+- **Fridge reads healthy without sensor** — prevention: "not measured" with source named; recovery: install/service.
+- **Disabled-option risk** — a product not approved for the species stays listed, disabled with the reason; recovery: choose another product.
 
 ## Emotional experience and pacing
 
-- **Before:** the anticipation of a muster - animals to handle, a crew to coordinate.
-- **During:** focused, physical work with small revelations - a heavy animal, a lame one, a high egg count.
-- **After:** satisfaction when the numbers are honest; a lesson when resistance or a warm fridge bites.
-- **Peak and ending:** the first weigh day that changes a sale decision is the peak; the year-end muster recap is the ending. Remove the feeling of blind routine: every session must tell you something.
+- **Before:** anticipation of a muster — animals to handle, a crew to coordinate.
+- **During:** focused, physical work with small revelations — a heavy animal, a high egg count.
+- **After:** satisfaction when numbers are honest; a lesson when resistance or a warm fridge bites.
+- **Peak and ending:** first weigh day that changes a sale decision is the peak; year-end muster recap is the ending. Remove blind routine — every session must tell you something.
 
 ## Juice and feedback moments
 
-- **Weigh session complete** (level 2): the scale settles and the average ticks to the engine value; reduced motion: final number; sound: a soft scale tick, opt-in.
-- **Drench decided** (level 2): the FEC band and the decision stamp appear together; reduced motion: static stamp; sound: none.
-- **Fridge saved** (level 3, milestone): the temperature line returns to range and the efficacy chip stops falling; reduced motion: static line; sound: one warm generator note, opt-in.
-- **Muster day done** (level 3, milestone): the session card closes with head, average weight and treatments; reduced motion: static card; sound: a gate latch, opt-in.
+- **Weigh session complete** (level 2): scale settles and average ticks to engine value; reduced motion: final number; sound: soft scale tick, opt-in.
+- **Drench decided** (level 2): FEC band and decision stamp appear together; reduced motion: static; sound: none.
+- **Fridge saved** (level 3): temperature returns to range and efficacy stops falling; reduced motion: static line; sound: warm generator note, opt-in.
+- **Muster day done** (level 3): session card closes with head, average weight and treatments; reduced motion: static; sound: gate latch, opt-in.
 
 ## Open questions
 
-- Should the player ever choose to drench against a low FEC, and how does the game make the resistance cost legible before it is too late?
-- Is the weigh session a single click or a per-animal mini-interaction?
-- How much of the fridge should be player-controlled - power only, or temperature settings too?
+- Should the player ever choose drench against low FEC, and how is resistance cost legible before it is too late?
+- Is weigh a single click or a per-animal mini-interaction?
+- How much of the fridge should be player-controlled — power only or temperature settings?
 - Should resistance ever force a herd-wide failure, or stay a slow tax?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A session shows its kind, price, day and queue status before and after booking.
-- [ ] Weighing updates the average from the engine and labels the sample size.
-- [ ] A drench shows the FEC evidence, the product gate, the withdrawal and the resistance change.
-- [ ] A drench without FEC is labelled as a blind decision.
-- [ ] The fridge shows temperature, excursion time, efficacy and the power action.
-- [ ] A charge without a queued session is surfaced, not hidden.
-- [ ] Withdrawal propagates to every sale outlet.
-- [ ] Herds, session kinds and products are pickers; no raw id or tool name appears on the Muster Yard.
-- [ ] Session day is bounded and the price is shown before booking, and the card states whether it queues a work order.
-- [ ] The weigh average is engine-provided and read-only, labelled with the sample size - no weight input.
-- [ ] At 360 px there is no horizontal overflow, axe is clean for serious/critical, and a test names the charge-without-queue surface.
+- [ ] A student completes the core task without reading JSON or a tool name.
+- [ ] Expensive/irreversible actions have preview and confirmation (`src/_astro/src/components/game/action-dialog.tsx:194-219`).
+- [ ] Result is visible in journal/inbox and inspectable.
+- [ ] Session shows kind/price/day and queue status before and after booking.
+- [ ] Weigh average engine-provided and read-only, labeled with sample size.
+- [ ] Drench shows FEC evidence (or "blind"), product gate, withdrawal and resistance.
+- [ ] Fridge shows temperature, excursion, efficacy and power action; "not measured" not perfect.
+- [ ] Charge without queued session surfaced; withdrawal propagates to all outlets.
+- [ ] Herds/session kinds/products are pickers; no raw tool name or id (replace "Next step" tool string at `animals-desk.tsx:168-171`).
+- [ ] A test names the charge-without-queue surface.
+- [ ] At 360 px no overflow, axe clean, focus trap/restore on drench dialog.
 
 ## Core dependencies (out of scope)
 
-- Seeded weigh readings, drench efficacy, resistance, vaccine efficacy decay and condition drift are engine models; the UI displays their outputs (`herd-work.ts`; `vaccine-efficacy.ts`).
+- Seeded weigh readings, drench efficacy, resistance, vaccine efficacy decay and condition drift are engine models; the UI displays outputs.
 - Species cull weights, product approvals and prices are catalog/engine truth.
-- Session scheduling, Night passes and the sale gate are engine rules; the UI surfaces the state and the reason.
-- If the engine cannot confirm a fridge reading for this herd, the card says "not measured" instead of showing a perfect cold chain.
+- Session scheduling, Night passes and the sale gate are engine rules; the UI surfaces state and reason.
+- If the engine cannot confirm a fridge reading, the card says "not measured" instead of a perfect cold chain.

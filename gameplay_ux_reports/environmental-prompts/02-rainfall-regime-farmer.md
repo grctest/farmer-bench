@@ -4,164 +4,149 @@
 
 ## Verdict
 
-Partially supported - the Weather strip now renders the regime chip, the wet/dry run with its day count and p(wet tomorrow), the work-window verdicts and a 7-day grid that labels every row estimate or settled and says when uncertainty is not published, and the Field environment board shows season rain against the regional normal per field; but the strip is buried inside Run details, there is no Rain book, spell timeline or month-by-month anchor comparison, no 7-day field rain block, the plan queue is not joined to weather-paused orders, and the recap reduces the regime to four rows that pair the wettest field's total with one field's gap.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/02-rainfall-regime-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 218 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The Rain book shows the wet/dry run, season-to-date rain and the anchor gap with an… | gap holds | gap: there is no Rain book - the run chip lives inside Run details, season rain is only on the Field desk, and the anchor gap is never shown beside the regional normal with an estimate label; the gap itself is biased low because the generator mean is 805 mm against the 959 mm Ames anchor (H-1) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Every forecast row shows uncertainty, or an explicit unavailable state when the engine… | gap holds | gap: only three forecast days carry an engine band, and a band-less day shows the bare abbreviation "band n/p" instead of an explicit unavailable chip on that row; the forecast tool rows also omit isWetDay, pWetTomorrow and the wet/dry streak the truth already carries (H-2) [assertion: Error: expect(locator).toContainText(expected) failed] |
-| A wet run visibly pauses fieldwork and a dry run visibly reopens it with the reason… | gap holds | gap: the strip prints one day of work-window verdicts with a cause word, but no pause/resume history tied to a wet or dry run and no reason per run; work windows gate on smoke, lightning and trafficability only, never on the rain forecast [assertion: Error: expect(locator).toContainText(expected) failed] |
-| The recap reconciles the season's outcome against the realized rain, not only the… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-013/environmental-prompts-02-r-0c04c-rain-not-only-the-forecast-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/environmental-prompts-02-r-0c04c-rain-not-only-the-forecast-/error-context.md) |
-| When a regime, band or confidence value is not published, the UI says so instead of… | gap holds | gap: the strip explains missing bands in a footnote, but there is no per-value "not published" state for regime or confidence - the Rain book that would carry them does not exist; get_weather_forecast drops the wet/dry band and streak even though forecastWeather has isWetDay and pWetTomorrow (H-2) [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool name, JSON or field id appears in the Rain book or plan queue; fields are… | gap holds | gap: the Field desk lists the field as the raw engine id F-001, and there is no Rain book or plan queue to list it by name [assertion: Error: the tool name "get_grid_status" must not appear] |
-| Every rain figure carries mm and an estimate or settled tag, and the anchor gap always… | gap holds | gap: the anchor gap reads "behind the regional normal" without the words "compared with regional normal", and the regional normal value itself is never printed; the gap is also biased because MONTHLY_NORMALS total 805 mm against the 959 mm Ames anchor (H-1) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A queued order shows the window it claimed and the outlook it used before Confirm, and… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByText('Add chores to run several in one round.') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-013/environmental-prompts-02-r-91590-ps-the-waiting-state-after-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/environmental-prompts-02-r-91590-ps-the-waiting-state-after-/error-context.md) |
-| A wet run visibly pauses an order and a dry run visibly resumes it, with the reason in… | gap holds | gap: the journal records turn receipts, not wet-run pauses or dry-run resumes with the run reason; work orders carry pausedReason on the Work Orders desk but the plan entries the player staged are not joined to it [assertion: Error: expect(locator).toBeVisible() failed] |
-| A test names the behaviour: a forecast row without a published band shows the… | gap holds | gap: a band-less day shows the bare abbreviation "band n/p" instead of an unavailable chip, and the mm figure on the same row carries no uncertainty state; DayCell renders the band for minimum temperature only even when a precipitation band exists [assertion: Error: expect(locator).toContainText(expected) failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The recap reconciles the season's outcome against the realized rain, not only the…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
-- **New truth** - `A queued order shows the window it claimed and the outlook it used before Confirm, and…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByText('Add chores to run several in one round.') · Expected: visible · Timeout: 20000ms.
-
-
-
-### Notes
-
-- The day-advance helper timed out because the Sleep dialog's button reads `Next morning`, not `Next day`; `support/flows.ts` now accepts both, and the test runs to its expected gap (re-verified in a one-test rerun).
-- The text `Add chores to run several in one round.` is not shown before a queued order.
-<!-- test-run-evidence:end -->
+Partially supported - the Guided Farm can name the regime: the Weather strip renders a wet/dry run chip with its day count and p(wet tomorrow), today's spray/harvest/outdoor verdicts with cause words, and a 7-day grid that tags every row `est.` or `settled` (`src/_astro/src/components/game/weather-strip.tsx:106-184`), and the Field environment board prints per-field season rain against the regional normal with an estimate disclaimer (`src/_astro/src/components/game/field-desk.tsx:1271-1283`). The main gaps are structural: the strip is three layers down inside Run details (`src/_astro/src/components/game/farm-summary.tsx:269,365`), there is no Rain book, spell timeline, month-by-month anchor comparison, run history or empty state, the regional-normal value is never printed, `seasonAnchorGapMm` is projected into the very object the strip reads and then ignored (`src/farmbench/engine/observe-views.ts:2306`), the precipitation band the protocol carries is not rendered (`src/_astro/src/components/game/weather-strip.tsx:54-58`; `src/_elysia/app/src/protocol.ts:3702-3705`), and rain never gates a work window or the plan queue (`src/farmbench/engine/work-windows.ts:189-255`).
 
 ## What the prompt asks for
 
-- A Rain book on the Weather strip: wet/dry run chip, run length, rain this week, season-to-date rain and the gap to the regional normal, each tagged settled or estimate.
-- A 7-day forecast list where every row shows uncertainty - a band when published, an explicit "uncertainty not published" state when not - never a bare number.
-- A spell timeline of wet and dry runs with the current run highlighted and the longest marked, plus a month-by-month realized-versus-normal comparison.
-- A field rain block: last significant rain, 7-day total, soil moisture band and trafficability with a one-line reason.
-- Rain visibly changing work: wet days close fields and pause orders, dry runs reopen them, and the plan queue says what it waits on.
-- A season recap regime panel, and settlement that reflects realized rain rather than the forecast.
-- Teaching that a wet spell is not a wet season and that a normal year is a distribution.
-- Manual forms with field pickers and millimetres; AI cockpit calls with the regime each returned and rejected calls with code and reason.
+- A Rain book on the Weather strip: wet/dry run chip, run length, rain this week, season-to-date rain and the gap to the Ames regional anchor, each with mm and a settled or estimate tag.
+- A 7-day forecast list where every row shows a band when published, an explicit "uncertainty not published" state when not, and never a bare number that reads as certain.
+- A spell timeline of wet and dry runs with the current run highlighted and the longest marked, plus a month-by-month realized-vs-normal bar pair with the cumulative gap as a line.
+- A field rain block: last significant rain, 7-day total, soil-moisture band, and trafficability with a one-line reason.
+- Rain visibly changing work: wet days close fields and pause orders, dry runs reopen them, and the plan queue says what it is waiting on and offers hold or split.
+- A season recap regime panel that reconnects the season's outcome to the realized rain, not only the forecast.
+- Teaching that a wet spell is not a wet season and that a normal year is a distribution, not a promise.
+- Manual climate and field-status forms with mm figures and a field picker, and an AI trace showing the regime each weather call returned plus rejected calls with code and reason.
 
 ## Current UX support
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Wet/dry run chip and regime state | partial | partial | no | The chip row renders regime, run band, run day and p(wet tomorrow) (`src/_astro/src/components/game/weather-strip.tsx:96-114`) from the engine projection (`src/farmbench/engine/observe-views.ts:2357-2371`), but the whole strip lives inside the Run details popover (`components/game/farm-summary.tsx:271-275,366-368`) |
-| Season-to-date rain vs anchor | partial | no | no | Per-field text with an estimate disclaimer (`components/game/field-desk.tsx:1269-1283`; `observe-views.ts:3655-3663`); the HUD strip does not show it, and the anchor normal value is never printed |
-| Forecast list with uncertainty | partial | partial | no | `WeatherDayView` carries `band` and `basis` (`src/_elysia/app/src/protocol.ts:3177-3204`; `sessions/observation.ts:4745-4813`); the strip labels est./settled and writes "band n/p" (`weather-strip.tsx:37-64,161-178`); Manual's grid prints point values only (`components/play/weather-card.tsx:117-135`) |
-| Work-window sequencing | partial | partial | no | Spray/harvest/outdoor chips with cause words (`weather-strip.tsx:22-35,143-159`) from `observe-views.ts:2306-2316`; the strip itself says no future-day verdict is published |
-| Plan-queue waiting reason | no | partial | no | `PlanTray` lists chores, calls and rounds only (`components/game/plan-tray.tsx:40-41`); the Work Orders desk shows `pausedReason` and a paused/overdue block with an auto-cancel countdown (`components/game/work-orders-desk.tsx:137-139,384-437`; `protocol.ts:4081-4082`) |
-| Field rain block | partial | partial | no | 24h/48h chips (`src/_astro/src/game/crop-plan.ts:76-88`), soil-water chip (`crop-plan.ts:133-147`) and season rain (`field-desk.tsx:1269-1283`); no last significant rain, no 7-day total |
-| Spell timeline and month comparison | no | no | no | No past-weather history reaches the client; `TurnContext` carries only today plus the outlook (`protocol.ts:4144-4207`); `MONTHLY_NORMALS` exists only in the engine (`src/farmbench/engine/weather.ts:196`) |
-| Season recap regime panel | partial | no | no | Four rows: season rain, gap to regional normal, regime at close, heat dome (`src/_astro/src/game/season-recap.ts:350-415`), rendered under "Weather and environment" (`components/game/season-recap.tsx:119-124`) |
-| Empty state | no | n/a | n/a | No rain surface owns one |
+| Wet/dry run chip with run length | partial | partial | no | Chip renders `wet run · day N` / `dry run · day N` and `p(wet tomorrow)` (`src/_astro/src/components/game/weather-strip.tsx:106-122`) from `forecastBand` (`src/farmbench/engine/observe-views.ts:2373-2383`), but only inside Run details (`src/_astro/src/components/game/farm-summary.tsx:269,365`). Manual's Weather card shows only the bare `band` word (`src/_astro/src/components/play/weather-card.tsx:110-114`). The trace lists calls, not their returned regime (`src/_astro/src/components/game/decision-trace-panel.tsx:325-350`). |
+| Season-to-date rain vs regional normal | partial | no | no | Per-field sentence only, with gap and estimate disclaimer (`src/_astro/src/components/game/field-desk.tsx:1271-1283`); no normal value, no month split. `seasonAnchorGapMm` is in the strip's own payload and unread (`src/farmbench/engine/observe-views.ts:2306`). No tool returns the gap (`rg seasonAnchorGapMm src/farmbench/tools` = none). |
+| Forecast rows with uncertainty or an explicit unavailable state | partial | partial | no | `WeatherDayView.band.precipMm` exists (`src/_elysia/app/src/protocol.ts:3702-3705`), but `DayCell` prints only `band.tMinC` and the bare `band n/p` (`src/_astro/src/components/game/weather-strip.tsx:54-58`). Manual's card has no estimate labels at all (`src/_astro/src/components/play/weather-card.tsx:117-135`), and the tool receipt is filtered to settlement keys (`src/_astro/src/game/settlement-preview.ts:42-43`). |
+| Spell timeline and month comparison | no | no | no | No past weather reaches the client: `TurnContext.weather` is today plus seven days (`src/_elysia/app/src/protocol.ts:3685-3712,4723-4727`). `MONTHLY_NORMALS` is engine-only (`src/farmbench/engine/weather.ts:240-255`). |
+| Work-window sequencing | partial | partial | no | Today-only spray/harvest/outdoor chips with cause words (`src/_astro/src/components/game/weather-strip.tsx:154-170`) from `assessWorkWindow`, which gates on smoke, lightning and trafficability, never rain or the forecast (`src/farmbench/engine/work-windows.ts:189-255`); the strip itself says no future-day verdict is published (`src/_astro/src/components/game/weather-strip.tsx:166-168`). |
+| Plan-queue waiting state | no | partial | no | `PlanEntry` has no weather or work-order link (`src/_astro/src/game/plan.ts:4-11`); `PlanTray` shows label and detail only (`src/_astro/src/components/game/plan-tray.tsx:52-99`). `pausedReason` exists on order rows (`src/_astro/src/components/game/work-orders-desk.tsx:137-139`) but the paused/overdue block drops it (`src/_astro/src/components/game/work-orders-desk.tsx:13-49`), and its `resume window` is a due-date check, not a dry window (`src/farmbench/engine/scheduler/carry-over.ts:565-575`). |
+| Field rain block | partial | partial | no | 24h/48h chips only when wet (`src/_astro/src/game/crop-plan.ts:78-90`), a soil-water chip (`src/_astro/src/game/crop-plan.ts:135-149`), and the environment board's season rain (`src/_astro/src/components/game/field-desk.tsx:1198-1300`). No last significant rain and no 7-day total; `precipitationMm7d` exists only in scouting (`src/farmbench/engine/scouting.ts:136`). |
+| Pause/resume reason in the journal | partial | partial | no | The engine pauses weather-blocked orders (`src/farmbench/engine/scheduler/index.ts:975-1000`) and auto-resumes them (`src/farmbench/engine/scheduler/carry-over.ts:638-700`), but the UI's `WORK_ORDER_PAUSED` copy is generic (`src/_astro/src/game/language.ts:1044`) and `advance_one_day` returns only phase and day (`src/farmbench/tools/registry/labor.ts:873-877`). |
+| Season recap regime panel | partial | no | no | Four rows: max field rain, first field gap, regime at close, heat dome (`src/_astro/src/game/season-recap.ts:393-455`), rendered under "Weather and environment" (`src/_astro/src/components/game/season-recap.tsx:172-177`). The recap is Guided Farm only (`src/_astro/src/islands/GameScreen.tsx:1212`). |
+| Empty state | no | n/a | n/a | No rain surface owns one (`rg "No rain" src/_astro/src` = none). |
+| Field picker with name and acres | n/a | partial | n/a | A picker exists (`src/_astro/src/components/forms/schema-form.tsx:876-879`; `src/_astro/src/islands/PlayScreen.tsx:844`) but labels fields by id only (`src/_astro/src/game/entity-options.ts:143-154,176`) even though acres are observed (`src/farmbench/engine/observe.ts:1036`). |
+| Rejected AI calls with code and reason | n/a | n/a | yes | Rejected badge, error code and explanation (`src/_astro/src/components/game/decision-trace-panel.tsx:335-346`); the returned regime state is still absent. |
 
 Legend: yes = a dedicated, labeled player-facing surface; partial = the value is reachable only through a generic list, form or log; no = absent.
 
 ## Gaps
 
-- **The weather story is one layer down.** Guided Farm's HUD shows only season word, high/low and rain (`farm-summary.tsx:236-245`); the regime, run, work windows and outlook live in Run details, which a student has no reason to open.
-- **There is no Rain book.** The prompt's three tabs, the week figure, the run history and the anchor comparison have no home; the only 7-day view in Guided Farm is the strip's grid.
-- **The anchor is a sentence, not a comparison.** The field board prints `mm ahead/behind the regional normal` without the normal itself, the month breakdown, or a bar pair, so the student cannot see what "normal" is.
-- **Two season-rain numbers use different bases.** Today's farm gap replays the seed (`observe-views.ts:2221-2233,2286-2298`), while the field board and recap read realized per-field accumulators (`observe-views.ts:3655-3663`); they can disagree silently.
-- **The recap mixes fields.** Season rain is `Math.max(...rain)` while the gap is `gaps[0]` (`season-recap.ts:356-390`), so the two rows can describe different fields.
-- **The queue cannot say "waiting on a dry window".** The paused reason exists on work orders but is not shown against the plan entries the player staged.
-- **The forecast band is thin.** Only three days carry engine bands, and `DayCell` prints the band for minimum temperature only even when a precipitation band exists (`weather-strip.tsx:50-54`).
-- **Forecast skill is in another room.** Resolved forecasts and their mean error are grouped in the Info desk's Skill and value tab (`src/_astro/src/game/sensor-plan.ts:539-587`; `components/game/info-desk.tsx:1174,1227`), not beside the forecast they describe.
+- **The weather story is buried twice.** The HUD shows only season word, high/low and rain (`src/_astro/src/components/game/farm-summary.tsx:230-241`); the regime, run and outlook live behind Run details (`:269,365`), while the default Home tray shows a second Weather card with no uncertainty labels at all (`src/_astro/src/islands/GameScreen.tsx:179,1033`).
+- **There is no Rain book.** No tabs, no rain-this-week figure, no spell timeline, no month comparison, no empty state (`rg "Rain book|rainBook|spell timeline" src/_astro/src` = none).
+- **The anchor is a sentence without a normal.** The field board prints a gap and "regional normal" but never the normal itself, the month split or a bar pair (`src/_astro/src/components/game/field-desk.tsx:1271-1283`); no UI prints the 959 mm anchor (`rg "959" src/_astro/src` = none).
+- **Two anchor bases disagree.** The gap is computed against the 959 mm Ames annual anchor (`src/farmbench/engine/calibrated-weather.ts:19-33,63-72`), while the generator is calibrated to monthly normals totalling 805 mm (`src/farmbench/engine/weather.ts:240-255`; `src/farmbench/engine/calibrated-weather.ts:35-40`), so a normal year reads roughly 154 mm "behind" by construction.
+- **The forecast list mixes sources under one label.** Banded days use the engine forecast p50, unbanded days use the raw generator truth, and all are tagged `est.` (`src/_elysia/app/src/sessions/observation.ts:5749-5810`; `src/farmbench/engine/weather.ts:419-470`). Days 4-7 have no band even though `get_weather_forecast` can publish confidence for seven days (`src/farmbench/tools/registry/observe.ts:540-620`).
+- **The strip receives more regime data than it shows.** `isWetDay`, `dailyAnchorGapMm`, `seasonAnchorGapMm`, `trafficabilityByFieldId` and `worstCase` are all projected in `weather.today` (`src/farmbench/engine/observe-views.ts:2290-2310,2386-2400`) and never read in the client (`rg "isWetDay|dailyAnchorGapMm|trafficabilityByFieldId|worstCase" src/_astro/src` = none).
+- **The weather desk is unrendered.** `desks.weather` ships per-field outlooks with a forecast band and `uncertaintyLabel` plus the climate regime (`src/_elysia/app/src/protocol.ts:2637-2690`; `src/_elysia/app/src/sessions/observation.ts:5382-5386`), and no component reads it (`rg "desks\?\.weather" src/_astro/src` = none).
+- **Manual receipts drop the weather.** The receipt keeps only settlement-shaped primitive details (`src/_astro/src/game/settlement-preview.ts:42-43`; `src/_elysia/app/src/sessions/manager.ts:337-351,1016-1025`), so forecast rows, regime and even `requestedDays` never reach the player; the preview formatter has no mm unit either (`src/_astro/src/components/play/preview-ticket.tsx:86-95`).
+- **One verdict for many fields, and spray ignores them.** The strip assesses the farm with `state.fields.some((field) => field.trafficable)` (`src/farmbench/engine/observe-views.ts:2254-2257`) and spray's trafficability defaults to true (`src/farmbench/engine/work-windows.ts:197-208`), so `spray: open` can display while every field is closed.
+- **A blocked order cannot say why.** The carry-over projection drops `pausedReason` (`src/farmbench/engine/observe.ts:3749-3790`), and the "resume window open/closed" chip is the due-date window, not the weather window (`src/farmbench/engine/scheduler/carry-over.ts:565-575`; `src/_astro/src/components/game/work-orders-desk.tsx:422`).
+- **The recap mixes fields and reads missing as zero.** Season rain is `Math.max(...rain)` while the gap is `gaps[0]` (`src/_astro/src/game/season-recap.ts:411,415`), and the server coerces a missing season total to `0` (`src/farmbench/engine/observe-views.ts:3631-3638`), so the "not reported" branch is unreachable.
+- **The field board truncates silently.** It renders `allRows.slice(0, 6)` (`src/_astro/src/components/game/field-desk.tsx:1200`) with no "showing 6 of N" and labels rows with the raw engine id (`:1215,1220`).
+- **Forecast skill is in another room.** Resolved forecasts and their mean error sit in the Info desk's Skill and value tab (`src/_astro/src/game/sensor-plan.ts:539-587`; `src/_astro/src/components/game/info-desk.tsx:1175,1228`), not beside the forecast they judge.
 
 ## Proposed UX
 
-- **Promote a compact weather row into the HUD** (replace the single line, keep Run details for the rest): today's glyph, high/low, rain, a run chip `Wet run · day 4` or `Dry run · day 11`, `Season 214 mm · 54 mm behind regional normal`, and a chevron that expands.
-- **Rain book card on the Crop desk** with three tabs, one card rather than one panel per number: `Now` (run chip, rain this week, season-to-date, gap to regional normal), `Season` (month bar pairs realized vs normal with the cumulative gap as a dashed line), `Forecast` (the seven rows plus the work-window verdicts).
-- **Spell timeline** in the Season tab: horizontal bars for wet and dry runs, the current run outlined, the longest run of the season marked, and a hover/focus row `4 days · 41 mm · closed 2 fields`.
-- **Anchor wording** everywhere: `Season 214 mm · Regional normal 268 mm · 54 mm behind - estimate against a regional average, not a forecast`. When the gap cannot be computed, say so and keep the realized total.
-- **Field rain block** in the Field desk: `Last rain 14 mm on day 108 · 7-day 22 mm · Soil water 61 mm (band moist) · Not trafficable: saturated after 38 mm`.
-- **Plan queue chip:** each staged entry whose order is weather-blocked reads `Waiting on dry window - next est. day 6` or `Paused by weather`, and stays listed instead of dropping out.
-- **Wet-run journal line** when a run crosses five days or breaks: `Wet run ended after 6 days (41 mm). Spraying on North 40 can resume.`
-- **Recap regime panel:** realized season rain, the anchor with its normal, wet and dry day counts, and one plain outcome line - `You finished 54 mm behind normal; the July dry spell carried the harvest`.
-- **Empty state:** `No rain recorded yet this season. The Rain book fills as days pass.` with a link to the forecast tab.
-- **Primary flow:** glance at the HUD run chip -> expand -> read the forecast with its bands -> open the Rain book -> compare the season with the regional normal -> queue a field operation inside the dry window -> watch the queue chip and the journal when the rain returns.
+- **Promote a compact weather row into the HUD** in place of the single line: glyph, high/low, rain, `Wet run · day 4` or `Dry run · day 11`, `Season 214 mm · 154 mm behind regional normal (est.)`, and a chevron that expands. Keep Run details for provenance only.
+- **One Rain book card** on the Crop desk, extending `WeatherStrip` rather than adding a parallel panel: `Now` (run chip, rain this week, season-to-date, gap with the normal printed), `Season` (month bar pairs, cumulative dashed gap line, spell timeline), `Forecast` (the 7 rows plus per-day work windows).
+- **Spell timeline** in the Season tab: horizontal wet/dry bars, current run outlined, longest run marked, and a focusable row reading `4 days · 41 mm · closed 2 fields`.
+- **Forecast rows** show `est.` or `settled`, the precipitation band when published, `range unavailable - treat as estimate` when not, a wet/dry marker, and a per-day work-window verdict with its cause.
+- **Anchor wording everywhere:** `Season 214 mm · Regional normal 268 mm · 54 mm behind - compared with regional normal, an estimate, not a forecast`. If the gap cannot be computed, say so and keep the realized total.
+- **Field rain block** on the Field desk: `Last significant rain 14 mm on day 108 · 7-day 22 mm · Soil water 61 mm (band moist) · Not trafficable: saturated after 38 mm`.
+- **Plan queue chips:** each staged entry whose order is weather-blocked reads `Waiting on dry window - next est. day 6` and stays listed; the dialog offers hold or split instead of dropping it.
+- **Paused/overdue rows** print the pause reason and relabel `resume window` as `due window`, or replace it with the real work-window state.
+- **Recap regime panel:** one field set, realized season rain with its normal, wet and dry day counts, a spell histogram, and one outcome line such as `You finished 54 mm behind normal; the July dry spell carried the harvest`.
+- **Manual and AI:** render weather tool results as a small table (day, point, band, basis) instead of a settlement receipt, and show the returned regime beside each weather call in the trace.
 
 ## Data and server needs
 
-- A bounded `desks.weather` projection carrying run state and length, season-to-date mm, anchor gap with the normal, `pWetTomorrow` and the month normals (`MONTHLY_NORMALS`, `weather.ts:196`); the values exist, the projection is the work.
-- A past-run history (wet/dry runs with days and mm) for the timeline, or defer the timeline until it exists; `TurnContext` carries no past weather today (`protocol.ts:4144-4207`).
-- `WeatherDayView` already has `band` and `basis` (`protocol.ts:3177-3204`); add `isWetDay` and render the precipitation band, not only the minimum-temperature band.
-- Join plan entries to their submitted work order's `pausedReason` and block code (`protocol.ts:4081-4082`).
-- Pick one season-rain basis and state it: realized field accumulators or the farm-level seeded replay, never both under the same label.
-- Fix the recap aggregation so rain and gap come from the same field set, or show the farm figure once with its basis (`season-recap.ts:356-390`).
-- Keep `redactSeeds` unchanged; the weather is seed-derived but the seed stays redacted.
+- Publish the regional normal next to the gap (`normalMm`, `monthlyNormals`, `cumulativeNormalMm`) in the weather projection; today only the signed gap exists (`src/farmbench/engine/observe-views.ts:2302-2307`).
+- Reconcile the anchor: 959 mm annual (`src/farmbench/engine/calibrated-weather.ts:19-33`) versus the 805 mm monthly-normal total the generator follows (`src/farmbench/engine/weather.ts:240-255`).
+- Add `isWetDay`, `wetStreakDays`, `dryStreakDays`, `pWetTomorrow` and `basis` per forecast day to `WeatherDayView` (`src/_elysia/app/src/protocol.ts:3685-3705`); the truth already carries them (`src/farmbench/engine/weather.ts:498-503`).
+- Render `band.precipMm` and surface `basis`; for days 4-7 either use the 7-day confidence the forecast tool already computes (`src/farmbench/tools/registry/observe.ts:540-620`) or state the range is unavailable in words.
+- Surface `desks.weather.fieldOutlooks` (`uncertaintyLabel`, per-field band) and `desks.weather.climate` (regime id, severity, ends day) or remove them from the projection (`src/_elysia/app/src/protocol.ts:2637-2690`).
+- Keep nested weather data in the receipt: either a weather-specific result view or let `primitiveDetails` flatten one level with units (`src/_elysia/app/src/sessions/manager.ts:337-351`).
+- Link plan entries to their submitted work-order ids and carry `pausedReason`, status and an engine-published next dry day; today `PlanEntry` has none (`src/_astro/src/game/plan.ts:4-11`).
+- Choose one season-rain basis (field accumulators or the seeded replay at `src/farmbench/engine/observe-views.ts:2234-2246`) and stop coercing a missing total to zero (`:3631-3638`).
+- Add a bounded past-weather projection (wet/dry runs with days and mm) if the spell timeline is to ship; none reaches the client today (`src/_elysia/app/src/protocol.ts:3685-3712`).
 
 ## Accessibility
 
-- Keyboard path: HUD weather row -> expand -> day row -> Rain book tabs -> field block -> plan queue, with focus restored on collapse.
-- Wet and dry use a letter chip plus shape (`W` / `D`), never colour alone; the anchor line is dashed as well as differently coloured.
-- All rain in `mm` with tabular figures; estimates get a dotted underline and the word `est.`.
-- The spell timeline has a text list equivalent and an `aria-label` per bar (`Wet run, 4 days, 41 mm`).
-- Reduced motion: the strip expands instantly and the timeline renders statically with the current run outlined.
-- Plain copy: `normal` is explained as "the long-run average for this region", and `anchor` is always called "regional normal" in the UI.
+- Keyboard path: HUD weather row -> expand -> day row -> Rain book tabs -> field block -> plan queue, with focus restored on collapse. Today the only entry is the native `Run details` summary (`src/_astro/src/components/game/farm-summary.tsx:269`), and the strip has no interactive rows.
+- 360 px: the Run details popover is `w-80 max-w-[90vw]` holding a fixed 7-column grid of 10 px cells (`src/_astro/src/components/game/farm-summary.tsx:270`; `src/_astro/src/components/game/weather-strip.tsx:176-179`); there is no wrap or stack strategy. The prompt's header figures and month pairs do not exist yet.
+- Touch targets: the `Run details` summary is `px-2.5 py-1 text-sm` (`src/_astro/src/components/game/farm-summary.tsx:269`), well under 44 px; no tab targets exist.
+- Colour never only: `est.` uses a dotted underline plus the word (`src/_astro/src/components/game/weather-strip.tsx:59-65`), and wet/dry is text, but there is no `W`/`D` shape chip and no anchor line.
+- Explanations live in `title` on non-focusable spans (`src/_astro/src/components/game/weather-strip.tsx:54,60,107`): hover-only, unavailable on touch and to keyboard users.
+- Plain copy: `p(wet tomorrow) 42%`, `regime normal` and `band n/p` are notation, not 8th-grade words (`src/_astro/src/components/game/weather-strip.tsx:54-57,108,118-120`).
+- Reduced motion: the global `prefers-reduced-motion` block covers `fb-rise` (`src/_astro/src/styles/global.css:216-217`); no rain animation exists to reduce. Axe was not run - static risks are the 10 px type, title-only explanations and the unlabelled div (`aria-label` on a role-less div, `src/_astro/src/components/game/weather-strip.tsx:104`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** rain wets soil and stops some field work; a forecast can be wrong.
-- **Likely misconception:** a wet week means a wet season, or the season gap predicts the rest of the year. The Rain book puts the gap beside the normal and labels it an estimate.
+- **Prerequisites:** rain wets soil and stops some field work; a forecast can be wrong; a field can be wet while another is dry.
+- **Likely misconception:** a wet week means a wet season; the season gap predicts the rest of the year; a forecast row is a promise; `resume window open` means the weather window is open.
 - **First success:** spotting a dry run and finishing one field order inside it before the next wet day.
-- **Teaching order:** today's rain -> run chip -> forecast with uncertainty -> season vs anchor -> trafficability consequence -> recap.
-- **Safe practice:** Practice mode; weather-paused orders resume without penalty, and replaying a past season compares the student's window choices with the actual spell sequence.
+- **Teaching order:** today's rain -> run chip -> forecast with uncertainty -> season-to-date vs regional normal -> trafficability consequence -> recap replay.
+- **Safe practice:** Practice mode exists (`src/_astro/src/islands/PlayScreen.tsx:147,438`); weather-paused orders auto-resume engine-side (`src/farmbench/engine/scheduler/carry-over.ts:638-700`), but the UI neither says so nor offers a replay that compares window choices with the actual spell sequence.
 
 ## Usability risks
 
-- **A forecast row is read as a promise** - prevention: every row carries `est.` and either a band or an "uncertainty not published" chip; recovery: yesterday's estimate sits beside today's realized value.
-- **The anchor gap is read as a forecast** - prevention: the label says `compared with regional normal` and never predicts; recovery: the recap explains what the gap did and did not predict.
-- **A wet run is blamed for a loss it did not cause** - prevention: the journal names field, rain total and blocked operation; recovery: field history lists each event with its mm.
-- **A missing forecast value is read as zero rain** - prevention: the row shows "uncertainty not published" and no millimetres, never a 0; recovery: the next day's realized outcome appears beside it.
-- **A blocked order looks silently cancelled** - prevention: it stays listed with its waiting reason; recovery: the queue offers hold or split.
-- **Trust risk:** a bare precipitation number implies precision the generator does not have - prevention: no point value without an estimate tag, and unavailable uncertainty stated in words.
+- **The forecast row is read as a promise** - prevention: every row carries `est.` and either a band or an explicit unavailable chip; recovery: yesterday's estimate sits beside today's realized value.
+- **The anchor gap is read as a forecast** - prevention: print the normal and say `compared with regional normal, an estimate`; recovery: the recap explains what the gap did and did not predict.
+- **A wet run is blamed for a loss it did not cause** - prevention: the journal names the field, the rain total and the blocked operation; recovery: field history lists each event with its mm.
+- **A missing value is read as zero** - prevention: keep a missing season total missing instead of `0` and show `uncertainty not published` instead of `band n/p`; recovery: the next day's realized outcome appears beside it.
+- **A paused order looks cancelled, or its due window looks like a dry window** - prevention: keep the order listed with its pause reason and label the due window honestly; recovery: offer hold or split.
+- **Trust risk: a bare precipitation number implies precision the generator does not have** - prevention: no point value without an estimate tag, one decimal at most, and unavailable uncertainty stated in words; recovery: show the realized outcome beside the prior estimate.
+- **A disabled option with no reason** - `Run plan` disables on `busy`, an empty plan or zero rounds with no visible explanation (`src/_astro/src/components/game/plan-tray.tsx:100-107`); show the reason on the face.
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity - the sky is doing something and the player wants to name it.
-- **During:** a quiet working rhythm while the dry window is open, tightening as the forecast shortens.
-- **After:** the satisfaction of a window well used, or the honest weight of a wet run - both attributed to named days.
+- **Before:** curiosity - the sky is doing something and the player wants to name it; today the naming lives behind Run details.
+- **During:** a quiet working rhythm while the dry window is open, tightening as the forecast shortens; the UI currently cannot show the window closing.
+- **After:** the satisfaction of a window well used or the honest weight of a wet run - both attributed to named days, which the journal does not do.
 - **Peak and ending:** the peak is the wet run breaking and the queue waking; the ending is the recap's anchor line. Remove the feeling of being tricked: no surprise rain without a prior estimate.
 
 ## Juice and feedback moments
 
-- **Wet run breaks** (level 2): the run chip flips to dry and the plan queue gets one soft pulse; reduced motion: static chip and badge; sound: one distant drip, opt-in.
-- **Anchor line updates** (level 1): the gap number steps to its value with the estimate tag held; reduced motion: final number; sound: none.
-- **Recap regime panel** (level 3, season milestone): the month bars draw and the anchor line settles; reduced motion: the full panel at once; sound: a light rain bed that fades, opt-in.
+- **Wet run breaks** (level 2): the run chip flips to dry and the plan queue wakes with a soft pulse; reduced motion: a static chip change and a queue badge; sound: one distant drip, opt-in. Nothing animates today.
+- **Anchor line updates** (level 1): the cumulative gap line steps to its value with the number counting up while the estimate tag holds; reduced motion: the final number only; sound: none.
+- **Season recap regime panel** (level 3, season milestone): the spell histogram draws run by run, then the anchor line settles; reduced motion: the full panel at once; sound: a light rain bed that fades, opt-in. Today the recap dialog's `fb-rise` is the only motion (`src/_astro/src/components/game/season-recap.tsx:131`).
 
 ## Open questions
 
 - Is a run-length chip the clearest regime unit for students, or do they think in "days since rain"?
-- How much anchor history belongs in the Rain book before it becomes a climatology lesson nobody asked for?
-- Should a weather-paused order resume automatically on the first dry day or wait for confirmation?
+- Should the 7-day list show yesterday's estimate beside today's realized value, or is that accountability noise on a teaching screen?
+- Which "normal" is the teaching anchor: the 959 mm Ames annual figure or the 805 mm monthly-normal total the weather generator actually follows?
+- Should a weather-paused order auto-resume at the first dry day (the engine's current behavior) or wait for the player to confirm?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The Rain book shows the wet/dry run, season-to-date rain and the anchor gap with an estimate label.
-- [ ] Every forecast row shows uncertainty, or an explicit unavailable state when none is published.
+- [ ] The Rain book shows the wet/dry run, season-to-date rain, the regional normal and the anchor gap with an estimate label.
+- [ ] Every forecast row shows uncertainty, or an explicit unavailable state when none is published, and no row renders a bare number.
 - [ ] A wet run visibly pauses fieldwork and a dry run visibly reopens it, with the reason shown.
-- [ ] The recap reconciles the outcome against realized rain, not only the forecast.
+- [ ] The recap reconciles the season's outcome against realized rain from one field set, not only the forecast.
 - [ ] When a regime, band or confidence value is not published, the UI says so instead of estimating it.
-- [ ] No raw tool name, JSON or field id appears in the Rain book or plan queue; fields are listed by name.
-- [ ] Every rain figure carries `mm` and an estimate or settled tag, and the anchor gap always says "compared with regional normal".
+- [ ] No raw tool name, JSON or field id appears in the Rain book or plan queue; fields are listed by name (and acres where a picker is used).
+- [ ] Every rain figure carries mm and an estimate or settled tag, and the anchor gap always says "compared with regional normal" beside the normal value.
 - [ ] A queued order shows the window it claimed and the outlook it used before Confirm, and the receipt keeps the waiting state after.
+- [ ] A wet run visibly pauses an order and a dry run visibly resumes it, with the reason in the journal.
 - [ ] A test names the behaviour: a forecast row without a published band shows the unavailable chip, and no row ever renders a bare number.
+- [ ] A weather tool's receipt keeps its forecast rows, regime and units instead of showing an empty settlement ticket.
+- [ ] The field board either lists every field or says how many it hid, and a paused/overdue row names its pause reason.
+- [ ] The "resume window" chip is either driven by the work window or relabelled as the due-date window.
 
 ## Core dependencies (out of scope)
 
-- The calibrated precipitation generator - Ames anchor, wet/dry Markov chain, Gamma rain bands and whiplash suppression - is engine authority (`calibrated-weather.ts:18-26,53-67`); the UI only reads its output.
-- Forecast confidence publication for every horizon and a season-scale regime read are engine concerns; until they exist the UI shows honest unavailable states.
-- Yield and marketing settlement from realized weather remain engine authority.
+- The calibrated precipitation generator - Ames anchor, wet/dry Markov chain, Gamma rain bands and whiplash suppression - is engine authority (`src/farmbench/engine/calibrated-weather.ts:1-33`); the UI only reads its output.
+- Reconciling the 959 mm annual anchor with the 805 mm monthly-normal generator total is engine calibration, not a UI fix.
+- Forecast confidence publication for every horizon, per-day regime/streak fields, a season-scale regime read and bounded past-weather history are engine concerns; until they exist the UI shows honest unavailable states.
+- Yield and marketing settlement from realized weather, and the auto-resume policy for weather-paused orders, remain engine authority (`src/farmbench/engine/scheduler/carry-over.ts:638-700`).

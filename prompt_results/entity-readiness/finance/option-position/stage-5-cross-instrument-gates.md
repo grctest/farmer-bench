@@ -1,12 +1,15 @@
 # Stage 5 — Cross-instrument gates (option)
 
-Verdict: **Fully functional**. Evidence class: **source-verified**.
+Verdict: **Fully functional** for the gates that apply to this cash-settled instrument; the lot-sale gates are **not applicable** to an option position. Evidence class: **source-verified**. No runtime probe was run.
 
 | Gate | Evidence | Result |
 |---|---|---|
-| Lien sale gate | `src/farmbench/engine/lender.ts#lienSaleGuard` shared at 17 non-test sale outlets | Pass |
-| Covenants | `#checkLenderCovenants` from day 306 with the published thresholds | Pass |
-| Option P&L in NAV | `margin` is a NAV asset bucket (`computeNav`), and option marks feed `nightlyPositionMarks` | Pass |
-| No collateral double-use | Option margin is cash/margin, not pledged inventory; pledged lots still refuse sale | Pass |
+| Lien gate exists and is shared | `src/farmbench/engine/lender.ts#lienSaleGuard` (lines 844–849) and `#lienSaleStatusForLot` (893–914) return `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool` `pay_off_lien`/`release_lien`; `LIEN_LOCK_MODE = 'memo_only'` for default-settlement liens. Applied by grain/equipment/livestock/product/donation/structure/energy outlets. | Pass (present) |
+| Applicability to options | An option settles cash against `marketing`/`cash` from the engine close (`advanced-systems.ts#settleOptionTool`, `financial-lifecycle.ts`); it never consumes an inventory lot, so no pledged collateral is sold and `lienSaleGuard` has no option call site. No gate is bypassed. | Not applicable — no finding |
+| Covenant constants and check | `lender.ts#COVENANT_THRESHOLDS` = 500,000c working capital, 0.6 debt-to-NAV, 1.2 current ratio, 200,000c capex; `#COVENANT_CHECK_DAY = 306`, `#CURE_WINDOW_DAYS = 7`; `checkLenderCovenants` evaluates them and `covenantsNight` checks `computeNav(next).total` on Night (`finance-night.md` tail). Option cash/margin postings feed cash and the `margin` NAV bucket, so they are visible to the covenant check. | Pass |
+| Insurance-maintained requirement | `checkLenderCovenants` includes the insurance covenant via `cropPolicyActiveFor` (`information-programs.md#Insurance`, `lender.ts#checkLenderCovenants`); option opening/settlement has no insurance prerequisite because no crop inventory is sold. | Pass / not applicable |
+| No alternate unprotected outlet | `settle_option` and Night auto-settlement are the only option payout writers; both call `settleOptionPosition` + `optionSettlementCashFlowCents`. No sale tool accepts an option position id, so there is no outlet that skips the cash gate. | Pass |
 
-Trace: `lienSaleGuard`, `checkLenderCovenants`, `computeNav`. No finding.
+**Trace (complete).** Public tools/actions: none dedicated to lien/covenant for options; `get_lender_status`/`get_reputation` are the read surfaces, `release_lien`/`pay_off_lien` are the enabling tools for pledged lots. Registration/availability: lien/covenant logic lives in the engine, not the tool registry; `checkLenderCovenants` is reached from `finance/lending-night.ts#covenantsNight`. Handler: `lender.ts#lienSaleDecision`, `#checkLenderCovenants`, `#covenantRemedy`. Engine mutation: liens change `programsState.applications` markers and sale refusals; covenant breach markers are written via `covenant-markers.ts#withCovenantMarker`, remedy via `covenantRemedy`. Scheduler/Night caller: `finance/lending-night.ts#covenantsNight` at the end of the finance composer. Persisted state/invariants: `assertProgramsState` bounds covenant-marker year segments and cure window (`state/invariants-extra.ts`), `assertLedgerBalanced` guards ledger keys. Observation: `get_lender_status`, `COVENANT_BREACH` alert mapped to `get_lender_status` (`observe-alerts.ts` line 4479), `get_upcoming_obligations` `covenant_check` deadline. Ledger/NAV settlement: option P&L/cash flows are part of NAV that covenants read; no lien-specific option posting. Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
+
+Findings: none at this stage. The horizon/deadline gap is tracked as OPT-B in stage 4; the standing attribution as OPT-A in stage 6.

@@ -623,8 +623,6 @@ export interface ResumeDecisionContext {
    * cancellation only — the cap never differs by kind.
    */
   readonly cancelKind?: PausableCancelKind;
-  /** Unit cost of the work already committed, used for the sunk-cost booking. */
-  readonly sunkCostPerAcre?: number;
   /** Cached-seam work-window verdict for outdoor crew work. */
   readonly workWindow?: {
     readonly code: string;
@@ -644,10 +642,6 @@ export function autoResumeDecision(
   if (!isPaused(order)) {
     throw new TypeError(`cannot re-validate a ${order.status} work order`);
   }
-  const sunkCostCents = Math.max(
-    0,
-    Math.round(order.acres * (context.sunkCostPerAcre ?? 0)),
-  );
   const daysPaused = pausedDays(
     order,
     context.currentDay,
@@ -665,7 +659,7 @@ export function autoResumeDecision(
       action: 'cancel',
       code: 'WEATHER_WINDOW_CLOSED',
       reason: `paused ${daysPaused} days, past the ${AUTO_CANCEL_PAUSED_DAYS}-day cap`,
-      sunkCostCents,
+      sunkCostCents: 0,
     };
   }
   const restartDelayHours = context.workWindow?.restartDelayHours ?? 0;
@@ -700,7 +694,7 @@ export function autoResumeDecision(
       action: 'cancel',
       code: 'WEATHER_WINDOW_CLOSED',
       reason: 'agronomic window closed while the order was paused',
-      sunkCostCents,
+      sunkCostCents: 0,
     };
   }
   if (context.field !== undefined && context.currentYearIndex !== undefined) {

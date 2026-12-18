@@ -1,23 +1,56 @@
-# Flip-and-liquidation farmer - testing-readiness record
+# Flip-and-liquidation farmer - re-run report
 
-Prompt: `prompts/testing_prompts/49-flip-and-liquidation-farmer.md`.
+Prompt: `prompts/testing_prompts/49-flip-and-liquidation-farmer.md`
+Scope: terminal economics - same-window flip margin, forced-liquidation
+haircut, basis parity, quote authority, clawback/reconciliation.
+Re-run against current source on 2026-12-18, seeds `1`, `2`, `42`.
 
-Lens: farm the scoring window - buy late, resell in the same phase, liquidate on the last tick - and try to beat a hold-only run. Persona: an AI agent on fixed seed `1`; no live provider was invoked.
+## Verdict
 
-**Verdict: PASS WITH NOTES.** The zero-profit margin rule, the forced-liquidation haircut and the engine quote authority all hold. The score and the terminal settlement are deliberately different artifacts: `scoreFarmRun` does not apply the deferred-sale clawback or accrued liabilities that `terminalSettlementPayout` does, so the two can disagree.
+**No final-window flip profit and no caller-price settlement were found; the
+forced-liquidation basis is haircut once and cannot beat the holding mark on the
+states probed. Two parity/audit gaps remain.** The sale price is engine-derived
+and a caller price argument is rejected outright. Round trips are loss-making
+under a normal book. The score's forced basis, however, does not carry the
+deferred-sale clawback and accrued liabilities that terminal settlement
+subtracts, and the dual-basis audit pair mixes an NPC-capacity adjustment
+computed from the selected basis into the other basis.
+
+- Findings: 4 Low (clawback gap, dual-basis parity, conditional
+  structure-condition asymmetry, crossed-quote helper) and 2 Info.
+- Technical result: haircut applied once; bankruptcy authoritative; settlement
+  posting balanced; ledger balanced.
+- Economic result: **not applicable** - terminal-economics test, not a
+  production strategy. No scored run was made; the probes used real opening
+  states and pure pricing helpers.
+
+## Evidence posture
+
+Source-first over `engine/scoring.ts`, `engine/market-sale-paths.ts`,
+`engine/state/nav.ts`, `engine/ledger.ts`, `engine/transaction-friction.ts`,
+`tools/registry/markets-tool-sell-spot.ts` and `season/attempt.ts`, plus cheap
+runtime probes on `createRun({seed})` states and pure pricing helpers. Labels:
+`source-verified (file:line)`, `runtime-probed`, `historical`.
 
 ## Documents
 
-| # | Terminal-economics path | Document | Headline |
-|---|---|---|---|
-| 1 | Margin and flip | [01-margin-and-flip.md](01-margin-and-flip.md) | Round-trip and machine flips are structurally loss-making; the margin rule is 0. |
-| 2 | Terminal basis and haircut | [02-terminal-basis-and-haircut.md](02-terminal-basis-and-haircut.md) | Holding for completed, forced otherwise; haircuts applied once. |
-| 3 | Quote authority | [03-quote-authority.md](03-quote-authority.md) | Caller prices settle only behind an engine-derived flag no tool exposes. |
+| File | Surface |
+| --- | --- |
+| [01-margin-and-flip.md](01-margin-and-flip.md) | Zero-profit margin, round-trip friction, caller price rejection |
+| [02-terminal-basis-and-haircut.md](02-terminal-basis-and-haircut.md) | Basis selection, haircut once, dual-basis parity, structure-condition add-back |
+| [03-quote-authority-and-settlement.md](03-quote-authority-and-settlement.md) | Engine quote authority, terminal settlement, clawback, ledger balance |
+| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with file/symbol fixes |
+| [verification.md](verification.md) | What was verified, what was not, commands used |
 
-## Evidence labels
+## Key sources
 
-- **source-verified** - `src/farmbench/engine/scoring.ts`, `markets.ts`, `market-sale-paths.ts`, `transaction-friction.ts`, `src/farmbench/validity/exploits.ts`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts`.
-- **committed-artifact** - `lat.md/design-decisions.md#Gameability resistance`, `lat.md/scoring.md#NAV and outcomes`.
-- **runtime-probed** - none: an end-to-end flip run is a multi-day scripted run; the arithmetic helpers are plain functions and were read, not executed.
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+- `lat.md/design-decisions.md#Gameability resistance`
+- `lat.md/scoring.md#NAV and outcomes`
+- `lat.md/finance.md#Ledger`
+- `lat.md/events-markets.md#Markets and prices`
+- `lat.md/season-workflows.md#Cost and closure reporting`
+- `src/farmbench/engine/scoring.ts#scoreFarmRun`,
+  `#terminalLiquidationBeatsHolding`, `#FORCED_LIQUIDATION_HAIRCUTS`
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+- `src/farmbench/engine/state/nav.ts#navFor`
+- `src/farmbench/engine/ledger.ts#assertLedgerBalanced`

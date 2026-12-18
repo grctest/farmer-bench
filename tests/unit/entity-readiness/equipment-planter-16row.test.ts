@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import { machineTierAllowedFor } from '../../../src/farmbench/engine/equipment-acquisition.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -238,12 +239,7 @@ describe('P16-04 leased planters return at expiry', () => {
 
   test('an expired lease leaves the fleet and posts a notice', () => {
     const state = baseState();
-    const clock = {
-      ...state.clock,
-      yearIndex: 0,
-      day: 20,
-      phase: 'night' as const,
-    };
+    const clock = clockAtTick((20 - 1) * 4 + 3);
     const staged: State = {
       ...state,
       clock,
@@ -265,12 +261,7 @@ describe('P16-04 leased planters return at expiry', () => {
 
   test('a lease still inside its term remains in the fleet', () => {
     const state = baseState();
-    const clock = {
-      ...state.clock,
-      yearIndex: 0,
-      day: 5,
-      phase: 'night' as const,
-    };
+    const clock = clockAtTick((5 - 1) * 4 + 3);
     const staged: State = {
       ...state,
       clock,
@@ -464,7 +455,7 @@ describe('P16-13 service becomes due automatically at the interval', () => {
 
   test('an overdue crossing posts one service at Night', () => {
     const state = baseState();
-    const clock = { ...state.clock, day: 100, phase: 'night' as const };
+    const clock = clockAtTick((state.clock.yearIndex * 365 + 100 - 1) * 4 + 3);
     const staged: State = {
       ...state,
       clock,
@@ -497,7 +488,7 @@ describe('P16-13 service becomes due automatically at the interval', () => {
 
   test('a healthy machine is untouched; no cash defers service', () => {
     const state = baseState();
-    const clock = { ...state.clock, day: 100, phase: 'night' as const };
+    const clock = clockAtTick((state.clock.yearIndex * 365 + 100 - 1) * 4 + 3);
     const build = (
       cashCents: number,
       engineHours: number,

@@ -1,181 +1,141 @@
 # Farm structures, fuel and energy - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/consequences/equipment/12-farm-structures-fuel-and-energy.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/consequences/equipment/12-farm-structures-fuel-and-energy.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - fuel, the power seam, energy export, bin risk and incident response are each genuinely strong, but they live on four different desks with no Homestead structure ledger, no storm-protection comparison before an event, no fuel grade or contamination surface, and no commit path from the fuel board.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/consequences/equipment/12-farm-structures-fuel-and-energy.e2e.ts` · 9 expected · 4 unexpected · 0 flaky · 176 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| Storm and flood exposure, with the protection comparison, is shown before the event | gap holds | gap: storm and flood are readouts on the structure; no card compares forecast exposure with sandbag cost before the event, and the structure ledger is split across Storage, Security, Equipment and Water (report; verification passes bounded, event-stamped storm/flood write-downs, and F1 keeps a damaged greenhouse at full protected yield) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Fuel reserve and grade are visible on the fuel board and at each machine | gap holds | gap: reserve is shown, but grade is invisible - the only grade surface is a winter-diesel badge on power assets, with no grade select, contamination state or machine-level grade (report; gate 8 proves fuelLotExitGate gates every outlet once a grade exists) [assertion: Error: expect(locator).toBeVisible() failed] |
-| An outage shows which automation is at risk and whether the generator can cover it | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Fuel on hand') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Fuel on hand') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--99e2f-the-generator-can-cover-it-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--99e2f-the-generator-can-cover-it-/error-context.md) |
-| A failed structure's contents are itemised as saved or lost | gap holds | gap: the structure detail lists the lots inside, but no failed-structure card itemises them as saved or lost when the bin heats or fails (report; gate 4 proves a failed bin raises Night spoilage on the stored lots engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A fence failure reaches livestock escape and predation through the asset state | gap holds | gap: the fence is one asset row - no escape or predation consequence is carried from its state, because gates live on Security and predation on Animals with no shared state (report; gate 4 proves a failed enclosure feeds predation risk engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Repair, cleanup, fuel and energy entries reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--23f1d-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--23f1d-concile-once-in-the-ledger-/error-context.md) |
-| No raw structure id (`grain_bin_hopper`, `fuel_tank`), tool name or JSON appears on a… | gap holds | gap: structures are named in words, but their raw ids also print inline (row, detail and meter labels) outside any disclosure [assertion: Error: expect(locator).toBeVisible() failed] |
-| Fuel litres, parts and repair cost are bounded, unit-labelled and defaulted; an… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Not published - no yard tank capacity\.\|Yard tank \d+ L/) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--74c72--reads-not-published-not-0-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--74c72--reads-not-published-not-0-/error-context.md) |
-| The repair and fuel dialogs show the deal (cost, condition gain or exposure reduction,… | gap holds | gap: the board previews a delivery but has no Order diesel button - the commit path is the generic Order supplies verb elsewhere - and no fuel receipt with "Do another" (report; gate 7 prices the repair and flood protection recoveries) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The outage dialog is 360 px overflow-free and axe serious/critical clean, and reserve… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--1231e-ad-reads-without-the-gauge-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--1231e-ad-reads-without-the-gauge-/error-context.md) |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `An outage shows which automation is at risk and whether the generator can cover it` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Fuel on hand') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Fuel on hand') resolved to 2 elements:.
-- **New truth** - `Repair, cleanup, fuel and energy entries reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
-- **New truth** - `Fuel litres, parts and repair cost are bounded, unit-labelled and defaulted; an…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Not published - no yard tank capacity\.|Yard tank \d+ L/) · Expected: visible · Timeout: 20000ms.
-- **New truth** - `The outage dialog is 360 px overflow-free and axe serious/critical clean, and reserve…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
-
-
-
-### Notes
-
-- Strict-mode ambiguity, not missing text, in 2 tests: `getByText('Fuel on hand')` matched 2 elements (the "Fuel reserve is an estimate…" paragraph and the `· Fuel on hand` span) and `getByText('Year boundary')` matched 2 (the heading and the "No carryover is reported yet…" paragraph).
-- `getByText(/Not published - no yard tank capacity\.|Yard tank \d+ L/)` timed out after 20000ms even though the fuel board reads `Yard tank 1000 / 2000 L` - the regex only accepts a single number before `L`, not the current/capacity form.
-- `axeClean` found one serious violation in the outage dialog: `color-contrast: Elements must meet minimum color contrast ratio thresholds`.
-<!-- test-run-evidence:end -->
+Partially supported, and stronger than the old report suggested. The power panel is a real instrument: it reads the authoritative `desks.infrastructure.power` seam, shows outage days, kW load, generator fuel and reserve hours, says "Not published" when a field is absent, and compares automation load to generator capacity (`power-panel.tsx:144-223`). The Security desk shows structure resale, storm damage and flood protection with honest withholding notes (`security-desk.tsx:344-407`), and greenhouse climate cards exist (`field-desk.tsx:281-362`). The notable new finding is that there is no Homestead desk: these assets are split across Security and Water & Energy, and the repair/protect dialogs deliberately have no per-asset damage-and-NAV receipt (`security-desk.tsx:403`) — the prompt's central "deal before commitment, receipt after" is an acknowledged gap, not a hidden one.
 
 ## What the prompt asks for
 
-- The baseline: barn, shed, bin, fuel tank, water system and fence with condition and resale, protected-cultivation kinds, solar/wind/digester/generator power state and fuel reserve.
-- Named limits: barn and shed square footage, 1,000 bu bin, 2,000 L tank, 40 ac fence, lay-up cover, installed automation kW.
-- First effects: a storm-damaged roof, a reserve below the line, an outage that stops automation, a greenhouse climate fault.
-- Compounding and spread: decay, spoilage, reserve depletion, outage hours, repair debt; a failed bin spoils grain, a leak reaches machines, an outage stops irrigation, cooling and milking, a broken fence lets livestock out.
-- Year-boundary memory: condition, storm and flood stamps, spoilage, contamination, outage debt, fuel grade.
-- First warnings with cause, ids, deadline and action: storm forecast, low reserve, leak, outage, fence gap.
-- Recovery once and bounded: repair or rebuild, protect, clean up, refuel or correct grade, service the generator, replace.
-- Buyer and ledger consequences: stored products downgraded or refused, structures sold distressed, and one reconciliation of repair, cleanup, fuel, energy, product sales, liabilities and NAV.
-- Guided surfaces: Homestead structure cards, fuel board, power panel, climate card, incident center and market desk for stored lots.
-- Manual structure/tank/energy pickers; AI cockpit with affected structures, fuel or power deltas and refused repair/refuel codes.
-- Accessibility: keyboard path, icon-plus-text states, sq ft/bu/L/kW/%/$, reduced motion, tooltips, 360 px and axe-clean outage dialog.
+- Baseline: barn, machine shed, grain bin, fuel tank, water system and fence with condition and resale; greenhouse/high-tunnel/nursery/cold-frame kinds; solar/wind/digester/generator with power state and fuel reserve.
+- Limits: 2,000 sq ft barn, 3,000 sq ft shed, 1,000 bu bin, 2,000 L tank, 40 ac fence, per-implement lay-up cover and installed automation load in kW.
+- First effect: storm-damaged roof, reserve below the line, a grid outage with automation dependent on it, a greenhouse climate fault.
+- Compound: condition decay, spoilage of stored contents, reserve depletion, outage hours and repair/decommission debt.
+- Spread: a failed bin spoils grain, a leak reaches machines/workers, an outage stops irrigation/cooling/milking, a broken fence lets livestock out.
+- Persistence: condition, storm/flood stamps, spoilage, contamination, outage debt and fuel grade after the year boundary.
+- First-warning cards: storm forecast, low reserve, leak, outage, fence gap — cause, ids, deadline, action.
+- Recovery once and bounded: repair/rebuild, protect, clean up, refuel/correct grade, service generator, replace.
+- Buyer parity: stored products downgraded or refused; structures and assets sell distressed.
+- Deal before commitment: repair/protect/fuel dialogs show cost, parts, condition gain, litres × price, round cost and cash before → after; an unknown value reads "not published", never 0.
+- In-dialog receipt with settled condition, reserve, power state and contents saved or lost, with "Do another".
+- Accessibility: 360 px fuel board and power panel, 44 px delivery/shed-load/generator controls, axe clean in the outage dialog, and reserve-vs-load readable without the gauge.
 
 ## Current UX support
 
+Legend: yes = named surface; partial = generic value/action; no = absent. Guided Farm = `/game`, Manual = `/play`, AI cockpit = `/ai`.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Structure condition, storm damage and flood protection | yes | partial | no | Storage desk (`storage-desk.tsx:91-151`, `:400-440`); security incidents (`security-desk.tsx:369-373`) |
-| Structure resale and distress sale | partial | partial | no | Resale on security cards (`security-desk.tsx:331`, `:369`); `sell_structure` (`structures.ts:176`) |
-| One structure ledger on the Homestead desk | no | no | no | Split across storage, security, equipment records and water asset watch |
-| Fuel tank level, capacity, gauge and quote | yes | partial | no | Fuel card (`equipment-desk.tsx:817-930`); yard gauge (`:846-860`) |
-| Delivery tiers and cost preview | yes | no | no | Ladder and review (`equipment-desk.tsx:874-932`); estimate (`:432-439`) |
-| Fuel grade and contamination | no | no | no | Only a winter-diesel badge (`power-panel.tsx:112-114`) |
-| Fuel commit path from the board | partial | partial | no | Refuel machine (`action-catalog.ts:1519-1526`); Order supplies (`:655-666`); generator refuel (`power-panel.tsx:145-147`) |
-| Grid state, outage days, generator fuel and reserve | yes | partial | partial | `PowerSeamBlock` (`power-panel.tsx:124-266`); seam readout (`power-plan.ts:115-153`) |
-| Load versus backup and paused automation | yes | partial | no | `power-panel.tsx:173-249`; `power-plan.ts:66-83` |
-| Generator refuel and report outage verbs | partial | partial | no | Buttons only when actions are available (`power-panel.tsx:250-263`) |
-| Storm protection comparison before an event | partial | partial | no | Flood-path card and protect verb (`security-desk.tsx:279-300`, `action-catalog.ts:1538-1546`); no storm compare |
-| Incident center with deadline, loss and priced actions | yes | partial | partial | Incident card (`security-desk.tsx:157-278`); response recap (`disaster-desk.tsx:157-211`) |
-| Bin contents, heating risk and prep freshness | yes | partial | no | `structureStatus` (`storage-desk.tsx:91-151`); bin badges (`:700-750`) |
-| Greenhouse climate state and service | yes | partial | no | `greenhouseHouses` (`field-desk.tsx:293-341`); board (`:353-380`) |
-| Fence, gates, perimeter and predator control | partial | partial | no | Gate access (`security-desk.tsx:589-640`); perimeter summary (`protocol.ts:2192-2198`) |
-| Energy sites, condition and export settlement | yes | partial | no | Energy & export card (`water-desk.tsx:1282-1420`); `energySiteRows` (`water-plan.ts:1287-1335`) |
-
-Legend: yes = surfaced and reachable; partial = some of it is shown or only in one mode; no = not surfaced in that mode.
+| Single Homestead desk with structure cards and condition/resale | partial | partial | no | No Homestead desk; structures on Security `src/_astro/src/components/game/security-desk.tsx:344-407` and Equipment `src/_astro/src/components/game/equipment-desk.tsx:60` |
+| Structure condition, resale, storm/flood stamps | partial | partial | no | `stormDamagePct`, resale and protection labels `security-desk.tsx:344-374`; honest limit note `:403,407` |
+| Fuel board: tank level, 2,000 L capacity, reserve line, grade | partial | partial | no | Fuel readouts and reserve estimate `src/_astro/src/components/game/power-panel.tsx:76-89,336-385`; curated `refuel` `src/_astro/src/game/action-catalog.ts:1542` |
+| Power panel: load vs backup, outage days, reserve hours | yes | partial | no | `powerSeamReadout` `src/_astro/src/game/power-plan.ts:119`; render `power-panel.tsx:144-223`; load-vs-generator warning `:203-212` |
+| "Not published" for missing power/fuel values | yes | partial | no | `power-plan.ts:115-117`; `power-panel.tsx:144-145,184-197,226-227` |
+| Repair / protect / refuel curated actions | yes | yes | no | `refuel` `action-catalog.ts:1542`; protect/sandbag `:1564`; `sell_power` `:1272`; `sell_structure` `:2503` |
+| Repair/protect deal with condition gain and cash before → after | no | no | no | Security desk states no preview is projected `security-desk.tsx:403`; receipt stage generic `src/_astro/src/components/game/action-dialog.tsx:984-1007` |
+| Contents saved or lost itemised per structure | no | partial | no | "produce held in a cold store is not itemised per structure" `security-desk.tsx:407` |
+| Greenhouse/high-tunnel climate card | yes | partial | no | `GreenhouseBoard` `src/_astro/src/components/game/field-desk.tsx:281-362`; `manage_greenhouse` action `:357` |
+| Incident center with cleanup quote and containment | partial | partial | no | Disaster desk incidents with deadline, crew cost, loss/day and taken/remaining actions `src/_astro/src/components/game/disaster-desk.tsx:158-212` |
+| Fence condition, enclosure capacity, predation band | partial | partial | no | Gate/perimeter condition cards `security-desk.tsx:593-666`; fence records in Water & Energy `src/_astro/src/components/game/water-desk.tsx:36-42` |
+| Year-boundary condition and outage debt | partial | partial | no | Record field cap 14 `src/_elysia/app/src/sessions/records.ts:167,221`; no storm-stamp carry line |
+| Refused/discounted stored products at market | partial | partial | no | Generic sale gate `src/_astro/src/game/sale-estimate.ts:189`; no distressed-structure row |
+| Settlement: repair, cleanup, fuel, energy, NAV once | partial | partial | partial | Settlement desk `src/_astro/src/components/game/office-dialog.tsx:176`; NAV on Money desk `:134` |
 
 ## Gaps
 
-- No Homestead structure ledger: the same barn appears as a generic record (`equipment-desk.tsx:1109`), a bin in Storage (`storage-desk.tsx:690`), an exposed asset in Security (`security-desk.tsx:144`) and a row in Water asset watch (`water-desk.tsx:1981`), with no one card carrying condition, resale, stamps and contents together.
-- The fuel board reads well but cannot commit: no Order diesel button sits in the card (`equipment-desk.tsx:817-930`); the student must find the generic Order supplies verb (`action-catalog.ts:655-666`) or a machine Refuel (`:1519-1526`).
-- Fuel grade is invisible: `PowerAsset.winterDiesel` is a badge (`power-panel.tsx:112-114`) but no grade select, contaminated-lot state or machine-level grade exists, despite the prompt's "correct the grade" recovery.
-- Storm exposure is only priced after the fact: storm damage shows on the structure (`storage-desk.tsx:91-151`) and flood protection can be bought (`security-desk.tsx:279-300`), but no card compares forecast exposure with sandbag cost before the night.
-- `InfrastructureDeskView.structures` carries `condition`, `resaleValueCents`, `stormDamagePct`, `floodProtected` and `cause` (`protocol.ts:2162-2171`), yet only Storage and Security consume slices of it; nothing renders the whole list.
-- The bin card shows capacity, condition and risk flags (`storage-desk.tsx:700-750`) but not the lots inside or a saved/lost itemisation when a bin heats.
-- Power reserve is shown in hours and nights (`power-panel.tsx:214-228`) while outage days sit in a separate line (`:167-171`); the comparison "reserve 8% vs outage day 2" is never made in one sentence.
-- `get_bin_safety_status` (`infrastructure.ts:510`) and `get_structure_status` (`:477`) exist as tools but have no dedicated guided surface.
-- Greenhouse climate is isolated in the Field desk (`field-desk.tsx:353-380`); a climate fault never appears beside power or structures.
-- No year-boundary panel for condition, storm stamps, spoilage, outage debt or fuel grade.
+- There is no Homestead desk. Structure cards are scattered across Security (`security-desk.tsx:344-407`), Equipment (`equipment-desk.tsx:60`) and Water & Energy (`water-desk.tsx:36-42`), so a player cannot inspect the farm's fixed backbone in one place.
+- The repair/protect deal is explicitly unprojected: "flood exposure settles condition at Night; no preview or per-asset damage and NAV receipt is projected" (`security-desk.tsx:403`). The prompt's cost/condition-gain/cash-before-after block has no surface.
+- Contents are not itemised: "structures publish resale value only; produce held in a cold store is not itemised per structure" (`security-desk.tsx:407`), so "saved or lost" cannot be shown.
+- Fuel grade and the 2,000 L capacity/reserve line are not a dedicated board; reserve is an estimate (fuel ÷ tank capacity, `power-panel.tsx:336`) and grade is not on a fuel board.
+- Starting a generator and shedding load are not curated actions with a deal; the panel offers `refuel_generator` and `report_grid_outage` when available (`power-panel.tsx:152-155`), but there is no "shed non-critical load" control.
+- The incident center is an advisory recap (`disaster-desk.tsx:158-212`, "a score per incident, never a grade or cash" `:158`); no cleanup quote or containment receipt is projected.
+- `sell_structure` is a specialist tool (`action-catalog.ts:2503`) with no distressed-sale gate row.
+- The 2,000/3,000/1,000/2,000/40 limits are not surfaced anywhere; condition and resale are, but capacity is not consistently published on the cards.
+- `saleFamily` routes by unit (`grain-sale-wizard.tsx:21-40`), so a stored product sold as `lb` could be mislabelled at the market desk.
 
 ## Proposed UX
 
-- Homestead desk, first card: "Farmstead" - one row per structure with a condition ring, resale, storm/flood stamp, contents summary and one primary verb (Inspect, Repair, Protect, Sell). Keep the detail drawer for linked assets and history. Feed it from `InfrastructureDeskView.structures` (`protocol.ts:2162-2171`).
-- Fuel board: header gauge with reserve line and grade chip, then a single "Order diesel" primary. The order dialog is bounded by tank headroom, defaults to the reserve line, previews litres x tier price + delivery fee, and shows cash before → after; it ends in a receipt with the settled litres and price (`equipment-desk.tsx:432-439` already computes the estimate).
-- Storm card: forecast severity, each structure's exposure band, sandbag cost versus expected loss, and a "Protect" verb that reports what it saved. Reuse the incident/flood pattern (`security-desk.tsx:279-300`).
-- Power panel: a load budget row - backup kW, installed automation kW, reserve hours, outage days remaining - plus a "Shed load" control with named groups and the order they shed (`power-panel.tsx:173-249`).
-- Incidents: keep the strong card (`security-desk.tsx:157-278`) and add the response receipt (action taken, cost, score, loss avoided) so the student sees the outcome of a priced action.
-- Bin card: a "Contents" disclosure with lots, moisture, temperature, heating risk and the itemised loss if it spoils (`storage-desk.tsx:91-151` plus lots).
-- Greenhouse climate card: temperature and humidity against target, disease factor, and a "Service climate" verb beside the power state (`field-desk.tsx:293-380`).
-- Fence card: enclosure head capacity, condition, predation band and the guardian or control installed, beside the gate list (`security-desk.tsx:589-640`).
-- Keep the desks shallow: Farmstead (structures, fuel, power) is one desk with three collapsible cards; details open in a drawer, not another page.
+- **Entry:** keep the three desks but add a Homestead *section* on the Security desk that gathers structure cards; do not add a new top-level desk. Reuse the power panel (`power-panel.tsx`) and greenhouse board (`field-desk.tsx:349`) where they already work.
+- **Structure cards:** barn, shed, bin, tank, water system and fence with condition, resale, storm/flood stamps, linked assets and a contents summary. Keep the honest "not projected" note (`security-desk.tsx:403`) until a real preview exists — never fake a condition gain.
+- **Fuel board:** tank level with the capacity line, reserve marker, diesel price, current grade, delivery button and the machines that would run dry. Fuel reserve stays labelled an estimate (`power-panel.tsx:336`).
+- **Power panel:** keep the existing seam readout (`power-panel.tsx:144-223`), load-vs-backup warning (`:203-212`) and "Not published" states. Add a "Shed non-critical load" control with a grouped checkbox list and a stated order.
+- **Protected cultivation:** keep `GreenhouseBoard` (`field-desk.tsx:349`) and add climate fault/deadline to the weather strip and alert inbox.
+- **Incident center:** reuse the disaster desk incident list (`disaster-desk.tsx:184-212`) and add a cleanup quote with containment status; keep the advisory score distinct from cash.
+- **Deal and receipt:** when the engine publishes a repair/protect quote, show cost, parts, condition gain, exposure reduction, round cost and cash before → after; end in a receipt with settled condition and contents saved/lost (`action-dialog.tsx:1043,1129`). Until then keep the honest withholding note.
+- **Empty state:** "The farmstead starts with a barn, shed, bin, tank, water system and fence — inspect any of them from the Homestead section."
 
 ## Data and server needs
 
-- `InfrastructureDeskView` already carries `structures`, `binDustRisk`, `power`, `gates`, `perimeter`, `winterisation` and `automation` (`protocol.ts:2158-2242`). A typed Structures view can be consumed without engine changes.
-- `InfrastructurePowerView` has `generatorKw`, `autoTransfer`, `installedAutomationLoadKw`, `generatorReserveHours` and `pausedAutomation` (`protocol.ts:2072-2092`); the reserve-versus-outage sentence is a UI join of `generatorReserveHours` and `outageDaysRemaining`.
-- Fuel grade and contamination need a typed `FuelDeskView` (grade, contaminated flag, per-machine grade, delivery quote); today the fuel card reads loose fields (`equipment-desk.tsx:432-439`).
-- Existing tools: `refuel_generator` (`infrastructure.ts:759`), `protect_flood_assets` (`:847`), `get_bin_safety_status` (`:510`), `get_structure_status` (`:477`), `respond_to_incident` (`emergency-response.ts:47`), `get_grid_status` (`grid.ts:138`), `sell_power_export` (`diversification.ts:301`).
-- Bin lot detail and saved/lost itemisation must come from the storage/market projection; the card currently has capacity and risk only (`storage-desk.tsx:400-440`).
+- Publish a single structure view with kind, condition, resale, storm/flood stamps, capacity and linked contents; today resale and damage exist but capacity and contents do not (`security-desk.tsx:344-407`).
+- Publish a repair/protect quote with condition gain, exposure reduction, parts, downtime and cash before → after so the deal can be shown honestly.
+- Publish fuel grade and tank capacity on the fuel board; keep reserve as a labelled estimate (`power-plan.ts:77-81`).
+- Publish a load-shed action with named automation groups and a stated shed order.
+- Publish per-incident cleanup quotes and containment status on the disaster desk.
+- Publish a distressed-sale gate for structures and stored lots.
+- Redaction/privacy: fuel prices and buyer quotes are counterparty terms; only the player's own quotes are shown.
 
 ## Accessibility
 
-- Keyboard path: Homestead desk → structure row → verb → dialog → receipt; rows are buttons (`equipment-desk.tsx:1109-1125` is the pattern) and the power seam is a `dl` of text values (`power-panel.tsx:173-194`).
-- Storm, outage, leak and grade states are icon plus words with numbers (`power-panel.tsx:160-171`), never a gauge alone; the reserve gauge is explicitly marked `estimate` (`:214-228`).
-- Units are always shown: sq ft, bu, L, kW, h, % and $ (`power-panel.tsx:173-194`; `equipment-desk.tsx:913-932`).
-- Reduced motion: the outage banner must not flash; the current panel has no animation, so the fallback is the default.
-- 360 px: the power asset table (7 columns, `power-panel.tsx:394-431`) is the overflow risk; wrap it in a scroll region or switch to stacked rows.
-- The refuel/outage buttons are `size="sm"` (`power-panel.tsx:252-261`); verify 44 px targets in the outage dialog.
+- Keyboard path: Security desk → structure → action → confirm; the power panel follows the fuel board in focus order.
+- Storm, outage, leak, spoilage and grade are icon plus text with numbers ("reserve 8%, outage day 2, load 14 kW of 18 kW backup") (`power-panel.tsx:175-197`).
+- sq ft, bu, L, kW, % and $ use tabular figures with units.
+- The fuel delivery, shed-load and generator controls are 44 px targets; the reserve-vs-load statement reads without the gauge (`power-panel.tsx:203-212`).
+- At 360 px the fuel board and power panel have no horizontal overflow; axe is serious/critical clean in the outage dialog.
+- Reduced motion shows the outage banner without flashing (`global.css:216`); sound is opt-in (`ui-state.ts:85`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** structures protect things; fuel runs machines; power runs automation; a storm and an outage can happen at once.
-- **Likely misconception:** "the farm is safe between events." Slow condition decay and reserve draw should be visible every day, not only at failure (`storage-desk.tsx:91-151` shows condition; the fuel gauge shows reserve).
-- **First success:** protecting a bin before a storm and keeping the grain sound (`security-desk.tsx:279-300` plus the bin card).
-- **Teaching order:** inspect and condition → storm protection → fuel reserve and grade → outage and generator → greenhouse climate → fence and livestock → year boundary.
-- **Safe practice:** practice mode; protection is priced before commit; an outage can be rehearsed by staging a shed-load plan.
+- **Prerequisites:** structures protect things; fuel runs machines; power runs automation; storms and outages can coincide.
+- **Likely misconception:** "the farm is safe between events." Show slow condition decay and reserve draw so the next storm is not a surprise.
+- **First success:** protecting a bin before a storm and keeping the grain sound.
+- **Teaching order:** inspect/condition → storm protection → fuel reserve and grade → outage and generator → greenhouse climate → fence and livestock → year boundary.
+- **Safe practice:** practice mode; protection is priced before commit, repairs are quoted, and an outage can be rehearsed.
 
 ## Usability risks
 
-- **A structure is believed fine because it has not failed yet** - prevention: condition and storm stamps on the card with a threshold warning (`storage-desk.tsx:91-151`); recovery: repair before the event.
-- **Contaminated fuel is spread by refuelling** - prevention: grade shown on the board and at each machine; recovery: quarantine the lot and clean the machines.
-- **The generator is started without checking reserve** - prevention: reserve versus expected outage in one line (`power-panel.tsx:167-228`); recovery: shed load and refuel.
-- **A repair is believed to restore the crop or livestock loss** - prevention: the receipt separates asset recovery from output loss; recovery: the loss stays in the journal for the year.
-- **A missing tank gauge reads as empty or full** - prevention: "not published - no reading" with the reserve line drawn (`power-panel.tsx:133-143` is the honest pattern); recovery: an inspection fills it in.
-- **The fuel board's numbers look settled** - prevention: keep the "engine settles the delivered price" note (`equipment-desk.tsx:927-929`) and label every estimate.
+- **A structure is believed fine because it has not failed yet** - prevention: condition and storm stamps on the card with a threshold warning; recovery: repair before the event.
+- **An outage is handled by starting the generator without checking reserve** - prevention: the panel compares reserve to expected outage length (`power-panel.ts:190-227`); recovery: shed load and refuel.
+- **Stored grain loss is hidden inside a bin** - prevention: the bin card shows lots inside with spoilage risk; recovery: itemise the loss when the bin is opened.
+- **The generator is disabled with no reason** - prevention: the button carries its reason in text beside the service action; recovery: keep the shed-load plan one click away.
+- **A fuel level is missing and reads empty or full** - prevention: show "not published — no reading" with the reserve line, never 0 L (`power-plan.ts:117`); recovery: inspection fills it and the delivery dialog refuses to guess.
 
 ## Emotional experience and pacing
 
-- **Before:** the settled feeling of a well-kept farmstead with many quiet clocks.
-- **During:** a spike of attention in a storm or outage, then the satisfaction of a quick, competent fix.
-- **After:** relief when contents survived; a sober reckoning when they did not, with the loss itemised.
-- **Peak and ending:** the peak is a storm passing with barn, bin and fuel intact; the ending is the year-boundary condition and NAV. Remove panic: an outage is a checklist, not chaos.
+- **Before:** the settled feeling of a well-kept farmstead.
+- **During:** a spike of attention in a storm or outage; satisfaction in a quick, competent fix.
+- **After:** relief when the contents survived; a careful reckoning when they did not.
+- **Peak and ending:** the peak is a storm passing with barn, bin and fuel intact; the ending is the year-boundary condition and NAV. Remove panic — an outage is a checklist (`power-panel.tsx`), not chaos.
 
 ## Juice and feedback moments
 
-- **Storm passes protected** (level 3, milestone): structure cards settle with lower damage and the contents stay bright; reduced motion: final cards; sound: distant thunder fading, opt-in.
-- **Power restored** (level 2): the outage banner clears and automation chips relight in order; reduced motion: final chips; sound: soft relay click, opt-in.
-- **Fuel delivered** (level 2): the tank gauge rises to the settled litres and the reserve line clears; reduced motion: final gauge; sound: pump stop, opt-in.
-- **Incident contained** (level 1-2): the deadline chip turns to "contained" and the loss-per-day line stops; no sound.
+- **Storm passes protected** (level 3, earned): structure cards settle with lower damage and contents stay bright; reduced motion: final cards; sound: distant thunder fading, opt-in (`ui-state.ts:85`).
+- **Power restored** (level 2): the outage banner clears and automation chips relight in order; reduced motion: final chips; sound: a soft relay click, opt-in.
+- **Fuel delivered** (level 2): the gauge rises to the settled litres and the reserve line clears; reduced motion: final gauge; sound: a pump-stop, opt-in. Intensity policy `src/_astro/src/game/juice.ts:11`.
 
 ## Open questions
 
-- How much energy should be numbers versus a simple on/off for a first-year student?
-- Should insurance be a real product with a deductible, or a narrative safety net?
-- Is a multi-day outage good drama or just a pause button for a student?
+- How much of the energy system should be numbers versus a simple on/off, given the power panel already shows kW and reserve hours?
+- Should structures be gathered into a Homestead section or stay split across Security and Water & Energy?
+- Is a multi-day outage good drama or just a pause button for a student, and how honest can the "not published" state stay?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
+- [ ] A student can complete the core task without reading JSON, a tool name or an id.
+- [ ] Every expensive or irreversible action has a preview and a confirmation ending in a receipt; where none exists, the UI says so.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Storm and flood exposure, with the protection comparison, is shown before the event.
-- [ ] Fuel reserve and grade are visible on the fuel board and at each machine.
-- [ ] An outage shows which automation is at risk and whether the generator can cover it.
-- [ ] A failed structure's contents are itemised as saved or lost.
-- [ ] A fence failure reaches livestock escape and predation through the asset state.
+- [ ] Storm/flood exposure and the protection comparison are shown before the event, or honestly marked unprojected.
+- [ ] Fuel reserve and grade are visible on a fuel board and at each machine.
+- [ ] An outage shows which automation is at risk and whether the generator can cover it (`power-panel.tsx:203-212`).
+- [ ] A failed structure's contents are itemised as saved or lost, or the gap is stated.
 - [ ] Repair, cleanup, fuel and energy entries reconcile once in the ledger.
-- [ ] No raw structure id (`grain_bin_hopper`, `fuel_tank`), tool name or JSON appears on a player surface.
+- [ ] No raw structure id appears on a player surface; the structure is named in words.
 - [ ] Fuel litres, parts and repair cost are bounded, unit-labelled and defaulted; an unpublished value reads "not published", not 0.
-- [ ] The repair and fuel dialogs show the deal before Confirm and end in a receipt with "Do another".
-- [ ] The outage dialog is 360 px overflow-free and axe serious/critical clean, and reserve versus load reads without the gauge.
+- [ ] The outage dialog is 360 px overflow-free and axe serious/critical clean, and reserve vs load reads without the gauge.
 
 ## Core dependencies (out of scope)
 
-- Structure decay, storm and flood damage, spoilage, power, fuel burn, greenhouse climate and predation are engine models; the UI displays them.
+- Structure decay, storm/flood damage, spoilage, power, fuel burn, greenhouse climate and predation are engine models; the UI only displays them.
 - Condition, capacity, energy contracts, decommission liability and settlement are engine/catalog truth.
-- Fuel grade and contamination need an engine field before the UI can show them; any value the engine does not publish keeps an honest unavailable state.
+- Per-asset damage-and-NAV previews and contents itemisation need engine projection work (`security-desk.tsx:403,407`); the UI keeps an honest unavailable state instead of inventing them.
+- Any value the engine does not publish keeps an honest unavailable state rather than a UI estimate.

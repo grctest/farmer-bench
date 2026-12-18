@@ -1,120 +1,124 @@
 # Fuel-logistics farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/82-fuel-logistics-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/82-fuel-logistics-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the Equipment desk already draws an honest yard gauge, tier ladder, delivery estimate and machine reserve list from published engine values, but there is no Fuel desk, delivery queue, burn ledger or season fuel report, the yard-delivery path is unreachable from the form (machine is required), and the tier ladder never shows the resulting unit price per break.
+**Partially supported.** The Equipment desk carries a real fuel panel: a yard diesel gauge with capacity, a delivery tier ladder with an active row, a delivery-fee and pump-premium line, a "Delivery review" block that bounds litres to headroom and refuses to invent a price, machine tank readings with usable fuel and reserve, and a generic `refuel` action. What is absent is the full logistics fantasy: no `order_diesel` action, no shock banner with window and rationing, no delivery queue with prepaid-vs-delivered reconciliation, no burn ledger and no season fuel report. Prices are honest about what is not published, which is the strongest current evidence for trust.
 
 ## What the prompt asks for
 
-- See the whole fuel picture: machine tanks, usable fuel above reserve, yard diesel, pending deliveries, burn demand, work windows and shocks.
-- Buy on the tier: the 500 L and 1,000 L breaks, the delivery fee and one honest unit price.
-- Respect the limits: the 2,000 L yard capacity, machine tank capacity, the 5 L unreachable reserve and any yard reserve floor.
-- Time delivery for the next morning, and know when the pump premium beats waiting.
-- Account for burn: weight uplift, terrain and calibration change consumption; a dry tank pauses work.
-- Survive shocks with inventory, without paying for fuel never received.
-- A Fuel desk, yard gauge, machine list, price board, refuel dialog, delivery queue, shock banner, burn ledger, season report and suggestions.
+- A fuel board with yard gauge, machine tanks, usable fuel above reserve, incoming deliveries, burn forecast, work windows and shocks.
+- Tier buying at the 500 L and 1,000 L breaks with one honest unit price and the delivery fee.
+- Respect for the 2,000 L yard capacity, machine capacity, the 5 L unreachable reserve and any yard reserve floor.
+- Delivery timing for next-morning arrival and a pump-premium comparison.
+- Burn accounting: weight uplift, terrain and calibration change consumption; a dry tank pauses work.
+- Shock survival: bridge a spike or rationing with inventory without paying for unfuel.
+- A refuel dialog where litres clamp to usable headroom, grade defaults to season and the yard order defaults to the next tier break.
+- A burn ledger and season fuel report.
+- In-dialog receipts with ordered vs delivered litres and `Do another`; a rationed delivery reconciles cash to delivered litres.
+- Empty and "not measured" states worded differently from zero.
 
 ## Current UX support
 
+Legend: yes = named surface; partial = generic form/flat fact; no = nothing in the dashboard.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Fuel board with yard gauge and capacity | partial | partial | partial | Fuel card `equipment-desk.tsx:859-901`; `FuelDeskView` `protocol.ts:2917-2940` |
-| Machine tanks, usable fuel and reserve | yes | partial | partial | machine list `equipment-desk.tsx:986-1015`; `FuelMachineView` `protocol.ts:2936-2944` |
-| Tier ladder with unit price per break | partial | partial | partial | ladder rows `equipment-desk.tsx:921-943` show litres and % off only; tiers `fuel-pricing.ts:15-19` |
-| One price basis across surfaces | partial | partial | partial | quote `equipment-desk.tsx:872-879`; delivery fee and pump premium `:944-952`; pricing `fuel-pricing.ts:21-56` |
-| Delivery queue and arrival state | no | no | no | no component; deliveries are next-morning engine state (`machinery-logistics.ts:890, 1370`) |
-| Refuel preview with tank after and cash after | partial | partial | partial | delivery review `equipment-desk.tsx:954-981`; generic dry run `action-dialog.tsx:420-500` |
-| Burn ledger reconciling tank movement | no | no | no | only a rated L/h from the dealer catalog `equipment-desk.tsx:487-502, 1002-1004` |
-| Shock banner with window and cover | partial | partial | partial | diesel move text `equipment-desk.tsx:902-919`; shock rows on `market-desk.tsx:874-905` |
-| Season fuel report | no | no | no | no fuel rows in the season recap |
-| "No fuel tank" machine labelled | no | partial | partial | refuel refuses with `POWER_UNIT_REQUIRED` `machinery-logistics.ts:920-930`; no row in the list |
-| Dry-tank recovery resumes the same order | yes | partial | partial | paused order rows `equipment-desk.tsx:1016-1069`; refuel button `:1046-1065` |
-| Empty state that teaches | partial | n/a | n/a | yard-empty sentence `equipment-desk.tsx:1071-1077`; no first-load guidance |
-
-Legend: yes = the surface exists and is named for this feature; partial = reachable only through a generic form, a flat fact or a raw slice; no = nothing in the dashboard.
+| Yard tank gauge with capacity and incoming litres | partial | partial | partial | `src/_astro/src/components/game/equipment-desk.tsx:881-896` gauge; incoming/delivery rows `:699-699` |
+| Delivery tier ladder with active row | partial | partial | no | `src/_astro/src/components/game/equipment-desk.tsx:916-938` percentages, not $/L per break |
+| Delivery fee and pump premium shown | partial | partial | no | `src/_astro/src/components/game/equipment-desk.tsx:939-947` ¢/L lines |
+| Machine tanks with usable fuel and reserve | partial | partial | partial | `src/_astro/src/components/game/equipment-desk.tsx:981-1008` |
+| Machine with no fuel tank labelled | no | no | no | no such label in `equipment-desk.tsx` |
+| Refuel action with litres and grade | partial | partial | partial | `refuel` at `src/_astro/src/game/action-catalog.ts:1542-1546`; field hints `:471` |
+| Litres clamped to usable headroom | partial | partial | no | headroom computed `src/_astro/src/components/game/equipment-desk.tsx:458-461`; slider clamp `src/_astro/src/components/game/action-inputs.tsx:678-690` |
+| Honest unavailable price | yes | partial | partial | `src/_astro/src/components/game/equipment-desk.tsx:953-974` "Cost not published" |
+| Shock banner with window and rationing | no | no | no | only a price-change line `:897-914` |
+| Delivery queue with prepaid vs delivered | partial | partial | partial | delivery entries `:699-706`; no rationing reconciliation |
+| Burn ledger / cost per work order | no | partial | no | `src/_astro/src/components/game/equipment-desk.tsx:2055-2059` reads machine fuel per order, no ledger |
+| Season fuel report | no | no | no | no fuel section in `src/_astro/src/components/game/season-recap.tsx` |
+| Order diesel / next-morning arrival | no | no | no | no `order_diesel` in `src/_astro/src/game/action-catalog.ts` (grep = 0) |
+| Dry tank pauses work | partial | partial | no | `src/_astro/src/components/game/equipment-desk.tsx:444-452` counts paused orders; reserve note `:977-980` |
+| In-dialog receipt with `Do another` | partial | partial | partial | `src/_astro/src/components/game/action-dialog.tsx:1043-1133` generic only |
+| Deal preview matching the receipt | partial | partial | no | generic `PreviewPanel` `action-dialog.tsx:516-554`; no before/after tank/cash block |
 
 ## Gaps
 
-- Fuel is a card inside the Equipment desk (`equipment-desk.tsx:859`), not a Fuel desk the player can enter from the farmstead map.
-- The gauge shows on-hand litres and capacity (`equipment-desk.tsx:886-901`) but not incoming litres, although the engine tracks the next-morning delivery.
-- There is no delivery queue: scheduled, in-transit and delivered loads with ETA, prepaid amount and state are not rendered anywhere, and `FuelDeskView` carries no deliveries (`protocol.ts:2917-2940`).
-- The refuel action requires `machineId` (`action-fields.ts:459`), so the yard-restock path the engine supports without a machine (`machinery-logistics.ts:890, 1370`) cannot be reached from the dashboard form.
-- The tier ladder shows `500 L+ · 2% off` but not the resulting `$/L` at each break, and it highlights the tier for the current headroom rather than the tier the player is choosing (`equipment-desk.tsx:921-943`).
-- The delivery review is one estimated total (`About $X at the N% tier; the engine settles the delivered price`, `equipment-desk.tsx:971-977`); there is no itemized `litres x unit price + fee = total` and no cash-after line.
-- There is no burn ledger. Rated L/h comes from the dealer catalog (`equipment-desk.tsx:487-502`), not from work-order hours and litres, so tank movement cannot be reconciled.
-- There is no season fuel report or fuel suggestion card; the long view the prompt asks for does not exist.
-- The shock rows live on the Market desk (`market-desk.tsx:874-905`) while the fuel card can only say the shock/macro split is not published (`equipment-desk.tsx:915-919`); there is no fuel-side banner with inventory cover.
-- `fuelLadder` is defined (`input-plan.ts:1194-1250`) and rendered nowhere.
-- A machine with no tank is refused at refuel time (`machinery-logistics.ts:920-930`) rather than listed as "no fuel tank" in the machine list.
-- A caller grade on a yard draw is echoed as ignored (`machinery-logistics.ts:850-867`), and the dialog does not disclose that before submit.
-- Glossary entries exist for a generic reserve (`glossary.ts:831-837`) but not for "tier" or "rationing", which the prompt asks to explain on first use.
+- `order_diesel`, `fuel_status` and `get_fuel` have zero entries in `src/_astro/src/game/action-catalog.ts`; the only purchase path is `refuel` (`:1542-1546`), which cannot express a queued next-morning delivery or a rationed load.
+- The tier ladder prints a percentage discount (`src/_astro/src/components/game/equipment-desk.tsx:931-933`) but not the unit price at each break, so the player cannot see which break is cheaper per litre.
+- The shock treatment is only `Diesel up N¢/L since the last quote` (`src/_astro/src/components/game/equipment-desk.tsx:897-914`) with an explicit "supply-shock and macro split behind the move is not published" - honest, but no window, multiplier or rationing limit and no inventory cover.
+- The delivery review says "the engine settles the delivered price" (`:967-972`); with no arrival queue and no rationing reconciliation, the receipt cannot show ordered vs delivered litres.
+- There is no burn ledger: `src/_astro/src/components/game/equipment-desk.tsx:2055-2059` reads a machine fuel figure on an order, but hours, uplift and cost per order are not itemised anywhere.
+- No season fuel report exists in `src/_astro/src/components/game/season-recap.tsx`.
+- Machines without a fuel tank are not labelled; the desk shows only machines that publish readings (`:981-1008`).
+- A yard reserve floor is not shown; the panel renders one only if `yardCapacityL` is published (`:881-882`), and the reserve is described only for machines (`:977-980`).
+- The receipt labels all lines settled (`src/_astro/src/components/game/action-dialog.tsx:984-1007`), with no ordered/delivered distinction.
+- The price basis of the diesel quote is a market row (`src/_astro/src/components/game/equipment-desk.tsx:455-458`), not visibly tagged delivered vs pump in the refuel dialog.
 
 ## Proposed UX
 
-- **Fuel desk (one card reachable from Equipment):** a yard gauge with on-hand, incoming and capacity; a reserve line; a burn forecast in L/day; the next delivery; a shock badge. Two primary verbs: Order diesel and Fill a machine.
-- **Yard gauge:** 2,000 L, incoming litres ghosted above the fill, the reserve shaded, and a fill slider capped at safe headroom with `400 L of space` written out.
-- **Price board:** a three-row table - pump, delivered 500 L, delivered 1,000 L - each with `$/L`, fee and effective total; the row the current order sits in is marked in words.
-- **Refuel dialog:** a receipt-style preview - litres, unit price, tier discount, delivery fee, total, tank after, cash after. Winter grade shows where the grade comes from or is marked ignored.
-- **Delivery queue:** rows with load id, litres, ETA, prepaid amount and state (scheduled / in transit / delivered / rationed), plus a "merged, not doubled" note for a duplicate order.
-- **Burn ledger:** work order, machine, hours, litres, uplift and cost, with a total that reconciles to tank movement.
-- **Shock banner:** multiplier, rationing limit, remaining window and inventory cover, linking to the Market desk row that owns the shock.
-- **Primary flow:** Fuel desk -> gauge -> Order -> preview -> confirm -> queue row -> morning delivery -> gauge and ledger update.
-- **Progressive disclosure:** one desk with the gauge and two verbs; the queue, ledger and season report are tabs behind it, not stacked panels.
+- **Fuel board** (already partly present on the Equipment desk): keep the gauge, tier ladder and machine list, add an `Incoming` row with scheduled / in transit / delivered loads and their prepaid amounts, and a compact burn forecast in L/day beside the work-window strip.
+- **Price board** as a table: 500 L and 1,000 L rows with $/L delivered at each break, the delivery fee and the pump price with its basis; mark the row the current order sits in with a word ("this fill").
+- **Refuel dialog** reusing `ActionDialog` and `GameInputControl`: litres stepper/slider clamped to usable headroom with "Fill usable" default, grade select defaulted to season, and a yard order defaulted to the next tier break. Show cash before/after, tank before/after, tier reached, fee and total in the review step.
+- **Shock banner** on the board: multiplier, rationing limit, remaining window and inventory cover, each labelled estimate where projected; if the engine does not publish a shock end date, say "window not published" rather than forecasting.
+- **Burn ledger** as a table over existing work orders (hours, litres, uplift, cost), opened from the Equipment desk with a text summary - no new desk.
+- **Season fuel report** as a section of the existing Season Recap dialog, not a new screen.
+- **Receipt**: ordered vs delivered litres, unit price with components, fee, total prepaid and tank reading after; a rationed load's receipt reconciles cash to delivered litres and shows `Do another`.
+- **Reused building blocks**: Office dialog, Shop, Records, More Tools, plan queue, suggestions, inbox, farm map, holdings, crew panel, weather, action dialog, schema-driven forms, entity pickers, AI cockpit.
 
 ## Data and server needs
 
-- Extend `FuelDeskView` (`protocol.ts:2917-2940`) with incoming litres, pending deliveries (id, litres, ETA, prepaid cents, state), burn forecast and any yard reserve floor; the engine already computes the delivered litres and cost (`machinery-logistics.ts:1370-1450`).
-- Make `machineId` optional in the refuel input plan (`action-fields.ts:459`) so the yard-restock path is reachable, and keep `litres` clamped to usable headroom.
-- Return the same fields to the dry-run preview that the refuel settlement returns (`machinery-logistics.ts:1430-1450`) so the dialog can itemize the price.
-- Reuse the supply-shock rows already shown on the Market desk (`market-desk.tsx:874-905`) in the fuel view.
-- A burn-per-work-order projection is needed to reconcile litres; if the engine does not publish it, the desk must say so like the other not-published notes.
+- Publish `order_diesel` in the Guided Farm catalog with litres, grade and delivery-day defaults; expose delivered vs prepaid litres and the rationing outcome in the result details so the receipt can itemize them.
+- Publish the unit price at each tier break and the price basis (`$/L delivered`, `$/L pump`) in `FuelDeskView` (`src/_elysia/app/src/protocol.ts:3361`).
+- Publish shock multiplier, rationing limit, window end and inventory cover, or mark each "Not published" as today's Equipment desk already does for the macro split.
+- Publish per-work-order burn (hours, litres, uplift, cost) in the work-order view; only publish a season fuel report if the engine keeps the underlying history.
+- Mark machines with no fuel tank explicitly rather than omitting them from `fuel.machines`.
+- Server views pass through the standard redaction layer (`src/_elysia/app/src/redact.ts:47-95`); supplier and dealer identities stay published names, never private contact data.
 
 ## Accessibility
 
-- Keyboard: map -> Fuel desk -> yard or machine row -> dialog -> confirm; focus trapped and restored.
-- Reserve, shock and rationing carry an icon and a word, never colour alone (`equipment-desk.tsx:880-884` already pairs a badge with text).
-- Units always with tabular figures: L, $/L, hours and percent.
-- The burn ledger is a table with a text summary; the gauge has a numeric text equivalent ("1,240 of 2,000 L").
-- Reduced motion removes the gauge fill animation while the settled litres remain; sound is opt-in.
-- 360 px: the board and dialog fit one column; the tier table scrolls inside itself rather than the page; 44 px stepper and confirm targets; axe has no serious/critical violations on the board and in the dialog.
+- Keyboard: Equipment desk → yard/machine row → refuel dialog → confirm; focus trapped and restored (`src/_astro/src/components/game/office-dialog.tsx:643`).
+- Reserve, shock, rationing and tier carry an icon and a word; the gauge has a numeric text equivalent.
+- Units always: L, $/L, hours, %, tabular figures; `tabular-nums` already used in the gauge block (`src/_astro/src/components/game/equipment-desk.tsx:957-972`).
+- Burn ledger is a table with a text summary; reduced motion stops gauge fill (`src/_astro/src/styles/global.css:216`); sound opt-in.
+- 360 px: board and dialog fit one column; the tier table scrolls inside itself; 44 px stepper and confirm targets; axe clean.
+- Empty vs not-measured: "No fuel on hand" and "tank reading not published" are worded differently, never `0 L`.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** engines burn fuel; tanks have a size; prices differ by where you buy.
-- **Likely misconception:** a litre is a litre - that pump, delivered and burned prices are the same. The price board must name each basis and the burn ledger must reconcile.
-- **First success:** filling the yard tank across a tier break and starting a work window with fuel to spare.
-- **Teaching order:** read the gauge -> fill a machine -> buy a yard load -> time a delivery -> watch burn -> survive a shock.
-- **Safe practice:** practice mode with a small tank; every order is previewed; a dry tank pauses work rather than destroying it.
+- **Prerequisites:** engines burn fuel, tanks have a size, and prices differ by where you buy.
+- **Likely misconception:** a litre is a litre - pump, delivered and burned prices are the same. Name each basis on the price board and reconcile in the burn ledger.
+- **First success:** fill the yard across a tier break and start a work window with fuel to spare.
+- **Teaching order:** gauge → fill a machine → buy a yard load → time a delivery → watch burn → survive a shock.
+- **Safe practice:** practice mode with a small tank; every order previewed; a dry tank pauses work rather than destroying it.
 
 ## Usability risks
 
-- **The pump price is compared with a delivered price** - prevention: every price names its basis and the same basis reconciles across gauge, dialog and work-order cost; recovery: a basis toggle.
-- **The reserve is assumed usable** - prevention: the gauge shades the reserve and the fill control stops at the usable line; recovery: the dry-order warning explains it.
-- **A partial delivery is read as full** - prevention: the queue row says "60% delivered" and the cash line matches; recovery: reorder the remainder.
-- **A shock price is assumed permanent** - prevention: the banner shows the window and inventory cover; recovery: the trend view shows reversion.
-- **A tank reading of "0 L" is shown when the engine has not measured it** - prevention: the gauge distinguishes empty from not measured with words; recovery: the next status read fills it.
-- **The Order button is disabled with no visible reason** (no cash, tank full, no machine) - prevention: the reason is written under the button; recovery: the line links to the fix (sell a lot, fill a machine, pick another).
+- **The pump price is compared with a delivered price** - prevention: every price names its basis and the same basis reconciles across gauge, dialog and order cost; recovery: a basis toggle.
+- **The reserve is assumed usable** - prevention: the gauge shades the reserve and the fill control stops at the usable line (`:977-980`); recovery: the dry-order warning explains it.
+- **Trust risk: a partial delivery is read as full** - prevention: the queue row says "60% delivered" and the cash line matches; recovery: reorder the remainder.
+- **A shock price is assumed permanent** - prevention: the banner shows the window and cover, or says the window is unpublished; recovery: the trend view shows reversion when published.
+- **A tank reading of `0 L` is shown when not measured** - prevention: distinguish empty from "not published" in words; recovery: the next status read fills it.
+- **Order is disabled with no visible reason** (no cash, tank full, no machine) - prevention: write the reason under the button; recovery: link to the fix (sell a lot, fill a machine).
 
 ## Emotional experience and pacing
 
 - **Before:** stewardship and a touch of worry - the fleet depends on this.
-- **During:** calm arithmetic - litres, tiers, windows.
+- **During:** calm arithmetic; decision surfaces stay at level 1.
 - **After:** relief when the delivery lands and the window starts.
-- **Peak and ending:** the peak is a dry-tank recovery that saves a work window; the ending is the season fuel report. Remove busywork: the gauge and ladder should make each decision quick.
+- **Peak and ending:** the peak is a dry-tank recovery that saves a work window; the ending is the season fuel report. Remove busywork: gauge and tier ladder make each decision quick.
 
 ## Juice and feedback moments
 
-- **Yard tank fills** (level 2): the gauge rises to the delivered litres and the tier label settles; reduced motion: final level; sound: a quiet pump stop, opt-in.
-- **Delivery arrives** (level 2): the queue row flips to delivered and the prepaid line converts; reduced motion: static row; sound: a low truck-door thunk, opt-in.
+- **Yard tank fills** (level 2): the gauge rises to the delivered litres and the tier label settles; reduced motion: final level; sound: quiet pump stop, opt-in.
+- **Delivery arrives** (level 2): the queue row flips to delivered and prepaid converts; reduced motion: static row; sound: low truck-door thunk, opt-in.
 - **Tier break reached** (level 1): the ladder row highlights with the new unit price; reduced motion: static highlight; sound: none.
-- **Dry-tank recovery** (level 3): the paused work order resumes and the burn ledger resumes from the same hours; reduced motion: final state; sound: a warm engine catch, opt-in.
+- **Dry-tank recovery** (level 3): the paused work order resumes and the burn ledger continues; reduced motion: final state; sound: warm engine catch, opt-in.
 
 ## Open questions
 
-- Should the yard reserve floor be a hard rule, a soft warning, or a player-set preference?
-- Is a delivery fee best shown per load or folded into `$/L`?
+- Should the yard reserve floor be a hard rule, a soft warning or a player preference?
+- Is a delivery fee best shown per load or folded into $/L?
 - How much burn detail (uplift, terrain, calibration) is teachable before it is noise?
 
 ## Acceptance criteria
@@ -122,24 +126,21 @@ Legend: yes = the surface exists and is named for this feature; partial = reacha
 - [ ] A student can complete the core task without reading JSON or a tool name.
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] Every fuel price names its basis and the same basis reconciles across purchase, tank and work-order cost.
-- [ ] The yard gauge shows capacity and incoming litres, and the machine reserve is labelled; a yard floor appears only if enforced.
-- [ ] The tier ladder shows the unit price at each break and the delivery fee.
+- [ ] Every fuel price names its basis and reconciles across purchase, tank and work order.
+- [ ] The yard gauge shows capacity and incoming litres; the reserve is labelled.
+- [ ] The tier ladder shows unit price at each break and the delivery fee.
 - [ ] A machine with no fuel tank is labelled, not silently exempt.
-- [ ] A delivery posts once and the tank matches the delivered litres, including a partial load.
+- [ ] A delivery posts once and the tank matches delivered litres, including a partial load.
 - [ ] A dry tank pauses work and recovery resumes the same order.
-- [ ] Any value the engine does not publish - a future price, a shock end date - shows an honest unavailable state.
-- [ ] No raw tool name, JSON or product id appears on the fuel board or in the refuel dialog; every litre figure carries its unit and every price its basis.
-- [ ] Litres are bounded by usable headroom with a default, grade defaults to the season, and the slider stops at the safe maximum with the reason stated.
-- [ ] The dialog shows current tank, incoming litres and cash before the order beside the new choice, and the deal - unit price, fee, total, tank after, cash after - before commitment.
-- [ ] Every order ends in a receipt with ordered versus delivered litres and `Do another`; a partial delivery reconciles its cash line.
-- [ ] Empty and not-measured tank states are worded differently; neither renders as a silent zero.
-- [ ] The board and dialog render at 360 px without horizontal overflow and pass axe with no serious/critical violations.
-- [ ] A test names the behaviour: an order larger than the tank headroom is clamped with the reason, and a rationed delivery posts cash for delivered litres only.
+- [ ] Unpublished values show an honest unavailable state, never a forecast.
+- [ ] No raw tool name, JSON or product id appears; every litre carries its unit and every price its basis.
+- [ ] Litres are bounded by headroom with a default and the slider stops safely with a reason.
+- [ ] The board and dialog render at 360 px without horizontal overflow and pass axe clean.
+- [ ] A test names the behaviour: an over-capacity order is clamped with the reason, and a rationed delivery posts cash for delivered litres only.
 
 ## Core dependencies (out of scope)
 
-- Fuel pricing, discount tiers, delivery cost, supply shocks and rationing are engine models (`fuel-pricing.ts`, supply shocks); the UI displays their outputs.
+- Fuel pricing, discount tiers, delivery cost, supply shocks and rationing are engine models.
 - Tank capacities, reserve, burn, uplift and dry-order pausing are engine rules.
 - Prepaid expense, cash, inventory lots and NAV are engine authority.
-- If the engine does not publish a future price or a shock duration, the UI shows an honest unavailable state rather than a forecast.
+- A UI forecast of a future price or shock end is explicitly out of scope; show "Not published" instead.

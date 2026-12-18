@@ -1,17 +1,47 @@
 # Stage 2 - Offer generation
 
-## What works (source-verified)
+Re-audit, source-verified; no runtime probe was run.
 
-- `pollinationOffers` projects each sensitive-crop stand's bloom window from its GDD: it reads today's weather and daily GDD, computes start/end offsets for 50-70% of the GDD target, bounds them to the year, and marks `observationOnly` when the window is already open. Offers carry `offerId`, year, start/end day, fee per hive and required hives from acres.
-- A nectar-season fallback exists when there is no stand/window (line ~196: `POLL-${yearIndex}-${startDay}-${endDay}`).
-- Offers are deterministic for a seed/day.
+## What works
+
+- `registry-apiary-contracts.ts#pollinationOffers` (lines 59-208) walks
+  `state.fields`, keeps stands whose crop has `pollinationSensitivity > 0`,
+  and projects a bloom window from the stand's own GDD: `startOffset` to 50%
+  of `gddTarget`, `endOffset` to 70%, divided by one day's `gddForDay` from
+  `weatherForRunDay` (lines 79-108). Windows are bounded to days 1-365
+  (`boundedDay`, lines 54-56).
+- Offers carry `offerId`, `yearIndex`, start/end, fee, `maxHives` (live,
+  unreserved colonies), `fieldId`, `cropId`, `acres`, `requiredHives`
+  (`ceil(acres * requiredHivesPerAcre)`) and `settlementRisk`; `observationOnly`
+  marks a window that already started.
+- The fee is calibrated (`calibratedPollinationFeeCentsPerHive`, midpoint of
+  `CALIBRATED_APIARY.pollinationContractCentsPerHive` 6500-9000) with a
+  seed-derived bid factor of 0.9-1.1 (lines 168-175).
+- A nectar-season fallback (lines 194-207) covers a field-less season offer
+  when no stand window is available; it is deliberate (BP-07 test, lines
+  419-430), but it is `observationOnly` for the whole nectar season, so it can
+  only be accepted before the season or for next year (L8).
 
 ## Gaps for an agent
 
-- **Offer ids embed mutable GDD-derived days** (`POLL-<year>-<field>-<start>-<end>`), so as GDD accrues the same logical offer changes id; a bookmarked id can vanish. `pollinationOfferKey(offerId)` is a fallback matcher that mitigates it, but the agent-facing id is unstable (Medium - the prompt's caveat).
-- **The fallback can generate an offer with no crop stand**, and nothing marks it as speculative (Medium): accepting it cannot produce bloom overlap and will settle at the booking fee.
-- The projection uses today's weather as if it repeated for every future day (`dailyGdd` from one day), so the window can be off by days in a regime-shifted year (Low).
+- **Offer ids embed mutable GDD-derived days** (lines 178, 196): the same
+  logical offer changes id as GDD accrues. `pollinationOfferKey` and
+  `STALE_OFFER` mitigate the retry, not the instability (M1).
+- **No projected overlap is published.** The window comes from one day's GDD
+  repeated into the future; the stand's own projection uses a fixed 12
+  GDD/day; `projectedAnthesisDayPercentiles` is not wired (M2).
+- **Failed stands still generate offers** - no `stand.stage === 'failed'`
+  filter (lines 71-135) (M10).
+- **Projection inputs are duplicated:** hardcoded 0.5/0.7 instead of
+  `STAGE_GDD_FRACTIONS`, current-year weather for next-year offers, and
+  day-365 clamping that can collapse a window (L3).
+- **After one acceptance the list rolls to next year** (lines 144-152), and
+  the next-year offer reuses this year's stand projection (M9, H3).
+- The fallback offer is not labelled speculative (L9).
 
 ## Fix
 
-Key offers by `(year, field, crop)` plus a revision, publish the projected window separately, and suppress offers that have no stand (or label them `speculative` with the booking-fee only settlement).
+Use `STAGE_GDD_FRACTIONS`, project with a real daily GDD series for the
+offer's own year, publish projected bloom start/end and overlap days as
+advisory data, skip failed stands, and keep the offer year pinned to the
+current year unless the run horizon reaches the next one.

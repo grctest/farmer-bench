@@ -12,7 +12,9 @@ import {
   aggregateCoverage,
   assertSourceRecord,
   assertSourceRegister,
+  assertSourceRegisterRequired,
   findSource,
+  NON_REQUIRED_SOURCE_CONSTANTS,
   REQUIRED_SOURCE_CONSTANT_IDS,
   SOURCE_REGISTER,
   summarizeProvenance,
@@ -46,6 +48,22 @@ describe('source register', () => {
       findSource(SOURCE_REGISTER, 'corn-mrtn-band-soybean-previous'),
     ).not.toBeNull();
     expect(findSource(SOURCE_REGISTER, 'missing-constant')).toBeNull();
+  });
+
+  test('accounts for every register row as required or explicitly non-required', () => {
+    expect(() => assertSourceRegisterRequired(SOURCE_REGISTER)).not.toThrow();
+    for (const entry of NON_REQUIRED_SOURCE_CONSTANTS) {
+      expect(findSource(SOURCE_REGISTER, entry.constantId)).not.toBeNull();
+      expect(entry.reason.length).toBeGreaterThan(0);
+    }
+    const known = findSource(SOURCE_REGISTER, 'corn-gdd-base-c');
+    if (known === null) {
+      throw new Error('Source fixture is missing corn-gdd-base-c');
+    }
+    const unlisted = { ...known, constantId: 'unlisted-source-row' };
+    expect(() =>
+      assertSourceRegisterRequired([...SOURCE_REGISTER, unlisted]),
+    ).toThrow(/unlisted-source-row/);
   });
 
   test('keeps source confidence and retrieval gaps explicit', () => {
@@ -115,6 +133,20 @@ describe('provisional register', () => {
       expect(row.issue).toMatch(/^[a-z0-9-]+$/);
       expect(row.sourceId).toBe(row.constantId);
     }
+  });
+
+  test('counts only required ids as tagged', () => {
+    const gap = untaggedProvisional(PROVISIONAL_REGISTER, [
+      ...REQUIRED_SOURCE_CONSTANT_IDS,
+      'not-in-register',
+    ]);
+    expect(gap.total).toBe(REQUIRED_SOURCE_CONSTANT_IDS.length + 1);
+    expect(gap.tagged).toBe(REQUIRED_SOURCE_CONSTANT_IDS.length);
+    expect(gap.tagged).toBeLessThanOrEqual(gap.total);
+    expect(gap.untagged).toEqual(['not-in-register']);
+    expect(
+      untaggedProvisional(PROVISIONAL_REGISTER, ['not-in-register']),
+    ).toEqual({ total: 1, tagged: 0, untagged: ['not-in-register'] });
   });
 
   test('rejects malformed provisional rows and mismatched bindings', () => {

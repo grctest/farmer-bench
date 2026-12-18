@@ -1,37 +1,92 @@
-# Verification - irrigation controller (irrigation_controller)
+# Verification - irrigation controller (`irrigation_controller`)
 
 ## What was verified
 
-Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
+Every material claim in this pack is labelled with one evidence class:
 
-This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
+| Class | Meaning | Used for |
+|---|---|---|
+| **source-verified** | Read from current `src/` in this tree | registry entries and phases, handlers, engine mutations, gates, constants, callers |
+| **committed-artifact** | Read from a checked-in artifact or catalog | the provider tool schemas in `docs/reference/tools/*.json`; profile/catalog numbers cross-checked against `lat.md` |
+| **runtime-probed** | From an executed run | **nothing in this pack** |
+| **historical** | An earlier audit or changelog statement | the prompt's post-remediation notes (I-F1 resolved, A-F1..A-F3 resolved) and the I-F2 recheck instruction |
 
-## Source and corpus inspected
+This is a source-only audit: no `bun test`, no full check chain and no live model provider was run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
+## Fixed reasoning basis
 
-Pack-specific source inspected:
+| Item | Value |
+|---|---|
+| Seed | `entity-irrigation-1` (chosen for this audit; no run executed) |
+| Ruleset | `realism_v1` (the only ruleset resolved by `resolveRunConfig`) |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 days / 1,460 ticks |
+| Entity | one `irrigation_controller`, rule kind `irrigation_timer` |
+
+## Corpus read
+
+All non-test Markdown directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Prior reports were consulted only after the source-first findings were formed: the previous pack in this folder was thin and recorded no finding IDs, so I-F1/I-F2/A-F1..A-F3 were taken from the prompt's historical notes and rechecked against current source (I-F2: the Night switch does pass `rule.assetId`; the provider schema still cannot express it, IC-M1).
+
+## Source inspected (pack-specific)
 
 - `src/farmbench/engine/automation-profiles.ts`
-- `src/farmbench/engine/automation-effects.ts#autoIrrigationTuning`
-- `src/farmbench/engine/automation.ts#runNightAutomations (irrigation_timer)`
-- `src/farmbench/engine/water-operations.ts`
+- `src/farmbench/engine/automation-assets.ts`
+- `src/farmbench/engine/automation.ts`
+- `src/farmbench/engine/automation-effects.ts`
+- `src/farmbench/engine/power-system.ts`
+- `src/farmbench/engine/water-rights.ts` (`pivotUniformityFactor`, `hasIrrigationSystem`, `applyIrrigateCompletion`)
+- `src/farmbench/engine/water-operations.ts` (`servicePivot`)
+- `src/farmbench/engine/crop-zone-commit.ts` (`ZONE_DE_OPS`, `applyZoneDECommit` `irrigate_run`)
+- `src/farmbench/engine/scheduler/index.ts` (`runNightAutomations` call site, D/E zone fan-out)
+- `src/farmbench/engine/scheduler/capacity.ts` (`overheadReserveHoursForState`)
+- `src/farmbench/engine/scheduler/work-orders.ts` (`createWorkOrder`, `activateWorkOrder`, `cancelWorkOrder`)
+- `src/farmbench/engine/state/advanced-systems-state.ts` (`AUTOMATION_RULE_KINDS`, `AutomationRuleState`)
+- `src/farmbench/engine/state/invariants-advanced-systems.ts` (`assertAutomation`)
+- `src/farmbench/engine/state/invariants-extra.ts` (`assertLeverageState`)
+- `src/farmbench/engine/state/invariants.ts` (hub call, operation/effect coupling)
+- `src/farmbench/engine/scoring.ts` (`automationCapitalCents`, `collectRawSums`, `assembleNav`, haircuts, bucket bases/producers)
+- `src/farmbench/engine/tax.ts` (`postTaxDepreciationNight`)
+- `src/farmbench/engine/observe.ts`, `observe-views.ts`, `observe-alerts.ts` (automation view, alert fan-in, `NOTICE_TOOL_BY_CODE`)
+- `src/farmbench/engine/tick.ts`, `src/farmbench/engine/scenario.ts`
+- `src/farmbench/tools/registry.ts` (`isReadTool`, `readToolArgKeys`, `mutationToolArgKeys`)
+- `src/farmbench/tools/registry/operations.ts`, `field-work.ts`, `machinery-configure.ts`, `water-operations.ts`
+- `src/farmbench/tools/input-schema-fallbacks.json`, `src/farmbench/tools/tool-codes.ts`
+
+## Committed artifacts
+
+- `docs/reference/tools/operations.json` - `set_automation` provider schema (no `assetId`).
+- `docs/reference/tools/operations-5.json` - `buy_automation` (no `linkedId`).
+- `docs/reference/tools/operations-7.json` - `report_grid_outage` (no `days`/`cause`/`extend`), `service_automation`, `get_automation_status`.
+- `docs/reference/tools/field-work-4.json` - `inspect_pivot` (no `fieldId`/`uniformityPct`/`service`).
+- `docs/reference/tools/machinery-2.json` - `refuel_generator`.
+- `src/farmbench/catalog/data/parcels.json` - only `irrigated_120` carries `irrigation_pivot`.
+- `src/farmbench/catalog/data/equipment.json` - `irrigation_pivot` machine row (12,000,000c, `irrigate_run`/`winterise_irrigation`).
 
 ## Probes
 
-None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+None. No dispatcher probe was authorised, so every dynamic path is marked **not re-probed**. Conclusions about runtime behaviour are inferences from source (for example that `applyZoneDECommit` is reached for an unzoned order on a zoned field), not observations.
 
 ## Limits
 
-Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+- Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds.
+- Economic conclusions are arithmetic on published engine constants (Stage 12), not a profitable seed.
+- No golden or reference artifact was run or regenerated.
+- The exact tool-schema findings use the checked-in schema artifacts; if the artifacts are stale relative to `providerVisibleTools()`, the source reasoning in `registry.ts` still yields the same result (the description-driven narrowing).
 
-## Evidence classes used
+## Evidence class per finding
 
-| Class | Used for |
+| Finding | Class |
 |---|---|
-| source-verified | registry entries, handlers, engine mutations, constants, gates |
-| committed-artifact | catalog rows and checked-in reference artifacts |
-| runtime-probed | nothing in this pack |
-| historical | earlier audit IDs cited by the prompt notes |
-
-Back to the [pack index](README.md).
+| IC-H1 | source-verified |
+| IC-H2 | committed-artifact + source-verified |
+| IC-M1 | committed-artifact + source-verified |
+| IC-M2 | committed-artifact + source-verified |
+| IC-M3 | source-verified + committed-artifact (parcels) |
+| IC-M4 | committed-artifact + source-verified |
+| IC-M5 | source-verified |
+| IC-M6 | source-verified |
+| IC-L1 | source-verified |
+| IC-L2 | source-verified |
+| IC-L3 | source-verified |
+| IC-L4 | source-verified |
+| IC-L5 | source-verified |

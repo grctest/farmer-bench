@@ -95,6 +95,44 @@ export function nightCloseShardedInline(
   };
 }
 
+/**
+ * Merges grid partials in reference order: rasters as the input lists them,
+ * then ascending shard key within a raster. Addition is commutative for
+ * reals but not for floats, so this pins the exact accumulation order of
+ * `referenceNightClose`.
+ */
+function mergeGridPartials(
+  input: NightCloseInput,
+  partials: readonly { readonly key: string; readonly value: number }[],
+): number {
+  const fieldOrder = new Map<string, number>();
+  (input.fieldIds ?? []).forEach((fieldId, index) => {
+    if (!fieldOrder.has(fieldId)) fieldOrder.set(fieldId, index);
+  });
+  const orderOf = (fieldId: string): number => {
+    const known = fieldOrder.get(fieldId);
+    if (known !== undefined) return known;
+    const fallback = /^field-(\d+)$/.exec(fieldId);
+    return fallback === null ? Number.MAX_SAFE_INTEGER : Number(fallback[1]);
+  };
+  const ordered = partials.map((partial) => {
+    const split = partial.key.lastIndexOf(':');
+    const owner = split < 0 ? partial.key : partial.key.slice(0, split);
+    const shard = split < 0 ? 0 : Number(partial.key.slice(split + 1));
+    return {
+      field: orderOf(owner),
+      shard: Number.isFinite(shard) ? shard : 0,
+      value: partial.value,
+    };
+  });
+  ordered.sort(
+    (left, right) => left.field - right.field || left.shard - right.shard,
+  );
+  let acc = 0;
+  for (const partial of ordered) acc += partial.value;
+  return acc;
+}
+
 /** Sorted-merge recombination shared by the inline and threaded runners. */
 export function recombineNightClose(
   input: NightCloseInput,
@@ -108,7 +146,7 @@ export function recombineNightClose(
   const herdPartials = partials.filter((partial) =>
     partial.key.startsWith(`${herdId}:`),
   );
-  const gridSum = mergeScalarPartials(gridPartials);
+  const gridSum = mergeGridPartials(input, gridPartials);
   const herdSum = mergeScalarPartials(herdPartials);
   return (
     gridSum / (input.cellsPerField * fields) +

@@ -1,10 +1,10 @@
 # Neighbour creek (Cedar Creek) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-17-neighbour-creek.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/workers-17-neighbour-creek.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - Cedar Creek exists as a water-body neighbour and the engine enforces class-aware manure setbacks and a 30 m water gate, and the manure wizard previews a typed setback; but the field distances are not projected to the player, the typed buffer never reaches the applying tool, the client's flat rule can disagree with the engine's water class, and there is no creek card or map band.
+Partially supported - Cedar Creek exists as a water-body neighbour and the engine enforces class-aware manure setbacks and a 30 m water gate, and the manure wizard previews a typed setback. But the field distances the simulation already holds are not projected to the player, the typed buffer never reaches the applying tool, the client's flat 30 m rule can disagree with the engine's water class, and there is no creek card or map band. None of the prior gaps has been fixed: the wizard still asks the player to type distances, `Apply anyway` still commits a breach, and the aftermath is still one red sentence. A small addition this run is that `apply_manure` now names optional `water_class` and `permanent_vegetated_buffer_ft` inputs in its own schema, but the client neither publishes the field's class nor sends a planned buffer.
 
 ## What the prompt asks for
 
@@ -29,30 +29,34 @@ Partially supported - Cedar Creek exists as a water-body neighbour and the engin
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Creek card: `Cedar Creek, water body`, 0.4 km south, standing, plain setback note | partial | partial | no | Record exists (`catalog/data/community/neighbours.json:39-49`); the row shows id, label, score and a risk badge (`neighbours-desk.tsx:176-197`); selected fields print generically (`:204-235`); the counterparty row drops name, distance, bearing and water-body (`counterparty-plan.ts:102-129`) |
-| Map with water line and setback band | no | no | no | The Farmstead board draws fields, herds, buildings and the apiary only (`farm-board.tsx:477-573`) |
-| Application gate row inside manure and spray dialogs with distance and required setback | partial | partial | no | Manure wizard asks for typed water/house metres and checks them (`manure-spread-wizard.tsx:285-355`; `manure-plan.ts:400-421`), blocking the preview when short (`manure-plan.ts:550-556`); no creek name and no spray-side row; the field line is an aggregate drift code (`field-desk.tsx:1300-1316`) |
-| The entered setback affects the real application | no | no | no | `apply_manure` re-checks `field.distanceToWaterM` from state and has no buffer argument (`manure.ts:844-853`, `:539-600`); the wizard carries the typed value only if the tool exposes `buffer_m` (`manure-plan.ts:429-451`) |
-| Distance and water class visible before the form | no | no | no | `distanceToWaterM` exists in engine field state (`crop-zone-commit.ts:1349-1351`; `manure-storage.ts:1013-1015`) but is absent from the client field projection; the wizard itself says the field record does not publish setbacks (`manure-spread-wizard.tsx:314-319`) |
-| Adjust setback and watch the gate recompute | partial | partial | no | Only the client-side check recomputes from typed numbers (`manure-spread-wizard.tsx:84-95`); no engine-backed gate row |
-| Complaint history (runoff, odour, drift) with responses | partial | partial | no | Causes and linked history (`counterparty-panel.tsx:217-333`; `counterparty-plan.ts:364-427`); chain map (`history-desk.tsx:679-789`); `respond_to_complaint` needs a complaint id the form does not offer (`input-schema-fallbacks.ts:225-233`) |
-| Water-rights card: right, limits, curtailment | partial | partial | no | The Water desk lists rights with limits, usage, curtailment and renewals (`water-desk.tsx:225-281`, `:913-1093`); the creek is classified only as a generic river source (`water-plan.ts:115-121`) and is not linked to the right |
-| Blocked application is non-destructive | partial | partial | no | The preview blocks before submit (`manure-spread-wizard.tsx:113-117`), but `Apply anyway` commits a breach (`:356-372`) allowed by the engine with reduced efficacy and a violation (`manure-application.ts:646-700`) |
-| Post-application setback result | partial | partial | no | The Manure desk flags a breached setback on the last application (`manure-desk.tsx:663-668`); no distance, requirement, efficacy loss or standing delta |
+| Creek card: `Cedar Creek, water body`, 0.4 km south, standing, plain setback note | partial | partial | no | Record exists (`catalog/data/community/neighbours.json:39-49`); the row shows id, label, score and a risk badge (`neighbours-desk.tsx:177-198`); selected fields print generically (`neighbours-desk.tsx:205-235`); the counterparty row drops name, distance, bearing and water-body (`counterparty-plan.ts:105-132`) |
+| Map with water line and setback band | no | no | no | The Farmstead board draws fields, herds, buildings and the apiary only (`farm-board.tsx:475-495`) |
+| Application gate row inside manure and spray dialogs with distance and required setback | partial | partial | no | Manure wizard asks for typed water/house metres and checks them (`manure-spread-wizard.tsx:59-96,290-334`; `manure-plan.ts:397-421`), blocking the preview when short (`manure-plan.ts:537-560`); no creek name and no spray-side row; the field line is an aggregate drift code (`field-desk.tsx:1302-1315`) |
+| The entered setback affects the real application | no | no | no | `apply_manure` re-checks `field.distanceToWaterM` from state; its schema has no buffer argument, only optional `water_class`, `permanent_vegetated_buffer_ft`, snow/frozen/variance inputs (`manure.ts:559-592,846`); the wizard carries the typed value only if the tool exposes `buffer_m` (`manure-plan.ts:429-453`) |
+| Distance and water class visible before the form | no | no | no | `distanceToWaterM` exists in engine field state (`crop-zone-commit.ts:1344-1346`; `manure-storage.ts:1014-1016`) but is absent from the client field projection; the wizard itself says the field record does not publish setbacks (`manure-spread-wizard.tsx:315-319`) |
+| Adjust setback and watch the gate recompute | partial | partial | no | Only the client-side check recomputes from typed numbers (`manure-spread-wizard.tsx:84-96`); no engine-backed gate row |
+| Complaint history (runoff, odour, drift) with responses | partial | partial | no | Causes and linked history (`counterparty-panel.tsx:218-279`; `counterparty-plan.ts:367-429`); chain map (`history-desk.tsx:817-922`); `respond_to_complaint` needs a complaint id the form does not offer (`input-schema-fallbacks.ts:215-221`) |
+| Water-rights card: right, limits, curtailment | partial | partial | no | The Water desk lists rights with limits, usage, curtailment and renewals (`water-desk.tsx:214-273`); the creek is classified only as a generic river source (`water-plan.ts:102-122`) and is not linked to the right |
+| Blocked application is non-destructive | partial | partial | no | The preview blocks before submit (`manure-spread-wizard.tsx:113-117`), but `Apply anyway` commits a breach (`manure-spread-wizard.tsx:356-372`) allowed by the engine with reduced efficacy and a violation (`manure.ts:538-592,846`) |
+| Post-application setback result | partial | partial | no | The Manure desk flags a breached setback on the last application (`manure-desk.tsx:664-668`); no distance, requirement, efficacy loss or standing delta |
 | Empty state | no | no | no | No creek-specific surface exists |
 
 Legend: yes = the mode exposes the task end to end and legibly; partial = a generic or incomplete affordance exists; no = absent from that mode; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- **The creek is a raw row.** `waterBody`, distance and bearing are on the neighbour (`community-state.ts:14-36`) but nothing frames it as water; the counterparty row keeps only kind, role and standing (`counterparty-plan.ts:102-129`).
-- **The client does not know where the water is.** The player types distances the simulation already holds, because `distanceToWaterM` is never projected (`manure-spread-wizard.tsx:82-94`, `:314-319`).
-- **The typed buffer is theatre for the engine.** `apply_manure` reads state distances, not `buffer_m` (`manure.ts:539-600`), so a green preview can still record `setback_unknown` or a breach.
-- **The client rule under-reads the real requirement.** `setbackChecks` uses a flat 30 m water minimum (`manure-plan.ts:400-403`), while the engine requires 60.96 m for high-quality water and 243.84 m for Outstanding Iowa Waters (`manure-application.ts:573-638`).
-- **The spray side has no creek row.** `waterSetbackGate` returns the creek id, distance, required metres and a violation code (`community.ts:946-980`), but only `get_drift_risk` calls it (`community.ts:1903`) and no screen presents it.
-- **The override conflicts with the prompt's hard gate.** `Apply anyway` commits a breach; the engine policy is free will with fines (`manure.ts:539-545`).
-- **Complaint response is not reachable from the cause.** The form lists neighbour ids rather than the complaint id (`input-schema-fallbacks.ts:225-233`).
-- **Aftermath is one red sentence.** No distance, no requirement, no efficacy, no standing (`manure-desk.tsx:663-668`).
+Prior gaps were re-checked one by one against the current code; all remain open unless marked otherwise, and new findings are marked (new).
+
+- **The creek is a raw row.** `waterBody`, distance and bearing are on the neighbour (`community-state.ts:20-29`) but nothing frames it as water; the counterparty row keeps only kind, role and standing (`counterparty-plan.ts:105-132`).
+- **The client does not know where the water is.** The player types distances the simulation already holds, because `distanceToWaterM` is never projected (`manure-spread-wizard.tsx:83-96`, `:315-319`).
+- **The typed buffer is theatre for the engine.** `apply_manure` reads state distances, not a `buffer_m` argument (`manure.ts:559-592`), so a green preview can still record `setback_unknown` or a breach.
+- **The client rule under-reads the real requirement.** `setbackChecks` uses a flat 30 m water minimum (`manure-plan.ts:405`), while the engine requires 60.96 m for high-quality water and 243.84 m for Outstanding Iowa Waters (`manure-application.ts:559-628`).
+- **The spray side has no creek row.** `waterSetbackGate` returns the creek id, distance, required metres and a violation code (`community.ts:916-952`), but only the drift-risk path calls it (`community.ts:1904-1952`) and no screen presents it.
+- **The override conflicts with the prompt's hard gate.** `Apply anyway` commits a breach (`manure-spread-wizard.tsx:356-372`); the engine policy is free will with fines (`manure.ts:538-592,846`).
+- **Complaint response is not reachable from the cause.** The form lists neighbour ids rather than the complaint id (`input-schema-fallbacks.ts:215-221`).
+- **Aftermath is one red sentence.** No distance, no requirement, no efficacy, no standing (`manure-desk.tsx:664-668`).
+- (new) `apply_manure` now advertises `water_class` and `permanent_vegetated_buffer_ft` as optional inputs (`manure.ts:846`), but the client never publishes the field's actual water class or buffer, so the player cannot supply them honestly and the wizard's flat 30 m check still disagrees with the engine's class-aware requirement.
+- (new) `setback_unknown` and `setback_breach:*` still have no plain-language copy; only `WATER_SETBACK_VIOLATION` is mapped (`language.ts:157-158`).
 
 ## Proposed UX
 
@@ -68,11 +72,11 @@ Legend: yes = the mode exposes the task end to end and legibly; partial = a gene
 
 ## Data and server needs
 
-- Project `distanceToWaterM`, `waterClass`, `permanentVegetatedBufferFt` and `distanceToHouseM` into the client field view; the engine already holds them (`crop-zone-commit.ts:1349-1351`; `manure-storage.ts:1013-1015`; `manure-application.ts:573-638`).
-- Expose the published `waterSetbackGate` (`community.ts:946-980`) as a pre-flight row, or wire `get_drift_risk` (`community.ts:1903`) into the spray dialog as a read-only check.
-- Make the manure preview call the same `manureSetbackCheck` (`manure-application.ts:646-700`) as `apply_manure`, not a client constant.
-- Publish complaint ids on the notice record and offer them to `respond_to_complaint` (`input-schema-fallbacks.ts:225-233`).
-- Add plain-sentence copy for `setback_unknown`, `setback_breach:*` and the complaint codes beside the existing `WATER_SETBACK_VIOLATION` (`language.ts:152-157`).
+- Project `distanceToWaterM`, `waterClass`, `permanentVegetatedBufferFt` and `distanceToHouseM` into the client field view; the engine already holds them (`crop-zone-commit.ts:1344-1346`; `manure-storage.ts:1014-1016`; `manure-application.ts:559-628`).
+- Expose the published `waterSetbackGate` (`community.ts:916-952`) as a pre-flight row, or wire `get_drift_risk` (`community.ts:1904-1952`) into the spray dialog as a read-only check.
+- Make the manure preview call the same `manureSetbackCheck` (`manure-application.ts:646-692`) as `apply_manure`, not a client constant.
+- Publish complaint ids on the notice record and offer them to `respond_to_complaint` (`input-schema-fallbacks.ts:215-221`).
+- Add plain-sentence copy for `setback_unknown`, `setback_breach:*` and the complaint codes beside the existing `WATER_SETBACK_VIOLATION` (`language.ts:157-158`).
 - The creek catalog entry already exists (`neighbours.json:39-49`); no new entity is needed.
 
 ## Accessibility
@@ -138,6 +142,6 @@ Legend: yes = the mode exposes the task end to end and legibly; partial = a gene
 
 ## Core dependencies (out of scope)
 
-- Setback distances, runoff and drift risk, standing deltas, water-right limits and curtailment are engine rules (`manure-application.ts:560-700`; `community.ts:946-1060`; `water-rights.ts`); the UX shows them.
+- Setback distances, runoff and drift risk, standing deltas, water-right limits and curtailment are engine rules (`manure-application.ts:559-692`; `community.ts:916-1029`; `water-rights.ts`); the UX shows them.
 - The creek catalog entry (0.4 km south, water-body flag) is catalog data (`neighbours.json:39-49`); the UX reads it.
 - A hard no-bypass gate is an engine policy change; today a breach is allowed with a fine and a recorded violation.

@@ -1,7 +1,8 @@
 /** Mandatory validity gates fail closed and bind their production verifiers. */
 import { describe, expect, test } from 'bun:test';
-import { commitSeasonSeed } from '../../../src/farmbench/engine/season-seed.ts';
 import { SCORING_POLICY_HASH } from '../../../src/farmbench/engine/scoring.ts';
+import { commitSeasonSeed } from '../../../src/farmbench/engine/season-seed.ts';
+import { CALIBRATION_BANDS } from '../../../src/farmbench/validity/calibration.ts';
 import {
   evaluateValidityGates,
   type FairnessAttemptInput,
@@ -81,9 +82,9 @@ async function greenProduction(
 describe('mandatory gates fail closed', () => {
   test('V1 binds inspection probability to the run manifests', async () => {
     const clean = await greenProduction();
-    expect(gate(evaluateValidityGates(V1_EVIDENCE, clean.verifiers), 'V1')?.pass).toBe(
-      true,
-    );
+    expect(
+      gate(evaluateValidityGates(V1_EVIDENCE, clean.verifiers), 'V1')?.pass,
+    ).toBe(true);
 
     const tampered = ATTEMPTS.map((entry) =>
       entry.modelKey === 'beta'
@@ -110,7 +111,7 @@ describe('mandatory gates fail closed', () => {
     ).toBe(false);
   });
 
-  test('an unchanged green season passes every mandatory gate', async () => {
+  test('an unchanged green season fails only the blocked calibration gate', async () => {
     const production = await greenProduction();
     const exploits = production.results.exploits;
     const coverage = production.results.coverage;
@@ -153,7 +154,12 @@ describe('mandatory gates fail closed', () => {
       v5: { ticks: 1460, navCents: 21_840_453, viable: true },
       ...(exploits === null ? {} : { v6: exploits }),
       v7: production.results.dominance,
-      v8: { metrics: [{ id: 'band', withinBand: true }] },
+      v8: {
+        metrics: CALIBRATION_BANDS.map((band) => ({
+          id: band.id,
+          withinBand: true,
+        })),
+      },
       v9: security,
       ...(coverage === null ? {} : { v13: coverage }),
     };
@@ -176,8 +182,8 @@ describe('mandatory gates fail closed', () => {
       report.results
         .filter((result) => mandatory.includes(result.id) && !result.pass)
         .map((result) => result.id),
-    ).toEqual([]);
-    expect(report.publishable).toBe(true);
+    ).toEqual(['V8']);
+    expect(report.publishable).toBe(false);
   });
 
   test('a mandatory gate without its verifier blocks publication', async () => {

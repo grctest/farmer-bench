@@ -1,14 +1,16 @@
 # Stage 6 — Reputation and standing (option)
 
-Verdict: **Partially functional**. Evidence class: **source-verified**.
+Verdict: **Partially functional**. Evidence class: **source-verified**. No runtime probe was run.
 
 | Gate | Evidence | Result |
 |---|---|---|
-| Price multiplier | `src/farmbench/engine/options.ts#standingPriceFactor`: neutral 50 = 1.0, ±10% at extremes, applied to the premium | Pass |
-| Caller cannot set score | `open_option` derives the score itself; no score argument is read | Pass |
-| Correct counterparty | `open_option` reads `getReputationScore(state, COUNTERPARTY.processor)` | **Gap (OPT-A)** |
-| Default remembered | No option-specific default path; margin calls are auto-posted | Partial |
+| Standing is persisted, not caller-supplied | `reputation.ts#COUNTERPARTY`, `#getReputationScore`, `#getCounterpartyReputation` read `state.reputation.counterparties`; `open_option` uses `getReputationScore(state, COUNTERPARTY.processor)` and never a caller score; `standingPriceFactor` clamps to 0..100 and is neutral (1.0) at 50. | Pass |
+| Multipliers live and state-derived | `reputationPriceMultiplier` (0.95 + score/1000), `reputationTermsMultiplier` (0.9 + score/500), `reputationServiceFeeMultiplier` (2 − price multiplier) — all clamp score and cannot take a caller value. | Pass |
+| Defaults remembered | `recordDefaultReputation` (lines 262–274) calls `adjustReputation` with a −25/−30 hit and reason `forward contract defaulted`; `adjustReputation` increments `defaults` and stamps year/day/reason, so a default persists across ticks and snapshots. | Pass |
+| Standing changes option terms | `options.ts#standingPriceFactor` widens/tightens stored premium by up to ±10% (`quoteOptionPremiumCents` line 115; 2-arg `optionPremiumCentsPerUnit` line 152). OP-02 (premium includes the factor and matches the ledger) remains resolved. | Pass |
+| Correct counterparty for the instrument | `COUNTERPARTY` has `elevator`, `elevatorStaff`, `processor`, `landlord`, `vet`, `agronomist`, `cropConsultant`, `nutritionist`, `contractor`, `beekeeper`, `workers`, `regulator`, `coop`, `coopContract`, `inputSupplier` — no options broker/exchange key. The option premium reads the **meat processor** score, which option activity never moves (OPT-A). | Partial — OPT-A |
+| Read-side term parity | `get_option_contracts#getOptionContracts` quotes premium with no `standingScore`, so at non-neutral standing the published quote differs from the charged premium; neither row publishes the factor (OPT-F). | Partial — OPT-F |
 
-Trace: `standingPriceFactor`; `src/farmbench/tools/registry/advanced-systems.ts#open_option` (`standingScore`).
+**Trace (complete).** Public tools/actions: `get_reputation` (`getCounterpartyReputation`/`getReputationScore`), `get_options`, `get_option_contracts`, `open_option`; enabling tools from refusals (`borrow_operating_line`, `appeal_contract_default`). Registration/availability: `get_reputation` has required alternative `['counterpartyId','counterparty_id','id']` (`tools/registry.ts#REQUIRED_TOOL_ARGS`); option tools as in stage 1. Handler: `advanced-systems.ts#openOptionTool.invoke` line 1106; `quotes.ts#getOptionContracts` lines 240–247; reputation mutations in `reputation.ts#adjustReputation`, `#recordProcessorStanding`, `#recordDefaultReputation`, `#recordInputSupplierStanding`. Engine mutation: `state.reputation.counterparties[key]` with score/defaults/violations and last-update stamp. Scheduler/Night caller: none for reputation reads; defaults are written by contract/marketing settlement paths, not Night. Persisted state/invariants: `state/invariants-standing-reload.ts#assertStandingReloadRoundTrip` (called from the hub at `state/invariants.ts` line 195) plus `state/invariants-community.ts` checks; reputation keys survive a snapshot round-trip. Observation: `get_reputation`, `get_options` term fields, `BUYER_SUSPENDED` block with `appeal_contract_default`. Ledger/NAV settlement: reputation changes terms only; no NAV posting. Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
 
-Finding **OPT-A** (Medium): option premium is priced from the *processor* counterparty's standing, not an options exchange/broker. A livestock processor default therefore changes option premiums, and options activity never builds the standing it consumes. Fix: add an `optionsBroker` counterparty key and seed it; positive regression: broker standing 85 lowers the premium; negative: a processor default leaves it unchanged.
+Findings: OPT-A (Medium, wrong counterparty), OPT-F (Low, read-side quote omits standing). See `findings-and-fixes.md`.

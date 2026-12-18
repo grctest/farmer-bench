@@ -1,140 +1,142 @@
 # CRP-ready strip 35 - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/land-05-crp-ready-strip-35.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/land-05-crp-ready-strip-35.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the CRP pipeline is real end to end in the engine (eligibility gate, timely acreage-report prerequisite, capped Night rental with a breach path) and the catalog exposes `Enroll a parcel in CRP` and `File the acreage report`, but the strip has no card outside the Land desk, there is no conservation tab with practice, term, duties or calendar, the acreage deadline is a generic row with a raw tool chip, and the payment is legible only as a ledger line.
+**Partially supported.** The Programs desk already treats a conservation record as a contract-like object: it itemises payment, premium, payment limit and clawback rows, derives a `Remaining` row explicitly as an estimate, and shows deadlines and NAV delta with a named basis (`src/_astro/src/components/game/programs-desk.tsx:113-145`, `:162-193`, `:379-390`; `src/_astro/src/game/program-plan.ts:258-306`). A Program application wizard previews a chosen program and acres before opening the form, and the catalog exposes `enroll_crp` (`src/_astro/src/components/game/program-application-wizard.tsx:67-137`; `src/_astro/src/game/action-catalog.ts:1255-1259`). What the prompt needs but the dashboard does not provide is the *strip as a land decision*: no leaf-badged parcel card on the map, no enroll/farm/sell decision card, no practice picker with plain descriptions, no `prepared` versus `filed` state, and no binding refusal for overlapping acres with a link to the existing contract.
 
 ## What the prompt asks for
 
-- A parcel card for the 35-acre C-soil strip with a leaf badge, tenure, rent/NAV contribution and "Program eligible".
-- A conservation detail tab: a practice picker in plain words, annual payment per acre and total, contract term, duties checklist and deadline calendar.
-- A three-column decision card comparing Enroll / Farm / Sell over five years on cash, effort, risk and soil outcome, with a neutral summary line.
-- Enroll with a confirm dialog showing the estimate, total contract value, year-one clawback, rent-versus-buy cash and the filing deadline.
-- File the acreage report from a countdown deadline card that pre-fills acres and crops from the parcel.
-- See the annual payment post once into the inbox and ledger with a NAV bucket update and an inspectable acres × rate breakdown.
-- Maintain cover and duties; exit with a clawback preview; sell only after the lien is released.
-- Refuse duplicate enrollment with a plain reason and a link to the existing contract.
-- Guided Farm: map parcel card, conservation strip detail, deadline suggestion, payment card, decision card.
-- Manual: More Tools > Land (lease, buy, sell, enroll, file a report), Records > Parcels, schema forms with a parcel picker.
-- AI cockpit: the enroll/farm/sell decision, filing step and payment outcome as separate inspectable trace events.
+- Make the 35-acre C-soil strip a complete land decision: lease or buy, enroll, farm or sell, with the numbers on screen.
+- Teach that a program strip is a contract - acres, practice, deadline, duties and a payment - not a button.
+- Show the conservation payoff in player terms: living cover, less erosion, captured nutrients, an annual payment and NAV.
+- Make the acreage-report deadline real, visible and recoverable.
+- Keep it small and forgiving: a first land lesson, not a paperwork trap.
+- Guided Farm: leaf-badged parcel card, `Conservation strip` detail screen, a deadline suggestion in the plan queue, an annual-payment card in the inbox, and a decision card comparing enroll / farm / sell.
+- Manual: More Tools > Land and Records > Parcels, with schema-driven forms and a parcel picker.
+- AI cockpit: enroll/farm/sell decision, filing step and payment outcome as inspectable trace events.
+- Practice picker listing plain descriptions, payment per acre and term; acreage report prefilled from the parcel with the contract cap shown.
+- Receipts for enrollment and filing; `est.` on the annual amount until the engine settles the payment.
 
 ## Current UX support
 
+Legend: yes = the surface exists and shows the value end to end; partial = something exists but is generic or incomplete; no = absent from that mode.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Strip card with leaf badge, acres, soil, price, tenure, eligibility | no | partial | no | The Land desk parcel table shows tenure, soil, rent and owner (`land-desk.tsx:366-450`) from `ParcelRow` (`land-plan.ts:8-16`), but nothing reads `features` or price, and the farm board draws fields, herds and buildings only (`farm-board.tsx:481-578`) |
-| Program eligibility visible | no | partial | no | `program_eligible` is a catalog feature on the strip (`catalog/data/parcels.json`); the auction readout publishes `programEligible` and `parcelFeatures` (`land-auctions.ts:237-242`), but the parcel table never reads them |
-| Conservation tab: practice, rate, term, duties, calendar | no | partial | no | Program records render financials, timeline, spot-check, audit and NAV sections (`programs-desk.tsx:428-451`); there is no practice picker, term reader, duties checklist or payment calendar |
-| Enroll in CRP with preview and confirm | partial | partial | no | `enroll-crp` is curated with `parcelId` and `leaseId` (`action-catalog.ts:1251-1256`); `parcelId` is a free-text input because no parcel entity family exists (`entity-options.ts:171-199`); the dialog has review and receipt stages (`action-dialog.tsx:86, 443-506`) |
-| Acreage report deadline card with one-click prepare | partial | partial | no | `file-acreage` is curated requiring `crop` and `filedAcres` (`action-catalog.ts:1530-1534`; `action-fields.ts:458`); the deadline tab shows kind, days, amount and an `Open <tool>` chip (`journal-panel.tsx:546-643`); the FSA deadline is day 137 (`programs.ts:125`) |
-| Annual payment in inbox, ledger and NAV | partial | partial | no | The Night posts `CRP rental <parcel>` to cash and gov payments under the cap (`transfers-night.ts:349-440`); the inbox shows generic turn lines; the NAV breakdown is a generic bucket table (`finance-desk.tsx:1436-1468`); no payment card names acres × rate |
-| Clawback / early-exit preview | no | partial | no | `unenroll_crp` is a registry tool with no catalog entry (`leases.ts:2269-2325`); a leased CRP parcel carries a `CRP_COVER` conservation restriction with notice day and $250 clawback (`leases.ts:2240-2268`), rendered only on the animals desk lease card (`animals-desk.tsx:2659-2678`) |
-| Duplicate enrollment refusal with link | partial | partial | no | The engine returns `ALREADY_ENROLLED` or `PROGRAM_CONFLICT` with `conflictsWith` (`leases.ts:2194-2226`); `language.ts:97-101` explains both, but nothing links to the existing contract |
-| Sell the strip with lien handling | partial | partial | no | `sell-land` requires `parcelId` (`action-fields.ts:419`); the engine refuses with `SALE_REQUIRES_LIEN_RELEASE` (`language.ts:127`); the asset-sales slice is a generic engine readout (`market-desk.tsx:1145-1149`) |
-| Empty state | no | no | no | The Programs desk only says "No program records match" (`programs-desk.tsx:616-619`) |
-| AI trace of enroll, file and payment | no | no | partial | Round trace groups calls by domain with rejected codes explained (`decision-trace-panel.tsx:107-160, 240-366`); no land-specific grouping or payment event |
-
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+| Parcel card with leaf/eligibility badge | partial | partial | no | Land desk prints soil class, tenure and rent (`land-desk.tsx:368-450`); map shows fields only (`farm-board.tsx:21`, `:137-187`); no leaf chip |
+| Program/contract record as a contract | partial | partial | no | Programs desk financials, timeline, duties/audit and NAV delta (`programs-desk.tsx:424-446`, `:113-193`) |
+| Enroll action | partial | partial | no | `enroll_crp` catalog action with a curated label (`action-catalog.ts:1255-1259`, `tool-labels.ts:34`); wizard previews then opens the form (`program-application-wizard.tsx:82-137`) |
+| Practice picker with descriptions/rate/term | no | no | no | Wizard picks a program id/label only (`program-application-wizard.tsx:140-175`); no practice rows |
+| Decision card enroll / farm / sell | no | no | no | No comparison surface; program wizard lists one program at a time |
+| Deadline countdown + filing step | partial | partial | no | `programPlan` surfaces deadline days with warnings (`program-plan.ts:146-166`); `context.deadlines` listed on the record (`:718-733`) |
+| `Prepared` versus `filed` distinction | no | no | no | No filing-state field in the wizard or record sections |
+| Annual payment `est.` until settled | partial | partial | no | Desk adds `(est.)` when a record reports an estimate basis (`programs-desk.tsx:37-44`); `Remaining` marked estimate (`program-plan.ts:297-304`) |
+| Clawback preview before signing | partial | partial | no | Clawback appears on a record's financials (`program-plan.ts:230`, `:277-285`), not in the application preview (`program-application-wizard.tsx:107-137`) |
+| Overlap refusal with link to existing contract | partial | partial | no | `programPlan` warns "check stacking limits" and names the other record (`program-plan.ts:170-185`); it does not refuse or deep-link |
+| Enrollment and filing receipts | partial | partial | no | Generic action-dialog receipt with settlement lines (`action-dialog.tsx:1043-1094`); no contract/filing receipt |
+| Payment in inbox and ledger | partial | partial | no | Payment rows on the Programs desk (`programs-desk.tsx:113-149`); inbox card is not program-specific |
+| Empty state for the eligible strip | partial | no | n/a | Generic "No program records match" (`programs-desk.tsx:613`) |
+| AI decision trace for enroll/file/pay | no | no | partial | `enroll_land_enterprise` maps to market (`decision-trace.ts:89`); trace shows tool names/domains only |
 
 ## Gaps
 
-- **The strip has no identity in Guided Farm.** Parcels are absent from the farm board (`farm-board.tsx:481-578`), and the Land desk is one tab inside the office dialog (`office-dialog.tsx:78-83, 540-640`), so the 35 C-soil acres and their leaf opportunity are invisible from the map.
-- **Eligibility is dropped at the projection.** `ParcelRow` carries acres, tenure, soil, rent, owner and expiry only (`land-plan.ts:8-16`), so the strip's `program_eligible` feature never reaches a player surface even though the catalog owns it.
-- **Enrollment is a form, not a contract.** The dialog shows the required fields and a dry-run preview when the tool accepts one; there is no practice description, term, duty list or payment day, although the engine publishes a mid-band contract length and a payment day (`calibrated-finance.ts:395-410`).
-- **The deadline is generic and late-unaware.** The deadline tab prints `titleCase(kind)`, days, amount and an `Open <tool>` chip (`journal-panel.tsx:546-643`); nothing names the strip, pre-fills `crop`/`filedAcres`, or explains the late-filing path.
-- **The payment is only a ledger line.** `crpRentalNight` posts the rental, withholds on a planted-cover breach and can unenroll (`transfers-night.ts:349-440`), but no card mirrors it with acres × rate, and the conservation NAV bucket is not singled out in the NAV breakdown.
-- **Exit is hidden.** `unenroll_crp` is not in the curated catalog, so it appears only as a humanized specialist chip (`action-catalog.ts:2673-2696`) with a text `parcelId`; the clawback preview is not shown before confirming.
-- **Duties live on the wrong desk.** The lease conservation code, notice day and clawback appear in the animals desk lease card (`animals-desk.tsx:2659-2678`), not beside the strip.
-- **The land-enterprise slice is mostly unused.** `desks.landEnterprise` publishes enrollments, alerts, bands, clawback previews and enrolled acres (`protocol.ts:1974-1983`), but the UI consumes only two counts (`office-dialog.tsx:421-437`).
-- **Refusal recovery is weak.** `ALREADY_ENROLLED` copy says to open the existing contract (`language.ts:97-98`), yet the dialog has no id or link to do it.
+- **No strip as a land object.** The land market table shows soil class, tenure and rent (`land-desk.tsx:368-450`) but no leaf badge, eligibility word, cover state or conservation payment estimate; the farm map has no parcel layer (`farm-board.tsx:21`).
+- **No comparison of uses.** The prompt's five-year enroll/farm/sell card has no counterpart. `programPlan` only renders lines, warnings and a checklist for one program (`program-plan.ts:115-201`).
+- **Practice selection is an id.** The wizard selects from `programChoices` by `record.id`/`label` (`program-application-wizard.tsx:151-173`) - no practice description, per-acre payment or term beside the row.
+- **Acres are not bounded.** The acres input is `type="number" min={0}` with no upper bound from eligible acres and no default of all eligible acres (`program-application-wizard.tsx:208-220`).
+- **`Prepared` vs `filed` is absent.** The plan queue surfaces deadlines (`program-plan.ts:146-166`) but there is no filing state, so a prepared report can look cleared.
+- **Stacking is a warning, not a refusal.** `programPlan` says "avoid stacking two programs" (`program-plan.ts:180-184`) but does not block the action or link to the conflicting contract.
+- **Clawback is not in the pre-commit preview.** It is only a financial row on an existing record (`programs-desk.tsx:113-145`), so a first-time enrollee cannot see year-one exit cost before signing.
+- **Receipt does not restate the contract.** `ReceiptStage` shows a generic `ToolReceipt` with settlement-key lines (`action-dialog.tsx:1082-1094`, `settlement-preview.ts:63-65`); practice, acres, term, duties and payment day are not on it.
+- **Trace is tool-shaped.** `buildDecisionTrace` groups by tool and domain (`decision-trace.ts:175-246`), so the model's enroll/file/pay steps are not separately inspectable.
 
 ## Proposed UX
 
-- **Strip card on the farm board** beside field tiles: `CRP-ready strip · 35.0 ac · C soil · $1,800/ac · Program eligible` with a leaf icon plus the words, tenure chip, annual rent or `owned`, NAV contribution and a `Conservation` button that opens the Land tab on this parcel.
-- **Conservation strip detail** (Land tab, opened from the card): header with acres, soil and tenure, then four sections.
-  - `Contract`: a practice picker whose rows are plain descriptions (`Permanent cover on sensitive ground`), `$245/ac · $8,575 a year (est.)`, `Term 10-15 years (published mid-band: 13)`, `Payment day 200`, and a footer `The engine settles eligibility and the rate; this is the published band.`
-  - `Duties`: checklist rows (`Cover maintained`, `No tillage in the nesting window`, `Setbacks honoured`) each with a worded status chip (`met`, `at risk`, `breached`) and the engine notice.
-  - `Calendar`: `Acreage report due day 137 · 12 days left` with `Prepare report`, and `Payment expected day 200`.
-  - `Uses`: the three-way comparison.
-- **Decision card** (`Enroll / Farm / Sell`) as three aligned columns, each with five-year cash, effort in crew rounds, risk (`payment at risk`, `market variance`) and soil outcome, followed by a neutral sentence built from the numbers: `Enrolling pays $X over five years with no harvest; farming could pay $Y-$Z; selling realises $W now.` It recommends nothing.
-- **Confirm dialog** (shared shell): `Annual payment $8,575 est. · 13 years · $111,475 total est.`, `Year-one clawback if you exit: $1,715 est.`, `Rent versus buy: ...`, `File the acreage report by day 137`, with `Sign the contract` as the explicit confirm and `Not yet` as the default.
-- **Deadline card** in the plan queue and inbox: `Acreage report due in 12 days · 35 ac · corn` with `Prepare report`, which opens the form with crop and acres filled; a late row reads `File a late report with the FSA office` with a plain explanation of what stays at risk.
-- **Payment card** in the inbox: `CRP payment $8,575 deposited for 35.0 acres · $245/ac · day 200`, expanding to the ledger line and the NAV bucket `Conservation land +$X`; a breach card reads `Rental withheld: cover was planted` with the $250 fine and the unenrollment.
-- **Exit dialog**: the engine clawback figure or `No clawback is published for this contract`, the acres restored, and `Not yet` as the default with `Exit anyway` requiring a reason.
-- **Empty state** on the Land tab: `No conservation contracts yet. The CRP-ready strip is eligible - open it from the farm board.`
-- **Primary flow:** see the strip -> inspect eligibility and the payment band -> compare enroll/farm/sell -> sign with the preview -> file the report before day 137 -> receive the payment card -> keep cover or exit after reviewing the clawback.
+- **CRP-ready parcel card** (Land desk + map inspector): `CRP-ready strip · 35.0 ac · C soil · $1,800/ac`, a text-plus-icon `Program eligible` leaf chip, tenure, rent and NAV contribution. Open the `Conservation strip` detail screen from it.
+- **Conservation tab:** a practice picker with one row per practice - plain description, rate per acre, total for the strip's acres, term and duties checklist (cover maintained, no tillage in sensitive windows, setbacks honoured) - plus a deadline calendar.
+- **Decision card:** three stacked sections on narrow screens - Enroll, Farm, Sell - each with five-year cash, effort, risk and soil outcome and one plain summary line that states the numbers and recommends nothing.
+- **Enrollment confirm:** annual estimate, total contract value, year-one clawback, rent-versus-buy cash comparison and filing deadline, all before commitment; the amount carries `est.` until the engine posts it.
+- **Acreage report:** the deadline card reads `Acreage report due in 12 days` with `Prepare report`; the form prefills acres and crops from the parcel, caps acres at eligible acres, and names the day it clears. `Prepared` and `filed` are visibly different states and only a filing receipt clears the deadline.
+- **Payment inbox card:** `CRP payment: $X deposited for 35.0 acres` linking to the contract and its acres×rate breakdown.
+- **Overlap and duplicate refusal:** a plain reason plus a link that opens the existing contract.
+- **Empty state:** `No conservation contracts yet. The CRP-ready strip is eligible - open it from the map.`
+- Reuse the **Office desk shell**, **plan queue**, **suggestions**, **inbox**, **action dialog** (preview -> receipt), **schema forms**, **entity pickers**, **Records**, **holdings**, **farm map** and **AI cockpit**; no new desk.
 
 ## Data and server needs
 
-- Project parcel `name`, `features`, `purchase_price_cents_per_acre` and `annual_rent_cents_per_acre` into `ParcelRow` and the parcel table (`land-plan.ts:8-16`; `catalog/data/parcels.json`).
-- Add a typed CRP contract slice: parcel, enrolled acres, rate, annual payment, contract years, payment day, duties with status, acreage deadline/filed day and clawback preview. The engine already computes these (`calibrated-finance.ts:359-427`; `programs.ts:124-125`; `transfers-night.ts:328-440`), while `programHints` carries only id plus enabling tool (`observe-views.ts:1682-1690`).
-- Type `context.deadlines` (today `readonly unknown[]`) so the deadline card can bind a parcel and pre-fill the report; each row already publishes `enablingTool` (`journal-panel.tsx:585-630`).
-- Surface the Night CRP posting as a structured inbox entry with amount, acres, rate and year, plus the `gov_payments` ledger line and the conservation NAV bucket (`transfers-night.ts:420-440`).
-- Add `unenroll_crp` and its exit preview to the curated catalog (`leases.ts:2269-2325`), and publish a clawback preview for an owned parcel or an explicit `none`.
-- Move the lease `conservationRestriction` readout from the animals desk to the strip card (`animals-desk.tsx:2659-2678`).
-- Link `ALREADY_ENROLLED`/`PROGRAM_CONFLICT` to the conflicting contract id (`conflictsWith`, `leases.ts:2194-2226`), and add `MISSING_ACREAGE_REPORT`/`ACREAGE_REPORT_LATE` copy to `language.ts`.
+- Project a parcel view that carries eligibility, cover state, the conservation payment estimate and the leaf badge; soil class is currently a raw value (`land-desk.tsx:428-435`).
+- Publish practices with plain descriptions, per-acre rate, term, duties and eligible acres so the picker need not show ids.
+- Expose the filing action state (`prepared` / `filed`) and a filing receipt; today only a generic program action is offered.
+- Publish the annual amount with an explicit settled/estimate basis; the desk already has an `honest basis` helper (`programs-desk.tsx:37-44`) that can be carried into the wizard.
+- Publish overlapping-contract conflicts as a structured refusal with the contract id for a deep link; currently only a warning string exists (`program-plan.ts:180-184`).
+- Carry clawback into the enrollment preview and the contract receipt, not just the record financials.
+- Redaction: show practice and parcel names, never `programId`, `parcelId` or tool names; the wizard currently prints `entry.id` (`program-application-wizard.tsx:159`).
 
 ## Accessibility
 
-- The leaf badge is icon plus text; eligibility always reads as words, never as a green dot.
-- Deadline countdowns are text ("12 days left"), sorted by the engine `daysUntil` (`journal-panel.tsx:557-574`).
-- Money and acres use tabular figures with units, and the payment card writes both per-acre and total.
-- The decision card keeps a text summary under the columns, and its three options are `aria-pressed` buttons.
-- Keyboard path: farm board strip card -> Land tab -> Conservation strip -> dialog -> receipt; focus returns to the strip card on close (`action-dialog.tsx:217-230` already restores focus and guards a dirty draft).
-- Reduced motion removes the deadline pulse and the payment count-up; the amount appears at its settled value.
+- Leaf badge is text plus icon; deadline countdowns are announced as text (`12 days left`), not only by an icon.
+- Money and acres use tabular figures with units; the decision card has a text summary under each section.
+- Keyboard path: map -> parcel -> tabs -> dialog; focus returns to the parcel card on close; the action dialog already traps focus and restores it (`action-dialog.tsx:264`, `:284`).
+- Reduced motion disables any map pulse; `prefers-reduced-motion` and `data-motion='reduced'` are seeded in `global.css:216-233`, `:263-279`.
+- At 360 px the decision card stacks as full-width sections, the duties checklist and calendar do not overflow, practice rows keep 44 px targets, and axe reports no serious/critical violations.
+- Names match visible content: the practice picker's accessible name is its description, not `programId`.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows land can be leased, bought and farmed, and that some land can earn without a combine.
-- **Likely misconception:** a conservation program is a one-click subsidy. The tab must lead with the practice, term, duties, filing deadline and payment day before any enroll button.
-- **First success:** enroll the strip, file the report before day 137, and see the payment card in the inbox and the ledger.
-- **Teaching order:** eligibility ("why this strip") -> compare uses -> enroll -> file -> first payment -> maintain cover -> exit terms.
-- **Safe practice:** the decision card and confirm preview are read-only until `Sign the contract`, and a refused enrollment leaves the parcel unchanged.
+- **Prerequisites:** the student knows land can be leased, bought and farmed, and that some land earns without a crop.
+- **Likely misconception:** a conservation program is a one-click subsidy. The conservation tab must present a contract with a practice, term, duties, a filing deadline and a payment.
+- **First success:** enroll the strip, file the acreage report before the deadline, and see the annual payment land in the inbox and ledger.
+- **Teaching order:** inspect eligibility -> compare enroll/farm/sell -> enroll -> file the report -> receive a payment -> maintain cover.
+- **Safe practice:** the decision card compares five-year cash, effort, risk and soil outcome before any contract is signed; rejected enrollment leaves the parcel untouched.
 
 ## Usability risks
 
-- **Missing the acreage report deadline** - prevention: a countdown card names day 137 and `Prepare report` pre-fills; recovery: a late-filing path explains the FSA step and keeps the contract visible.
-- **Double-enrolling the same acres** - prevention: the strip card shows `Already in a contract` and disables those acres; recovery: the refusal links to the existing contract.
-- **Removing cover in a sensitive window** - prevention: the duties checklist names the nesting window and no-till period; recovery: the warning shows the payment at risk and offers `Restore cover`.
-- **Trust risk: reading the estimate as a promise** - prevention: the annual amount is labelled `est.` with its band source, and the settled card looks different; recovery: the ledger line reconciles to the card.
+- **Missing the acreage-report deadline** - prevention: countdown plus `Prepare report` prefilled from the parcel; recovery: a late report can be reopened.
+- **Double-enrolling the same acres** - prevention: enrollment checks overlapping contracts and refuses with the conflict; recovery: the refusal links to the existing contract.
+- **Payment estimate read as the contract amount** - prevention: `est.` until the engine settles a payment, with rate and acres visible; recovery: the posted card shows the settled breakdown.
+- **Trust risk: `prepared` read as `filed`** - prevention: distinct states and only a filing receipt clears the deadline; recovery: the deadline card reopens the report.
+- **A disabled enroll with no reason** - prevention: eligibility and overlap reasons written beside the control; recovery: the link opens the existing contract.
+- **A dialog that traps focus** - prevention: Escape closes with a discard guard and focus returns to the parcel; recovery: the form keeps its input.
 
 ## Emotional experience and pacing
 
-- **Before:** curiosity - land that pays without a combine, small enough to hold in one hand.
-- **During:** responsible paperwork with real stakes: a term, duties, a calendar and a clawback.
-- **After:** quiet pride when the payment posts and the cover is alive; resolve when a duty is due.
-- **Peak and ending:** the first annual payment is the peak; the year-end NAV and ledger line is the ending. Remove the fear that signing is a trap.
+- **Before:** curiosity - land that pays without a combine.
+- **During:** responsible paperwork with real stakes and a clear calendar.
+- **After:** quiet pride when the payment posts and the cover is alive.
+- **Peak and ending:** the first annual payment is the peak; the year-end NAV and ledger line is the ending.
+- **Feeling to remove:** the anxiety of a paperwork trap; keep the first contract small and forgiving.
 
 ## Juice and feedback moments
 
-- **Contract signed** (level 2): the contract card settles from draft to an `Active` stamp and the payment calendar fills in; reduced motion: instant card with a static badge; sound: none.
-- **Annual payment posts** (level 3): the inbox card and ledger line appear together with `$245/ac × 35 ac`; reduced motion: final values with a one-frame highlight; sound: none (an opt-in chime later).
-- **Deadline approaching** (level 1): the countdown turns from muted to warning text and gains `Prepare report`; reduced motion: same text change; sound: none.
+- **Contract signed** (level 2): the contract card appears with the payment calendar; reduced motion: instant card; sound: none.
+- **Annual payment posts** (level 3): the inbox card and ledger line appear together with dollars per acre; reduced motion: instant values; sound: none.
+- **Deadline approaching** (level 1): the countdown turns urgent in text; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Should the first contract be short enough to finish before the strip can be farmed again, or is the full mid-band term the better teaching shape?
-- Is the decision card more useful with a neutral summary or with none at all?
-- How much of the FSA-style paperwork is teaching and how much is friction a student will resent?
+- Should the first contract be short enough to finish before the strip can be farmed again?
+- Is the decision card more useful with a recommended summary line or none at all?
+- How much of the FSA-style paperwork is teaching and how much is friction?
 
 ## Acceptance criteria
 
 - [ ] A student can lease or buy the strip, enroll, file and receive a payment without reading JSON or a tool name.
-- [ ] Eligibility, the filing deadline and the payment estimate are visible before the player commits.
-- [ ] Early exit shows the clawback, or says explicitly that none is published, before confirmation.
+- [ ] Eligibility, the filing deadline and the payment estimate are visible before commitment.
+- [ ] Early exit shows the clawback before the player confirms.
 - [ ] A duplicate enrollment is refused with a plain reason and a link to the existing contract.
-- [ ] The annual payment appears in the inbox, journal and ledger and can be inspected as acres × rate.
-- [ ] Selling the strip removes it from NAV exactly once and explains a blocking lien.
-- [ ] The strip can be farmed after the term ends.
-- [ ] The enroll and filing dialogs share one shell, and no program code, parcel id or tool name appears where the practice name and acres work.
+- [ ] The annual payment appears in the inbox, journal and ledger and can be inspected.
+- [ ] Selling the strip removes it from NAV exactly once.
+- [ ] No program code, parcel id or tool name appears on the practice picker or receipt.
 - [ ] The practice picker names each practice, its rate and term; acres are bounded to eligibility; the annual amount is labelled `est.` until settled.
 - [ ] Enrollment and filing each end in a receipt, and `prepared` is visibly different from `filed`.
-- [ ] The decision card stacks at 360 px with no overflow, axe is clean for serious/critical, and a test names "an overlapping enrollment is refused with a link to the existing contract".
+- [ ] Every number is bounded, unit-labelled and defaulted where safe; estimates are labelled and missing is not zero.
+- [ ] At 360 px the decision card stacks with no overflow and axe is clean for serious/critical; a test names "an overlapping enrollment is refused with a link to the existing contract".
 
 ## Core dependencies (out of scope)
 
-- Exact CRP rates, practice rules, eligibility flags, contract years and the FSA calendar are engine/catalog truth (`calibrated-finance.ts`, `programs.ts`, `parcels.json`).
-- Soil-quality NAV adjustment, rent-band multipliers and auction bids are engine math (`parcel-transfers.ts`, `land-auctions.ts`).
-- Annual payment posting, the program cap and the NAV bucket live server-side in the Night settlement (`transfers-night.ts`); the UI can only display what the engine settles.
+- Exact CRP payment rates, practice rules, eligibility flags and the FSA calendar are engine/catalog truth (`src/farmbench` read-only context).
+- Soil-quality NAV adjustment, rent-band multipliers and auction bids are engine math.
+- Annual payment posting and the NAV bucket live server-side; the UI can only display what the engine settles.
+- A binding overlap refusal and a filing-state field require engine support; this report does not invent a settlement path.

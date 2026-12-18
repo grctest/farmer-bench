@@ -1,10 +1,10 @@
 # Pollinator-friendly certification - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/certification-06-pollinator-friendly.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/certification-06-pollinator-friendly.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - Pollinator Friendly appears as a row in the Certification desk table, the Apiary desk shows hives with drift geometry and pollination overlap, the sprayer hygiene card publishes the label buffer and the distance to a sensitive site, and the pest triage warns about spraying at bloom near hives, but there is no pollinator certification card, no two-stream Habitat/Spray-practice checklist, no habitat map layer or buffer ring, no spray-ticket form tied to the claim, and the premium is only reported inside a sale result.
+Partially supported - Pollinator Friendly exists as a catalog program (6% premium, 1,000¢/acre, one annual record, 15% audit; certifications.json:123-143), the Apiary desk shows hives with drift geometry and pollination overlap (apiary-desk.tsx:660-684,783-805), the sprayer hygiene card publishes the label buffer and the distance to a sensitive site (sprayer-hygiene-card.tsx:183-190), and the pest triage warns about spraying at bloom when hives exist (pest-triage-wizard.tsx:191-198). But there is no pollinator certification card, no two-stream Habitat/Spray-practice checklist, no habitat map layer or buffer ring, no spray-ticket form tied to the claim, and the premium is only reported inside a sale result. The engine's pollinator gate already reads a completed low-drift ticket and habitat work (certifications.ts:371-432,490-516), so the evidence exists at the engine and is invisible at the UI. This run adds that the records line reads `0/0` before certification (certifications.ts:337-352; certification-desk.tsx:977-981), that the apiary drift distance is shown in kilometres while the spray buffer is in metres (apiary-desk.tsx:786-789 vs sprayer-hygiene-card.tsx:187-190), and that the credentials slice is also dumped as a dotted-path readout on the Market desk (market-desk.tsx:1328; market-depth.tsx:1416-1471).
 
 ## What the prompt asks for
 
@@ -25,34 +25,38 @@ Partially supported - Pollinator Friendly appears as a row in the Certification 
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Pollinator terms visible (6%, 1,000¢/ac, 1 record, 15% audit) | partial | partial | partial | catalog `certifications.json:127-150`; credentials table `certification-desk.tsx:920-1000`; slice `observe-views.ts:1609-1645` |
-| Two evidence streams with separate checklists | no | no | no | the program has one annual record requirement (`certifications.json:135`); no habitat or spray checklist exists |
-| Habitat work recorded with field, kind, area, evidence | no | partial | partial | only `log_certification_record` (`tools/registry/certification.ts:257-390`), not curated; pollinator gate reads covered crop habitat `certifications.ts:495-510` |
-| Low-drift spray ticket with drift class, wind, buffer | partial | partial | no | sprayer label pre-flight `sprayer-hygiene-card.tsx:160-205`; ticket terms include `bufferM` (`spray-ticket-terms.ts:37`, `:85`); no certification record link |
-| Buffer distance visible and labelled | partial | partial | no | `bufferM required · distance to sensitive site` (`sprayer-hygiene-card.tsx:183-189`); published by `observe.ts:428-429`; no map ring |
-| Habitat map layer with text list | no | no | no | no habitat layer in `_astro`; apiary siting tab lists hives only (`apiary-desk.tsx:32-38`) |
-| Spray-safety warning before a risky spray | partial | partial | no | bloom/hive warning copy `pest-triage-wizard.tsx:199-200`; expired pollinator notice suggestion `suggestions.ts:340-350` |
-| Drift geometry near hives | partial | partial | no | hive drift factor, nearest target km and basis `apiary-desk.tsx:778-805`; parsed `apiary-plan.ts:189-200` |
-| Hive/pollination context | partial | yes | partial | pollination tab `apiary-desk.tsx:940`; `pollinationRows` `apiary-plan.ts:527`; no modelled supply pressure note `:569` |
-| Apply with fee and dated status | partial | partial | partial | curated action `action-catalog.ts:1125-1129`; fields `action-fields.ts:847-863`; engine `tools/registry/certification.ts:82-250` |
-| Audit window, result, suspension | partial | partial | no | audit badge only `certification-desk.tsx:981-985`; seeded schedule `tools/registry/certification.ts:40-75`; reinstatement `observe-alerts.ts:760-765` |
-| Premium only with complete records and eligible outlet | partial | partial | partial | sale resolution `certifications.ts:1050-1200`; result only `market-channels.ts:1354-1362`, `markets-tool-sell-spot.ts:926-936` |
-| No-premium reason before commitment | no | no | no | withheld reason exists only in the result `certifications.ts:1188-1200` |
-| Apply/ticket receipts with stream counts and buffer | no | no | no | receipt stage exists (`action-dialog.tsx:86-90`); no pollinator content |
-| Guided card / habitat step / records reminder | no | no | no | `suggestions.ts` has only the expired-notice tip; no pollinator certification entry |
+| Pollinator terms visible (6%, 1,000¢/ac, 1 record, 15% audit) | partial | partial | partial | catalog `certifications.json:123-143`; credentials table `certification-desk.tsx:921-1001`; slice `observe-views.ts:1622-1659` |
+| Two evidence streams with separate checklists | no | no | no | the program has one annual record requirement `certifications.json:131`; the engine checks habitat and a low-drift ticket as one gate `certifications.ts:371-432,490-516` |
+| Habitat work recorded with field, kind, area, evidence | no | partial | partial | only `log_certification_record` (`certification.ts:264-388`), not curated; habitat gate `certifications.ts:399-432` |
+| Low-drift spray ticket with drift class, wind, buffer | partial | partial | no | spray label pre-flight `sprayer-hygiene-card.tsx:183-190`; ticket terms include `bufferM` `spray-ticket-terms.ts:35,83,534-558`; the engine reads a completed ticket `certifications.ts:371-397`; no certification record link |
+| Buffer distance visible and labelled | partial | partial | no | `bufferM required · distance to sensitive site` `sprayer-hygiene-card.tsx:183-190`; published `observe.ts:432-438`; no map ring |
+| Habitat map layer with text list | no | no | no | no habitat layer in `_astro`; apiary siting tab lists hives only `apiary-desk.tsx:552-556` |
+| Spray-safety warning before a risky spray | partial | partial | no | bloom/hive warning `pest-triage-wizard.tsx:191-198`; expired pollinator notice suggestion `suggestions.ts:343` |
+| Drift geometry near hives | partial | partial | no | hive drift factor, nearest target km and basis `apiary-desk.tsx:783-805`; parsed `apiary-plan.ts:192-200` |
+| Hive/pollination context | partial | yes | partial | pollination tab `apiary-desk.tsx:660-684`; `pollinationRows` `apiary-plan.ts:517-543`; no-supply note `apiary-plan.ts:558-559` rendered at `neighbours-desk.tsx:777` |
+| Apply with fee and dated status | partial | partial | partial | curated action `action-catalog.ts:1128-1134`; fields `action-fields.ts:883-895`; engine `certification.ts:80-254` |
+| Audit window, result, suspension | partial | partial | no | audit cell only `certification-desk.tsx:982-986`; seeded schedule `certification.ts:443-496`; reinstatement `observe-alerts.ts:772-781` |
+| Premium only with complete records and eligible outlet | partial | partial | partial | sale resolution `certifications.ts:1039-1222`; result only `market-channels.ts:1353-1364`, `markets-tool-sell-spot.ts:921-936` |
+| No-premium reason before commitment | no | no | no | withheld reason exists only in the result `certifications.ts:1182-1188` |
+| Apply/ticket receipts with stream counts and buffer | no | no | no | receipt stage exists `action-dialog.tsx:1043-1085`; no pollinator content |
+| Guided card / habitat step / records reminder | no | no | no | `suggestions.ts` has only the expired-notice tip `:343`; no pollinator certification entry |
 
 Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- No pollinator card. The program lives only as a credentials-table row (`certification-desk.tsx:960-994`); there is no stream checklist, buffer rule, audit panel or next action.
-- The two evidence streams are not modelled in the UI at all. The catalog demands one annual record (`certifications.json:135`) and the engine checks covered-crop habitat (`certifications.ts:495-510`); the prompt's Habitat/Spray split needs two projections before it can be honest.
-- The buffer is a number in a spray card, not a place. `sprayer-hygiene-card.tsx:183-189` prints metres required and metres to a sensitive site, and `observe.ts:428-429` publishes both, but no map layer draws a ring, and the apiary siting tab has no hive coordinates or buffer list.
-- The spray decision and the certification are disconnected: the label pre-flight exists, but there is no `Log ticket` that files a spray-practice record, and no form links a drift class, wind and buffer to the claim.
-- An unknown buffer is not treated as risk: the card prints `distance Not published` as plain text (`sprayer-hygiene-card.tsx:186-188`), not as "not checked - hive location unknown" holding the spray at amber.
-- The premium has no pre-sale story. It is resolved inside the sale (`certifications.json` channel scope plus `certifications.ts:1050-1200`) and only reported in the result (`market-channels.ts:1354-1362`), so a missing line has no reason.
-- The claim's limits are not stated. The catalog says "No apiary-standing effect is simulated" (`certifications.json:148-149`) and the apiary desk says no modelled supply pressure (`apiary-plan.ts:569`), but the certification row repeats neither, so a student may read the badge as hive health or yield.
-- No Guided card, habitat step or records reminder; the only pollinator nudge is the expired notice (`suggestions.ts:340-350`).
+- (remains) No pollinator card. The program lives only as a credentials-table row (`certification-desk.tsx:961-995`); there is no stream checklist, buffer rule, audit panel or next action.
+- (remains) The two evidence streams are not modelled in the UI. The catalog demands one annual record (`certifications.json:131`) and the engine collapses habitat work and a low-drift ticket into one enrolment gate (`certifications.ts:371-432,490-516`); the prompt's Habitat/Spray split needs two projections before it can be honest.
+- (remains) The buffer is a number in a spray card, not a place. `sprayer-hygiene-card.tsx:183-190` prints metres required and metres to a sensitive site, and `observe.ts:432-438` publishes both, but no map layer draws a ring, and the apiary siting tab has no hive coordinates or buffer list (`apiary-desk.tsx:552-556`).
+- (remains) The spray decision and the certification are disconnected: the label pre-flight exists, but there is no `Log ticket` that files a spray-practice record, and no form links a drift class, wind and buffer to the claim.
+- (remains) An unknown buffer is not treated as risk: the card prints `distance Not published` as plain text (`sprayer-hygiene-card.tsx:188-190`), not as "not checked - hive location unknown" holding the spray at amber.
+- (remains) The premium has no pre-sale story. It is resolved inside the sale (`certifications.ts:1039-1222`) and only reported in the result (`market-channels.ts:1353-1364`), so a missing line has no reason.
+- (remains) The claim's limits are not stated on the certification row. The catalog says "No apiary-standing effect is simulated" (`certifications.json:141`) and the no-supply note exists (`apiary-plan.ts:558-559`, rendered at `neighbours-desk.tsx:777`), but the pollinator row repeats neither, so a student may read the badge as hive health or yield.
+- (remains) No Guided card, habitat step or records reminder; the only pollinator nudge is the expired notice (`suggestions.ts:343`).
+- (new) The records cell reads `0/0` before certification because expected records are only computed once certified (`certifications.ts:337-352`; `certification-desk.tsx:977-981`), so the one-record obligation is invisible while it matters.
+- (new) Buffer units disagree across surfaces: the apiary desk shows the nearest target in kilometres (`apiary-desk.tsx:786-789`) while the spray card shows metres (`sprayer-hygiene-card.tsx:187-190`) - a player comparing "0.4 km" with "60 m" has to convert in their head.
+- (new) The terms only exist after enrolment: the credentials table is fed from applications (`observe-views.ts:1622-1659`), so before applying the desk says "No certification programs published for this session" (`certification-desk.tsx:924-928`) even though `get_certifications.availablePrograms` has them (`certification.ts:409-422`).
+- (new) The credentials slice is also rendered as a dotted-path readout on the Market desk (`market-desk.tsx:1328`; `market-depth.tsx:1416-1471,1478-1506`), a second developer-shaped surface for the same program data.
 
 ## Proposed UX
 
@@ -60,20 +64,20 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - **Two-stream checklist**: `Habitat` rows (work kind, field, area, date, evidence) and `Spray practice` rows (ticket, drift class, wind, buffer, date), each with its own `X of Y` and complete/missing chip; the apply step names the incomplete stream and links to it.
 - **Habitat map layer**: flowering areas, hives and the buffer ring with a legend and a text list of the same rows; selecting a field filters the checklist.
 - **Spray safety card** before confirm: wind, drift class, product bee hazard, buffer distance and the verdict (`safe window`, `risky - choose a low-drift window`, `not checked - hive location unknown`), with named alternatives; the risky path requires an explicit acknowledgment.
-- **Spray ticket form**: field from the field list (crop and hive distance shown), product and drift class from fixed lists, wind bounded and defaulted from weather, buffer computed read-only; the ticket receipt shows the stream it counted and the buffer at that moment.
+- **Spray ticket form**: field from the field list (crop and hive distance shown, in one unit), product and drift class from fixed lists, wind bounded and defaulted from weather, buffer computed read-only; the ticket receipt shows the stream it counted and the buffer at that moment.
 - **Application summary**: fee total, both streams, audit chance and the buffer rule in plain language before Apply.
 - **Sale preview**: base price, pollinator premium line only when both streams and buyer eligibility pass, and a reason line naming the missing stream or the ineligible outlet.
 - **Primary flow:** open the pollinator card -> do one habitat row -> plan a spray and read the buffer verdict -> log the ticket -> watch both streams fill -> apply with the summary -> check the audit -> sell with the premium line.
 
 ## Data and server needs
 
-- Project the two evidence streams separately: habitat records and spray-practice records with their kinds, fields, days and evidence from the certification application (`certifications.ts:598-630`), instead of one annual count.
-- Publish hive locations (or an explicit "not located") and the computed buffer distance per field so a ring can be drawn honestly (`observe.ts:428-429` already carries `bufferM` and `distanceToSensitiveM` for the label seam).
-- Expose the drift geometry per hive (`apiary-plan.ts:189-200`; `apiary-desk.tsx:778-805`) beside the field being sprayed, not only on the apiary tab.
-- Curate a spray-ticket record action that files a `log_certification_record` with a spray kind, field, day and evidence from the completed spray (`tools/registry/certification.ts:257-390`).
-- Pre-sale eligibility and withheld reason from `resolveCertificationSale` (`certifications.ts:1050-1200`).
-- Surface the seeded audit schedule and next audit day (`tools/registry/certification.ts:460-472`) and type the `credentials` slice (`protocol.ts:1410`).
-- Keep the engine's not-modelled facts in the certification view (no apiary-standing effect, `certifications.json:148-149`; no per-stream audit chance unless the engine adds one).
+- Project the two evidence streams separately: habitat records and spray-practice records with their kinds, fields, days and evidence from the certification application (`compliance-state.ts:10-36`; completeness at `certifications.ts:594-625`), instead of one annual count.
+- Publish hive locations (or an explicit "not located") and the computed buffer distance per field, in one unit, so a ring can be drawn honestly (`observe.ts:432-438` already carries `bufferM` and `distanceToSensitiveM` for the label seam).
+- Expose the drift geometry per hive (`apiary-plan.ts:192-200`; `apiary-desk.tsx:783-805`) beside the field being sprayed, not only on the apiary tab.
+- Curate a spray-ticket record action that files a `log_certification_record` with a spray kind, field, day and evidence from the completed spray (`certification.ts:264-388`; the engine already accepts a completed low-drift ticket at `certifications.ts:371-397`).
+- Pre-sale eligibility and withheld reason from `resolveCertificationSale` (`certifications.ts:1039-1222`).
+- Surface the seeded audit schedule and next audit day (`certification.ts:443-496`) and type the `credentials` slice (`protocol.ts:1519`).
+- Keep the engine's not-modelled facts in the certification view (no apiary-standing effect, `certifications.json:141`; no per-stream audit chance unless the engine adds one).
 
 ## Accessibility
 
@@ -100,6 +104,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - **Reading a suspension as permanent** - prevention: the suspension banner shows the reason and recovery steps; recovery: the reinstatement path is one click from the banner.
 - **An unknown buffer reads as zero risk** - prevention: an unknown hive location shows "Buffer not checked - hive location unknown" and holds the spray at amber, never green; recovery: the card links to placing the hive or choosing another field.
 - **One stream's count is mistaken for the whole checklist** - prevention: each stream shows its own "X of Y"; recovery: the blocked apply links straight to the missing stream.
+- **A unit mix-up makes the buffer look safe** - prevention: one unit everywhere (metres), with the hive distance converted and labelled; recovery: the spray card repeats both numbers in metres.
 
 ## Emotional experience and pacing
 
@@ -127,7 +132,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - [ ] Every expensive or irreversible action has a preview and a confirmation.
 - [ ] The result is visible in the journal/inbox and inspectable.
 - [ ] A student can explain the two evidence streams: habitat work and low-drift spray practice.
-- [ ] Buffer distance is visible on the map and as text.
+- [ ] Buffer distance is visible on the map and as text, in one unit.
 - [ ] A risky spray warns before commitment and names the hazard.
 - [ ] The premium appears only with complete records and eligible outlets, with a reason when absent.
 - [ ] Audit and suspension are persistent and recoverable.

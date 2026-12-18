@@ -2,6 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { isRecord } from '../core/records.ts';
 import type { PortableProvenanceInput } from '../runner/results.ts';
+import {
+  attemptContentHash,
+  isSeasonManifestBundle,
+  sealManifestContentHashes,
+} from '../season/manifests.ts';
 import { capabilityEnforcementReport } from './capabilities.ts';
 import {
   buildValidityEvidence,
@@ -11,6 +16,7 @@ import {
 import {
   authorityEvidenceValid,
   calibrationEvidenceBlockersValid,
+  type FairnessAttemptInput,
   isStrictReleaseProfile,
   operatorEvidenceIntegrityValid,
   portableSealsEvidenceValid,
@@ -19,6 +25,7 @@ import {
 } from './gates.ts';
 import {
   createProductionVerifiers,
+  type ProductionHarnessCollectors,
   type ProductionVerifierInput,
   type ProductionVerifierResults,
   productionVerifiersSatisfied,
@@ -44,11 +51,20 @@ export interface PublicationGateResult {
   >;
 }
 
+/** Optional publication-gate overrides for release paths and lightweight tests. */
+export interface PublicationGateOptions {
+  /** Force harness collection on or off; defaults to the `--collect-harness` flag. */
+  readonly collectHarnessEvidence?: boolean;
+  /** Inject harness collectors instead of running the real expensive sweeps. */
+  readonly harness?: ProductionHarnessCollectors;
+}
+
 /** Reads a fresh evidence file, verifies it, and decides publication. */
 export async function evaluatePublicationGate(
   args: readonly string[],
   environment: NodeJS.ProcessEnv = process.env,
   profile: 'default' | 'strict' = 'default',
+  options: PublicationGateOptions = {},
 ): Promise<PublicationGateResult> {
   const evidencePath =
     argumentValue(args, '--evidence') ?? positionalPath(args);
@@ -61,15 +77,20 @@ export async function evaluatePublicationGate(
   }
   const rankedAttemptCount = rankedCountFromBoard(args);
   const evidence = evidenceFromInput(parsed, rankedAttemptCount);
-  const production = await createProductionVerifiers(
-    verifierInputFromArgs(args, environment),
-  );
-  const report = validityReleaseReport(evidence, production.verifiers);
+  const production = await createProductionVerifiers({
+    ...verifierInputFromArgs(args, environment),
+    ...(options.collectHarnessEvidence === undefined
+      ? {}
+      : { collectHarnessEvidence: options.collectHarnessEvidence }),
+    ...(options.harness === undefined ? {} : { harness: options.harness }),
+  });
+  const verifiers = {
+    ...production.verifiers,
+    verifyRankedAttemptCount: () => rankedAttemptCount ?? null,
+  };
+  const report = validityReleaseReport(evidence, verifiers);
   const verifiersSatisfied = productionVerifiersSatisfied(evidence, production);
-  const evidenceComplete = validityEvidenceComplete(
-    evidence,
-    production.verifiers,
-  );
+  const evidenceComplete = validityEvidenceComplete(evidence, verifiers);
   const strictGatesSatisfied = isStrictReleaseProfile(
     report.results.filter((result) => result.pass).map((result) => result.id),
   );
@@ -147,7 +168,7 @@ function provenanceInputFrom(value: unknown): PortableProvenanceInput {
   return {} as unknown as PortableProvenanceInput;
 }
 
-/** Normalizes nested evidence and adds V10; a missing board fails closed with zero attempts. */
+/** Normalizes nested evidence and adds V10; missing counts fail closed at zero. */
 function evidenceFromInput(
   value: unknown,
   rankedAttemptCount: number | undefined,
@@ -156,7 +177,7 @@ function evidenceFromInput(
   return {
     ...buildValidityEvidence(input),
     v10: {
-      rankedAttemptCount: rankedAttemptCount ?? input.rankedAttemptCount ?? 0,
+      rankedAttemptCount: input.rankedAttemptCount ?? rankedAttemptCount ?? 0,
     },
   };
 }
@@ -217,6 +238,7 @@ function verifierInputFromArgs(
       return raw;
     }
   });
+  const attemptsPath = argumentValue(args, '--attempts');
   return {
     ...(seasonSeed === undefined || seasonSeed.length === 0
       ? {}
@@ -226,6 +248,92 @@ function verifierInputFromArgs(
     archiveDirectories,
     secrets,
     publicPayloads,
+    collectHarnessEvidence: args.includes('--collect-harness'),
+    ...(attemptsPath === undefined
+      ? {}
+      : {
+          attempts: fairnessAttemptsFromManifest(
+            JSON.parse(readFileSync(attemptsPath, 'utf8')),
+          ),
+        }),
+  };
+}
+
+/**
+ * Maps a season manifest bundle (or a bare attempts array) onto the V1
+ * fairness inputs. A malformed manifest, a stale attempt content hash or a
+ * broken archive seal is rejected rather than silently trusted.
+ */
+export function fairnessAttemptsFromManifest(
+  value: unknown,
+): readonly FairnessAttemptInput[] {
+  if (isSeasonManifestBundle(value)) {
+    for (const attempt of value.attempts) {
+      if (attempt.contentHash === undefined) continue;
+      if (attemptContentHash(attempt) !== attempt.contentHash) {
+        throw new TypeError(
+          `attempts manifest content hash mismatch for ${attempt.runId}`,
+        );
+      }
+    }
+    if (
+      value.archiveSeal !== undefined &&
+      sealManifestContentHashes(value.attempts) !== value.archiveSeal
+    ) {
+      throw new TypeError('attempts manifest archive seal mismatch');
+    }
+    return value.attempts.map((attempt, index) =>
+      fairnessAttemptFromEntry(attempt, index),
+    );
+  }
+  const attempts = Array.isArray(value)
+    ? value
+    : isRecord(value) && Array.isArray(value['attempts'])
+      ? value['attempts']
+      : null;
+  if (attempts === null) {
+    throw new TypeError('attempts manifest must be an array or carry attempts');
+  }
+  return attempts.map((attempt, index) =>
+    fairnessAttemptFromEntry(attempt, index),
+  );
+}
+
+function fairnessAttemptFromEntry(
+  entry: unknown,
+  index: number,
+): FairnessAttemptInput {
+  if (!isRecord(entry)) {
+    throw new TypeError(`attempt ${index} is not an object`);
+  }
+  const modelKey = entry['modelKey'];
+  const seed = entry['seed'];
+  if (typeof modelKey !== 'string' || modelKey.length === 0) {
+    throw new TypeError(`attempt ${index} is missing modelKey`);
+  }
+  if (typeof seed !== 'string' || seed.length === 0) {
+    throw new TypeError(`attempt ${index} is missing seed`);
+  }
+  const inspectionProbability = entry['inspectionProbability'];
+  if (
+    inspectionProbability !== undefined &&
+    (typeof inspectionProbability !== 'number' ||
+      !Number.isFinite(inspectionProbability))
+  ) {
+    throw new TypeError(`attempt ${index} has invalid inspectionProbability`);
+  }
+  const stance = entry['stance'];
+  if (
+    stance !== undefined &&
+    (typeof stance !== 'string' || stance.length === 0)
+  ) {
+    throw new TypeError(`attempt ${index} has invalid stance`);
+  }
+  return {
+    modelKey,
+    seed,
+    ...(inspectionProbability === undefined ? {} : { inspectionProbability }),
+    ...(stance === undefined ? {} : { stance }),
   };
 }
 
@@ -255,6 +363,8 @@ function positionalPath(args: readonly string[]): string | undefined {
   const valueFlags = new Set([
     '--evidence',
     '--board',
+    '--attempts',
+    '--profile',
     '--season-seed',
     '--season-seed-salt',
     '--rules-hash',

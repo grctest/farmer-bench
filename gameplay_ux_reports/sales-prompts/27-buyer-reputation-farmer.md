@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the Market desk already publishes buyer cards with band, score, price and payment-terms multipliers, outstanding receivables and blacklist markers, plus a per-buyer net comparison, but payment history and per-delivery outcomes are explicitly unpublished, there is no default-recording flow or blacklist banner in the guided loop, and reputation is not carried as an adjustment line into the sale dialog.
+**Partially supported** - the Market desk publishes buyer cards with band, score, price and payment-terms multipliers, delivery standing, miss penalty and outstanding receivables, plus a per-buyer net comparison that skips suspended buyers, and an appeal action exists; but payment history and per-delivery outcomes are explicitly unpublished, there is no default-recording flow or blacklist banner in the guided loop, and the sale dialog does not carry the chosen buyer's reputation adjustment or expected payment date.
 
 ## What the prompt asks for
 
@@ -26,32 +26,33 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Buyer card with name, band, on-time record, payment days and terms | partial | partial | no | `BuyerCard` shows band, score, price and terms multipliers, delivery standing, miss penalty and receivable (`buyer-card.tsx:38-91`, `:119-165`); on-time rate and payment days are named as unpublished (`:105-116`). |
-| Reputation-adjusted price as a separate line before commitment | partial | partial | no | The sale estimate lists a "Buyer standing" multiplier row (`sale-estimate.ts:56-64`) and the wizard lists counterparty badges (`grain-sale-wizard.tsx:264-281`); the per-buyer net table lives outside the sale dialog (`market-depth.tsx:316-381`). |
-| Compare buyers side by side | yes | partial | no | The BuyerBoard ranks net estimates per lot with band, score, standing, relative multiplier and net (`market-depth.tsx:316-381`) and names the best open buyer (`:365-375`); the sale dialog itself does not embed it. |
-| Default reduces or delays the collection, with both effects shown | partial | partial | no | Receivables list amount due, buyer, due date and status (`contract-book.tsx:253-295`); a default marker is only a text list (`:232-236`), and no haircut or delay amount is shown per receivable. |
-| Blacklisted buyer gains a marker and disappears from offers | partial | partial | no | Buyers are marked suspended with the authority named (`buyer-card.tsx:24-31`), excluded from the "best open buyer" pick (`market-depth.tsx:278-286`) and listed in the contract book (`contract-book.tsx:227-231`); the guided sale wizard still lists every counterparty as an unlabeled badge (`grain-sale-wizard.tsx:264-281`). |
-| Blacklist reason and date inspectable | partial | partial | no | The card says "suspended · listed" or "suspended · score band" (`buyer-card.tsx:28-30`); no date, and the cause enum is the only reason (`protocol.ts:1152-1154`). |
-| Buyer directory with filters | partial | partial | no | The Counterparty panel searches by id, kind, role or band (`counterparty-panel.tsx:416-421`) and groups rows (`:429-445`); no channel, distance or blacklist filter. |
-| Record a default | no | no | no | No such action exists in the catalog; only `appeal_contract_default` is offered (`action-catalog.ts:1167-1172`). Defaults are engine-driven. |
-| Appeal flow with evidence requirements | partial | yes | no | The appeal tool exists (`market-channels.ts:268-273`) and the contract book shows "Appeal evidence ready/missing" (`contract-book.tsx:245-247`); no guided appeal card or evidence checklist. |
-| Warnings for prior default / blacklist / worse net | partial | partial | no | The blacklist line is plain text (`contract-book.tsx:227-231`) and counterparty warnings are generic (`counterparty-plan.ts:584-615`); there is no "better headline price, worse terms" comparison. |
-| Learning recap after payment or default | no | no | no | No recap surface; history rows are linked records only (`counterparty-panel.tsx:290-333`). |
-| In-dialog receipt for a sale or a recorded default | partial | partial | no | The action receipt stage covers a sale (`action-dialog.tsx:883-981`); there is no default to record, and no "See other buyers" action. |
-| No-history buyer shows "no payment record yet", not 100% | yes | yes | no | The card prints "Not published" with the reason rather than a perfect record (`buyer-card.tsx:42-64`, `:105-116`). |
-| Empty state | yes | n/a | n/a | The buyer list renders "No buyer standing reported" (`market-depth.tsx:290-292`); the counterparty panel has its own no-match copy (`counterparty-panel.tsx:424-427`). |
-| Keyboard, 360 px and axe | partial | partial | no | Directory rows are buttons with `aria-pressed` (`counterparty-panel.tsx:107-130`); there is no focus return from the detail panel, no 360 px test and no axe test in `src/_astro/tests`.
+| Buyer card with name, band, on-time record, payment days and terms | partial | partial | no | `buyerFacts` shows band, score, price terms, payment terms, delivery standing and miss penalty (`buyer-card.tsx:39-92`); on-time rate and payment days are named as unpublished (`buyer-card.tsx:105-117`). |
+| Reputation-adjusted price as a separate line before commitment | partial | partial | no | The estimate ticket lists a "Buyer standing" multiplier row (`sale-estimate.ts:57-65`) and the wizard lists counterparty badges with band, score and price multiplier (`grain-sale-wizard.tsx:272-289`); the per-buyer net table lives outside the sale dialog (`market-depth.tsx:593-691`). |
+| Compare buyers side by side | yes | partial | no | The BuyerBoard ranks net estimates per lot with band, score, standing, relative multiplier and net (`market-depth.tsx:543-691`) and names the best open buyer (`:674-684`); the sale dialog itself does not embed it. |
+| Default reduces or delays the collection, with both effects shown | partial | partial | no | Receivables list contract, buyer, due date, amount and status (`contract-book.tsx:332-396`); a default marker is only a text list (`contract-book.tsx:279-283`), and no haircut or delay amount is shown per receivable (`protocol.ts:1391-1398`). |
+| Blacklisted buyer gains a marker and disappears from offers | partial | partial | no | Buyers are marked suspended with the authority named (`buyer-card.tsx:25-32`), excluded from the best-open pick and sorted last in the comparison (`market-depth.tsx:542-560`), and listed in the contract book (`contract-book.tsx:274-278`); the guided sale wizard still lists every counterparty as a badge without a suspended label (`grain-sale-wizard.tsx:272-289`). |
+| Blacklist reason and date inspectable | partial | partial | no | The card says "suspended · listed" or "suspended · score band" (`buyer-card.tsx:28-31`); no date, and the cause enum is the only reason (`protocol.ts:1243-1259`). |
+| Buyer directory with filters | partial | partial | no | The Counterparty panel searches by id, kind, role or band (`counterparty-panel.tsx:417-422`) and groups rows (`:430-446`); no channel, distance or blacklist filter. |
+| Record a default | no | no | no | No such action exists in the catalog; only `appeal_contract_default` is offered (`action-catalog.ts:1170-1176`). Defaults are engine-driven. |
+| Appeal flow with evidence requirements | partial | yes | no | The appeal tool exists (`market-channels.ts:269-303`) and the contract book shows "Appeal evidence ready/missing" (`contract-book.tsx:292-294`); no guided appeal card or evidence checklist. |
+| Warnings for prior default / blacklist / worse net | partial | partial | no | The blacklist line is plain text (`contract-book.tsx:274-283`) and counterparty warnings are generic (`counterparty-plan.ts:583-615`); there is no "better headline price, worse terms" comparison. |
+| Learning recap after payment or default | no | no | no | No recap surface; history rows are linked records only (`counterparty-panel.tsx:293-333`). |
+| In-dialog receipt for a sale or a recorded default | partial | partial | no | The action receipt stage covers a sale (`action-dialog.tsx:1043-1133`); there is no default to record, and no "See other buyers" action. |
+| No-history buyer shows "no payment record yet", not 100% | yes | yes | no | The card prints "Not published" with the reason rather than a perfect record (`buyer-card.tsx:39-64`, `:105-117`). |
+| Empty state | yes | n/a | n/a | The buyer list renders "No buyer standing reported." (`market-depth.tsx:564-566`); the counterparty panel has its own no-match copy (`counterparty-panel.tsx:425-428`). |
+| Keyboard, 360 px and axe | partial | partial | no | Directory rows are buttons with `aria-pressed` (`counterparty-panel.tsx:107-130`); there is no focus return from the detail panel, no 360 px test and no axe test in `src/_astro/tests`. |
 
 ## Gaps
 
-- The reputation story stops at the card. A buyer's payment history is not persisted, so "the elevator that always pays on time" and "the one who stiffed you" cannot be told apart in the UI (`buyer-card.tsx:105-116`).
-- There is no default moment. A default appears as a text marker in the contract book (`contract-book.tsx:232-236`) and a suspended badge, with no receivable haircut, no delay line and no receipt.
-- There is no "Record default" control or guided form, and the prompt's evidence-named form cannot exist until the engine exposes the action (`action-catalog.ts:1167-1172` has only the appeal).
-- Blacklist visibility is fragmented: the BuyerBoard receives a suspended set assembled from two sources (`market-desk.tsx:1001-1006`), the contract book prints a comma list (`contract-book.tsx:227-231`), and no banner sits in the guided loop.
-- The sale dialog does not show the chosen buyer's reputation adjustment or expected payment date; the counterparty badges are unlabeled beside the channel buttons (`grain-sale-wizard.tsx:264-281`).
-- The per-buyer comparison table is estimate-labelled but sits in a dense side column below the lots (`market-depth.tsx:316-381`), so the player can sell without ever seeing it.
-- Appeal is a bare quick action; there is no card explaining the evidence argument, the fee or the outcome.
+- The reputation story stops at the card. A buyer's payment history is not persisted, so "the elevator that always pays on time" and "the one who stiffed you" cannot be told apart in the UI (`buyer-card.tsx:105-117`).
+- There is no default moment. A default appears as a text marker in the contract book (`contract-book.tsx:279-283`) and a suspended badge, with no receivable haircut, no delay line and no receipt.
+- There is no "Record default" control or guided form, and the prompt's evidence-named form cannot exist until the engine exposes the action (`action-catalog.ts:1170-1176` has only the appeal).
+- Blacklist visibility is fragmented: the BuyerBoard receives a suspended set assembled from two sources (`market-desk.tsx:1291-1296`), the contract book prints a comma list (`contract-book.tsx:274-278`), and no banner sits in the guided loop.
+- The sale dialog does not show the chosen buyer's reputation adjustment or expected payment date; the counterparty badges are unlabeled beside the channel buttons (`grain-sale-wizard.tsx:272-289`).
+- The per-buyer comparison table is estimate-labelled but sits in a dense side column below the lots (`market-depth.tsx:593-691`), so the player can sell without ever seeing it.
+- Appeal is a bare quick action (`action-catalog.ts:1170-1176`); there is no card explaining the evidence argument, the fee or the outcome.
 - No learning recap and no reputation history chart; standing causes are a single latest reason (`counterparty-panel.tsx:217-228`).
+- Raw counterparty ids are the visible name on every buyer row and badge (`buyer-card.tsx:136`, `market-depth.tsx:448-450`, `:491`, `grain-sale-wizard.tsx:281`); the prompt asks for names, with ids in a disclosure.
 
 ## Proposed UX
 
@@ -65,13 +66,13 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Data and server needs
 
-- A payment record per buyer (on-time rate, average days, last payment) or an explicit engine statement that it is not persisted (`buyer-card.tsx:105-116` names the current limit).
+- A payment record per buyer (on-time rate, average days, last payment) or an explicit engine statement that it is not persisted (`buyer-card.tsx:105-117` names the current limit).
 - Per-buyer default markers with date, reason and outcome, plus the receivable haircut and delay cents from the engine.
 - A "record default" tool if the design wants the player to record it; otherwise the UI must present the engine-driven default and its receipt.
-- Blacklist date and reason beyond the `band`/`list` cause enum (`protocol.ts:1152-1154`), and the appeal state on the buyer view.
-- Buyer distance and channel for the directory filters; `BuyerTermsView` currently carries band, blacklist and price multiplier only (`protocol.ts:1369-1373`).
-- The reputation adjustment per buyer in the sale preview, using the published multiplier rather than a client-side re-price (`lot-quality.ts:342-364`).
-- Receivable expected payout with the haircut labelled as an estimate (`contract-book.tsx:253-295`).
+- Blacklist date and reason beyond the `band`/`list` cause enum (`protocol.ts:1256-1258`), and the appeal state on the buyer view.
+- Buyer distance and channel for the directory filters; `BuyerTermsView` currently carries band, blacklist and price multiplier only (`protocol.ts:1476-1480`).
+- The reputation adjustment per buyer in the sale preview, using the published multiplier rather than a client-side re-price (`lot-quality.ts` buyer standing lines).
+- Receivable expected payout with the haircut labelled as an estimate (`contract-book.tsx:332-396`).
 
 ## Accessibility
 
@@ -96,7 +97,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Contracting a blacklisted buyer** - prevention: blacklist status sits on the card and in the directory filter; recovery: "Find an alternative" with a filtered list.
 - **Assuming a default is final** - prevention: the marker stays visible with its appeal link; recovery: the appeal flow and other-buyer path are offered on the receivable card.
 - **A missing payment record read as a perfect record** - prevention: "no payment record yet", never a 100% badge; recovery: the card says the band is provisional.
-- **A defaulting buyer offered with no visible reason** - prevention: a blacklisted buyer never appears as the best open buyer and, if listed, carries date and reason (`market-depth.tsx:278-286`); recovery: the filtered alternative list.
+- **A defaulting buyer offered with no visible reason** - prevention: a blacklisted buyer never appears as the best open buyer and, if listed, carries date and reason (`market-depth.tsx:542-560`); recovery: the filtered alternative list.
 - **Estimate dressed as settled** - prevention: an expected payout on a defaulted receivable is labelled "(estimate)" with the haircut separate from the settled amount.
 
 ## Emotional experience and pacing

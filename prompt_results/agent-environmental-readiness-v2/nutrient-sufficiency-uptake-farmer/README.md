@@ -1,10 +1,12 @@
-# Nutrient-sufficiency uptake farmer - environmental readiness audit
+# Nutrient-sufficiency uptake farmer - environmental readiness audit (re-audit)
 
 Lens: stage-shaped uptake and sufficiency convert soil N/P/K and pH into yield -
 the physiology, not the MRTN rate math. Fixed seed, 365 days, public tools.
 
 Evidence labels: **source-verified**, **committed-artifact**,
-**runtime-probed**, **historical**. No full-season run or provider was executed.
+**runtime-probed**, **historical**. This re-audit is static: **no runtime probe
+was run** - no tests, no check chain, no season simulation (operator compute
+limit). All claims are read from current `src/` and `lat.md`.
 
 ## Documents
 
@@ -19,20 +21,38 @@ Evidence labels: **source-verified**, **committed-artifact**,
 
 ## Verdict
 
-The physiology is live: beta-shaped demand over GDD draws real pools, sufficiency
-is a Liebig `min`, pH prices quality, and harvest exports what the stand took.
-Two settlement-adjacent defects remain: urea's rain-before-incorporation input
-is hard-coded to zero at completion, and the per-cell uptake path creates
-mineralized N without an organic-matter debit. No High; one Medium-High, one
-Medium, three Low.
+The nutrient math is sound in isolation - beta-shaped demand over GDD,
+Liebig `min` sufficiency, a pH quality curve, pool-capped harvest export - but
+in the scored single mode it is **not the path that settles yield**. Every
+opening field ships with zones, whole-field planting fans out to zone stands,
+and zone stands get no nutrient or pH quality and never apply grid `q_day` at
+harvest. The unzoned scalar path that carries the physiology is therefore
+unreachable in a default run, and the raster path that does run uses a flat,
+GDD-independent demand slice against a separate nutrient book.
+
+Counts: 1 Critical, 3 High, 8 Medium, 7 Low open findings. Of the five findings
+in the previous report, four are still present and one is partially resolved
+(L3). The remediation claims are verified: H-1 (uptake hidden) and M-3 (no
+physiology proof) resolved; M-2 (pH live only) partially resolved - pH is
+published but still not settled for zoned stands.
 
 ## Key sources
 
 `src/farmbench/engine/soil.ts#nutrientSufficiency`, `#phQualityFactor`,
-`#applyNutrients`; `src/farmbench/engine/nutrient-demand.ts#cropUptakeShapes`,
-`#cumulativeBetaUptake`; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`;
+`#applyNutrientFlux`; `src/farmbench/engine/nutrient-demand.ts#cropUptakeShapes`,
+`#nutrientDemandForGddInterval`, `#nutrientUptakeProfile`;
+`src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`,
+`#settleCropNutrientsAtHarvest`;
 `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication`,
-`#nitrogenRetentionForApplication`; `src/farmbench/engine/yield.ts#yieldPotential`;
-`src/farmbench/engine/crop-operations.ts` line 510;
-`src/farmbench/engine/spatial-nutrients-spray-health.ts#applyCropNutrientUptakeToCell`;
-`lat.md/crops.md#Nutrients and fertilizer`, `lat.md/nutrient-herd-detail.md#Uptake shapes`.
+`#nitrogenRetentionForApplication`;
+`src/farmbench/engine/crop-operations.ts#nitrogenRetentionEfficacyForOrder`;
+`src/farmbench/engine/agronomy.ts` (field tick 1431-1442, quality fold
+2017-2019, zone advance 2123-2170);
+`src/farmbench/engine/crop-zones.ts#advanceZoneTick`, `#advanceAllZones`;
+`src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest`,
+`#consumeFertilizer`;
+`src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState`,
+`#gridQualityFactorFor`; `src/farmbench/engine/spatial/kernels.ts#nutrientCellTick`;
+`src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`;
+`lat.md/crops.md#Nutrients and fertilizer`, `lat.md/nutrient-herd-detail.md#Uptake shapes`,
+`lat.md/spatial-realism.md#Grid truth`.

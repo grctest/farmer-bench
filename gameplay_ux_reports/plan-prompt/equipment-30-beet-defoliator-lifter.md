@@ -1,107 +1,108 @@
 # Beet defoliator + lifter set - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-30-beet-defoliator-lifter.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-30-beet-defoliator-lifter.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the set is a real catalog machine, the clamp actions and root-store tools exist, and sugar/tare quality is computed at harvest, but no player surface shows sugar, tare, clamp days, frost protection choices or a settlement that explains the pay, so the contract-to-co-op story is invisible.
+Partially supported, with a notable new finding: the engine already publishes a full clamp picture — `clampCondition`, `clampDays`, `clampHoldDays` and overrun alerts (`protocol.ts:1578-1663`) — and the frontend has a labelled `protect_clamp` storage action (`action-fields.ts:185-197`). The missing pieces are the flow around them: no in-flow clamp panel, no frost-protection method picker with cost/coverage, no delivery-date picker bounded to the contract window, and no settlement sheet in the dialog receipt. The contract gate itself has plain copy (`language.ts:331`) and dedicated actions (`action-catalog.ts:779-800`).
 
 ## What the prompt asks for
 
-- A shop card with "Specialist T3", 3 m, 2.5 ac/h, sugar-beet-only scope, 200 hp, three labelled prices and a 42-day delivery pill.
-- A co-op contract card: co-op name, contracted acres, delivery window, expected price per tonne and a red "No contract - roots may be refused" state.
-- A pre-lift dialog with acres, sugar potential, tare risk, frost forecast, clamp space, pass time and cost preview.
-- A pass card and a clamp panel: roots held, days in clamp against the 10-30 day window, temperature, frost-protection status and projected sugar/tare change per night.
-- A settlement sheet: tonnes delivered, sugar %, tare %, deductions and net payment, kept as an in-dialog receipt.
-- Nightly clamp lines ("Day 14 - sugar holding, frost risk tonight - protect?") and warnings for no contract, clamp day 31, frost, high tare and a closing lifting window.
-- A full lifecycle: contract, lift, clamp, protect, deliver, service, repair, lay-up, resale.
-- An AI trace showing contract check, lift plan, clamp hold, frost protection and settlement.
+- Shop card: "Specialist T3", 3 m, 2.5 ac/h, "Sugar beet only", 200 hp, three labelled prices and a 42-day delivery pill.
+- Contract card: co-op name, contracted acres, delivery window, expected price per tonne and a red "No contract - roots may be refused" state.
+- Pre-lift dialog: acres, sugar potential, tare risk, frost forecast, clamp space, pass time and cost; pass card with roots lifted and clamp fill.
+- Clamp panel: roots held, days in clamp against the 10-30 day window, temperature, frost-protection status and projected sugar/tare change per night.
+- Deliver roots: clamp picker plus a delivery-date picker bounded to the contract window, with expected sugar/tare bands beside each date; Protect clamp is a method select (fleece/straw/active heat) showing cost and frost band covered.
+- Settlement sheet: tonnes, sugar % (11-21 band), tare % (4-20 band), deductions and net payment, kept in the dialog as a receipt with "Hold another clamp" / "Service the set".
+- Warnings: no contract, clamp day 31 sugar loss, frost tonight, high tare, lifting window closes in N days.
+- Service/repair/lay-up/resale from machine detail; AI cockpit replays contract → lift → clamp → protect → deliver with refusals.
 
 ## Current UX support
 
+Legend: `yes` = whole requirement visible and operable; `partial` = visible but buried, static or generic; `no` = absent. Paths are relative to `src/_astro/src/` unless they name another package.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Shop card: 200 hp, 3 m, sugar-beet-only, three prices, 42-day pill | partial | yes | no | `shop-dialog.tsx:246-308`; hp/width/price/used/lease/lead render; `2.5 ac/h` (`protocol.ts:2904`) and the T3 badge meaning are not rendered |
-| Co-op contract card and no-contract state | partial | partial | no | Marketing contracts exist (`action-catalog.ts:790-796`); co-op records appear in `neighbours-desk.tsx:271,322-323` and `finance-desk.tsx:1339-1382`; no beet contract card and no "roots may be refused" state |
-| Pre-lift dialog with sugar potential and tare risk | no | partial | no | Harvest readiness is moisture-only (`crop-desk.tsx:2060-2148`); sugar/tare are engine-only (`engine/crop-quality.ts:253-350`) |
-| Clamp space and root-store destination | partial | yes | no | `store_root_crop` (`storage.ts:2790-2798`), `configure_root_store` (`storage.ts:3198-3206`); structure picker is a bare label (`entity-options.ts:376-385`) |
-| Clamp days 10-30 and out-of-band refusal | no | yes | no | Server refuses `INVALID_CLAMP_HOLD_DAYS` (`storage.ts:2915-2938`); the clamp panel shows only `clampCondition` text (`storage-desk.tsx:263,290`) |
-| Frost protection with method and cost | partial | partial | no | One paid `protect_clamp` action at a flat 1,200 cents (`storage.ts:273-281,2386-2387`); no fleece/straw/active-heat choice, no frost band |
-| Sugar/tare visible and consequential | no | no | no | `SUGAR_BEET_QUALITY_BANDS` (`crop-quality.ts:253-259`); no "sugar" or "tare" string in `src/_astro/src` outside curing copy |
-| Settlement sheet with deductions | partial | partial | partial | `SettlementTicket` in `action-dialog.tsx:997-1007` and `grain-sale-wizard.tsx:124-128`; no sugar/tare lines |
-| Nightly clamp line and warnings | partial | partial | no | Storage risk table (`storage-desk.tsx:814-885`), alerts (`storage-desk.tsx:780-813`); no nightly clamp narrative |
-| Journal entry lift/hold/delivery/payment as linked lines | partial | yes | partial | `journal-panel.tsx:77-166`; receipt `action-dialog.tsx:883-981` |
-| AI trace of contract -> lift -> clamp -> deliver -> settle | no | no | partial | `DecisionTracePanel` only in `RunDetail.tsx:580`; tool rounds without economics |
-| No raw clamp/contract/machine ids | no | no | no | Structure and lot ids are printed (`storage-desk.tsx:458,527`); `Copy id` at `storage-desk.tsx:941-947` |
-
-Legend: `yes` = the whole requirement is visible and operable; `partial` = some of it is visible or it is buried; `no` = absent. Paths are relative to `src/_astro/src/` unless they name another package.
+| Shop card with three prices + 42-day lead | yes | yes | no | `shop-dialog.tsx:139-179,455-541`; `equipment.json:891-915` |
+| Sugar-beet-only scope + 200 hp | partial | partial | no | `shop-dialog.tsx:180-184`; `language.ts:523` `CROP_SCOPE_MISMATCH` |
+| Contract card + no-contract state | partial | partial | no | `components/game/contract-book.tsx`; `language.ts:331` `NO_CONTRACT` |
+| Sign/select co-op contract action | yes | yes | no | `action-catalog.ts:779-785,794-800` `settle_specialty_contract`, `sign_marketing_contract` |
+| Pre-lift deal (arrival/window/clamp/$) | no | partial | no | `action-dialog.tsx:506-541` generic preview |
+| Clamp panel with days/window/temperature | partial | partial | no | `protocol.ts:1641-1655` clamp views; `lot-quality.ts:844-883` guidance |
+| Frost-protection method + cost/band | partial | partial | no | `action-fields.ts:185-197` `protect_clamp` label; no method picker |
+| Delivery-date picker bounded to window | no | partial | no | No date-bound argument in guided contract/settlement forms |
+| Settlement sheet with sugar/tare/deductions/net | no | partial | partial | `game/settlement-preview.ts`, `components/game/settlement-desk.tsx`; generic dialog receipt (`action-dialog.tsx:1043-1134`) |
+| In-dialog receipt "Hold another clamp" | no | yes | partial | `action-dialog.tsx:1043-1134` generic "Do another" |
+| Asset page service/repair/lay-up/resale | yes | yes | no | `equipment-desk.tsx:1419-1900`; `machine-care-wizard.tsx:14-54` |
+| No raw clamp/contract/machine id | partial | partial | partial | `equipment-desk.tsx:1338`; `machine-care-wizard.tsx:116`; `settlement-desk.tsx` |
+| AI trace of contract/lift/clamp/deliver | no | no | partial | `decision-trace-panel.tsx:48-57,115-190` |
 
 ## Gaps
 
-- Sugar and tare never reach a player surface: the bands, grade and value factor live in `engine/crop-quality.ts:253-350`, and the dashboard's only beet string is curing guidance (`lot-quality.ts:861`).
-- The lifter's 6% tare/breakage charge when the beet is lifted without the lifter is engine-only (`crop-completion-harvest.ts:1250,1289-1293`), so the player cannot see that the right machine pays.
-- Clamp holding is a hidden regime: `clampHoldDays`, `clampCondition` and the 10-30 band are accepted by `store_root_crop` but the dashboard shows a single clamp word and offers one flat-cost protect button.
-- Frost protection is a single flat charge, not a method comparison with a frost band, so the nightly "protect?" decision the prompt wants does not exist.
-- The 42-day lead and the lifting window (September 20 - November 15 in `catalog/data/crops/sugar_beet.json`) never meet; delivery shows as a generic `DateWindow` (`equipment-desk.tsx:1584-1614`).
-- There is no beet settlement: `SettlementTicket` renders whatever the engine returns, but sugar/tare are not on the lot view (`protocol.ts:1474-1514`), so the sheet cannot explain the pay.
-- The no-contract consequence is not surfaced anywhere, even though marketing contracts and co-op records exist in separate desks.
+- No in-flow clamp panel. `protocol.ts:1641-1655` publishes `clampDays`, `clampHoldDays`, temperature and condition, and `1607-1613` publishes overrun alerts, but nothing shows days against the 10-30 day window or a projected sugar/tare change per night in the lift/deliver flow.
+- Frost protection is a single labelled storage action (`action-fields.ts:195`), not a method select with cost and frost-band coverage; the prompt's fleece/straw/active-heat decision cannot be made.
+- The delivery-date picker bounded to the contract window does not exist in the guided form; `settle_specialty_contract` (`action-catalog.ts:779-785`) exposes `contract_id` and `lot_id` as generic extra inputs.
+- No settlement sheet in the dialog: `settlement-preview.ts` and `settlement-desk.tsx` exist, but the receipt stage (`action-dialog.tsx:1043-1134`) is generic, so sugar/tare bands and the dollar waterfall are not shown where the prompt requires.
+- Sugar/tare are not projected as bands with a "settles at the co-op" note in the pre-delivery surface; `lot-quality.ts:844-883` gives clamp temperature/storability guidance only.
+- The no-contract state is a code/copy (`language.ts:331`) without a prominent red card on the lift surface, despite the contract card the prompt describes.
+- Raw ids remain in the asset card and care wizard (`equipment-desk.tsx:1338`, `machine-care-wizard.tsx:116`).
 
 ## Proposed UX
 
-- **Shop card:** `Specialist T3` chip with a one-line "specialist harvest set" explanation, `3 m`, `2.5 ac/h`, `Sugar beet only`, `200 hp`, and the three prices on labelled rows with the 42-day lead as a pill that turns amber when `today + 42` falls after the lifting window.
-- **Beet season card** (only when a beet field or contract exists), one card with three rows: contract (co-op, acres, window, expected $/t, or a red "No contract - roots may be refused"), clamp (roots, days / 10-30, temperature, frost status), and next action (lift, protect, deliver). This replaces hunting across four desks.
-- **Pre-lift dialog:** acres, sugar-potential band, tare-risk band, frost forecast, clamp free space, pass hours and a fuel/labour/wear total. Bands are labelled "estimate - settles at the co-op".
-- **Clamp panel:** a fill gauge, days-in-clamp against the 10-30 window with the projected sugar/tare change per night, a frost-protection select (fleece / straw / active heat) showing each method's cost and covered frost band, and a Deliver button bounded to the contract window.
-- **Settlement sheet:** tonnes delivered, sugar % and tare % each shown as band -> settled value, deductions, and net payment, with "Hold another clamp" and "Service the set".
-- **Delivery date picker** bounded to the contract window, with out-of-window days disabled and the reason on each.
+- **Shop + contract:** keep the labelled price table and 42-day delivery (`shop-dialog.tsx:455-541`); add `2.5 ac/h · sugar beet only · 200 hp`. Reuse `contract-book.tsx` with a red "No contract - roots may be refused" card linked to `sign_marketing_contract` (`action-catalog.ts:794-800`).
+- **Pre-lift dialog:** show arrival/window line, clamp free space and fuel + labour + wear as a total, with a labelled estimate. Start disabled with the no-contract reason named above the button.
+- **Clamp panel:** reuse the projected clamp views (`protocol.ts:1578-1663`) in a panel with roots held, days held against 10-30, temperature, protection status and a nightly "sugar holding / frost risk tonight - protect?" line with the effect of each choice. Add a method select (fleece / straw / active heat) with each method's cost and frost band.
+- **Deliver roots:** clamp picker by name + a delivery-date picker bounded to the contract window; out-of-window days stay visible but disabled with a reason; show expected sugar and tare bands beside each date with "settles at the co-op".
+- **Settlement sheet receipt:** extend `ReceiptStage` (`action-dialog.tsx:1043-1134`) with tonnes, sugar %, tare %, deductions and net, and a short explanation of how sugar/tare became dollars, with "Hold another clamp" / "Service the set".
+- **Manual / AI cockpit:** Manual keeps contract selection, clamp method and delivery date as labelled bounded fields (`action-fields.ts:14-31`); the AI cockpit shows contract check, lift, clamp hold, frost protection and settlement as level-0 chips (`decision-trace-panel.tsx`).
 
 ## Data and server needs
 
-- The beet contract, clamp and settlement need one joined projection: contract terms from the marketing/co-op records, clamp state from `StorageLotView` (`clampCondition`, `elapsedHoldingDays`, `holdingWindowDays`, `holdingTempC`), and sugar/tare from the crop-quality path.
-- `store_root_crop` already accepts `temperatureC`, `relativeHumidityPct`, `clampCondition` and `clampHoldDays` (`storage.ts:2797-2798`); the frontend needs a curated clamp form rather than raw arguments.
-- A frost-protection method needs server support: today `protect_clamp` is one flat 1,200-cent action (`storage.ts:273-281`); the fleece/straw/heat choices and their frost bands are engine/catalog work.
-- Sugar %, tare % and value factor must be published on the lot or settlement receipt (`SugarBeetQuality` is engine-internal; `crop-quality.ts:319-350`).
-- Delivery against a contract needs a route/action that ties a clamp lot to the contract window; the pieces exist in marketing and storage but not as one verb.
+- Project clamp days, hold window, temperature, protection status and nightly sugar/tare change into the lift/deliver flow; the clamp views (`protocol.ts:1578-1663`) exist but are not used by a dedicated panel.
+- Project a frost-protection method table (cost, covered frost band), or state it not published.
+- Project sugar % and tare % bands with the settlement rule, and the settled values beside them (`settlement-preview.ts`).
+- Project contract delivery-window bounds so the date picker can disable out-of-window days.
+- Whether a missing contract is a hard gate or a fallback is a core rule question (`language.ts:331`); the UI must show exactly what the engine does, not a stricter promise.
+- Repair quotes, downtime and auction economics are engine-owned.
 
 ## Accessibility
 
-- Keyboard path contract -> lift -> clamp -> deliver; the action dialog traps and restores focus (`action-dialog.tsx:137,229-235`).
-- Sugar and tare are numbers plus a plain sentence ("about 16% sugar, 6% tare - settles at the co-op"), never a bare coloured band.
-- Units: `t`, `%`, `cwt`, `days`, `$`, `h`, `°C`; tabular figures in the settlement table.
-- The clamp fill gauge and frost icon need text equivalents ("Clamp day 22", "Frost protection: none - at risk"), matching the meter pattern in `storage-desk.tsx:476-489`.
-- Reduced motion is global (`styles/global.css:216,263-274`); the nightly sugar/tare delta must be readable as final values with motion off.
-- At 360 px the clamp panel and settlement table stack with each label beside its number; the settlement table keeps a caption and column headers.
+- Keyboard path contract → lift → clamp → deliver; focus trapped and restored (`action-dialog.tsx:166`).
+- Sugar/tare shown as numbers with units and as plain sentences; frost status icon + text; no colour-only bands.
+- Tables of settlement lines have headers and captions; tabular figures.
+- Reduced motion for pass animation (`styles/global.css:216-217,263`).
+- 360 px: clamp panel and settlement table stack with no horizontal overflow, each label beside its number; 44 px targets on protect/deliver; axe clean with the settlement sheet open.
+- Accessible names match visible content ("Clamp day 22", "Sugar 16.4%").
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has planted sugar beet, knows a co-op buys them, and can read a marketing contract.
+- **Prerequisites:** the student has planted sugar beets, knows a co-op buys them and can read a marketing contract.
 - **Likely misconception:** lift and deliver are one step. Roots go to a clamp and must be held 10-30 days with frost protection, and sugar falls if held too long.
-- **First success:** sign a co-op contract, lift one field into the clamp, protect it for a night, deliver, and read a settlement that shows sugar and tare becoming dollars.
-- **Teaching order:** the contract -> the 42-day lead -> the lift -> the clamp window and frost protection -> delivery and settlement.
-- **Safe practice:** refusals are non-destructive (roots unchanged, no cash moved), and the clamp panel previews sugar/tare change per night before holding.
+- **First success:** sign a contract, lift one field into the clamp, protect it for a night, deliver and read the settlement sheet.
+- **Teaching order:** contract → 42-day lead → lift → clamp window and frost protection → delivery and settlement.
+- **Safe practice:** refusals are non-destructive - unchanged roots, no cash moved - and the clamp panel previews change per night.
 
 ## Usability risks
 
-- **Lifting with no co-op contract** - prevention: the red contract state on the beet card; recovery: the contract card is one click from the refusal.
-- **Holding the clamp past 30 days** - prevention: "Clamp day 31 - sugar loss accelerating" with a projected change; recovery: Deliver now.
-- **Ignoring frost on an unprotected clamp** - prevention: a nightly "frost risk tonight - protect?" line with the effect of each choice; recovery: one-click protection.
-- **Reading the three prices as one** - prevention: Buy, Used and Lease stay on separate labelled rows with the 42-day pill; recovery: the compare table repeats the chosen option.
-- **A delivery date outside the contract window silently accepted** - prevention: the picker is bounded and disabled days state why; recovery: the nearest valid date is offered.
-- **Reading sugar/tare bands as exact grades** - prevention: bands carry "settles at the co-op"; recovery: the settlement sheet shows the settled value beside each band.
+- **Lifting with no contract** - prevention: red no-contract card on the lift surface, one click to the contract; recovery: contract card opens from the refusal.
+- **Holding past 30 days** - prevention: clamp day 31 warning with projected sugar change; recovery: Deliver now.
+- **Trust risk — sugar/tare bands read as exact grades** - prevention: label bands with "settles at the co-op" and show settled values on the sheet; recovery: sheet reconciles band vs settled.
+- **Price figures read as one number** - prevention: distinct Buy/Resale/Lease labels with 42-day pill; recovery: shop compare against the lifting window.
+- **Delivery date outside window silently accepted** - prevention: date bounded with disabled days and reasons; recovery: nearest valid date offered.
+- **Frost on an unprotected clamp** - prevention: nightly "protect?" line with effect of each choice; recovery: one-click protection.
 
 ## Emotional experience and pacing
 
 - **Before:** a race against frost with paperwork to get right.
-- **During:** careful lifting and a watchful clamp-holding phase, with a nightly decision.
+- **During:** careful lifting and a watchful clamp-holding phase.
 - **After:** satisfaction at settlement; candid loss when tare or frost docks the pay.
 - **Peak and ending:** the settlement sheet revealing sugar and tare is the peak; the paid amount is the ending. Remove the shock of a refused delivery.
 
 ## Juice and feedback moments
 
-- **Lift pass** (level 2): roots count to the clamp weight and the clamp fill rises; reduced motion: discrete updates; sound: opt-in lifter chain (`lib/sfx.ts:43-48`).
-- **Clamp night protected** (level 1): the frost icon flips from at-risk to protected with a text label; reduced motion: same; sound: none.
-- **Settlement sheet** (level 2): tonnes, sugar %, tare %, deductions and net settle line by line; reduced motion: rows appear at once; sound: none.
-- **No-contract warning** (level 1): the red contract state persists until signed; reduced motion: same; sound: none.
+- **Lift pass** (level 2): roots count to clamp weight and the fill rises; reduced motion: discrete updates; sound: opt-in lifter chain.
+- **Clamp night protected** (level 1): frost icon flips from at-risk to protected; reduced motion: same; sound: none.
+- **Settlement sheet** (level 2): tonnes, sugar %, tare %, deductions and net settle line by line; reduced motion: rows at once; sound: none.
 
 ## Open questions
 
@@ -112,18 +113,21 @@ Legend: `yes` = the whole requirement is visible and operable; `partial` = some 
 ## Acceptance criteria
 
 - [ ] A student can go from contract to delivered roots without touching JSON.
-- [ ] The 42-day lead is shown before buying or leasing.
+- [ ] The 42-day lead is shown before buying/leasing.
 - [ ] Sugar-beet-only scope and 200 hp are enforced and explained.
-- [ ] The no-contract state is visible and its consequence is real, not hidden.
+- [ ] The no-contract state is visible and its consequence is real.
 - [ ] Clamp days and frost protection visibly change sugar/tare.
 - [ ] The settlement sheet explains how sugar and tare became dollars.
 - [ ] Refusals are specific and non-destructive.
-- [ ] Service/repair/lay-up/resale are reachable and settle once.
-- [ ] The AI trace can replay the same chain and show refusals.
-- [ ] No raw clamp, contract or machine id appears on a player surface.
+- [ ] No raw clamp/contract/machine id appears on a player surface.
+- [ ] Delivery dates are bounded to the window and a disabled day states why.
+- [ ] The settlement sheet is an in-dialog receipt with a next step.
+- [ ] At 360 px the clamp panel and settlement table have no horizontal overflow and axe is clean; a test asserts an unprotected frost night changes the sugar line.
 
 ## Core dependencies (out of scope)
 
-- Sugar percentage, tare and clamp quality math live in the engine (`crop-quality.ts:253-350`).
-- Whether a missing co-op contract is a hard gate or only a fallback is a core rule question; the UI must show exactly what the engine does, not promise a stricter gate.
-- Clamp frost-loss modelling, protection methods and delivery windows are engine-side.
+- Sugar percentage, tare and clamp quality math are engine-owned.
+- Whether a missing co-op contract is a hard gate or a fallback is a core rule question; the UI must show exactly what the engine does (`language.ts:331`).
+- Clamp frost-loss modelling and delivery windows are engine-side.
+- A settlement sheet with a real dollar waterfall needs projected sugar/tare/settlement values; `settlement-preview.ts` can format them but cannot invent them.
+- Repair quotes, downtime and auction economics are engine numbers.

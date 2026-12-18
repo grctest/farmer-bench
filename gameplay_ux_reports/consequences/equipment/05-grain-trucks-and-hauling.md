@@ -4,42 +4,22 @@
 
 ## Verdict
 
-Partially supported - Settlement runs a real Book -> Haul -> Settle chain with a priced ticket preview, a mixing warning and a receiving board, but the truck itself is only a fleet row, the load gate (payload, GVW, axle, CDL, frost) is invisible until the engine refuses, and there is no delivery board, received-lot receipt or provenance card.
+Partially supported - Settlement still runs a real Book -> Haul -> Settle chain with a priced ticket preview, a mixing warning and a receiving board, and the haul wizard now has a quantity field and embeds the destination board, but the truck itself is only a fleet row, the load gate (payload, GVW, axle, CDL, frost) is invisible until the engine refuses, and there is no delivery board, received-lot receipt or provenance card.
 
-<!-- test-run-evidence:start -->
-## Test run evidence
+## Since the last report
 
-> 2026-12-16 · `ux_playwright/specs/consequences/equipment/05-grain-trucks-and-hauling.e2e.ts` · 8 expected · 4 unexpected · 0 flaky · 174 s · seed per test, Guided Farm, slot 1
+Previous findings re-checked statically against the current tree; no tests were run this pass.
 
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| An over-limit load is refused before dispatch with the limit and the load shown | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Quantity to deliver') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--c9ea0-e-limit-and-the-load-shown-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--c9ea0-e-limit-and-the-load-shown-/error-context.md) |
-| Double-booking the same truck slot is refused with the existing booking named | gap holds | gap: delivery bookings are readable but not tied to a truck id, so a double booking can neither be seen nor refused, and no existing booking is named (report; V6 proves TRUCK_ALREADY_BOUND refuses a second bind engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The elevator receipt links the source lot to the received lot and posts the handling… | gap holds | gap: the received lot id exists in the engine (L-...-ELEV) but no view shows it - SettlementReceiptView has only ticket, lot, day and net - so the source -> received link and the once-only handling fee cannot be verified (report; V9/V10/V11 prove the deterministic receipt id, the once-only 3c/bu fee and carried provenance) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Wet holding and contamination follow the lot into every buyer | gap holds | gap: the price board quotes buyers per lot but carries no wet-holding clock or contamination flag into the buyer decision (report; gate 8 keeps the pest gate live at haul completion, but P5-02 leaves trailer carryover unreachable) [assertion: Error: expect(locator).toBeVisible() failed] |
-| One truck's breakdown visibly pauses the combine | gap holds | gap: a truck's repair state is shown on its own card, but nothing binds it to the combine across desks, so no paused combine is shown anywhere (report; gate 4 proves a broken truck pauses its haul order and holds the shared slot engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw lot id, tool name or JSON appears on a player surface; the source and received… | UNEXPECTED FAIL | Error: the tool name "get_elevator_matrix" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "get_elevator_matrix" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing… (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--c16c1--a-human-label-beside-them-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--c16c1--a-human-label-beside-them-/error-context.md) |
-| Load tonnes, fuel litres and distance are bounded, unit-labelled and defaulted to the… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Quantity to deliver') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--1eb9d--reads-not-published-not-0-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--1eb9d--reads-not-published-not-0-/error-context.md) |
-| The load dialog shows the deal (tonnes, fuel, round cost, cash before → after, axle… | gap holds | gap: the wizard previews quantity x net quote minus handling only - no tonnes, fuel, round cost, cash before -> after or axle margin - and no in-dialog receipt offers "Do another" (report; P5-03: freight posts at booking and is not reversed on refusal or cancellation) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The hauling planner is 360 px overflow-free and axe serious/critical clean, with the… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--0b5ce-sal-verdict-named-in-words-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--0b5ce-sal-verdict-named-in-words-/error-context.md) |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `An over-limit load is refused before dispatch with the limit and the load shown` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Quantity to deliver') · Expected: visible · Timeout: 20000ms.
-- **New truth** - `No raw lot id, tool name or JSON appears on a player surface; the source and received…` fails before its gap marker: Error: the tool name "get_elevator_matrix" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "get_elevator_matrix" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing….
-- **New truth** - `Load tonnes, fuel litres and distance are bounded, unit-labelled and defaulted to the…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Quantity to deliver') · Expected: visible · Timeout: 20000ms.
-- **New truth** - `The hauling planner is 360 px overflow-free and axe serious/critical clean, with the…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
-
-
-
-### Notes
-
-- The hauling dialog has no `Quantity to deliver` field.
-- `get_elevator_matrix` leaks as a raw tool name on a player surface.
-- Axe at 360 px reports `scrollable-region-focusable`.
-<!-- test-run-evidence:end -->
+- **Fixed** - "the hauling dialog has no `Quantity to deliver` field" from the previous pass's test evidence. The delivery step now has a numeric quantity input labelled `Quantity to deliver` (min 0, the lot's unit beside it, defaulting to the lot's quantity) at `haul-settle-wizard.tsx:201-214`.
+- **Partly fixed** - the bounded-load criterion: the quantity input exists (`haul-settle-wizard.tsx:201-214`), but tonnes, fuel litres and distance are not inputs, the quantity has only `min={0}` and no legal-payload default, and no axle or frost margin is shown.
+- **Partly fixed** - the destination story: the haul wizard's first step now embeds `DestinationBoard` with the selected lot and a rank handler (`haul-settle-wizard.tsx:188-193`), and the board's receiver heading is a catalog name rather than an id (`destination-board.tsx:108`, `:154`). Slot rows still lead with the raw `slotId` (`:38`), and it is still a read-only board, not a picker that binds the destination.
+- **Partly fixed** - the estimate: the wizard now shows elevator queue days and booked units (`haul-settle-wizard.tsx:140-145`) and the board shows idle cost per hour (`destination-board.tsx:132-136`). Distance, freight and fuel burn are still absent; `ElevatorView.freightCentsPerKm` (`protocol.ts:1302`) is copied into the board view (`haul-plan.ts:209`) and never rendered.
+- **Partly fixed** - the receipt: the shared receipt stage now extracts settled moisture/bushel/quantity-shaped lines from tool details (`action-dialog.tsx:985-1006`, `settlement-preview.ts:37-50`) and offers "Do another" (`action-dialog.tsx:1127-1131`). `SettlementReceiptView` still has no received lot id or handling fee (`protocol.ts:1457-1464`).
+- **Remains** - no load gate or haul deal block in the wizard (`haul-settle-wizard.tsx:16-268`); no payload on `MachineView` (`protocol.ts:3449-3504`); no per-truck slot or in-transit card (`settlement-desk.tsx:417-511`); no wet-holding clock in transit (`protocol.ts:1187-1188`); no trailer-clean step (`action-catalog.ts` has no entry); no truck-to-combine pause; bookings not truck-bound (`integrity-plan.ts:306-330`); no CDL or driver card (`action-fields.ts:180`).
+- **Remains** - the previous pass's raw-tool-name failure: `DestinationBoard` prints `get_elevator_matrix` in its basis line (`destination-board.tsx:184`) and in two not-published reasons (`haul-plan.ts:135`, `:140`).
+- **Remains** - the previous pass's axe failure (`scrollable-region-focusable`) is not re-tested; the virtualized receiving list (`destination-board.tsx:155-167`) is the likely source.
+- **Newly found** - `haul_load` is a curated action with four required inputs (`action-catalog.ts:727-731`, `action-fields.ts:719-724`) but no payload, axle or frost preview, so the engine gate only speaks after dispatch.
+- **Newly found** - the alert row renders the raw enabling tool (`components/common/game-ui.tsx:103-115`), the same leak the probe saw as `get_elevator_slots`.
 
 ## What the prompt asks for
 
@@ -61,40 +41,41 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Guided haul loop (Book -> Haul -> Settle) | yes | yes | partial | `HaulSettleWizard` (`haul-settle-wizard.tsx:15-267`), opened from `settlement-desk.tsx:330-343`; stage words (`haul-plan.ts:8-31`) |
-| Truck tile with condition, fuel and booking | partial | partial | no | `MachineRow` shows condition, Down and repair days only (`equipment-desk.tsx:239-282`); machine fuel list (`equipment-desk.tsx:941-970`); per-machine booking board (`equipment-desk.tsx:1669-1715`) |
-| Load gate: payload, GVW, axle, CDL, frost | no | no | no | Engine `haulLoadGate` (`crop-haul.ts:391-465`) is called at `logistics.ts:725` and `:1142`; `MachineView` projects no payload or axle (`protocol.ts:2974-3060`) |
-| Hauling planner with distance, fuel and time | partial | partial | no | Estimate rows are quantity x net quote minus handling (`haul-plan.ts:41-72`), shown at `haul-settle-wizard.tsx:113-147`; `ElevatorView.freightCentsPerKm` is published (`protocol.ts:1228`) and never read |
-| Destination board with capacity and slots | yes | yes | no | `DestinationBoard` (`destination-board.tsx:45-180`) from `destinationBoard` (`haul-plan.ts:157-214`); ranked matrix named as not published (`haul-plan.ts:129-142`) |
-| Delivery board booked / in transit / received | partial | partial | partial | Delivery queue table (`settlement-desk.tsx:394-488`); booking list (`haul-settle-wizard.tsx:214-250`); no per-truck slot or in-transit card |
-| Wet-holding clock while in transit | no | no | no | Wet hours appear only on storage lots (`storage-desk.tsx:814-885`) and in `SaleableLotView.wetHoldingHours` (`protocol.ts:1116`) |
-| Elevator receipt and source -> received lot link | partial | partial | partial | Estimate ticket (`haul-settle-wizard.tsx:118-123`); receipt board (`settlement-desk.tsx:389-391`) with `SettlementReceiptView` (`protocol.ts:1383-1391`); no received lot id in the UI |
-| Lot provenance card | no | no | no | One provenance line in the lot quality rows (`lot-quality.ts:190-193`) from `SaleableLotView.provenanceLotId` (`protocol.ts:1122`) |
-| Mixing / contamination warning | yes | yes | no | `mixingWarning` (`lot-quality.ts:261-272`) rendered at `haul-settle-wizard.tsx:110-112` |
-| Refusal in plain language with a next step | partial | partial | partial | `OutcomeBanner` + `explainCode` (`outcome-banner.tsx:180-190`); `NOT_AT_ELEVATOR` and `ELEVATOR_REJECTED` copy (`language.ts:219`, `:298`) |
-| Split load across trucks | no | no | no | Only a free quantity input (`haul-settle-wizard.tsx:176-189`); no truck rows or remaining payload |
-| Refuel and repair | partial | yes | partial | Fuel card with reserve and held orders (`equipment-desk.tsx:814-1035`); `MachineCareWizard` (`machine-care-wizard.tsx:13-164`) |
-| Sell grain | yes | yes | partial | `GrainSaleWizard` (`grain-sale-wizard.tsx:38-173`) with the estimate ladder (`:133-160`) |
-| Manual truck / lot / destination pickers | no | partial | no | `DestinationBoard` is a read-only board; `entity-choices.ts` offers fields, herds and housing only (`entity-choices.ts:4-178`) |
+| Guided haul loop (Book -> Haul -> Settle) | yes | yes | partial | `HaulSettleWizard` `haul-settle-wizard.tsx:16-268`, opened from `settlement-desk.tsx:353-366`; stage words `haul-plan.ts:7-25` |
+| Truck tile with condition, fuel and booking | partial | partial | no | `MachineRow` shows condition, Down and repair days only `equipment-desk.tsx:247-290`; fuel list `:981-1009`; booking board `:1854-1895` |
+| Load gate: payload, GVW, axle, CDL, frost | no | no | no | Engine `haulLoadGate` `crop-haul.ts:387-455`, called at `logistics.ts:709` and `:1127`; spring-frost axle gates `scheduler/index.ts:458-470`, `registry-work-order-activation.ts:584-603`; `MachineView` projects no payload `protocol.ts:3449-3504` |
+| Hauling planner with distance, fuel and time | partial | partial | no | Estimate rows are quantity x net quote minus handling `haul-plan.ts:37-76`, shown at `haul-settle-wizard.tsx:114-148`; freight published `protocol.ts:1302`, read at `haul-plan.ts:209`, never rendered |
+| Destination board with capacity and slots | yes | yes | no | `DestinationBoard` `destination-board.tsx:89-196` from `destinationBoard` `haul-plan.ts:154-214`; slot rows `protocol.ts:1272-1283` |
+| Delivery board booked / in transit / received | partial | partial | partial | Delivery queue table `settlement-desk.tsx:417-511`; booking list `haul-settle-wizard.tsx:215-251`; no per-truck slot or in-transit card |
+| Wet-holding clock while in transit | no | no | no | Wet hours only on storage lots `storage-desk.tsx:811-885` and `SaleableLotView.wetHoldingHours` `protocol.ts:1187-1188` |
+| Elevator receipt and source -> received lot link | partial | partial | partial | Estimate ticket `haul-settle-wizard.tsx:119-123`; receipt board `market-depth.tsx:856-926` with `SettlementReceiptView` `protocol.ts:1457-1464`; received lot minted `logistics.ts:1436`, not shown |
+| Lot provenance card | no | no | no | One provenance line in the lot quality rows `lot-quality.ts:192-195` from `SaleableLotView.provenanceLotId` `protocol.ts:1193` |
+| Mixing / contamination warning | yes | yes | no | `mixingWarning` `lot-quality.ts:264-266` rendered at `haul-settle-wizard.tsx:129-131` |
+| Refusal in plain language with a next step | partial | partial | partial | `OutcomeBanner` + `explainCode` `outcome-banner.tsx:553-560`; `NOT_AT_ELEVATOR` and `ELEVATOR_REJECTED` copy `language.ts:225`, `:303` |
+| Split load across trucks | no | no | no | One free quantity input `haul-settle-wizard.tsx:201-214`; no truck rows or remaining payload |
+| Refuel and repair | partial | yes | partial | Fuel card with reserve and held orders `equipment-desk.tsx:814-1070`; `MachineCareWizard` `machine-care-wizard.tsx:13-164` |
+| Sell grain | yes | yes | partial | `GrainSaleWizard` `grain-sale-wizard.tsx:42-294` with the estimate ladder `:133-161` |
+| Manual truck / lot / destination pickers | no | partial | no | `DestinationBoard` is read-only; `entity-choices.ts` offers fields, herds and housing only `entity-choices.ts:39`, `:112`, `:162` |
 
 ## Gaps
 
-- `haul-settle-wizard.tsx` is a two-step lot/delivery launcher. It never shows payload, GVW, axle weights, CDL or spring frost, although the engine gate refuses all of them (`crop-haul.ts:391-465`).
-- `MachineView` (`protocol.ts:2974-3060`) projects fuel, grain tank and odometer but no `payload_tons`, axle count or trailer-bed state, so no truck tile can be built from the wire contract even though `DealerMachineView` already carries `payloadTons` (`protocol.ts:2895-2925`) and the catalog carries `payload_tons` (`equipment.json:250-275`).
-- The haul estimate (`haul-plan.ts:41-72`) prices quantity x net quote minus handling. It never shows distance, freight (`protocol.ts:1228`), fuel burn (0.35 L/km in `equipment.json:261`) or queue idle cost (`protocol.ts:1229`), and the drying dock is one sentence (`haul-plan.ts:64-71`).
-- `settlement-desk.tsx:394-488` is a booking table, not a board: no per-truck slot, no in-transit card, no wet-holding clock on a delayed load.
-- The received lot id exists in the engine (`logistics.ts:1450` matches `L-...-ELEV`) but no view shows it, so the source -> received link and the once-only handling fee cannot be verified by the player.
-- No trailer-clean step in the guided flow: `clean_trailer_bed` is the engine's enabling tool (`crop-haul.ts:40`) and has no curated entry in `action-catalog.ts`.
-- A truck breakdown does not visibly pause a combine: there is no harvest dashboard and no cross-desk binding between the truck and the field order.
-- Delivery bookings are readable (`deliveryBookings`, `integrity-plan.ts:304-328`) but are not tied to a truck id, so a double-booking can be neither seen nor refused in the frontend.
-- No CDL or driver card anywhere; CDL exists only as a certification label (`action-fields.ts:176`) and a glossary term (`glossary.ts:624`).
+- `haul-settle-wizard.tsx` is a two-step lot/delivery launcher. It never shows payload, GVW, axle weights, CDL or spring frost, although the engine gate refuses all of them (`crop-haul.ts:387-455`).
+- `MachineView` (`protocol.ts:3449-3504`) projects fuel, grain tank and odometer but no payload, axle count or trailer-bed state, so no truck tile can be built from the wire contract even though `DealerMachineView` already carries `payloadTons` (`protocol.ts:3382`) and the catalog carries `payload_tons` (`equipment.json:263`, `:290`).
+- The haul estimate (`haul-plan.ts:37-76`) prices quantity x net quote minus handling. It never shows distance, freight (`protocol.ts:1302`), fuel burn (0.35 L/km, `equipment.json:261`) or queue idle cost in the ticket.
+- `settlement-desk.tsx:417-511` is a booking table, not a board: no per-truck slot, no in-transit card, no wet-holding clock on a delayed load.
+- The received lot id exists in the engine (`logistics.ts:1436` matches `L-...-ELEV`) but no view shows it, so the source -> received link and the once-only handling fee cannot be verified by the player.
+- No trailer-clean step in the guided flow: `clean_trailer_bed` is the engine's enabling tool and has no curated entry in `action-catalog.ts`.
+- A truck breakdown does not visibly pause a combine: the double-booking code exists engine-side (`scheduler/capacity.ts:259`, `:278-290`) but there is no harvest dashboard and no cross-desk binding between the truck and the field order.
+- Delivery bookings are readable (`deliveryBookings`, `integrity-plan.ts:306-330`) but carry no truck id, so a double-booking can be neither seen nor refused in the frontend.
+- No CDL or driver card anywhere; CDL exists only as a certification option (`action-fields.ts:180`) and an engine gate (`scheduler/index.ts:290`, `:381`; 150-mile farm exemption `task-assignments.ts:209-210`).
+- The destination board's rank button is a good pattern, but it opens a tool whose name is printed raw beside it (`destination-board.tsx:169-185`).
 
 ## Proposed UX
 
 - **Truck tile** on the Equipment desk beside the fuel card: one row per truck with a condition gauge, hours and service chip, fuel litres and range, trailer state ("Clean" / "Last carried corn"), driver and one booking chip. A grounded truck shows the booking it blocks.
 - **Hauling planner** opened from Settlement, four steps: Source -> Destination -> Load gate -> Review.
   1. Source lot cards with tonnes, moisture, grade and wet-holding hours.
-  2. Destination picker reusing the destination board rows, with slot day, free bushels, handling rate and queue days.
+  2. Destination picker reusing the destination board rows, with slot day, free bushels, handling rate, freight per km and queue days.
   3. Load gate: a horizontal bar of tonnes against 25 short tons, per-axle bars against the seasonal limit, CDL check and frost notice, ending in a sentence verdict ("Legal load: 23.4 of 25 short tons") or ("Refused: 2.1 short tons over the limit").
   4. Review: tonnes, distance, estimated fuel, expected receipt grade, handling fee and net, each projection labelled and each unknown reading "not published".
 - **Delivery board** replacing the table: Booked / In transit / Received columns, one card per load with truck name, lot label, due day, and a delay flag that expands to the wet-holding clock.
@@ -106,21 +87,22 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 ## Data and server needs
 
-- Project `payload_tons`, axle count, trailer-bed last product and cleanout day into `MachineView` or a new `TruckDetailView`; the catalog already carries `payload_tons` and `fuel_l_per_km` (`equipment.json:250-299`).
-- Surface the `haulLoadGate` verdict as a preview (code, capacity in bushels and short tons, load, per-axle figure, spring limit). Today only the final tool refusal carries it (`logistics.ts:725`, `:1142`).
-- Add `receivedLotId`, `handlingFeeCents`, `freightCents`, `distanceKm` and the wet-holding clock to the delivery booking projection; `SettlementReceiptView` has only ticket, lot, day and net (`protocol.ts:1383-1391`).
-- Expose `ElevatorView.slots` per truck in the planner (`protocol.ts:1221-1233`) instead of aggregate queue days only.
+- Project `payload_tons`, axle count, trailer-bed last product and cleanout day into `MachineView` or a new `TruckDetailView`; the catalog already carries `payload_tons` and `fuel_l_per_km` (`equipment.json:261-263`, `:288-290`).
+- Surface the `haulLoadGate` verdict as a preview (code, capacity in bushels and short tons, load, per-axle figure, spring limit). Today only the final tool refusal carries it (`crop-haul.ts:387-455`, `logistics.ts:709`, `:1127`).
+- Add `receivedLotId`, `handlingFeeCents`, `freightCents`, `distanceKm` and the wet-holding clock to the delivery booking projection; `SettlementReceiptView` has only ticket, lot, year, day, net and work order (`protocol.ts:1457-1464`).
+- Expose `ElevatorView.slots` per truck in the planner (`protocol.ts:1272-1303`) instead of aggregate queue days only, and render `freightCentsPerKm` and `queueCostCentsPerHour` in the ticket.
 - Surface CDL and driver assignment from the crew projection, or state "not published" if the engine has no truck-driver binding.
 - Add truck, lot and destination choices to `entity-choices.ts` so Manual mode binds them instead of free-typing ids.
 
 ## Accessibility
 
-- Keyboard path: Settlement -> Guided haul & settle -> lot -> destination -> load gate -> review -> confirm -> receipt; Escape closes one wizard step and returns focus to the opening button (`haul-settle-wizard.tsx` uses the shared `ChoreWizard`).
+- Keyboard path: Settlement -> Guided haul & settle -> lot -> destination -> load gate -> review -> confirm -> receipt; Escape should close one wizard step and return focus to the opening button (the shared `ChoreWizard` behaviour was not verified this pass).
 - Payload, axle, moisture and grade are icon plus text plus number; the over-limit verdict is a sentence, not a red bar alone.
 - Tonnes, short tons, bushels, km or miles and litres or gallons with toggles; tabular figures in the board and the receipt.
 - Reduced motion: the delivery board moves cards in place; no truck animation is required to read a status change.
 - Tooltips for GVW, axle limit, spring frost, wet holding, trailer carryover and provenance from `glossary.ts`.
 - The load gate announces its refusal with `role="alert"` and moves focus to the next valid action; the wizard and board fit 360 px with no horizontal overflow and Confirm is a 44 px target.
+- The destination board's virtualized receiving list (`destination-board.tsx:155-167`) must keep its rows keyboard-reachable; the previous pass's axe note was `scrollable-region-focusable`, which this List is the likely source of.
 
 ## Player mental model and learnability
 
@@ -137,6 +119,7 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 - **A wet lot is blended into a dry receipt** - prevention: the receipt shows source moisture per lot and the destination's acceptance; recovery: dry first or accept the dockage shown as a line.
 - **A delayed load is believed fine because it will arrive** - prevention: the in-transit card carries the wet-holding clock and heating risk; recovery: divert to a dryer or a buyer that dries.
 - **The receipt grade estimate is read as settled** - prevention: the estimate is labelled until the receipt posts; recovery: the receipt shows the settled grade with its dockage lines and the difference explained.
+- **A destination with no booked slot looks available** - prevention: unbooked elevators are disabled in text ("no slot today - book first") with the booking action beside them; recovery: book, then the same picker keeps the lot and truck selected.
 
 ## Emotional experience and pacing
 
@@ -174,6 +157,6 @@ Legend: yes = the dashboard does this today; partial = some of it exists; no = n
 
 ## Core dependencies (out of scope)
 
-- Payload gates, axle limits, wet holding, spoilage and elevator settlement are engine models (`crop-haul.ts:391-465`); the UI displays them.
-- Truck capacity, fuel burn, receipts and lot provenance are engine/catalog truth (`equipment.json:250-299`, `logistics.ts:1450`).
+- Payload gates, axle limits, wet holding, spoilage and elevator settlement are engine models (`crop-haul.ts:387-455`); the UI displays them.
+- Truck capacity, fuel burn, receipts and lot provenance are engine/catalog truth (`equipment.json:250-302`, `logistics.ts:1436`).
 - Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.

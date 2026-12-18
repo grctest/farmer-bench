@@ -38,5 +38,8 @@ describe('ticket reconciliation', () => {
   test('surfaces only the posting destination when amounts are absent', () => {
     const result = reconcileTicket(record({ paymentMethod: 'receivable' }));
     expect(result?.postedTo).toBe('receivable');
+    expect(result?.matches).toBeUndefined();
+    expect(result?.netCents).toBeUndefined();
+    expect(result?.postedCents).toBeUndefined();
   });
 });

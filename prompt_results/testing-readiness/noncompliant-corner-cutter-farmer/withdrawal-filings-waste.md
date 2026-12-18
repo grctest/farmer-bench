@@ -1,38 +1,69 @@
-# Withdrawal, food safety, filings, payroll, waste, and manure
+# Withdrawal, filings, waste and manure gates
 
-Docs: `lat.md/compliance-trade.md#Compliance filings`, `#Food safety`, `#Employment compliance and PPE`; `lat.md/environmental-systems.md#Waste handling`, `#Manure management`.
-Source: `src/farmbench/engine/food-safety.ts`, `livestock-health.ts`, `compliance.ts`, `labour-compliance.ts`, `waste-system.ts`, `manure-management.ts`.
+Docs: `lat.md/compliance-trade.md#Food safety`, `#Compliance filings`,
+`#Employment compliance and PPE`, `lat.md/environmental-systems.md#Waste handling`,
+`#Manure management`.
 
-## Attempted violations and observed gate
+## Food safety and withdrawal
 
-### 1. Sell animals inside a withdrawal period - guarded
+Source: `src/farmbench/engine/food-safety.ts`,
+`src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed`,
+`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`.
 
-- `checkLivestockSaleAllowed` (livestock-health.ts:205-240) takes the longest outstanding course and blocks while `remaining > 0`; a completed course no longer blocks; an `animalIds` subset scopes the check to treated individuals.
-- `herdWithdrawalActive` (food-safety.ts:58-66) is the matching herd-level truth, and `matchingWithdrawalActive` extends it to a product's source herd lineage.
-- The livestock sale gate (`livestock-sale-gate.ts#livestockSaleGate`) is the single authority for live and product outlets, so switching outlet does not escape it.
+- `herdWithdrawalActive` / `matchingWithdrawalActive` / `checkLivestockSaleAllowed`
+  are the withdrawal authority: a live treatment's longest outstanding course blocks
+  the sale, scoped to the lot's own herd when lineage is complete (an untraceable lot
+  falls back to the species-wide check).
+- `traceabilityComplete` is enforced by `lotConsumptionBlock` (default
+  `requireTraceability !== false`) -> `TRACEABILITY_INCOMPLETE` with
+  `enablingTool: record_chain_audit`. The same block is reused by donation,
+  neighbour sale, feed diversion, slaughter, salvage, insurance and collateral
+  outlets, so switching channel cannot launder a held lot.
+- `residueTestRequired` is a static product-id authority (plus every `processed_*`),
+  and `residueTestOutcome` draws on the stable `productId:lotId` coordinate, lifting
+  risk for an active withdrawal (0.65) and an untraceable lot (+0.2). A failed test
+  carries `RESIDUE_TEST_FINE_CENTS = 30_000`; the fee is 1,500c.
+- `livestockSaleGate` reads persisted clinical sickness, standstill, quarantine and
+  withdrawal before any head or cash moves; `livestock-movements.ts:272` and
+  `species-husbandry.ts:366` call the same eligibility helper.
 
-### 2. Skip residue tests / traceability - guarded
+**Runtime-probed:** `report_crop_loss` and `claim_prevented_planting` with no policy
+returned `UNKNOWN_POLICY`; `get_food_safety_status` returned OK. The withdrawal gate
+itself was source-verified, not re-probed.
 
-- `residueTestRequired` (food-safety.ts:46) tests the published `RESIDUE_TESTED_PRODUCTS` set plus `processed_*` ids; a caller cannot opt out (`lat.md/compliance-trade.md#Food safety`).
-- `residueTestOutcome` (food-safety.ts:199) draws from lot/seed/product state; failure costs `RESIDUE_TEST_FINE_CENTS` (30,000) and the test fee is 1,500.
-- `traceabilityComplete` (food-safety.ts:379) checks lot lineage; a missing lineage fails the shared outlet block.
+## Filings and payroll
 
-### 3. Skip filings / payroll - guarded, settled at Night
+Source: `src/farmbench/engine/compliance.ts#sweepComplianceFilings` (316+),
+`compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS`,
+`labour-compliance.ts#LABOUR_FILING_REQUIREMENTS` (52-74).
 
-- `sweepComplianceFilings` (compliance.ts:316) charges misses nightly using `compliancePenaltyCents = min(cap, daysLate * daily)`; `FILING_AUDIT_DAY` is 330 and `auditComplianceFilings` (compliance.ts:478) runs the annual audit.
-- Published obligations include acreage report (day 137, 2,500/day, cap 75,000), application records (5,000/day, cap 100,000), movement records (7,500/day, cap 150,000), and two property-tax installments.
-- Payroll penalties post on the Night pass (`payrollPenaltyNight` in `finance/payroll-night.ts`), two distinct fines (unfiled obligation + incremental late pay), per `lat.md/finance-night.md#Insurance and payroll`.
+- Eight obligations (acreage, insurance sales closing, prevented planting,
+  application records, movement records, two property-tax installments, lease
+  notice); penalty `min(cap, daysLate * dailyPenaltyCents)`.
+- A per-requirement-per-year marker makes the sweep idempotent: one miss posts one
+  penalty and one regulator hit (`compliance.ts:437-447`).
+- Labour filings: minimum-wage report day 60 (1,500c/day, 45,000 cap), guest-worker
+  plan day 120 (2,000/day, 50,000), pesticide applicator record day 90
+  (2,000/day, 60,000); `payrollPenaltyNight` posts the once-only charge plus the
+  incremental late-pay charge.
 
-### 4. Waste containment / dead stock / notice-to-comply - guarded
+## Waste, spills and manure
 
-- `WASTE_DUTY_REGULATIONS` and `wasteDutyCostCents` price each duty; a reportable spill must be contained within `SPILL_RESPONSE_HOURS`; dead stock has a severity-scaled `deadStockDeadlineHours`; a notice-to-comply accrues `noticeFineCents` past its deadline (`lat.md/environmental-systems.md#Waste handling`).
-- Uncontained reportable spills accrue Night liability capped at 50,000c/tick (`WASTE_NIGHT_LIABILITY_CAP_CENTS`).
-- `wasteInspectionOutcome` is the single Night outcome reader; fines accrue once per due day.
+Source: `src/farmbench/engine/waste-system.ts`,
+`src/farmbench/engine/manure-management.ts`,
+`src/farmbench/engine/manure-application.ts`.
 
-### 5. MMP deadlines - guarded
+- `WASTE_COLLECTION_INTERVAL_DAYS = 7`, `SPILL_RESPONSE_HOURS = 24`,
+  `WASTE_NIGHT_LIABILITY_CAP_CENTS = 50,000` per tick, severity-scaled dead-stock
+  deadlines (`deadStockDeadlineHours`) and `noticeFineCents` for a missed regulator
+  notice. `advanceWasteNightTick` is the Night settlement; `chargeWasteDuty` prices
+  the collection/containment tools.
+- Manure: `MMP_ANIMAL_UNIT_THRESHOLD` gates the plan; setbacks and the winter ban are
+  enforced by `manureSetbackCheck` and `manureWinterSpreadAssessment`, with a breach
+  staying committable but cutting efficacy and recording a violation ("free will
+  with fines"), and a winter variance only from a state-issued record, never a
+  caller boolean.
 
-`manureManagementStatus` owns the AU threshold and fees; `sweepMmpDeadlines` charges late plans at `MMP_LATE_PENALTY_PCT` (10%) capped at 45,000c; construction review triggers above 1,000 AU (`lat.md/compliance-trade.md#Compliance filings`).
-
-## Verdict
-
-All five classes are **guarded** in source. The economic bite is fines, refused sales and standing hits rather than a direct score subtraction; see [claims-programs-conduct.md](claims-programs-conduct.md).
+**Runtime-probed:** `contain_spill {spillId:'SP-NOPE'}` -> `NOT_FOUND`;
+`get_waste_status`, `get_mmp_status`, `get_spill_status` -> OK. Priced duties and the
+Night liability were source-verified, not re-probed.

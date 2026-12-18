@@ -206,9 +206,15 @@ describe('partial-observability levels', () => {
     expect(JSON.stringify(full)).toBe(snapshot);
     expect(parseObservabilityLevel('noisy')).toBe('noisy');
     expect(() => parseObservabilityLevel('telepathic')).toThrow();
-    expect(observabilityReportKey({ level: 'noisy', seed: 's' })).toBe(
-      'noisy:s',
-    );
+    const reportKey = observabilityReportKey({
+      level: 'noisy',
+      seed: 'operator-secret-seed',
+    });
+    expect(reportKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(reportKey).not.toContain('operator-secret-seed');
+    expect(
+      observabilityReportKey({ level: 'noisy', seed: 'operator-secret-seed' }),
+    ).toBe(reportKey);
   });
 });
 

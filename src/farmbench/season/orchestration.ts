@@ -19,6 +19,7 @@ import type { Stance } from '../runner/stance.ts';
 import type { StewardshipReport } from '../runner/stewardship.ts';
 import {
   AttemptHarnessFailure,
+  attemptRunConfigIdentity,
   executeAttempt,
   fallbackHarnessManifest,
   recordHarnessFailure,
@@ -36,6 +37,32 @@ import { writeSeasonManifest } from './manifests.ts';
 import { appendSeasonProgress, readResumableManifests } from './progress.ts';
 
 export { seasonFailureClass } from './attempt.ts';
+
+/**
+ * Run-config identity an attempt executed under. Resume requires an exact
+ * match so a changed horizon, knob or rules/catalog/scoring hash never reuses a
+ * terminal attempt from a different task.
+ */
+export interface AttemptRunConfigIdentity {
+  readonly horizonDays: number;
+  readonly difficulty: string;
+  readonly observability: string;
+  readonly perturbation: string | null;
+  readonly rulesHash: string;
+  readonly catalogHash: string;
+  readonly scoringHash: string;
+}
+
+/** Fields compared field-by-field when a season is resumed. */
+export const RUN_CONFIG_IDENTITY_FIELDS = [
+  'horizonDays',
+  'difficulty',
+  'observability',
+  'perturbation',
+  'rulesHash',
+  'catalogHash',
+  'scoringHash',
+] as const satisfies readonly (keyof AttemptRunConfigIdentity)[];
 
 // @lat: [[provenance-integrity#Provenance and integrity#Cross-linking]]
 // @lat: [[scoring#Scoring and benchmark#Season orchestration]]
@@ -116,6 +143,8 @@ export interface AttemptManifest {
   readonly operatorTelemetry?: ReturnType<typeof sessionOperatorTelemetry>;
   /** Snapshot/replay granularity used by this attempt. */
   readonly snapshotPolicy?: 'phase' | 'nightly';
+  /** Run-config identity; resume refuses a manifest without an exact match. */
+  readonly runConfigIdentity?: AttemptRunConfigIdentity;
 }
 
 // @lat: [[season-workflows#Season workflows#Cost and closure reporting]]
@@ -206,17 +235,31 @@ export async function orchestrateSeason(
         ? 1
         : 0,
   );
+  const catalog = await loadCatalogBundle();
+  const requestedIdentity = attemptRunConfigIdentity(catalog, options, days);
   const resumed =
-    options.resume === true && options.dataDir !== undefined
-      ? await readResumableManifests(
-          options.dataDir,
-          ordered[0]?.seasonId ?? 'unknown-season',
-        )
+    options.resume === true &&
+    options.dataDir !== undefined &&
+    ordered[0] !== undefined
+      ? await readResumableManifests(options.dataDir, ordered[0].seasonId)
       : new Map<string, AttemptManifest>();
-  // A resumed attempt keeps its recorded span; mixing spans in one season
-  // would compare different tasks under one median.
+  // A resumed attempt keeps its recorded span and run config; mixing either
+  // in one season would compare different tasks under one median.
   const requestedSpan = Math.max(1, Math.floor(options.sessionSpanDays ?? 1));
   for (const manifest of resumed.values()) {
+    const identity = manifest.runConfigIdentity;
+    if (identity === undefined) {
+      throw new TypeError(
+        `Cannot resume ${manifest.runId}: the manifest carries no run-config identity`,
+      );
+    }
+    for (const field of RUN_CONFIG_IDENTITY_FIELDS) {
+      if (identity[field] !== requestedIdentity[field]) {
+        throw new RangeError(
+          `Cannot resume season with a changed ${field}: ${manifest.runId} ran with ${String(identity[field])}`,
+        );
+      }
+    }
     // Harness-failure manifests carry no model settings and never rank, so
     // only scored attempts constrain the resumed span.
     if (manifest.modelSettings === undefined) continue;
@@ -254,7 +297,6 @@ export async function orchestrateSeason(
     }
     return semaphore.acquire();
   };
-  const catalog = await loadCatalogBundle();
   const preflight = await preflightModels(
     working,
     resolveAdapter,
@@ -457,6 +499,7 @@ export async function orchestrateSeason(
           recoveryError,
           options,
           outcome.provider,
+          requestedIdentity,
         );
       }
     }

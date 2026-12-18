@@ -6,6 +6,7 @@ import {
   contractorRate,
 } from '../../../src/farmbench/engine/commercial-helpers.ts';
 import { competitorArenaSummary } from '../../../src/farmbench/engine/competitor-arena.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   CONTRACTOR_BOOKING_KIND,
   contractorBookingWorkOrder,
@@ -71,7 +72,9 @@ function dueSprayBooking(
 }
 
 function sprayClock() {
-  return { ...base.clock, day: 100, phase: 'night' as const };
+  return clockAtTick(
+    (base.clock.yearIndex * 365 + 100 - 1) * 4 + PHASES.indexOf('night'),
+  );
 }
 
 function boundOrderFor(item: ScheduledItemState, fieldId = field.id) {

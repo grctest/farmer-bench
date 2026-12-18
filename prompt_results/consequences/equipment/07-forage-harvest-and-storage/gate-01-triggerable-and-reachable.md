@@ -1,18 +1,37 @@
 # Gate 1 - Triggerable and reachable
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `manage_forage` (`mow_forage`, `rake_forage`, `bale_forage`, test, budget), forage work orders via `registry-work-order-forage.ts#forageToolEntries`, `start_work_order` for roll/mulch/terminate, `buy_machine`, `configure_machine`, `calibrate_equipment`, `repair_machine` |
-| Registration/availability predicate | machinery/field_work domains; `machineCapabilityVerdict` for `mow_forage`/`rake_forage`/`bale_forage`/`roll`/`mulch`/`terminate_cover` with crop scope and hp |
-| Handler | `tools/registry-work-order-forage.ts#forageToolEntries`; `tools/registry/intercropping.ts#intercroppingToolEntries` |
-| Engine mutation | `forage.ts#applyForageWorkOrderCompletion`, `#baleForage`; `crop-operations.ts#applyFieldOperationCompletion` |
-| Scheduler/Night caller | `scheduler/index.ts#createSchedulerSystem`; `forage.ts#advanceForageNight` |
-| Persisted state | windrows, forage lots, tests, storage occupancy, bale moisture/quality, cover state |
-| Observation/alert | `forageAlerts`, cut-window, moisture, combustion, feed-cover alerts |
-| Recovery action | re-cut/rake/bale, dry, move storage, test, supplement, repair, custom hire |
-| Buyer/disposal gate | `forageLotSaleBlockReason` on sale paths |
-| Ledger/NAV settlement | bale/test/repair postings; herd feed cost |
-| Exact source symbol | `forage.ts#applyForageWorkOrderCompletion` |
-| Evidence class | source-verified |
+**Gate question:** do public forage/maintenance/Night paths reach every timing, rain, moisture, scope, termination, breakdown and safety case for all four implements?
 
-**Verdict: PASS for reachability.** All four implements are non-opening, so each needs a purchase and a tractor first.
+**Verdict: Partially supported.**
+
+Run identity: seed 1, ruleset `realism_v1`, standard opening, observability full, perturbation baseline, difficulty standard, stance pragmatist, 365 days (730 multi-season). Runtime not re-probed. All four implements are non-opening, so every case below is reachable only after acquisition.
+
+## Consequence record
+
+| Case | Public tool/action + schema | Availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state | Observation/alert | Recovery | Buyer/disposal gate | Ledger/NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Mow alfalfa | `manage_forage {action:'schedule', operation:'mow_forage', fieldId, cropId?, storageId?}` | Always advertised M/A/E; needs a binding machine/operator to activate | `forageToolEntries` -> `createOperationWorkOrder` | `beginForageCut` writes a curing windrow, stamps `lastForageCutYearIndex/Day`, reduces pasture density | Scheduler `advanceWorkOrder` -> `applyFieldOperationCompletion` -> `applyForageWorkOrderCompletion` | `extendedSystems.forage.fields[]` | Windrow moisture band, cure advice, cut window (advisory), `ALREADY_CONTAINED`/`NO_FORAGE_STAND` refusals | Re-cut next crop year; rake/bale | None at mow | None at mow | `forage.ts#beginForageCut`, `#forageCutBlockReason`; `registry-work-order-forage.ts#forageToolEntries` | source-verified |
+| Cut in a wet window | Same mow path | No rain gate: `forageCutBlockReason` checks stand, acres, caps, not forecast | Same | Same | Same | Same | `forageCutWindow` is advisory only (`deferred: true` in status) | Bale later or salvage | None | Delay/rain price factor at bale | `forage.ts#forageCutWindow` (callers only status/observation) | source-verified |
+| Rake | `manage_forage {action:'schedule', operation:'rake_forage', fieldId}` | Requires a non-baled windrow; acreage must equal cut acres | Same | +2 windrow quality | Scheduler completion | Windrow quality | Status windrows | Re-rake | None | None | `forage.ts#applyForageWorkOrderCompletion` | source-verified |
+| Bale | `manage_forage {action:'schedule', operation:'bale_forage', fieldId, storageId}` | Requires `forage_field` effect data (generic `bale_forage` refused `ENABLING_TOOL_REQUIRED`) and a live windrow | Same | `baleForage` mints provenance lot + hay inventory, charges storage cents/kg | Scheduler completion | `forage.lots[]`, inventory row | `FORAGE_BALE_BLOCKED` notice on failure | Re-schedule after freeing storage | `STORAGE_FULL` with `nextStorage` or sell hint | Storage expense cash/inventory; lot at value | `forage.ts#baleForage` | source-verified |
+| Bale above severe moisture | Same | `baleForage` refuses `moisturePct >= 22` (`WET_BALING_COMBUSTION_RISK`) | Same | No lot minted; windrow retained | Scheduler completion | Windrow unchanged | Refusal code | Cure further | n/a | None | `forage.ts#WET_BALING_SEVERE_MOISTURE_PCT` | source-verified |
+| Roll | `start_work_order {operation:'roll', fieldId, ...}` (operation accepted by the schema) | Roller must be owned/bound and capable | `createOperationWorkOrder` | `applyFieldOperationCompletion` roll leg: +2.5% or -3% yield potential, crust accumulator, residue x0.9 | Scheduler completion; Night wear | Field `lastRollYearIndex/Day`, stand crust fields | `ROLL_PRE_PLANT` / `ROLL_WINDOW_CLOSED` notices | Repair; next pass | None | Fuel/wear ledger | `crop-operations.ts:2166-2315` | source-verified |
+| Mulch | `start_work_order {operation:'mulch', fieldId}` | Mulcher owned/bound | Same | Residue incorporation factor, compaction delta, `lastMulchYearIndex/Day` | Scheduler completion; Night wear | Field residue/compaction | `MULCH_POOR_CONDITION` notice | Repair | None | Fuel/wear ledger | `crop-operations.ts:2103-2165` | source-verified |
+| Terminate cover | `terminate_crop {fieldId, ...}` | Stand must be cover/failed; machine scope must cover crop | `createTerminateWorkOrder` | `applyCoverTermination` banks N, residue, weed-seedbank factor; `terminateIntercrop` | Scheduler completion | Stand removed; soil N, residue, seedbank | Mixed-field notice on zoned fan-out | Re-terminate | None | Soil service credit cash/other income once | `crop-operations.ts:1621-1640, 1447-1574` | source-verified |
+| Terminate with mulcher | Same | `machineCapabilityVerdict` crop-scope check: mulcher `crop_scope: []` fails `headerCoversCrop` for any whole-field stand | Capability gate | Order cannot activate | Activation | None | `CROP_SCOPE_MISMATCH` with `configure_machine` | Use forage cutter | None | None | `machine-capability.ts:519-556`; `equipment.json` mulcher | source-verified |
+| Break forage implement | Any active order | Generic breakdown on the bound unit | Machinery tick | `outOfService`, `readyTick`, repair quote, parts status | `createMachinerySystem` Night/phase pass | Machine condition, repair ids | Order paused `machine breakdown`; `MACHINE_GROUNDED` below 40 | `repair_machine`, resume | None | Repair ledger; NAV resale | `machinery-system.ts:423-509` | source-verified |
+| Wet bale combustion | Night | Lot with `combustionRiskPct > 0` | `advanceForageNight` | Bounded 20%/Night inventory burn + `losses`/`inventory` posting + notice | Labor Night pass | Lot kg, quality, risk | `FORAGE_COMBUSTION` notice; status alert only in tool | Sell/dry/move (move unavailable) | Sale gate (vacuous, F-07-03) | Balanced loss posting | `forage.ts:827-890` | source-verified |
+| Structure bale spread | Night | Requires `storageStructureId` and top-level moisture on a hay lot | `applyStorageCombustionNight` | Warning/fire branch | Infrastructure Night tick | None for forage bales | None | `cleanStorageStructure` (no caller) | n/a | None | `infrastructure-assets.ts:2865-2934` | source-verified - unreachable for forage bales (F-07-02) |
+| Storage explosion cleanup | `manage_storage` | Helper not registered | n/a | `cleanStorageStructure` | None | n/a | Notice text names it | None | n/a | None | `infrastructure-assets.ts:2209` | source-verified (dead, F-07-09) |
+| Custom-hire replacement | Repair result / Night alert quote | Quote only | `machineRepairQuote` data | None | `shop` readout | None | `shop:replacement:<machine>` alert | None to spend the quote | n/a | None | `shop.ts:592-718` | source-verified (F-07-10) |
+
+## Per-asset decisions
+
+- **Baler:** reachable for `bale_straw`/`bale_forage`, breakdown, wear, service, calibration notice, storage refusal and combustion. Not reachable: structure spread, a working custom-hire settlement, and a sale gate that ever refuses.
+- **Forage cutter:** reachable for mow/rake/terminate/harvest, crop-scope refusal, mower calibration loss and shared capacity. Not reachable: a cut-window hard gate (advisory by design).
+- **Roller:** reachable for roll with wet/dry/window outcomes and generic breakdown. Not reachable: any roller-specific structural or safety hazard.
+- **Mulcher:** reachable for mulch and generic breakdown. Not reachable: terminate on a whole-field stand, mulcher calibration consequence, stone-throw safety.
+
+## Notes
+
+Every row is acquisition-gated. The two High unreachable seams (structure bale spread and the vacuous sale gate) are recorded in `findings-and-fixes.md` as F-07-02 and F-07-03.

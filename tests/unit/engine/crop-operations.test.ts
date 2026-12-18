@@ -21,6 +21,7 @@ import {
   CRUST_MAX_NIGHT_LOSS_PCT,
   crustIncidentView,
   crustLossAccumulatorFor,
+  sprayDecisionWeather,
 } from '../../../src/farmbench/engine/crop-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -725,6 +726,73 @@ describe('crust loss posting', () => {
     expect(emerged).toBeGreaterThan(0);
     expect(emerged).toBeLessThanOrEqual(1_250);
     expect(rolled.fields[0]?.cropStand?.crustLossPct ?? 0).toBeLessThan(99.9);
+  });
+
+  test('a second wet roll cannot stack the penalty or add fictitious rain', () => {
+    const field = {
+      id: 'F-WET-ROLL',
+      acres: 10,
+      soil: { saturation: 0.9, texture: 'loam' },
+      cropStand: standWithCrust({
+        yieldPotentialPerAcre: 180,
+        crustLossPct: 0,
+        crustRain48hMm: 0,
+      }),
+    };
+    const state = {
+      clock: { yearIndex: 0, day: 102, phase: 'night', ticks: 44 },
+      fields: [field],
+      notices: [],
+    } as unknown as Parameters<typeof applyFieldOperationCompletion>[0];
+    const order = (id: string) =>
+      ({
+        id,
+        operation: 'roll',
+        fieldId: 'F-WET-ROLL',
+        status: 'complete',
+      }) as unknown as Parameters<typeof applyFieldOperationCompletion>[1];
+    const first = applyFieldOperationCompletion(state, order('WO-WET-ROLL-1'), {
+      ...state.clock,
+      day: 102,
+    });
+    const firstStand = first.fields[0]?.cropStand;
+    expect(firstStand?.yieldPotentialPerAcre).toBeCloseTo(180 * 0.97, 6);
+    expect(firstStand?.crustRain48hMm ?? 0).toBeGreaterThan(0);
+    const second = applyFieldOperationCompletion(
+      first,
+      order('WO-WET-ROLL-2'),
+      { ...state.clock, day: 103, ticks: 48 },
+    );
+    const secondStand = second.fields[0]?.cropStand;
+    expect(secondStand?.yieldPotentialPerAcre).toBe(
+      firstStand?.yieldPotentialPerAcre,
+    );
+    expect(secondStand?.crustRain48hMm).toBe(firstStand?.crustRain48hMm);
+  });
+});
+
+// @lat: [[compliance-trade#Compliance and trade integrity#Application label checks]]
+describe('spray decision weather authority', () => {
+  test('composes the field microclimate over the regional series', async () => {
+    const run = await createRun({ seed: 'spray-decision-weather' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const day = 120;
+    const plain = sprayDecisionWeather(field, run.seed, day);
+    const pocketed = sprayDecisionWeather(
+      {
+        ...field,
+        microclimate: {
+          relativeElevationM: 0,
+          frostPocketOffsetC: -5,
+          drydownRatePctPerDay: 0,
+          hailRiskMultiplier: 1,
+        },
+      },
+      run.seed,
+      day,
+    );
+    expect(pocketed.tMinC).toBeLessThan(plain.tMinC);
   });
 });
 

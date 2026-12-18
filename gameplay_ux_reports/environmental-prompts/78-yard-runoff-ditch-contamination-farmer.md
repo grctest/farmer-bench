@@ -1,172 +1,146 @@
 # Yard-runoff ditch contamination - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/78-yard-runoff-ditch-contamination-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/78-yard-runoff-ditch-contamination-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Needs core work - yard runoff exists only as a pure engine seam with no persisted yard, containment state or player input: the only live caller passes no containment, so the route can never fire, and no surface can honestly show a routed share, a ditch proximity or a "contain the yard" action until the engine consumes one; the neighbour standing and complaint record it would feed already exist.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/78-yard-runoff-ditch-contamination-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 218 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The Yard card shows containment state, ditch proximity and the last rain before a… | gap holds | gap: there is no Yard card - containment state, ditch distance and the last rain event are nowhere on the desk; YRD-02: no yard entity or containment state is persisted, and YRD-01: the only live caller passes no containment, so the route can never fire [assertion: Error: expect(locator).toBeVisible() failed] |
-| The routed share is labelled a model estimate with its inputs, and forecast rain is… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-78-y-a84b0-hown-as-a-band-not-a-point-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-78-y-a84b0-hown-as-a-band-not-a-point-/error-context.md) |
-| A complaint, when it fires, names the yard, the rain and the share at the time, and… | gap holds | gap: the neighbours desk counts complaints but a complaint never names the yard, the rain and the routed share, and it links to no enabling action; YRD-03: the community complaint derives from eroding fields and manure-runoff violations only, never from yard contamination [assertion: Error: expect(locator).toBeVisible() failed] |
-| The card distinguishes yard-runoff setbacks from manure-application setbacks | gap holds | gap: the manure desk checks manure-application setbacks only; no yard-runoff setback is named or distinguished; YRD-02: no yard geometry (distance to ditch) is persisted, so there is nothing to check a yard-runoff setback against [assertion: Error: expect(locator).toBeVisible() failed] |
-| Where containment is fixed by the engine at the only live caller, the UI must not… | gap holds | gap: there is no Yard card at all, so the UI never states what a containment action can and cannot change about the Night routing; YRD-01: runNightAutomations is called with no containment input, so yardRunoffTowardDitch is always false and contained always true [assertion: Error: expect(locator).toBeVisible() failed] |
-| Containment and stack moves end in a receipt with the state after, the cost posted, the… | gap holds | gap: no containment or stack-move action exists, so there is no receipt with cost, hours used or the share the next rain routes; YRD-02: no tool sets or repairs containment [assertion: Error: expect(locator).toBeVisible() failed] |
-| The containment dialog shows cost, crew hours, the current share against the estimated… | gap holds | gap: no containment dialog exists with cost, crew hours, share before versus after as a range, or the standing at risk; YRD-01: the share can never change from containment today, so any before/after range would be fiction [assertion: Error: expect(locator).toBeVisible() failed] |
-| Yard, stack and ditch are pickers with readable labels; no raw ditch id is typed and… | gap holds | gap: no yard, stack or ditch picker exists, and the ditch is never presented with its setback distance; YRD-02: the ditch is only an infrastructure asset record, with no draining-yards or setback readout [assertion: Error: expect(locator).toBeVisible() failed] |
-| An unavailable containment action stays visible with its reason (crew hours or cash),… | gap holds | gap: there is no containment action to be unavailable, and no reason line naming the crew hours or cash gap; YRD-02: the containment order has no cost or crew-hours model to show a gap from [assertion: Error: expect(locator).toBeVisible() failed] |
-| The yard page at 360 px has no horizontal overflow, the containment dialog is axe… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-78-y-29c6b--returned-to-the-Yard-card-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-78-y-29c6b--returned-to-the-Yard-card-/error-context.md) |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The routed share is labelled a model estimate with its inputs, and forecast rain is…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]') · Expected: visible · Received: hidden.
-- **New truth** - `The yard page at 360 px has no horizontal overflow, the containment dialog is axe…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
-
-
-
-### Notes
-
-- 1 test: `locator('[aria-label="Weather strip"]')` resolves to `<div class="pt-1 font-sans" aria-label="Weather strip">` but is hidden on all 43 polls, while the same snapshot's Home tab still prints the weather line `Weather Today plus a 7-day outlook derived from the run seed. ...`.
-- 1 test: axe serious/critical violation in the open Farm office dialog at 360 px - `scrollable-region-focusable: Scrollable region must have keyboard access`.
-<!-- test-run-evidence:end -->
+Not supported — this needs core work before any honest player surface can exist. The Manure desk is a storage/compost/application workbench with a generic `stockpile exposed to runoff` warning (`src/_astro/src/components/game/manure-desk.tsx:442-464,1148-1218`), but there is no Yard card, no containment or stack-move action in the catalog, no ditch detail, no routed-share value and no complaint notice naming a yard, rain and share (`src/_astro/src/components/game/journal-panel.tsx:907-969`). The server view has no yard fields (`src/_elysia/app/src/protocol.ts:2964-3003`), and decisively the engine's Night drainage pass receives no containment input at its only live caller, so `yardRunoffTowardDitch` defaults to false and no routing occurs. A UI that promised containment would change Night routing would be dishonest today.
 
 ## What the prompt asks for
 
-- A Yard card: containment state, ditch proximity, last rain and the routed share as a labelled estimate.
-- The conveyance share computed from rain and containment, shown as a readable percentage, not a hidden flag.
-- A consequence that follows the share: a contamination event or neighbour complaint naming the yard, with a specific enabling action.
-- Containment as the lever: a contained yard routes nothing, an uncontained one routes more with heavier rain, and the difference is visible.
-- Standing as a resource: the complaint moves community standing, and the season compares a wet year for a contained versus an uncontained yard.
-- A route sketch with a text caption, forecast rain as a band, and an honest distinction between yard-runoff and manure-application setbacks.
-- Containment and stack-move receipts, a deal preview (cost, hours, share now versus after as a range), and pickers instead of raw ids.
-- Accessibility: keyboard path, text plus icon plus colour, units, reduced motion, 360 px one column, axe-clean dialog.
+- A Yard card with containment state, ditch distance, last rain and a routed share, with a simple sketch of where yard water will go.
+- A conveyance share computed from rain and containment, shown as a readable percentage and labelled a model estimate with its inputs.
+- A containment dialog with cost, crew hours and an estimated share-after range, not a promise.
+- A Night post after rain showing the share, a notice and any complaint with its standing hit, all naming the yard.
+- Yard, stack and ditch pickers with setback distance beside each destination, never a raw ditch id.
+- A clear distinction between a yard-runoff setback and a manure-application setback, with each rule linked.
+- A community standing tile showing what a wet year cost a contained versus an uncontained yard.
+- A disabled Contain action that stays visible with crew-hour or cash gaps on its face.
+- An honest `not yet routed — no rain recorded` state distinct from a settled 0%.
+- Receipts with `Do another` keeping the yard selected, an empty state, 360 px stacking and axe clean.
 
 ## Current UX support
 
+Legend: yes = a dedicated, labelled surface exists; partial = the value or verb exists but is generic, raw or unlabelled; no = absent from the mode.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Yard card with containment, ditch distance, last rain, routed share | no | no | no | No yard entity and no containment state is persisted; containment is a caller argument (`automation.ts:276-280`) and the share is computed only inside the Night pass (`tile-drainage.ts:686-708`) |
-| Containment action with cost, hours and estimated share | no | no | no | No containment action exists in the catalog; `DrainageContainmentInput` is passed by no tool (`automation.ts:276-291`) |
-| Move a stack with a setback check | no | partial | no | The manure form hints the 30 m water/stream/ditch setback (`manure-plan.ts:401`); there is no stack destination picker or yard runoff setback |
-| Complaint notice naming yard, rain and share | partial | partial | partial | Complaints post as `NOTICE-COMPLAINT-*` (`community.ts:1430-1460`) from `neighbour_runoff_complaint` (`community.ts:160-164`) and appear in the notices tab (`journal-panel.tsx:647-724`) and as a count on the Neighbours desk (`neighbours-desk.tsx:243-270`); no yard, rain or share is attached |
-| Community standing tile | yes | partial | partial | Standing strip and standings table (`neighbours-desk.tsx:366-470`), reputation entries from `desks.community.reputation` (`:295-300`), typed `community` block (`protocol.ts:2393-2401`) |
-| Ditch detail: share, sediment, yards draining to it | no | no | no | A ditch is only an infrastructure asset kind (`infrastructure-assets.ts:162`, `infrastructure-service.ts:181`) listed through the Water desk keyword filter (`water-desk.tsx:34-41`) |
-| Route sketch with caption | no | no | no | No sketch exists; the nearest picture is the field map (`farm-board.tsx`) which carries no runoff path |
-| Empty state | no | no | no | No yard surface to be empty; the manure desk says stockpile runoff is not modelled (`manure-desk.tsx:381`) |
-| Season review of complaints, standing and containment spend | no | no | no | The season recap has no community or yard section (`season-recap.ts:355-413,534-545`) |
-
-Legend: yes = the surface exists and covers the requirement; partial = something is shown but a named part is missing; no = nothing player-facing exists.
+| Yard card: containment, ditch, last rain, share | no | no | no | `manure-desk.tsx:1148-1218` has storage/compost/application only; `ManureDeskView` has no yard fields (`protocol.ts:2964-3003`) |
+| Route sketch yard → ditch → stream | no | no | no | No runoff drawing or caption exists anywhere in the frontend |
+| Conveyance share estimate + inputs | no | no | no | No share field; engine `waterwayConveyanceShare` is unprojected (`src/farmbench/engine/tile-drainage.ts:362-366`, out of scope) |
+| Containment dialog: cost, hours, share after | no | no | no | No contain action in `action-catalog.ts:254-262`; only the generic receipt stage (`action-dialog.tsx:1127-1130`) |
+| Complaint notice with yard, rain, share, standing | partial | no | no | Generic NoticesTab (`journal-panel.tsx:907-969`), code text (`language.ts:1050-1051`), band-only StandingChip (`journal-panel.tsx:497-509`) |
+| Yard-runoff vs application setback distinction | no | partial | no | Generic `Setback` fact (`manure-desk.tsx:61`) and breach warning (`664-668`); no rule label or link |
+| Stack move picker with setback beside choices | no | no | no | Structure cards only (`manure-desk.tsx:448-455`); no stack/destination picker |
+| Containment work-order queue | no | no | no | No containment work orders exist; generic work orders desk only |
+| Disabled Contain with reason on face | no | no | no | No contain button; generic disabled uses a `title` (`manure-desk.tsx:1266-1267`) |
+| Missing share vs settled 0 | no | no | no | No share value exists; `NotPublished` helper (`manure-desk.tsx:225`) is unused for this |
+| Season containment-vs-complaints summary | no | no | no | Weather rows only (`season-recap.ts:398-452`); standings exist separately (`neighbours-desk.tsx:407-457`) |
+| Empty state (`no complaints this season`) | partial | n/a | n/a | Generic `No notices yet` (`journal-panel.tsx:942-945`) |
+| Community standing tile | partial | no | no | Standing strip (`neighbours-desk.tsx:365-376`) from `externalities['community']` (`observation.ts:3825-3827`); no complaint link |
+| Yard/stack/ditch pickers, no raw id | no | no | no | No yard, stack or ditch records or pickers exist |
+| Forecast rain as band | partial | no | no | Weather bands exist (`weather-strip.tsx:54-58`) but are not tied to a yard |
 
 ## Gaps
 
-- The routed share is never computed for the player: `yardRunoffRouting` runs only inside `advanceDrainageNight` during a Night pass (`tile-drainage.ts:686-708`, `automation.ts:287-404`), and nothing publishes its result.
-- The only live caller omits containment entirely: `runNightAutomations(state, clock, seed)` is called without a fourth argument (`engine/index.ts:2372-2378`, `scheduler/index.ts:2371-2377`), so `yardRunoffTowardDitch` defaults false and `contained` defaults true (`automation.ts:323-324`) and `routedToDitch` is always false.
-- Consequently the `YARD_RUNOFF_TO_DITCH` notice (`automation.ts:384-401`) can never fire in a real run; the code path is test-only as wired.
-- No yard, stack-to-ditch distance or containment asset exists in state: the ditch is an infrastructure record (`infrastructure-assets.ts:162`) and the yard is not an entity at all.
-- The complaint is causal but not attributable to the yard: it is driven by eroding fields above 25 kg/ha or `manure_runoff` violations (`community.ts:1075-1082`), and the notice names neither the rain nor a share.
-- The Neighbours desk shows standing and complaint counts (`neighbours-desk.tsx:243-270,406-470`) but no complaint detail page linking an event to a cause and a remedy.
-- The two setback rules are not distinguished anywhere: only the manure-application 30 m hint exists (`manure-plan.ts:401`), and no yard-runoff setback is published or explained.
-- Forecast rain is shown as today's weather and a 7-day outlook (`weather-strip.tsx:37-64,165-169`) but is not connected to any yard decision.
-- The manure desk is honest that stockpile runoff is not modelled (`manure-desk.tsx:381`), which currently contradicts what a player might expect a "yard" warning to mean.
-- The recap never mentions complaints or standing movement, so the season's social consequence is invisible after it happens (`season-recap.ts:355-413`).
+- **No yard surface.** `ManureDesk` (`manure-desk.tsx:1148`) shows the generic runoff warning (`442-464`) and a `not modelled` note (`382`) but no yard card, containment state, ditch proximity or routed share.
+- **No verbs.** `action-catalog.ts` has no `contain`, `move stack` or `ditch detail` action; the only water-operations action is irrigation (`254-262`). No `Do another` receipt can exist.
+- **No notice chain.** `NoticesTab` (`journal-panel.tsx:907-969`) renders generic code text; `YARD_RUNOFF_TO_DITCH` is not a complaint code (`src/farmbench/engine/community.ts:718-721`, out of scope), so no standing hit follows it.
+- **Setbacks are undifferentiated.** `setbackChecks` (`manure-plan.ts:397-420`) and the desk warning (`manure-desk.tsx:61,664-668`) present a generic `Setback` fact with no yard-runoff-versus-manure-application rule distinction.
+- **No projection.** `observation.ts` forwards raw notices (`6009`) but has no conveyance, routed-to-ditch, sediment or yard-runoff fields; the view contract (`protocol.ts:2964-3003`) omits them.
+- **No season accounting.** `seasonWeatherRows` (`season-recap.ts:398-452`) has rain, regime and heat-dome rows but no containment spend or complaint comparison.
+- **The engine cannot route from a player action today.** `DrainageContainmentInput` is optional (`src/farmbench/engine/automation.ts:317-321`), the only live caller `runNightAutomations` passes three arguments (`src/farmbench/engine/scheduler/index.ts:2309-2313`), and `advanceDrainageNight` then defaults `yardRunoffTowardDitch: false` and `contained: true` (`automation.ts:364-365`). No player containment can change Night routing.
+- **Raw leaks.** Generic notice codes and band-only standing chips (`journal-panel.tsx:497-509,907-969`) bypass the humanising helpers (`tool-labels.ts:51-67`).
 
 ## Proposed UX
 
-- Do not ship a Yard card that pretends to control the Night routing until the engine consumes a persisted containment state. Until then, ship an honest **Ditch watch** card on the Water desk built only from what exists.
-- **Ditch watch (interim, frontend-only):** header `Ditch D-1 · drains 2 yards` where the asset record provides it, a rain line `Last rain 31 mm on day 88` from the settled weather, a complaint line `1 complaint on file · standing -6` from the neighbour record, and a caption: `Yard containment is not yet a farm decision: the Night drainage pass does not read your containment. Complaints follow field erosion and manure-runoff violations.` with links to the manure desk and the Neighbours desk.
-- **Route sketch (interim):** a small top-down drawing of yard, slope arrow, ditch and stream with a caption that says `No water path is drawn: the engine does not route yard runoff from a player-controlled containment`. Static, with a text equivalent.
-- **Yard card (once containment is real):** `North yard · 0.4 ha · 60 m to ditch · Uncontained` with a share line `About 34% of yard runoff reaches the ditch in a 20 mm rain (estimate, from rain and containment)` and a button `Contain the yard`.
-- **Containment dialog:** method list (`Earth berm · $1,800 · 4 crew hours · share after 5-12%`), a forecast band `Next rain 8-24 mm`, the standing at risk, and a receipt with the state after, cash posted, hours used and the share the next rain will route.
-- **Stack move:** destination picker with the setback distance computed beside each choice (`North stack · 42 m to ditch · outside the 10 m setback`) and the first legal spot selected by default.
-- **Complaint card:** `A neighbour complained after Tuesday's rain. Yard runoff reached the ditch. Standing -6.` with `Contain the yard` and `Review the ditch` as buttons, and `Why this happened` expanding to the rain, the share and the containment state at the time.
-- **Quiet rain outcome:** `No complaint was filed this rain: the routed share stayed below the trigger (12% < 25%)`, so the silence is explained.
-- **Recap:** a Community row `Standing -6 · 1 complaint · $1,800 contained spend` and, when two yards exist, contained versus uncontained routed shares across the season's rains.
+- **Honest Yard read-only card** on the Livestock desk, using only facts the engine publishes: a `Yard runoff risk` row with the generic runoff warning, an `unavailable` state for containment, ditch distance, last rain and routed share, and a plain sentence: `This build does not publish yard routing, so no share or complaint can be predicted here.` No drawn route sketch and no faux share bar until the engine publishes one.
+- **Complaint notice**, when a genuine complaint is projected, in the inbox: the yard, the rain, the share at the time and the standing change, with a link to the enabling action (currently only the generic notice text exists at `journal-panel.tsx:907-969`).
+- **Setback rows** that name which rule applies — `Yard-runoff setback` or `Manure-application setback` — each linking to its own rule, reusing the existing `KeyValueRows` pattern (`src/_astro/src/components/common/states.tsx:125-149`).
+- **Community standing tile** on the Neighbours desk with a link from each complaint to the yard card, rather than a band-only chip (`neighbours-desk.tsx:365-376`).
+- **Season recap** row for containment spend against complaints and standing, only from published settled values; otherwise `Not published` (`season-recap.ts:795-801`).
+- **Disabled action path**: if a containment verb is exposed before the engine consumes it, keep it visible with `This action records a work order; Night routing in this build does not read yard containment` on its face. Do not imply a share drop that cannot happen.
+- **Per-mode:** Guided Farm gets the honest card and notice; Manual keeps the schema forms with a read-only yard detail; the AI cockpit lists the Night drainage pass, any routing decision, the share and refusals as sober status rows — with an explicit note when routing is off.
 
 ## Data and server needs
 
-- Thread a persisted containment state (yard id, containment level, last maintenance day) into the Night pass, so `runNightAutomations` receives a real `DrainageContainmentInput` instead of the defaults at `automation.ts:323-324`; this is engine work, not UI.
-- Publish a yard readout - id, acres, ditch distance, containment state, last rain mm, routed share with its inputs - in the infrastructure or community desk projection; nothing today carries it (`protocol.ts:2207-2208`).
-- Attribute the complaint: the notice at `community.ts:1430-1460` should carry the event id, rain, share and yard so the UI can link cause to remedy.
-- Publish the ditch's draining yards and a sediment figure from the infrastructure record (`infrastructure-service.ts:181`) or mark them unavailable.
-- Forecast rain band already exists (`observe-views.ts:2334-2350`, `observation.ts:4745-4812`); reuse it rather than deriving a point forecast.
-- Standing is already in `desks.community` (`protocol.ts:2393-2401`) and the Neighbours desk (`neighbours-desk.tsx:406-470`); the complaint detail needs a bounded list rather than a new route.
-- If containment is never wired, keep the interim copy and do not add a share field - an unpublished value gets an honest unavailable state.
+- Project a typed yard view — containment state, ditch setback, last rain mm and days ago, routed share with an `estimate` flag and its inputs (rain, containment, yard area) — into `ManureDeskView` (`protocol.ts:2964-3003`); none exists today.
+- Project `waterwayConveyanceShare`, `routedToDitch`, sediment loss and a contamination notice with an enabling action from the engine (`observe-views.ts:362-366,676-709`, out of scope) into the observation (`observation.ts:6009`).
+- Make `YARD_RUNOFF_TO_DITCH` a real complaint code with a standing hit so the inbox and standing tile can tell a causal story (`community.ts:718-721`, out of scope).
+- Publish yard-runoff setback and manure-application setback as separate named rules with links (`manure-plan.ts:397-420`).
+- Publish containment spend and complaint counts for the recap (`season-recap.ts:398-452`) and a typed standing history (`neighbours-desk.tsx:407-457`).
+- Engine work required before a containment action can change Night routing is listed under Core dependencies below; the UI must not design around it silently.
+- Privacy: standing and neighbour complaints are community data; no operator keys or model prompts on the card.
 
 ## Accessibility
 
-- Keyboard path: Ditch watch -> complaint -> Neighbours record -> back, with focus restored; the Yard card path adds Contain -> method -> preview -> receipt.
-- Containment state, share and standing are text plus icon plus colour; every sketch has a text caption that states what it does and does not draw.
-- Units are explicit: metres for distance, mm for rain, % for the share, standing as a number with its band word.
-- Reduced motion: the sketch is static and the share snaps to its value; no path animation.
-- "Conveyance", "setback" and "standing" are explained once inline and in the glossary, not assumed.
-- The card reflows to one column at 360 px with 44 px chips, and the dialog is axe serious/critical clean with Escape closing to the card.
+- Keyboard path: Livestock desk → yard card → complaint notice → standing tile, with focus returning to the card; any disabled verb carries its reason in text, not a `title` only (`manure-desk.tsx:1266-1267` is the current pattern to avoid).
+- Containment state, share and standing are text plus icon plus colour; the route caption, where it exists, is written for every drawing; colour is never the only carrier.
+- Units: metres for setback, mm for rain, `%` for share, standing as a number with a scale, all tabular.
+- Reduced motion: any route sketch is static and the share snaps to its value; existing rules suppress `fb-rise`/`fb-stamp` (`src/_astro/src/styles/global.css:216-235`).
+- Plain copy for conveyance, setback and standing via the glossary (`src/_astro/src/game/glossary.ts`).
+- At 360 px the yard card, sketch and containment dialog reflow to one column with no horizontal scroll; contain and move chips are 44 px targets.
+- Axe serious/critical clean on the Livestock desk with any dialog open; the visible label is the accessible name (`Contain the yard`, never an engine verb).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows rain runs downhill and that animal waste can pollute water.
-- **Likely misconception:** that a neighbour complaint is random, or that containment is a one-time build - the interim card must say plainly which levers the engine actually reads today.
-- **First success:** reading a complaint and finding the yard and the ditch it came from, then seeing standing recover after the fix.
-- **Teaching order:** ditch -> rain -> complaint -> standing -> containment, added only when containment changes the share.
-- **Safe practice:** Practice mode with a light rain and a tolerant neighbour where a complaint teaches without a lasting penalty.
+- **Prerequisites:** rain runs downhill and animal waste can pollute water.
+- **Likely misconception:** "Containment is a one-time build and then fine", or "the complaint is random." The correction needs the share driven by containment each rain and the complaint following the share; neither can be taught until the engine publishes them. Today the teachable fact is narrower: this build does not route yard runoff, so no share or complaint can be predicted.
+- **First success:** reading an honest notice that explains why the share is unavailable, then seeing the standing tile update from a real complaint when one exists.
+- **Teaching order:** yard → ditch → rain → share → containment → complaint → standing, deferred until the data exists.
+- **Safe practice:** practice mode with a light rain and a tolerant neighbour, only once routing is real.
 
 ## Usability risks
 
-- **The player believes containment changes the Night routing when it does not** - prevention: the interim card states the engine does not read containment, and no Contain button appears until it does; recovery: the card links to what does move the complaint (erosion, manure runoff).
-- **The complaint looks random** - prevention: the card shows the rain, the cause category and the yard when the engine names them; recovery: the season view lines rains, signals and complaints up.
-- **Trust risk: a share is read as measured** - prevention: label it a model estimate with its inputs; recovery: the ditch detail shows the sediment that is actually recorded.
-- **Setback rules are confused** - prevention: label each distance as yard-runoff or manure-application and link both rules; recovery: the stack preview checks the right one.
-- **A missing routed share is read as 0%** - prevention: `not yet routed - no rain recorded` renders distinctly from a settled 0%; recovery: the last rain event stays on the card.
-- **A disabled Contain button with no visible reason** - prevention: if it exists, it stays visible with the gap on its face (`needs 4 crew hours, 2 available today`); recovery: the queue shows the waiting order.
+- **A complaint looks random** — prevention: show rain, share and yard together when a complaint is published; recovery: the season view lines them up.
+- **Setback rules are confused** — prevention: label yard-runoff versus manure-application setback and link each; recovery: the stack-move preview checks the right one.
+- **Trust risk: the routed share reads as measured** — prevention: label it a model estimate with rain, containment and area inputs, and say `not yet routed` before the first rain; recovery: the ditch detail shows settled sediment.
+- **Containment is assumed permanent** — prevention: show condition and maintenance on the contained state; recovery: a failed berm appears as a work order.
+- **Contain disabled with no reason** — prevention: keep it visible with crew-hour or cash gap written on its face; recovery: the queue shows the waiting order and the crew it needs.
+- **A missing share reads as 0%** — prevention: `not yet routed — no rain recorded` distinct from a settled 0%; recovery: the last rain event and its share stay on the card.
+- **Trust risk: a promised share drop the engine cannot deliver** — prevention: the disabled verb states plainly that Night routing does not read containment in this build; recovery: the inbox repeats what the action actually recorded.
 
 ## Emotional experience and pacing
 
 - **Before:** mild worry as the sky darkens over an unfinished yard.
-- **During:** purposeful effort - deciding where the stack goes and whether the berm is worth it - but only once those choices are real.
-- **After:** the quiet pride of a clean ditch after rain, or the social sting of a complaint; both should feel earned, not random.
-- **Peak and ending:** the peak is a heavy rain with a contained yard and no complaint; the ending is the standing row in the recap. Remove shame spirals and random-feeling blame.
+- **During:** purposeful effort — deciding where to put the stack, ordering the berm — but with honest limits on what it changes.
+- **After:** the quiet pride of a clean ditch after rain, or the social sting of a complaint, both earned.
+- **Peak and ending:** a heavy rain with a contained yard and no complaint; the ending is the season standing tile. Remove shame spirals and random-feeling blame.
 
 ## Juice and feedback moments
 
-- **Complaint posted** (level 2): a calm amber inbox card with the yard, rain and standing change; reduced motion: static card; sound: one low note, opt-in.
-- **Standing recovers** (level 2): the standing number steps up once and the band word changes; reduced motion: final value; sound: none.
-- **Containment completes** (level 2, only once real): the sketch redraws with the berm and the path caption changes; reduced motion: static sketch; sound: a short gravel scrape, opt-in.
-- **Heavy rain on the ditch watch** (level 1): the rain line updates with the mm and the days ago; reduced motion: same; sound: rain bed, opt-in.
+- **Containment completes** (level 2): the yard sketch redraws with the berm and the path arrow disappears; reduced motion: static sketch; sound: a short gravel scrape, opt-in.
+- **Heavy rain on an uncontained yard** (level 2): the route path thickens and the share number climbs; reduced motion: number only; sound: rain bed, opt-in.
+- **Complaint posted** (level 2): a calm amber inbox card with yard, rain and standing change; reduced motion: static card; sound: one low note, opt-in.
+- **Unavailable share** (level 1): a static `not yet routed` chip with no animation; reduced motion: unchanged; sound: none.
 
 ## Open questions
 
-- Is the routed share best taught with the sketch, the number, or both?
-- How should standing recover after a complaint - time, apology, or fixing the yard?
-- When a yard is partially contained, what is the honest way to show the remaining risk?
-- Should the interim Ditch watch live on the Water desk or beside the Neighbours standing, where the consequence lands?
+- Is the routed share best taught with the sketch, the number, or both once it exists?
+- How should standing recover after a complaint — time, apology, or fixing the yard?
+- When a yard is partially contained, what is the honest way to show remaining risk?
+- How should the UI word a containment work order that the Night pass cannot consume today, without making the player feel cheated?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every irreversible or expensive action has a preview and a confirmation.
+- [ ] Every expensive action has a preview and a confirmation ending in a receipt.
 - [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The Ditch watch shows ditch identity, last rain and complaint standing before any containment decision exists.
-- [ ] Where containment is fixed at the only live caller, the UI does not promise that containment changes the Night routing, and says what the player can actually change.
-- [ ] The routed share, when shown, is labelled a model estimate with its inputs, and forecast rain is a band, not a point.
-- [ ] A complaint names the yard, the rain and the share at the time, and links to the enabling action.
-- [ ] The setback label distinguishes yard-runoff from manure-application rules.
-- [ ] Containment and stack moves end in a receipt with the state after, cost posted, hours used and the share the next rain routes; "Do another" keeps the yard selected.
-- [ ] The containment dialog shows cost, crew hours, current share against the estimated share after as a range, and the standing at risk before the order can be placed.
-- [ ] Yard, stack and ditch are pickers with readable labels; no raw ditch id is typed and the setback distance sits beside each destination.
-- [ ] An unavailable containment action stays visible with its reason, never a disabled button with an invisible cause.
-- [ ] The page at 360 px has no horizontal overflow, the dialog is axe serious/critical clean, and Escape closes it with focus returned to the Yard card.
+- [ ] The UI states plainly that Night routing does not read yard containment in this build, rather than promising a share drop.
+- [ ] The Yard card shows containment, ditch proximity and last rain where published; otherwise an `unavailable` state is shown.
+- [ ] The routed share is labelled a model estimate with inputs once published, and forecast rain is shown as a band.
+- [ ] A complaint, when it fires, names the yard, the rain and the share and links to the enabling action.
+- [ ] The card distinguishes yard-runoff setbacks from manure-application setbacks.
+- [ ] Containment and stack moves end in receipts with state after, cost posted, hours used and the share the next rain routes; `Do another` keeps the yard selected.
+- [ ] The containment dialog shows cost, crew hours, share now against an estimated range after, and standing at risk before the order is placed.
+- [ ] Yard, stack and ditch are readable pickers with the setback beside each destination; no raw ditch id is typed.
+- [ ] An unavailable containment action stays visible with its reason (crew hours or cash), never a disabled button with an invisible cause.
+- [ ] `not yet routed` and a settled 0% are distinct states.
+- [ ] At 360 px the yard page has no overflow, targets are 44 px, and axe is serious/critical clean with any dialog open.
 
 ## Core dependencies (out of scope)
 
-- The conveyance share, sediment loss and contamination trigger are engine calibration (`tile-drainage.ts:686-708`); the UI displays them.
-- The Night drainage pass and whether yard containment is an input or hardcoded at the caller are engine behaviour (`automation.ts:287-404`, `engine/index.ts:2372-2378`); the UI can only show what the engine actually consumes.
-- A persisted yard and containment state, plus the crew-hours and cash cost of a containment order, are engine and catalog work.
-- Manure setbacks, complaint posting and community standing are engine authority (`community.ts:650-678,1075-1082`); where a derived value is not published, the UI keeps an honest unavailable state.
+- Conveyance share, sediment loss and the contamination trigger are engine calibration; the UI displays them only if published.
+- The Night drainage pass and whether yard containment is an input are engine behaviour. Today `runNightAutomations` passes no containment (`scheduler/index.ts:2309-2313`), so `advanceDrainageNight` defaults to no runoff (`automation.ts:364-365`) and `yardRunoffRouting` returns no route (`tile-drainage.ts:697-698`). Making containment an input is engine work; the UI must not silently promise it.
+- Manure setbacks, complaint posting and community standing are engine authority; `YARD_RUNOFF_TO_DITCH` is not currently a complaint code (`community.ts:718-721`).
+- Where a derived value is not published, the UI keeps an honest unavailable state instead of reconstructing it.

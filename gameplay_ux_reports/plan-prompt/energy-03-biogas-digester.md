@@ -1,10 +1,10 @@
 # Biogas digester - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/energy-03-biogas-digester.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/energy-03-biogas-digester.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Needs core work. The digester can be built, settled and its digestate applied only through generic specialist actions, while the herd gate, the digester card, the digestate card and the NAV reconciliation the prompt is built around are not projected to the dashboard at all.
+Needs core work. The digester can still be built, settled and its digestate applied only through generic actions, while the herd gate, the digester card, the digestate card and the NAV reconciliation the prompt is built around are not projected to the dashboard at all. Since the previous report, `ALREADY_SETTLED`, `ALREADY_BUILT` and `ALREADY_APPLIED` now have copy (`language.ts:387,390,419`), the digester record is visible in the Water desk's record browser (`water-desk.tsx:376`, `records.ts:108-119`), the digestate lot can be read as a raw `lot` record in the Storage desk (`storage-desk.tsx:21,563-585,896-949`), and `retire_enterprise` plus `repair_structure` exist as tools (`diversification.ts:641-726`, `machinery-repair.ts:502`). Still missing: any head-gate surface, a digester identity card, a digestate card with Apply, a pre-apply N/P/K preview, a flat-payment statement that is always visible, and an itemised NAV line.
 
 ## What the prompt asks for
 
@@ -23,68 +23,71 @@ Needs core work. The digester can be built, settled and its digestate applied on
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Build the digester | partial | partial | partial | `action-catalog.ts:1274-1281` "Build a digester" over `build_digester`; `diversification.ts:322-346`; no inputs, no gate shown |
-| Head-size requirement chip/dialog | no | no | no | `DIGESTER_MIN_HEAD = 100` (`diversified-enterprises.ts:262`) is never sent to the dashboard; refusal data `requiredHead`/`currentHead` exists (`diversified-enterprises.ts:1081-1092`) but only appears after submit |
-| Digester card: condition, due date, last payment | no | no | no | `digesterStatus` (`diversification.ts:505-543`) is a tool payload; the observation carries no digester slice |
-| Digestate inventory card | no | partial | no | Digestate is a lot in `context.inventory` (`diversified-enterprises.ts:1315-1330`); the Storage desk only aggregates product ids and value (`storage-desk.tsx:566-578`) |
-| Apply digestate with field picker and preview | partial | partial | partial | `apply_digestate` (`diversification.ts:381-420`, `diversified-enterprises.ts:1512-1625`) reaches the dialog as a specialist action; no N/P/K or cost preview (`action-summary.ts:449-486` has no case) |
-| Settlement with receipt and repeat sentence | partial | partial | partial | `settle_biogas_revenue` (`diversification.ts:347-380`); generic receipt shows cents keys (`action-dialog.tsx:883-940`); `ALREADY_SETTLED` has no copy in `language.ts` |
-| Flat annual payment stated as yearly | partial | partial | no | `water-desk.tsx:1395-1400` prints "Digester annual revenue" only when the export meter has kWh (`observe-views.ts:1779`) |
-| NAV recorded once with its value | partial | partial | partial | `navCents` is in the header (`view-model.ts:357-363`) and Finance NAV breakdown (`finance-desk.tsx:1297-1320`); the digester is not itemised |
-| Map structure | no | no | no | `buildingTiles` maps only housings (`view-model.ts:300-318`) |
-| Queue/advisor/copilot settlement | no | no | partial | Plan tray runs arbitrary staged calls (`plan-tray.tsx:15-120`); no digester suggestion in `suggestions.ts` |
+| Build the digester | partial | partial | partial | Curated `action-catalog.ts:1279-1284` over `build_digester` (`diversification.ts:322-346`); no inputs, no gate, no deal shown. |
+| Head-size requirement chip/dialog | no | no | no | `DIGESTER_MIN_HEAD` (`diversified-enterprises.ts:259-260`) is never sent to the dashboard; the gate data (`1127-1138`) and `digesterStatus` (`diversification.ts:505-543`) are unread in `src/_astro`. |
+| Digester card: condition, due date, last payment | no | partial | no | The digester record appears in the Water desk record browser (`water-desk.tsx:376`) with raw fields; no joined card shows condition, due date or last payment. |
+| Digestate inventory card | no | partial | no | The lot is readable as a raw `lot` record in the Storage desk record browser (`storage-desk.tsx:21,563-585,896-949`) and folded into its product/value totals (`566-574,637-641`); there is no digestate card and no Apply beside it. |
+| Apply digestate with field picker and preview | partial | partial | partial | Specialist form `diversification.ts:381-420` over `applyDigestate` (`diversified-enterprises.ts:1550-1659`); the field picker is the plain list (`entity-options.ts:171-211`); dry run returns kg, value and N (`diversified-enterprises.ts:1650-1658`) but the receipt keeps only cents keys (`settlement-preview.ts:63-64`). |
+| Settlement with receipt and repeat sentence | partial | partial | partial | `settle_biogas_revenue` (`diversification.ts:347-380`); `ALREADY_SETTLED` copy exists but is generic (`language.ts:419`); no due date or settled chip exists. |
+| Flat annual payment stated as yearly | partial | partial | no | Only `water-desk.tsx:1397-1402` prints "Digester annual revenue", and only when the export meter has kWh (`observe-views.ts:1790-1801`); the engine declares the payment flat (`diversified-enterprises.ts:295-300`). |
+| NAV recorded once with its value | partial | partial | partial | NAV is in the header (`view-model.ts:359-365`) and the Finance NAV breakdown (`finance-desk.tsx:1432-1465`); the digester is not itemised, and its one-season delta is exactly zero (`diversified-enterprises.ts:1089-1096`). |
+| Map structure | no | no | no | `view-model.ts:302-321` maps housings only. |
+| Queue/advisor/copilot settlement | no | no | partial | The Plan tray batches chores for one round (`plan-tray.tsx:15-128`); `suggestions.ts` has no energy rule and no scheduler rule targets biogas settlement. |
 
-Legend: `yes` = present on that surface; `partial` = reachable but incomplete; `no` = absent. Guided Farm is the `/game` dashboard (`GameScreen.tsx`); Manual is the same dashboard plus the full tool form (`action-dialog.tsx`, "Open full tool form"); AI cockpit is the agent run view (`AIScreen.tsx`, `RunDetail.tsx` decision trace).
+Legend: `yes` = present on that surface; `partial` = reachable but incomplete; `no` = absent. Guided Farm is the `/game` dashboard (`GameScreen.tsx`); Manual is the same dashboard plus the full tool form (`action-dialog.tsx`, "Open full tool form"); AI cockpit is the agent run view (`RunDetail.tsx` decision trace).
 
 ## Gaps
 
-- The head gate is discovered only by failing. `buildDigester` returns `SCALE_NOT_MET` with exact counts (`diversified-enterprises.ts:1081-1092`), but `language.ts` has no entry, so the banner reads "Scale not met." and the raw detail rows.
-- No digester identity card exists. Condition lives on a structure record, settlement on `lastSettledYearIndex`, and neither is joined into one surface.
-- Digestate is invisible as a resource: the inventory value is folded into a storage total (`storage-desk.tsx:566-578`), and no surface prints kg on hand.
-- The apply form cannot preview N (0.075 kg N per kg applied, `diversified-enterprises.ts:1596`), because the engine computes it only on execution; there is no rate input - the engine applies `min(lot, max(1, acres))` kg (`diversified-enterprises.ts:1558-1562`) - so the prompt's "bounded rate" is not a caller decision.
-- The export block shows digester revenue next to the export meter, mixing two cash flows; and the guard `exportQuote.exportableKwh > 0 || digesterNavDeltaCents() > 0` (`observe-views.ts:1779`) hides it entirely in a year where no export was metered, because the one-season NAV delta of a digester is exactly zero (`diversified-enterprises.ts:1035-1045`: $10,000 + $12,000 resale − $20,000 − $2,000 decommission).
-- The build action has no preview lines: "The deal" says "No cash moves" (`action-dialog.tsx:695-699`) for a $20,000 posting.
-- No "requires power" explanation: `buildDigester` refuses when the power seam is down (`diversified-enterprises.ts:1094-1102`) with `reason: power_unavailable`.
-- No map presence, no tutorial beat, no suggestion, and no glossary entry for digester economics beyond Digestate (`glossary.ts:601-607`).
+- The head gate is discovered only by failing. `buildDigester` returns `SCALE_NOT_MET` with exact counts (`diversified-enterprises.ts:1127-1138`), and the copy that exists describes a power-scale shortfall ("Add a power unit or shed load", `language.ts:894-895`), not a herd. The counts appear only as raw rows after Review (`outcome-banner.tsx:596-609`).
+- No digester identity card exists. Condition lives on the structure record, settlement on `lastSettledYearIndex`, digestate on inventory lots, and nothing joins them into one surface (`diversification.ts:505-543` is tool-only).
+- Digestate is not presented as a resource: it is a raw `lot` row in the Storage desk record browser (`storage-desk.tsx:563-585,896-949`) and contributes to the aggregate product/value badges (`566-574,637-641`), but no card names kg on hand, value or an Apply action.
+- The apply form cannot preview N (0.075 kg N per kg, `diversified-enterprises.ts:1628`): the engine computes it on execution, the dry run returns it (`1650-1658`), but the receipt filter drops `digestateKg` and `nitrogenKgHa` (`settlement-preview.ts:63-64`). There is also no rate input - the engine applies `min(lot, max(1, acres))` kg (`1595-1598`) - so the prompt's "bounded rate" is not a caller decision.
+- The export block shows digester revenue next to the export meter, mixing two cash flows; the guard `exportQuote.exportableKwh > 0 || digesterNavDeltaCents() > 0` (`observe-views.ts:1790-1801`) hides it entirely in a year with no export, because the one-season NAV delta of a digester is exactly zero (`diversified-enterprises.ts:1089-1096`).
+- The build action has no deal lines: the Deal section is skipped when the summary is empty (`action-dialog.tsx:752-785`), and `actionSummaryLines` has no digester case (`action-summary.ts:445-485`). The dry run does return capital, annual revenue, NAV delta and decommission as raw rows (`diversified-enterprises.ts:1241-1254`).
+- No "requires power" explanation: `buildDigester` refuses when the power seam is down (`diversified-enterprises.ts:1140-1150`) with `reason: power_unavailable`, which `OutcomeBanner` prints as raw text (`outcome-banner.tsx:490-517`); `PRECONDITION_FAILED` and `POWER_UNAVAILABLE` copy exist but are generic (`language.ts:46-47,207-208`).
+- No map presence (`view-model.ts:302-321`), no tutorial beat (`tutorial.ts:99-175`), no suggestion (`suggestions.ts:103-117`) and no glossary entry beyond Digestate (`glossary.ts:601-607`).
+- Fixed: `ALREADY_SETTLED`, `ALREADY_BUILT` and `ALREADY_APPLIED` now have copy (`language.ts:387,390,419`), and retirement/repair have real tools (`diversification.ts:641-726`, `machinery-repair.ts:502`).
+- (new) The no-digestate failure is unreadable: the engine returns `NO_DIGESTATE_INPUT` when no digestate lot is on hand (`diversified-enterprises.ts:1584-1594`), the tool remaps it to `INVENTORY_SHORT` with `engineCode` in details (`diversification.ts:407-415`), and neither code has correct copy - the `NO_DIGESTATE_INPUT` text talks about feedstock ("Feed it feedstock first", `language.ts:795-796`) and `INVENTORY_SHORT` has no entry, so the player sees "Inventory short." (`language.ts:1064-1079`).
+- (new) Energy fields are still offered in the digestate field picker (`entity-options.ts:176`); the refusal `FIELD_IS_ENERGY_SITE` only arrives after submit (`diversified-enterprises.ts:1566-1568`), though its copy now exists (`language.ts:591-592`).
 
 ## Proposed UX
 
 - One Digester card in the Water & Energy desk, placed directly under the Energy roster. Header: `Biogas digester · not built` or `Biogas digester · settled Y1`, with a single primary verb.
-- Before the build the card is a gate, not a button: `Herd 64 / 100 head` with a thin progress bar, `36 short`, a `Grow your herd` link that opens the Animals desk, and the Build button disabled with the reason on its face.
-- The build preview, when the gate passes, is a compact deal: capital $20,000, decommission $2,000, NAV line "$0 one-season net (revenue + resale − capital − decommission)", annual payment "$10,000 flat, once a year", digestate estimate "≈ 640 kg · $12.80 value · $6.40 handling". Every number labelled estimate except capital.
+- Before the build the card is a gate, not a button: `Herd 64 / 100 head` with a thin progress bar, `36 short`, a `Grow your herd` link that opens the Animals desk, and Build disabled with the reason on its face.
+- The build preview, when the gate passes, is a compact deal: capital $20,000, decommission $2,000, NAV line "$0 one-season net (revenue + resale - capital - decommission)", annual payment "$10,000 flat, once a year", digestate estimate "~ 640 kg · $12.80 value · $6.40 handling". Every number labelled estimate except capital.
 - After the build, the same card becomes the account: condition band, `Settlement due day 365`, `Last paid Y1 · $10,000`, digestate on hand with its value, and the next enabling action as a sentence ("Settle Y2 revenue" or "Spread digestate on a field").
 - Digestate row: `Digestate 640 kg · $12.80` with Apply. Apply opens a dialog whose field picker lists every field with its eligibility (`fallow · 40 ac`, `energy site - not eligible`, `already applied today`), then a read-only preview: field, kg the engine will apply (acres-bounded), N contributed, handling already sunk. Apply is the only commit.
-- Settlement: button `Settle Y2 biogas revenue · $10,000`; receipt stage in-dialog with the flat payment, digestate kg and value booked, handling cost, net cash, ledger line; the repeat attempt reads "Already settled for Y2 - the payment posted on day 365."
+- Settlement: button `Settle Y2 biogas revenue · $10,000`; receipt stage in-dialog with the flat payment, digestate kg and value booked, handling cost, net cash and ledger line; a repeat attempt reads "Already settled for Y2 - the payment posted on day 365."
 - The card carries a `flat, not monthly` caption once, and the receipt repeats the period.
 - The structure appears in the FarmBoard as a building tile with a digester glyph, tapping through to the card.
 
 ## Data and server needs
 
-- Project a `digester` desk slice: installed, id, condition, `lastSettledYearIndex`, `settlementDueDay`, `annualRevenueCents`, `flatRevenue`, `herdHead`, `requiredHead`, `headShortfall`, `gateMet`, digestate lots (kg, value), `enablingTool` - most of this exists in `digesterStatus` (`diversification.ts:505-543`).
-- Publish `DIGESTER_MIN_HEAD`, `DIGESTER_CAPITAL_CENTS`, `DIGESTER_ANNUAL_REVENUE_CENTS` and `BIOGAS_REVENUE_IS_FLAT` as a catalog slice instead of engine-only constants (`diversified-enterprises.ts:262-301`).
-- Publish digestate value and handling cents per kg so the preview can label them (`diversified-enterprises.ts:290-294`).
-- Add `language.ts` entries for `SCALE_NOT_MET` (with counts), `ALREADY_BUILT`, `ALREADY_SETTLED`, `ALREADY_APPLIED`, `NO_DIGESTATE_INPUT` and `FIELD_IS_ENERGY_SITE`.
-- `apply_digestate` should return a dry-run preview (`nitrogenKgHa`, kg, field) - `DRY_RUN_DOMAINS` already includes markets (`registry.ts:234-246`), the handler just ignores `dry_run`.
-- If the prompt's bounded rate is wanted, the engine must accept a rate argument; today it is fixed at `min(lot, max(1, acres))` (`diversified-enterprises.ts:1558-1562`).
-- Itemise the digester in the NAV breakdown (`finance-desk.tsx:1297-1320`) so "no double count" is verifiable, not asserted.
-- Add digester/settlement suggestions to `suggestions.ts` from the same slice.
+- Project a `digester` desk slice: installed, id, condition, `lastSettledYearIndex`, `settlementDueDay`, `annualRevenueCents`, `flatRevenue`, `herdHead`, `requiredHead`, `headShortfall`, `gateMet`, digestate lots (kg, value), `enablingTool` - most of it exists in `digesterStatus` (`diversification.ts:505-543`).
+- Publish `DIGESTER_MIN_HEAD`, `DIGESTER_CAPITAL_CENTS`, `DIGESTER_ANNUAL_REVENUE_CENTS` and `BIOGAS_REVENUE_IS_FLAT` as a catalog slice instead of engine-only constants (`diversified-enterprises.ts:259-300`).
+- Publish digestate value and handling cents per kg so the preview can label them (`diversified-enterprises.ts:289-293`).
+- Add `language.ts` entries for `SCALE_NOT_MET` as a herd gate (with counts), `INVENTORY_SHORT` for digestate, and a `NO_DIGESTATE_INPUT` text that names the digestate lot rather than feedstock.
+- Give `apply_digestate` a dry-run preview the receipt can render (`nitrogenKgHa`, kg, field); `DRY_RUN_DOMAINS` already includes markets (`registry.ts:235-247`), and the engine returns the data (`diversified-enterprises.ts:1650-1658`).
+- If the prompt's bounded rate is wanted, the engine must accept a rate argument; today it is fixed at `min(lot, max(1, acres))` (`diversified-enterprises.ts:1595-1598`).
+- Itemise the digester in the NAV breakdown (`finance-desk.tsx:1432-1465`) so "no double count" is verifiable, not asserted.
+- Add digester and settlement suggestions to `suggestions.ts` from the same slice.
 
 ## Accessibility
 
-- Keyboard path: Water & Energy desk → Digester card → Build/Apply/Settle → dialog → receipt; Escape closes and returns focus (`useFocusTrap`, `action-dialog.tsx:130`).
+- Keyboard path: Water & Energy desk -> Digester card -> Build/Apply/Settle -> dialog -> receipt; Escape closes and focus returns to the opener (`use-focus-trap.ts:7-59`, `action-dialog.tsx:166`).
 - The gate line's accessible name is the visible line: "64 of 100 head, 36 short"; the bar is `role="progressbar"` with the same numbers.
 - Head count, payment and digestate always carry units (head, $, kg).
 - Gate state is text plus icon, never colour alone; the disabled Build button names its reason.
-- At 360 px the card stacks its rows and the Apply/Settle buttons stay ≥ 44 px.
+- At 360 px the card stacks its rows and the Apply/Settle buttons stay >= 44 px.
 - Axe: the head-gate dialog is a labelled dialog, the digestate table has headers, and the receipt is a definition list.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student has a herd, has seen an Energy card and a NAV line in Holdings.
-- **Likely misconception:** the digester is a cash machine. The gate and the receipt must present it as a capital asset with one flat annual payment and a byproduct, not a per-head income.
+- **Likely misconception:** the digester is a cash machine. The gate and the receipt must present it as a capital asset with one flat annual payment and a byproduct, not per-head income.
 - **First success:** pass the 100-head gate, build, settle one year, and spread digestate on a field.
-- **Teaching order:** the herd gate → capital and NAV → the flat annual settlement → digestate inventory and application → comparison with solar and wind.
-- **Safe practice:** the gate shows the exact count versus the requirement, and the digestate preview shows the field, kg and N before it is spread.
+- **Teaching order:** the herd gate -> capital and NAV -> the flat annual settlement -> digestate inventory and application -> comparison with solar and wind.
+- **Safe practice:** the gate shows the exact count against the requirement, and the digestate preview shows the field, kg and N before it is spread.
 
 ## Usability risks
 

@@ -1,139 +1,131 @@
 # Dry beans - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/crops-10-dry-bean.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/crops-10-dry-bean.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the engine models the 35 °C bean drying ceiling, the shared Sclerotinia pressure with sunflower, a food-grade contract and split/foreign-matter docks, and the harvest card shows the moisture band, but dry-bean lots settle in pounds and the dryer tool refuses any non-bushel lot, the air temperature is engine-owned rather than a player dial, and Sclerotinia pressure, splits and the 40 lb/ac N story never reach a player surface.
+Partially supported. The dashboard has a solid general grain-quality and storage vocabulary: grade discounts, moisture with a projected value, dockage, wet holding, mycotoxin risk and PHI all appear on the lot ticket (`src/_astro/src/game/lot-quality.ts:39-218`), and grain storage guidance explains drying to a safe moisture band and warns above a generic 20 °C warm threshold (`:796-841`). Rotation is a first-class field-history model that names dry bean among the legumes (`src/_astro/src/game/crop-plan.ts:473`, `:1012-1108`). What is absent is the dry-bean lesson itself: there is no 35 °C gentle-drying ceiling, no 16-22% harvest band, no sunflower/Sclerotinia pressure meter, and no explanation of the low 40 lb/ac nitrogen target. The generic grain path would actively mislead a student by applying warm-grain advice to a crop whose rule is "air below 35 °C".
 
 ## What the prompt asks for
 
-- Teach that dry beans are storage-sensitive: harvest in the 16-22% band, dry to 15% with air **below 35 °C**, and keep the bin cool.
-- Make the three-year rotation and the shared Sclerotinia risk with sunflower visible before planting.
-- Show the low 40 lb/ac nitrogen target as intentional, not as a missing input.
-- Make split beans and foreign matter part of the grade story with dollars.
-- Cover the contract fallback and the feed-diversion path.
-- Guided Farm: a late-spring plan entry with a rotation warning, a dryer control card, a Harvest banner and the Market desk.
-- Manual: the guide, rotation-history panel, dryer settings form, Field drawer and plant/scout/spray/harvest/dry/store/sell actions.
-- AI cockpit: a Dry Bean job card with stand, Sclerotinia pressure, moisture and the model's drying decisions.
-- A dryer air dial bounded to a safe band with a hard 35 °C line, defaulted below it, updating time, fuel cost and heat-damage risk before the batch starts.
-- A bin and airflow picker by name with a spoilage clock and aeration advice.
-- Accessibility: a numeric input beside the dial, the 35 °C threshold announced, units on every table, and 360 px stacking with 44 px handles.
+- Teach storage sensitivity: harvest at 16-22%, dry to 15% with air below 35 °C, keep the bin cool.
+- Make the three-year rotation and shared Sclerotinia risk with sunflower visible before planting.
+- Show the low 40 lb/ac nitrogen target as intentional, not a missing input.
+- Make splits and foreign matter part of the grade story.
+- Cover the contract fallback and feed diversion.
+- Guided Farm: spring plan board with rotation warning, dryer control card, harvest banner, market desk.
+- Manual: crop guide, rotation-history panel, dryer settings form, field drawer, plant/scout/spray/harvest/dry/sell actions.
+- AI cockpit: job card with stand, Sclerotinia pressure, moisture and drying decisions.
+- Dryer air-temperature dial bounded to a safe band with a hard 35 °C line, default below it, updating time/fuel/heat damage before the batch.
+- Bin picker by name with airflow; lot ticket with grade, splits, dockage and net.
+- Accessibility: keyboard dial with 35 °C announced by name, live-region warning, 360 px stacking, 44 px targets, axe-clean.
 
 ## Current UX support
 
+Legend: yes = surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Dry-bean guide with storage-sensitive badge, 35 °C ceiling and rotation note | partial | partial | no | The guide card shows only name, category, maturity, seed rate and stand life (`crop-desk.tsx:1686-1740`); `sharedPathogenNote` exists for dry bean (`observability.ts:1860-1864`) but is never rendered; no varieties exist for dry bean (`varieties.json`) |
-| Planting window and rotation verdict | partial | partial | no | The Guided season wizard shows the window, optimum, rotation effect and plant-back (`season-plan.ts:106-192`); the Crop desk shows a generic rotation hint and verdict (`crop-desk.tsx:1873-1909`, `:1982-2028`) |
-| Shared Sclerotinia pressure with sunflower before planting | partial | partial | no | Sclerotinia settles for dry bean and sunflower at harvest (`crop-completion-harvest.ts:285-350`); field status publishes `sclerotiniaPressure` for dry bean (`observability.ts:699-708`); no frontend reads it |
-| 40 lb/ac N target explained as intentional | partial | partial | no | The nitrogen planner shows MRTN, credits and uptake (`crop-desk.tsx:1246-1375`); no crop-specific note says dry beans fix their own N; N reference is 40 (`catalog/data/crops/dry_bean.json:103`) |
-| Harvest moisture band and severe gate | partial | partial | no | The readiness card shows the 15-16% ideal, 15% safe and 22% severe bands from the handling profile (`crop-plan.ts:758-914`, `crop-desk.tsx:2057-2149`); TW 60 lb/bu and the 18% drying gate are published (`grain-handling.json`) |
-| Dryer card with a hard 35 °C line and live cost/heat preview | partial | partial | no | `dry_batch` exists (`action-catalog.ts:830-841`) and the form exposes target moisture 8-25 default 15 with no air field (`action-fields.ts:724-737`); the engine ignores a caller `dryingTempC` and uses persisted dryer state (`tools/registry/storage.ts:1217-1226`, `:1248`); the 35 °C bean ceiling is `drying.ts:1904`, `:1910-1914` |
-| Drying actually possible on a dry-bean lot | no | no | no | `dryBatch` refuses every lot whose unit is not `bu` with `NON_GRAIN_LOT` (`tools/registry/storage.ts:1158-1166`); dry beans harvest in pounds (`catalog/data/crops/dry_bean.json:59-66`) |
-| Heat damage shown before and after | partial | partial | no | Overheat stamps `heat_damaged` grade and a bounded value loss (`drying.ts:866-951`); the result exposes `maxDryingAirTempC` and `heatDamageShare` (`tools/registry/storage.ts:1459-1461`); the form shows neither before commitment |
-| Bin card with spoilage clock and aeration advice | partial | partial | no | Storage hints show moisture, temperature, wet holding and the heating gate (`storage-desk.tsx:241-366`); the bin strip shows a heating badge (`crop-desk.tsx:2187-2229`); aeration is a generic Manual tool |
-| Splits and foreign matter in the grade ticket | partial | partial | no | Docks and refusal shares are modelled (`crop-quality.ts:2237-2270`, `:2297-2350`); the sale estimate shows grade discount and dockage (`sale-estimate.ts:44-104`); splits and FM are not on the lot card or published lot fields |
-| Food-grade contract with gates and fallback | partial | partial | no | `food_grade_dry_bean` terms exist at 90 ¢/bu with a grade certificate (US No. 1) (`specialty-contracts.ts:793-889`); the Contract book shows signed contracts and max moisture only (`contract-book.tsx:113-251`); the 0.8x fallback is `timing-curves.ts:1111` |
-| AI job card with stand, Sclerotinia, moisture and drying decisions | no | no | partial | The cockpit is a generic job launcher with a strategy brief and log/timeline (`AIScreen.tsx:455-500`, `:812-860`) |
-
-Legend: yes = the surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists; every evidence cell names the component, module or tool.
+| Dry-bean guide with drying ceiling and rotation note | no | no | no | Crop guide is generic name/category/maturity/seed rate/stand life (`crop-desk.tsx:1690-1744`); no crop-specific card |
+| 35 °C gentle-drying ceiling | no | no | no | Grain guidance warns only above 20 °C (`lot-quality.ts:582,803-817`); no 35 °C line anywhere |
+| Harvest band 16-22% and 22% severe gate | no | no | no | Harvest action describes maturity/moisture/gate generically (`action-fields.ts:1163-1165`); no bean band |
+| Three-year rotation / Sclerotinia warning | partial | partial | no | Field history shows seasons, rotation verdict, consecutive years and reasons (`crop-plan.ts:1012-1108`; `crop-desk.tsx:1922-2035`); no sunflower-host naming |
+| Low 40 lb/ac N target explained | no | no | no | No explanation in the crop guide or field card; generic nitrogen glossary only (`glossary.ts:730-741`) |
+| Splits and foreign matter on the grade ticket | partial | partial | no | Ticket shows dockage, cracked grain, bin mixing and grade discount (`lot-quality.ts:57-150`); no "splits" label |
+| Moisture and wet-holding consequences | yes | yes | no | Moisture, projected moisture, moisture discount, wet holding and mycotoxin lines (`lot-quality.ts:94-172`) |
+| Dryer air-temperature control with preview | no | no | no | Storage desk is read-only guidance (`storage-desk.tsx:240-361`); dryer appears only as a record count (`:578,641`) |
+| Bin picker by name and airflow | partial | partial | no | Storage records are searchable (`storage-desk.tsx:886-895`); no bin picker with airflow on a dry action |
+| Rotation field chip / consecutive years | yes | yes | partial | Crop desk field chip shows accepted/penalised/rejected and consecutive years (`crop-desk.tsx:1885-1913`) |
+| Feed diversion / contract fallback | no | no | no | No channel explanation on the lot card or market surface |
+| Empty state / gentle-harvest lesson | no | no | no | Crop guide empty state only (`crop-desk.tsx:1698-1702`) |
 
 ## Gaps
 
-- The dryer cannot run on a dry-bean lot at all: `dryBatch` rejects non-bushel units (`tools/registry/storage.ts:1158-1166`), and dry beans are a pound crop (`catalog/data/crops/dry_bean.json:59-66`). The 35 °C ceiling is modelled but unreachable from the dashboard.
-- The air temperature is not a player control: the engine reads the persisted dryer state and echoes a caller `dryingTempC` as ignored (`tools/registry/storage.ts:1217-1226`, `:1248-1255`). A dial that writes it would be dishonest; the UI needs a readout plus the crop ceiling.
-- Sclerotinia pressure is published (`observability.ts:699-708`) and the shared-host note exists (`:1877-1881`), but neither is rendered; the rotation timeline shows only a generic reason (`crop-desk.tsx:1982-2028`).
-- The 40 lb/ac N target has no explanation; the planner's MRTN row reads as the recommended rate, not as a deliberate low-N crop (`crop-desk.tsx:1326-1331`).
-- Splits and foreign matter never reach the player: they price the dock (`crop-quality.ts:2237-2270`) but are absent from `SaleableLotObservation` (`observe.ts:2211-2248`) and the lot card.
-- The dryer result's `maxDryingAirTempC` and `heatDamageShare` are shown only after the fact in raw details (`tools/registry/storage.ts:1459-1461`), not as a before/after preview.
-- The food-grade programme's grade-certificate gate is not visible beside the contract (`specialty-contracts.ts:793-889`).
-- No dry-bean-specific empty state, lesson or glossary entry exists (`glossary.ts` has only generic protein, moisture and dockage).
+- **The 35 °C ceiling is absent.** Grain guidance uses a 20 °C warm threshold (`lot-quality.ts:803-817`), so the gentle-drying rule that defines dry beans has no player-facing home.
+- **No harvest-moisture band.** `harvest` only says maturity, moisture and machine capacity gate the action (`action-fields.ts:1163-1165`); the 16-22% window and 22% severe gate are not shown.
+- **Rotation history is generic.** The field timeline names crops and a verdict (`crop-desk.tsx:1922-2035`) but never says sunflower shares Sclerotinia with dry bean or recommends a three-year break.
+- **Low N looks like a missing input.** Nothing explains why 40 lb/ac is intentional (`glossary.ts:730-741` is generic nitrogen).
+- **Splits are not a grade line.** The ticket has cracked grain and dockage (`lot-quality.ts:128-150`) but no split-bean category.
+- **No dryer form or receipt.** `storage-desk.tsx:240-361` publishes guidance only; there is no dial, no cost/time preview and no drying receipt.
+- **No feed diversion or contract fallback** on the lot or market surface.
 
 ## Proposed UX
 
-- **Guide card.** Header "Storage-sensitive · shared Sclerotinia host", the May 15-Jun 20 window and the Sep 20-Oct 20 harvest window. Three short strips: "Harvest 15-16%, dry gently", "Air above 35 °C splits the seed coat", and "N target 40 lb/ac: beans fix much of their own N; this is a plan, not a gap".
-- **Rotation card.** A three-year strip with sunflower named as the shared Sclerotinia host, a pressure meter, and a "why three years?" expander; if sunflower was the previous crop, the meter rises with the cause and a suggested break crop.
-- **Planting dialog.** Population bounded around 105,000 seeds/ac, expected stand 87.5%, the low-N note beside the N field, seed cost and the harvest-window estimate; a receipt closes it.
-- **Dryer card.** Read the persisted air temperature and the crop ceiling side by side: "Air 35 °C ceiling for beans · current 35 °C". If a lot is dryable, target moisture is bounded to 15% (the safe max) with a warning that 15 is not "drier is better". Show time, fuel cost and projected grade at the chosen target before the batch, then a receipt with moisture in/out, cost and any heat loss.
-- **Honest unit handling.** If the lot is pound-denominated and the dryer is bushel-only, the card says so up front: "This dryer works in bushels; this lot is in pounds. Aeration is available, drying is not" and offers the aeration path.
-- **Bin card.** Moisture, temperature, days held, airflow on/off, spoilage clock and a one-line recommendation; a missing moisture reading reads "not published" and blocks the batch.
-- **Market desk.** The food-grade contract card with each gate (approved SKU, segregation, moisture record, grade certificate) marked pass, fail or not tested, the commodity channel and feed diversion beside it, and the net dollars for each.
-- **Lot card.** Splits, foreign matter, moisture and grade with the dollar effect of each, so a sample-grade lot explains itself.
+- **Dry-bean guide card.** Storage-sensitive badge, a "drying ceiling" card — "Air above 35 °C damages seed quality; dry to 15%" — the 16-22% harvest band with the 22% severe gate, the 40 lb/ac N note ("dry beans fix little N; this is a deliberate low target"), and a rotation diagram naming sunflower as a shared host.
+- **Rotation-history panel.** Extend the existing field timeline (`crop-desk.tsx:1922-2035`) with a per-field Sclerotinia pressure meter and a "why three years?" explainer. Use the existing consecutive-years and reasons lines (`:2006-2020`) as the base; add the named host when the engine publishes it.
+- **Field card.** Stage timeline with pod fill and maturity, disease pressure chip, water/nitrogen stress, and a "harvest moisture 16-22%" chip that turns red above 22%.
+- **Harvest panel.** Expected moisture against the band, a drydown forecast and shatter warning; reuse the harvest action's why/watch text (`action-fields.ts:1163-1165`) as the inline help.
+- **Dryer card.** Air-temperature dial bounded to a safe band with a hard 35 °C line, default below it, keyboard arrow/typed/Home-End, target-moisture stepper, expected time, fuel cost and a heat-damage warning. Show current grain moisture, bin temperature and days held beside the setting, plus projected grade and dollars before the batch runs. The 35 °C line is named in text and announced by the live region. Reuse the **action dialog** preview/receipt stages (`action-dialog.tsx:115,1043-1082`).
+- **Bin card and lot ticket.** Moisture, temperature, days held, spoilage and aeration; grade, splits, foreign matter, moisture and net from `lotQuality` (`lot-quality.ts:39-218`), with drying-versus-feed-diversion side by side.
+- **Empty state.** "No dry beans yet" with a "gentle harvest" lesson. Reuse **Records/Crop guide**, **field card**, **storage desk**, **action dialog**, **market desk**, **suggestions** and the **AI cockpit**; no new desk.
 
 ## Data and server needs
 
-- Allow drying of non-bushel grain lots, or publish an aeration-only path for pound lots; today `dryBatch` hard-refuses them (`tools/registry/storage.ts:1158-1166`).
-- Publish the persisted dryer air temperature and the crop ceiling as typed action-input metadata rather than result-only details (`tools/registry/storage.ts:1248`, `:2297-2300`).
-- Add `splitsPct` and `foreignMaterialPct` to the saleable-lot observation and protocol (`observe.ts:2211-2248`, `protocol.ts` sale lot view).
-- Project `sclerotiniaPressure` and the shared-host note to the field card, not only to the tool output (`observability.ts:699-708`, `:1877-1881`).
-- Carry the N reference and a crop-N note into the crop projection; the catalog has `nitrogen_reference_lb_ac` (`catalog/data/crops/dry_bean.json:103`) but the frontend planner never sees it.
-- Surface specialty programme terms and gate states (`specialty-contracts.ts:793-889`) on the market desk.
-- The field array is `readonly unknown[]` (`protocol.ts:4214`), so a Sclerotinia or stand readout has no typed contract.
+- Publish a crop-specific handling profile for dry bean: harvest band, 35 °C air ceiling, target moisture and the low-N target. The frontend currently mirrors only the pumpkin produce profile (`lot-quality.ts:593-602`).
+- Publish sunflower/Sclerotinia shared-host pressure per field; the field-history projection currently carries seasons, verdict, penalty factor and reasons only (`crop-plan.ts:1012-1037`).
+- Publish split-bean and foreign-matter shares on saleable lots; the ticket reads dockage and cracked grain today (`lot-quality.ts:128-150`).
+- Publish dryer input/output moisture, air temperature held, fuel cost and any quality loss so the receipt can be exact.
+- Redaction: an unpublished moisture value must read "not published", never zero (`storage-desk.tsx:305-306` shows the precedent).
 
 ## Accessibility
 
-- The air-temperature readout is text with its unit, and the 35 °C threshold is announced by name and number, not implied by a line colour.
-- Every moisture and temperature value carries `%` or `°C`; tables announce units and sort by net price.
-- Warnings pair text, icon and colour; the heat-damage warning is a live region.
-- The dryer card stacks to one column at 360 px with no horizontal overflow, and any dial or stepper handle is 44 px.
-- Reduced motion keeps the drying progress as a static bar with final values.
+- The dial is fully keyboard operable (arrows, typed value, Home/End), announces the 35 °C line by name and number, and its warning is a live region (`role="alert"`; `action-dialog.tsx:448,1184`).
+- Warnings pair text, icon and colour; tables announce units and sort by net price.
+- Reduced motion keeps dryer progress as a static bar.
+- At 360 px the dryer card and lot ticket stack to one column with no horizontal overflow; every moisture/temperature value carries its unit; dial handles 44 px; axe clean.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student has used a grain dryer and seen a rotation lesson, and can read a moisture band and a grade ticket.
-- **Likely misconception:** dry beans can be dried like corn with hot air, and beans need a big N dose like corn. The dryer card pins 35 °C to visible heat damage, and the planting dialog explains the 40 lb/ac target.
-- **First success:** harvest a lot inside the band, set a target at or below 15%, watch moisture fall without a quality loss, and see the grade hold.
-- **Teaching order:** the gentle harvest band, the 35 °C drying ceiling, low N as intentional, the three-year rotation and shared Sclerotinia host, splits and foreign matter, contract fallback and feed diversion.
-- **Safe practice:** the dryer preview shows time, cost and heat damage before the batch runs, and a rejected lot can be compared with feed diversion before choosing.
+- **Prerequisites:** used a grain dryer and seen a rotation lesson; can read a moisture band and grade ticket.
+- **Likely misconception:** dry beans can be dried like corn with hot air. The card pins the 35 °C ceiling to visible heat damage, not just a cap.
+- **First success:** harvest at 16-22%, set air below 35 °C, watch moisture fall to 15% with no quality loss.
+- **Teaching order:** gentle harvest band, 35 °C ceiling, low N as intentional, three-year rotation and shared host, splits and foreign matter, contract fallback.
+- **Safe practice:** the dryer preview shows cost, time and heat damage before the batch; a rejected lot compares with feed diversion.
 
 ## Usability risks
 
-- **Assuming the dryer will run on a bean lot** - prevention: the unit mismatch is stated before the form opens; recovery: the aeration path is offered with its own cost and benefit.
-- **Cranking the dryer past 35 °C** - prevention: the ceiling and its reason are visible, with a projected quality loss; recovery: the receipt names the heat share and the grade effect.
-- **Planting after sunflower without noticing** - prevention: the rotation meter names sunflower as the shared host before planting; recovery: an outbreak explains itself with the rotation lesson attached.
-- **Treating 40 lb/ac N as a bug** - prevention: the planting dialog explains the crop's N behaviour; recovery: the guide's N note is one click away.
-- **Assuming a rejected lot still pays** - prevention: the grade ticket shows splits and dockage in dollars; recovery: feed diversion and contract fallback are shown together.
-- **A missing moisture reading treated as dry** - prevention: "not published" blocks the batch with an explanation; recovery: the bin card offers a manual sample entry or a check.
+- **Cranking the dryer past 35 °C** - prevention: hard line and warning before confirmation; recovery: quality loss on the receipt with grade effect.
+- **Planting after sunflower without noticing** - prevention: rotation meter names the shared host; recovery: field card explains the outbreak with the rotation lesson.
+- **Treating 40 lb/ac N as a bug** - prevention: planting dialog explains the crop's nitrogen behaviour; recovery: guide's N note one click away.
+- **Assuming a rejected lot still pays** - prevention: ticket shows splits/dockage in dollars (`lot-quality.ts:57-150`); recovery: feed diversion and contract fallback together.
+- **35 °C shown as a silent cap** - prevention: dial stops at the line with the reason written under it; recovery: receipt names the loss.
+- **Missing moisture read as dry** - prevention: "not published" blocks the batch; recovery: manual sample or check.
 
 ## Emotional experience and pacing
 
-- **Before:** care and caution - a crop that asks for gentleness.
-- **During:** attentive drying, with the 35 °C ceiling as a steady hand rather than a hidden cap.
-- **After:** relief when a fragile lot grades well, or an honest lesson when it does not.
-- **Peak and ending:** the dryer holding below the line is the peak; the graded lot ticket is the ending. Remove the feeling that drying is a set-and-forget chore.
+- **Before:** care and caution — a crop that asks for gentleness.
+- **During:** attentive drying with the 35 °C dial as a steady hand.
+- **After:** relief at a well-graded fragile lot, or an honest lesson.
+- **Peak and ending:** the dial holding below the line is the peak; the graded ticket is the ending. Remove the set-and-forget feeling.
 
 ## Juice and feedback moments
 
-- **Dryer set at or below the ceiling** (level 1): the readout settles under the 35 °C line and the moisture estimate updates; reduced motion: the same values; sound: none.
-- **Drying batch completes** (level 2): the moisture bar reaches the target and the quality meter holds; reduced motion: final values highlighted; sound: opt-in fan wind-down.
-- **Sunflower-history warning** (level 1): the Sclerotinia meter rises with a named cause; reduced motion: same; sound: none.
+- **Air set below 35 °C** (level 1): dial settles and moisture estimate updates; reduced motion: same values; sound: none.
+- **Batch completes** (level 2): moisture bar reaches 15% and quality holds; reduced motion: final values; sound: opt-in fan wind-down.
+- **Sunflower-history warning** (level 1): Sclerotinia meter rises with a named cause; reduced motion: same; sound: none. Policy from `juice.ts:4-34`.
 
 ## Open questions
 
-- Is a hard ceiling clearer than a free dial with damage feedback, given that the air temperature is engine-owned today?
-- How much split-bean detail does a student need before the grade ticket makes sense?
-- Does the shared sunflower host actually change a rotation plan, or is it a footnote?
-- The prompt teaches a 16-22% harvest band while the catalog ideal is 15-16%; which band should the harvest card teach without confusing the two?
+- Is a hard cap at 35 °C clearer than a free dial with damage feedback?
+- How much split-bean detail before the grade ticket makes sense?
+- Does the shared sunflower host actually change a rotation plan, or remain a footnote?
 
 ## Acceptance criteria
 
-- [ ] A student understands the 35 °C drying ceiling and why it matters.
+- [ ] The 35 °C drying ceiling and why it matters are understood.
 - [ ] Sunflower history visibly raises Sclerotinia pressure before planting.
-- [ ] The low 40 lb/ac N target is explained rather than looking like a bug.
+- [ ] The low 40 lb/ac N target is explained, not looking like a bug.
 - [ ] Splits and foreign matter affect the grade ticket with dollars shown.
 - [ ] A rejected lot offers feed diversion or contract fallback without minting money.
-- [ ] Every irreversible action has a preview and a confirmation.
-- [ ] No raw tool name, JSON or bin id appears on a player surface; bins are chosen by name.
-- [ ] The air temperature is unit-labelled and bounded by the crop ceiling, and the ceiling is explained rather than silently enforced.
-- [ ] The dryer card shows moisture, temperature and days held beside the setting, with projected grade and cost before the batch; the batch ends in a receipt.
-- [ ] A pound-denominated lot either dries safely or is told plainly why it cannot, and a missing moisture value reads "not published", never zero.
-- [ ] The dryer card is axe-clean, keyboard complete, and fits 360 px with 44 px targets.
-- [ ] A test names the behaviour: an over-ceiling air setting surfaces a heat-damage warning and a projected quality loss before confirmation.
+- [ ] Every irreversible action has a preview and confirmation.
+- [ ] No raw tool name, JSON or bin id appears on a player surface.
+- [ ] Air temperature is bounded, unit-labelled (°C), defaulted below the ceiling and explained, not silently capped.
+- [ ] The dryer card shows moisture, temperature and days held beside the setting and ends in a receipt.
+- [ ] Missing moisture reads "not published"; dial is keyboard complete and fits 360 px with 44 px targets.
 
 ## Core dependencies (out of scope)
 
-- The drying, heat-damage and storage-rot models.
-- The shared Sclerotinia pathogen model across sunflower and dry bean.
-- The 60 lb/bu grain profile and grade rules.
-- Dry-bean market pricing and the food-grade contract settlement.
+- Drying, heat-damage and storage-rot models and publishing the 35 °C ceiling.
+- Shared Sclerotinia pathogen model across sunflower and dry bean.
+- 60 lb/bu grain profile, split-bean grade rules and dry-bean market pricing.
+- Publishing split/foreign-matter shares and the low-N target.

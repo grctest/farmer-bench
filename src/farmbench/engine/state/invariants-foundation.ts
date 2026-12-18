@@ -1,5 +1,4 @@
 /** Validates optional foundation seams without implementing chunk mechanics. */
-import { FOUNDATION_EFFECT_WHITELISTS } from '../scheduler/work-orders.ts';
 import {
   type ApiarySeamState,
   COMBINE_BOUNDS,
@@ -13,6 +12,7 @@ import {
   SEED_STORAGE_CONDITIONS,
   SPRAYER_BOUNDS,
   TASK_KINDS,
+  VERIFY_CHECK_KINDS,
   type WorkerSeamState,
 } from './foundation-seams.ts';
 import type { FarmState } from './types.ts';
@@ -24,12 +24,8 @@ const SITES = new Set<string>(HIVE_SITE_KINDS);
 const PARTS = new Set<string>(PARTS_STATUSES);
 const STORAGE = new Set<string>(SEED_STORAGE_CONDITIONS);
 const GRADES = new Set<string>(QUALITY_GRADES);
-const EFFECT_GROWTH = new Set<string>(
-  FOUNDATION_EFFECT_WHITELISTS.growthStages as readonly string[],
-);
-const EFFECT_VERIFY = new Set<string>(
-  FOUNDATION_EFFECT_WHITELISTS.verifyChecks as readonly string[],
-);
+const EFFECT_GROWTH = new Set<string>(GROWTH_STAGE_AT_APPLICATION);
+const EFFECT_VERIFY = new Set<string>(VERIFY_CHECK_KINDS);
 /** Engine/test-only CDL exemption radius ceiling, below the catalog authority. */
 const SEAM_CDL_EXEMPT_MILES_MAX = 149;
 
@@ -612,8 +608,7 @@ function assertTaskSeams(state: FarmState): void {
       !boundedId(audit.id) ||
       auditIds.has(audit.id) ||
       audit.instructionText.length === 0 ||
-      audit.instructionText.length >
-        FOUNDATION_EFFECT_WHITELISTS.maxInstructionTextLength ||
+      audit.instructionText.length > FOUNDATION_BOUNDS.maxNoteLength ||
       (audit.workOrderId !== undefined && !boundedId(audit.workOrderId)) ||
       (audit.taskId !== undefined && !boundedId(audit.taskId)) ||
       !nonNegativeInteger(audit.issuedYearIndex) ||
@@ -799,8 +794,7 @@ function assertWorkOrderSeams(state: FarmState): void {
     if (
       (order.instructionText !== undefined &&
         (order.instructionText.length === 0 ||
-          order.instructionText.length >
-            FOUNDATION_EFFECT_WHITELISTS.maxInstructionTextLength)) ||
+          order.instructionText.length > FOUNDATION_BOUNDS.maxNoteLength)) ||
       (order.instructionAuditId !== undefined &&
         !boundedId(order.instructionAuditId)) ||
       (order.configuredAttachmentId !== undefined &&
@@ -857,8 +851,7 @@ function assertWorkOrderSeams(state: FarmState): void {
             )) ||
           (effect.tankMixIds !== undefined &&
             (!Array.isArray(effect.tankMixIds) ||
-              effect.tankMixIds.length >
-                FOUNDATION_EFFECT_WHITELISTS.maxTankMixIds ||
+              effect.tankMixIds.length > FOUNDATION_BOUNDS.maxTankMixIds ||
               effect.tankMixIds.some((id) => !boundedId(id)))) ||
           (effect.waterVolumeLPerAc !== undefined &&
             !inRange(

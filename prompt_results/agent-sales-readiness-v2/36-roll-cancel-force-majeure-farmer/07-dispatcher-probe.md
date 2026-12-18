@@ -1,17 +1,56 @@
-# Stage 7 — Dispatcher probe
+# Stage 7 — Dispatcher probe (`--seed 1`)
 
-Question: call all three tools under `--seed 1` and confirm each mutates state or posts a payable.
+Requirement: call all three tools under `--seed 1` and confirm each mutates state or posts a
+payable.
 
-## What works
+## How it was run
 
-- **source-verified** `roll_forward_contract` mutates the contract and posts a fee (or refuses on funds).
-- **source-verified** `cancel_forward_contract` mutates the contract status and posts spread + fee.
-- **source-verified** `claim_force_majeure` mutates the contract status to relieved and appends a notice on a granted claim, or leaves state unchanged on denial.
-- **source-verified** All three are registered in `advanced-systems.ts` and reachable through the dispatcher (`markets` domain).
+Public play dispatcher on this checkout, no provider, no tests:
 
-## What is missing
+```sh
+bun run farmbench play --seed 1 --script /tmp/opencode/probe-roll-cancel.txt
+```
 
-- **source-verified** No runtime probe was executed here; the mutation/posting claims are read from the handlers. A seeded probe would need an open contract in the opening state, which the standard scenario does not obviously provide (contracts start empty), so the agent must first sign one.
-- **source-verified** On a denied claim the state is returned unchanged but the result does not include an enabling tool for the missing evidence (it does include the detail text and `ignoredArgs`).
+Script content (reproducible):
 
-Fix: add `enablingTool` (`file_force_majeure` or `schedule_inspection`) to a denied claim.
+```text
+brief
+call {"name":"sign_marketing_contract","args":{"crop":"corn","buyer":"spot_elevator","quantity":100,"deliveryDay":200,"deliverySlot":"morning","type":"forward"}}
+call {"name":"get_contract_terms","args":{}}
+call {"name":"roll_forward_contract","args":{"contractId":"FWD-0-1-0001","deliveryDay":250}}
+call {"name":"get_contract_terms","args":{}}
+call {"name":"cancel_forward_contract","args":{"contractId":"FWD-0-1-0001"}}
+call {"name":"claim_force_majeure","args":{"contractId":"FWD-0-1-0001"}}
+call {"name":"file_force_majeure","args":{"evidence":"probe"}}
+call {"name":"get_force_majeure","args":{}}
+```
+
+A second run (`/tmp/opencode/probe-orientation.txt`) repeated signing and added
+`get_observation`, `roll_forward_contract {"positionId":"FUT-0-1-001"}` and
+`claim_force_majeure` with forged evidence booleans.
+
+## Results
+
+| Call | Code | Observed effect |
+|---|---|---|
+| `sign_marketing_contract` (corn, `spot_elevator`, 100 bu, day 200) | `OK` | Created `FWD-0-1-0001`, price 481¢ (spot 460¢, offer 481¢). |
+| `get_contract_terms` | `OK` | Contract row, spot 460, offer 481, six fee bands (3 / 4 / 12.5 / 1 / 22.5 / 4), claim `NOT_FILED`; enabling tools `roll_forward_contract` / `cancel_forward_contract`. |
+| `roll_forward_contract {contractId, deliveryDay}` | `VALIDATION_ERROR` | `issues: must have required property 'positionId'`, `'position'`, `must match a schema in anyOf`. **No state change, no fee.** |
+| `roll_forward_contract {positionId}` | `UNKNOWN_CONTRACT` | `contractId: ""` — the handler ignores `positionId`. |
+| `cancel_forward_contract {contractId}` | `VALIDATION_ERROR` | `reason: INVARIANT_VIOLATION`, `message: forward contract FWD-0-1-0001 is invalid`. **Ledger legs discarded.** |
+| `claim_force_majeure {contractId}` (no filing) | `CLAIM_DENIED` | `status: NOT_FILED`. |
+| `claim_force_majeure {contractId, filed:true, inspectorSignoff:true, weatherRecord:true}` | `CLAIM_DENIED` | `status: NOT_FILED`, `ignoredArgs: ["filed","inspectorSignoff","weatherRecord"]`. |
+| `file_force_majeure {evidence}` (day 1, trafficable field) | `VALIDATION_ERROR` | `reason: no zero-trafficability ticks to file`. |
+| `get_force_majeure` | `OK` | `granted:false`, `status:NOT_FILED`, `appealTool:claim_force_majeure`. |
+
+## Verdict
+
+**0 of 3 tools mutates state or posts a payable** in the fixed-seed dispatcher probe:
+
+- **roll** is blocked at argument validation (R1);
+- **cancel** is blocked at the post-handler invariant gate (C1);
+- **claim** is correctly denied without evidence, and the grant path is blocked by the same
+  invariant gate as cancel (F1) plus the Night duplicate-notice fault (F2).
+
+The probe was run only for this stage; no 365-day replay was executed (compute constraint). Season
+consequences are traced in stage 8 from the Night call chain.

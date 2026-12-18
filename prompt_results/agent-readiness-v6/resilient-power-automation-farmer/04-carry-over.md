@@ -1,40 +1,27 @@
-# Stage 4 - Carry-over
+# Stage 4 — Carry-over
 
-Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
+**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days (1,460 ticks) · **evidence class: source-verified** (static only; runtime not re-probed).
 
-## Gates
-
-| Gate | Result |
-|---|---|
-| Exposed | Pass - `get_work_order_resume`, `set_resume_conditions`, `resume_work_order` registered |
-| Reachable | Pass - paused order |
-| Executed | Pass (source) - auto-resume decision at Night |
-| Effective | Pass (source) - operator pauses are never auto-resumed |
-| Observable/recoverable | Pass - enabling tool on hold, priced sunk cost on cancel |
-| Settled/durable | Pass (source) - 21-day cap shared by read and mutate |
-| Repeatable/economical | Not established |
+**Stage verdict: Partially functional (one Medium priced-sunk-cost gap — RPA-04).** Standing rules and installed assets live in persisted state; paused work orders survive ticks and year boundaries, re-validate windows/conditions/resources on resume, and operator pauses are never auto-resumed. The only failed gate is the advertised priced sunk-cost posting on stale/closed-window cancellation: the decision state machine always returns zero and every production caller posts nothing.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Resume decision order is fixed | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` | SV |
-| Conditions are a closed set | `#resumeConditionsMet` | SV |
-| Cancel applies a sunk-cost booking | `#applyResumeCancel` | SV |
-| Auto-cancel is 21 days with one comparator | `#AUTO_CANCEL_PAUSED_DAYS`, `#isPastAutoCancelThreshold` | SV |
-| Overdue bump is capped | `#OVERDUE_BUMP_CAP` | SV |
+| Claim | Public tool / action | Registration & availability | Handler → engine mutation | Observation / alert | Ledger/NAV | Evidence class |
+|---|---|---|---|---|---|---|
+| Inspect a paused order's resume eligibility | `get_work_order_resume`, phase `'*'`, `readOnly:true` | `scheduler.ts` order 43 (L1176–1245); provider-visible, unguarded | Read-only; resolves `workOrderId` aliases, calls `autoResumeDecision` with engine-derived `resumeContextFor` (L1225–1242) | `allowed`, `action`, `decisionCode`, `reason`, `sunkCostCents`, `autoCancelPausedDays` | None | source-verified |
+| Attach/clear resume gates | `set_resume_conditions`, phase `'M/A/E'` | `scheduler.ts` order 44 (L1250–1307) | `setResumeConditions` → `parseResumeConditions` (carry-over.ts:154–210); rejects unknown keys/out-of-range values; writes `resumeConditions` | Updated `resumeConditions` echoed | None | source-verified |
+| Re-validate and resume | `resume_work_order`, phase `'M/A/E'` | `scheduler.ts` order 45 (L1312–1476) | Refuses caller-supplied observed conditions (L1345–1355), checks operator qualification, `autoResumeDecision`, machine serviceability/capability, then `resumeWorkOrder` and `recordResume` telemetry | `NO_OPERATOR`/`OPERATOR_EXHAUSTED`/`NO_MACHINE`/hold codes with reasons | None at resume | source-verified |
+| Night re-validation and stale cancel | `get_night_resume_plan` (phase `'N'`), Night scheduler | `scheduler.ts` order 46 (L1481–1521); engine `applyResumeDecisionPlan` | `autoResumePlan` + `applyResumeCancel`, plus nightly stale/overdue direct cancels | `plannedResumes`, hold alerts with `enablingTool`, `STALE_PAUSED_ORDER`, `OVERDUE_ORDER` notices | `losses`/`cash` only if `sunkCostCents > 0` — **always 0 today (RPA-04)** | source-verified |
+| Standing rules/assets persist | persisted `state.automation.rules`, `extendedSystems.automationAssets` | no separate availability predicate | Rules carry `createdYearIndex`/`createdDay`; assets carry `installedYearIndex`/`installedDay` and condition; no Night code deletes enabled rules | `get_automation_status`, observation `projectAutomationView` | Annual maintenance charge per asset, once per year (`automation-assets.ts:435–493`) | source-verified |
 
-## Trace
+## Complete trace
 
-- Tools: resume/conditions.
-- Availability: paused order.
-- Handler mutation: order status, operator binding.
-- Night: carry-over pass.
-- Persisted state: pause reason, age.
-- Observation: resume view.
-- Ledger/NAV: sunk cost.
-- Rejection/recovery: exhausted/unqualified operator refused.
+1. `resumeContextFor` (scheduler.ts:1545–1568) derives everything from state: `currentDay`/`currentYearIndex`, `windowOpen: resumeWindowOpen(...)`, `observedConditionsForOrder`, `observedWorkWindow`, `workWindowGate`, and a seed. Manual calls set `allowOperatorResume:true` and `operatorAvailable:true`; the Night path (`scheduler/index.ts:2466+`) omits the operator override, so operator pauses stay held.
+2. `autoResumeDecision` (carry-over.ts:638–743) decides in the published order: past the 21-day `AUTO_CANCEL_PAUSED_DAYS` cap → cancel (L654–664); work-window smoke/lightning/trafficability → hold with enabling tool and `resumeAfterTick` (L671–691); closed agronomic window → cancel (L692–699); plow-obligation hold (L700–707); `paused_operator` without override → `WORK_ORDER_PAUSED` hold (L708–717); unmet or missing observations → hold (L718–734); no operator → hold (L735–741); else resume. This matches `lat.md/scheduler.md#Carry-over and resume`.
+3. `set_resume_conditions` accepts the closed gate set `min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`, `smoke_index_max`, `lightning_clear`; `resume_work_order` refuses caller `soilTempC`/`soilMoistureMm`/`windMps`/`rainNextTicks` (L1345–1355), so a caller cannot forge the observed seam.
+4. `applyResumeCancel` (L750–796) terminal-cancels the order, restores any abandoned transplant batch, emits a `WEATHER_WINDOW_CLOSED` notice, and posts a `losses`/`cash` leg **only if `sunkCostCents > 0`** (L762–774). **RPA-04:** both cancel branches of `autoResumeDecision` hardcode `sunkCostCents: 0` (L662, L697); all tool/engine callers pass that value through (scheduler.ts:413–419, 1394–1400; scheduler/index.ts:2224–2230). The nightly stale (scheduler/index.ts:2354–2369), overdue (L2401–2416) and automation-stale (automation.ts:609–628) cancels bypass `applyResumeCancel` entirely, so no priced sunk cost is posted on any live path.
+5. Durability: the pause TTL uses absolute run days via `pausedDays` with `currentYearIndex` (carry-over.ts:360–396), `carryOverOwnerPause` preserves the original stamp while the owner is unavailable (L451–467), and `nightlyOperatorRelease` frees the operator overnight (L473–479). `assertStateInvariants` checks work-order ids/coverage (`state/invariants.ts:132, 177–187`) and `assertExtendedSubSeams` checks `resumeTelemetry`/`lastAutomationNight` shapes.
 
-## Notes
+## Findings at this stage
 
-Standing rules and assets persist independently of orders; a pause does not delete them.
+- **RPA-04 [Medium]** — priced sunk cost is dead: every cancellation supplies `sunkCostCents: 0` and three paths bypass the posting helper altogether.

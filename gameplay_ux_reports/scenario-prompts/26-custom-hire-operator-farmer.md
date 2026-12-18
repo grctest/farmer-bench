@@ -1,160 +1,142 @@
 # Custom-hire operator (selling field services) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/26-custom-hire-operator-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/26-custom-hire-operator-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - buying contractor crew capacity is a real, honest surface (quote table, capacity calendar, three-step booking wizard with an estimate ticket), but the sell side of the business - quoting neighbour work, delivering the pass, protecting standing and reading a season P&L - is one Side income card, a generic offer list and a cap counter, with no desk of its own.
+Partially supported - three of the persona's four pillars have real readouts. The People desk's Side income card shows buyer standing, a season cap left, published off-farm offers with rate/units/licence-required and a Record the job button (`src/_astro/src/components/game/people-desk.tsx:796-882`); the Equipment desk shows machine condition, repair days, fuel headroom, service due/downtime and a refuel action (`src/_astro/src/components/game/equipment-desk.tsx:256-290`, `:422-483`, `:721-777`); the Contractor desk shows service quotes, a capacity calendar, bookings and a cancellation penalty with standing loss (`src/_astro/src/components/game/contractor-desk.tsx:408-450`, `:506-704`). Missing: there is no Service desk with offer board/fleet strip/booking calendar/standing card/job ticket, and critically no separate "accepted / delivered / paid" chips on a booking - the misconception the prompt most wants corrected.
 
 ## What the prompt asks for
 
-- A Service desk on the farmstead map with an offer board, fleet strip, booking calendar, standing card, job ticket and season P&L.
-- Offers that publish only real neighbour work: rate, units, deadline, required machine class, owner hours and an expiry, with no invented demand.
-- Quote -> accept -> deliver -> paid as four visibly separate states, each a separate journal event.
-- Fleet fitness before a booking: buy or lease, refuel, maintain and repair, with downtime and cost shown first.
-- A booking preview with rate x units, travel, fuel, wear, labour, margin estimate, deadline and the standing effect of a late job.
-- Owner hours as a real constraint, and machine qualification checked before accept.
-- One balanced revenue posting per job, within the ancillary cap and dominance guard, with late liability visible.
-- Cancellation with its penalty shown before confirm.
-- Standing that changes after timely, late or cancelled work, with the cause shown.
-- An in-dialog receipt for accept and delivery, with a repeat action, and a deal visible before commitment.
-- Warnings for double-booking, a machine down, travel too far, cap reached and accruing late liability.
-- Empty state, 8th-grade copy, units, non-colour states, keyboard grid plus text agenda, 360 px layout and axe-clean dialogs.
+- A Service desk on the farmstead map with offer board, fleet strip, booking calendar, standing card and job ticket.
+- Reading published neighbour offers, owner-hour requirements, deadlines, regional capacity and standing without inventing demand.
+- Keeping the fleet fit: buy/lease, refuel, maintain, repair, with downtime and cost before a job is booked.
+- Quote then accept, knowing acceptance is not completed field work; deliver the pass with real field effect.
+- Get paid once: published rate × units, caps, direct costs, late liability and one balanced posting.
+- Protect standing: timely work helps, late/failed work hurts, effect visible before acceptance.
+- In-dialog receipts for accepting and delivering with margin lines marked estimate/settled, standing change and field effect.
+- Warnings: double-booked, machine down, travel too far, cap reached, late liability accruing.
+- Accessibility: keyboard week grid with text agenda, word-only condition, units, reduced motion, 8th-grade copy.
 
 ## Current UX support
 
+Legend: yes = complete; partial = reachable but missing the service frame, preview or recovery; no = absent; n/a = no such surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Offer board of published neighbour work with rate, units, deadline, machine class, owner hours, expiry | partial | partial | no | Side income lists `offerId`, rate, units and a licence badge only `people-desk.tsx:839-863`; CustomHireBoard repeats it `market-depth.tsx:620-685`; offer shape `protocol.ts:1376-1382` |
-| Quote a job without inventing a price | partial | yes | no | "Quote a custom job" button `people-desk.tsx:865-872`; catalog entry `action-catalog.ts:1290-1296`; server quote `market-channels.ts:1391-1393` |
-| Accept a job | partial | yes | no | "Accept a custom job" catalog entry `action-catalog.ts:1297-1304`; no accept verb on the Side income card |
-| Deliver the pass (field work actually runs) | no | no | no | No frontend action ties an offer to a delivery work order; the engine requires a completed harvest order bound to a machine `language.ts:164-165` |
-| Get paid once, at the published rate x units, within caps | partial | yes | no | "Record the job" per offer `people-desk.tsx:846-861`; cap left `people-desk.tsx:823-832`; `record_ancillary_income` enforces offer, licence, cap and work evidence `finance.ts:2746-2810` |
-| Keep the fleet fit: buy/lease, refuel, maintain, repair, downtime | partial | partial | no | Machine care wizard `machine-care-wizard.tsx:56-160`; equipment desk hosts it `equipment-desk.tsx:800`; nothing links a machine to a custom-hire booking |
-| Owner hours checked before accepting | partial | partial | no | Owner's day card `people-desk.tsx:708-795`; the cap is described in copy `action-catalog.ts:1305-1313`; no hours figure in the offer |
-| Standing card with recent changes and causes | partial | no | no | Buyer standing is a bare number `market-depth.tsx:633-638`; contractor standing panel explains the pool multiplier but says the per-booking delta is not published `contractor-desk.tsx:514-548` |
-| Booking calendar with booked, travel, shop blocks and conflicts | partial | no | no | Capacity calendar strip `contractor-desk.tsx:555-592`; `crew-plan.ts:173-214` marks only booked/open days |
-| Job ticket: rate x units, travel, fuel, wear, labour, late liability, margin estimate/settled | no | no | no | Only a generic "Quote vs settled" two-state block `contractor-desk.tsx:206-214`; the buy-side estimate rows are acres/week/rate/capacity `contractor-plan.ts:48-69` |
-| Season P&L for service revenue, ancillary, machinery, fuel, upkeep, cancellations, late costs | no | no | no | No service P&L; People desk shows payroll and obligations `people-desk.tsx:898-1168` |
-| Accepted / delivered / paid as distinct chips | no | no | no | `SelectedRecord` collapses records to `done` from `settled` or a status word `contractor-desk.tsx:178,207-213` |
-| Cancellation penalty before confirm | partial | partial | no | The buy-side wizard prints the 25% penalty `contractor-booking-wizard.tsx:131-134`; `cancellationPenaltyCents` is projected `protocol.ts:1535`; no sell-side cancel surface |
-| Warnings: double-booked, machine down, travel too far, cap reached, late liability | partial | partial | no | Availability and reasons on buttons `contractor-desk.tsx:317-343`; licence and cap `people-desk.tsx:839-863`; no double-booking or late-liability warning |
-| Empty state that teaches the business | partial | partial | n/a | "No off-farm hours today. Your owner hours are all in the farm." `people-desk.tsx:836-839`; "Post one to sell idle equipment and crew time." `market-depth.tsx:640-643` |
-| AI service view with quotes, acceptances, deliveries, standing changes and rejection codes | no | no | partial | Decision trace groups calls by domain and marks rejections with code and explanation `decision-trace-panel.tsx:163-238,273-294`; no service view |
-| Keyboard, units, non-colour states, reduced motion, 360 px | partial | partial | n/a | Native buttons and `aria-pressed` `contractor-desk.tsx:374-378`; captioned quote table `contractor-desk.tsx:406-409`; no calendar grid/agenda; shared reduced motion `global.css:216` |
-
-Legend: yes = reachable and complete for the requirement; partial = reachable but missing state, preview or recovery; no = absent from that mode; n/a = the mode does not have that surface.
+| Service desk with offer board/fleet strip/calendar/ticket | no | n/a | partial | No Service desk in `office-dialog.tsx:76-242`; the pieces live in People, Equipment and Contractors. |
+| Browse published neighbour offers with terms | partial | yes | partial | Side income card lists offers with rate/units/licence (`people-desk.tsx:833-861`) but no deadline or owner-hour line. |
+| Owner hours and machine class checked before acceptance | partial | yes | partial | Owner's day ring (`people-desk.tsx:721-776`); machine header loss/power check (`equipment-desk.tsx:624-639`); no combined pre-accept check. |
+| Fleet condition, fuel, service, downtime, repair cost | yes | yes | partial | Condition gauge, repair days, fuel headroom, service due, repair total and downtime (`equipment-desk.tsx:721-777`, `:884-894`). |
+| Quote then accept as distinct steps | partial | yes | partial | `quote-job`/`accept-job` actions (`action-catalog.ts:1293-1307`); no two-stage booking surface. |
+| Accepted / delivered / paid as separate states | no | partial | partial | No booking chip set exists; contractor rows show "Settled" or "Open / quoted" only (`contractor-desk.tsx:214`). |
+| Deliver the pass with field effect | partial | yes | partial | Delivery is a work order on the queue (`GameScreen.tsx:1116-1121`); no service-specific delivery receipt. |
+| Get paid once within caps with late liability | partial | yes | partial | `record-side-income` action with cap description (`action-catalog.ts:1310-1317`); season cap left text (`people-desk.tsx:824-830`); no balanced job ticket. |
+| Margin estimate with cost lines labelled estimate/settled | partial | yes | partial | Sale estimate uses `state` labels (`sale-estimate.ts:44-140`); no job-ticket margin table. |
+| Standing changes with cause | partial | partial | partial | Buyer standing on offers and contractor desk (`people-desk.tsx:824`, `contractor-desk.tsx:625-653`); delta "not published". |
+| Booking calendar with conflict warning | partial | partial | n/a | Contractor capacity calendar (`contractor-desk.tsx:676-704`) is for capacity you buy, not your own booked jobs. |
+| Cancellation penalty shown before confirm | partial | yes | partial | Penalty/standing loss reported on expired/cancelled bookings (`contractor-desk.tsx:648-653`); no pre-cancel dialog line. |
+| In-dialog receipt with repeat action | partial | yes | n/a | Shared receipt stage and "Do another" (`action-dialog.tsx:115`, `:1065-1137`). |
+| Accessibility: keyboard calendar + text agenda | partial | partial | n/a | No service calendar; contractor capacity calendar has a labelled grid (`contractor-desk.tsx:698-704`). |
 
 ## Gaps
 
-- The sell-side business has no home. Custom hire appears as a card inside the People desk (`people-desk.tsx:797-895`) and again as a small board in the Market desk's depth column (`market-depth.tsx:620-685`); there is no Service desk, no tabs, no fleet strip and no season view.
-- The offer is thin. `CustomHireOfferView` carries only `offerId`, `rateCents`, `units`, `licenceRequired` and `enablingTool` (`protocol.ts:1376-1382`). Neighbour, service, deadline, required machine class, owner hours and expiry are not projected, so the card cannot show them - and `customHireView` returns `undefined` whenever there are no offers, erasing the empty state's context (`observation.ts:1827-1857`).
-- Delivery is unrepresentable. No frontend action turns an accepted offer into a field pass, and no record view binds the offer to the machine/operator work order the engine demands (`language.ts:164-165`). The player can accept and be paid but cannot see the work that earns it.
-- Accepted, delivered and paid collapse. The contractor desk derives one `done` boolean from `settled` or a status word (`contractor-desk.tsx:178`) and prints "Settled" or "Open / quoted" (`contractor-desk.tsx:206-213`); the three contract states the prompt insists on never appear together.
-- Machine capacity is never checked against an offer. The buy-side desk shows service availability, but the sell-side card does not name a required class, and the machine care wizard (`machine-care-wizard.tsx:98-130`) has no notion of a booked job.
-- Owner hours stay in a different card. `OwnerDayCard` (`people-desk.tsx:708-795`) is not linked from the offer, and the offer does not say how many owner hours it needs, so "accept" can silently overdraw the day.
-- Standing has no history. The only number is `buyerStanding` (`market-depth.tsx:633-638`); the contractor panel explicitly says the standing delta per booking is not published (`contractor-desk.tsx:542-546`). There is no "last three changes and their causes".
-- The buy-side quote table (`crew-plan.ts:98-153`) is excellent for choosing a contractor but does not rank *your* services or show your margin.
-- No receipt for a job. The shared `ActionDialog` receipt lists at most four cents fields (`action-dialog.tsx:883-930`); there is no terms/margin/standing/field-effect receipt and no "Quote another job" repeat.
-- Late liability and the ancillary dominance guard are engine facts with no UI line; only the cap remainder is shown (`people-desk.tsx:826-830`).
-- No season P&L reconciles service revenue against machinery, fuel, upkeep, cancellations and late costs.
-- The empty copy is one sentence and does not teach the first job ("a well-maintained machine is required before you can quote" is absent).
+- **No Service desk and no offer board with deadlines.** Offers on the Side income card show rate/units but not field size, deadline, required machine class or owner hours (`people-desk.tsx:839-860`).
+- **Accepted/delivered/paid are not separate.** This is the core learning gap: no control renders the three chips, and a revenue posting can be read as completed work.
+- **No job ticket.** Margin, travel, fuel, wear, labour, late liability and standing effect have no itemised surface; `sale-estimate.ts` is for lots, not jobs.
+- **No fleet strip across jobs.** Machine cards exist per machine (`equipment-desk.tsx:256-290`) but there is no one-card-per-machine strip with current booking and next service together.
+- **No service booking calendar with conflicts.** The capacity calendar is for hired contractors (`contractor-desk.tsx:676-704`), not for your own accepted jobs.
+- **Standing delta not published.** The build explicitly says "Standing delta per booking: not published" (`contractor-desk.tsx:651-652`); the effect before acceptance cannot be shown.
+- **Raw ids as labels.** Offer ids, booking ids and machine ids print in `font-mono` (`people-desk.tsx:844`, `equipment-desk.tsx:271`).
+- **Small touch targets.** Side-income buttons are `h-6` (`people-desk.tsx:850-879`), under 44 px.
+- **Disabled reason hidden.** Machine/offer buttons use `title={action.reason}` (`equipment-desk.tsx:236-240`), invisible on touch.
+- **AI cockpit generic.** No quote/accept/deliver/standing call view with rejection codes (`AIScreen.tsx:633-645`).
 
 ## Proposed UX
 
-- **People desk -> Custom work, or a Service desk on the farm map.** Header chips: open offers, active bookings, owner hours left today, standing tier, cash. One primary verb: "Find work".
-- **Board tab:** offer rows grouped by service. Each row: neighbour, service, field size, rate/unit, units, deadline chip, required machine class, owner hours, expiry. Two verbs, "Quote" and "Not now". An offer you cannot take keeps its reason on its face - "needs a 12-row combine", "owner hours short 3 h" - and links to the fleet or the calendar.
-- **Quote dialog:** terms as published, rate x units, travel estimate, fuel estimate, wear estimate, labour, margin range marked estimate, deadline and "if late: penalty $X, standing -Y". Confirm is "Accept job"; the dialog ends on a receipt with the terms and "Quote another job".
-- **Booking card:** three chips in a row - Accepted (contract), Delivered (field effect), Paid (ledger line). The next pending action is first. A machine/operator binding line, the week, the cancellation penalty and a Cancel verb with a confirm.
-- **Calendar tab:** week grid with booked, travel and shop blocks; conflicts outlined and named; a text agenda of the same bookings in reading order. Shop jobs and jobs cannot share a day.
-- **Fleet tab:** one card per machine - condition, fuel range, location, next service, current booking. Verbs: Add machine, Refuel, Schedule maintenance, Repair. Every form shows now -> after and the downtime before confirm.
-- **Standing tab:** tier, score, what it changes (which offers are published, pool allocation), and the last three changes with day and cause.
-- **Season tab:** revenue, ancillary income within caps, machinery, fuel, upkeep, cancellations, late costs, net. Each line settled or estimate, and the cap line says how much room is left.
-- **Empty state:** "No offers yet. Neighbours post work through the week; a well-maintained machine is required before you can quote."
-- **Primary flow:** Service desk -> offer -> Quote -> Accept (receipt) -> Booking card -> Deliver -> Delivery receipt (field effect, actual hours, standing) -> Paid -> Season.
-- **Progressive disclosure:** the board shows rate, deadline and fit; the quote dialog shows the full ticket; the season shows the ledger. Nothing opens as a wall of panels.
+- **Service workspace** in the Home tray (no new office desk needed - the brief says no new desks unless required): an offer board with neighbour, service, field size, rate, units, deadline, required machine class and owner hours with an expiry chip; a fleet strip of one card per machine with condition, fuel range, location, next service and current booking; a week booking calendar with a text agenda; a standing card with last three changes and causes; a job ticket.
+- **Quote/accept flow:** reuse the shared ActionDialog (`action-dialog.tsx:115`) so Quote returns the published terms with no invented price, and Accept books the job with revenue terms attached. The booking card then renders **three separate chips** - Accepted, Delivered, Paid - with the pending delivery action first in the work queue.
+- **Fleet actions:** refuel litres bounded by tank capacity and defaulting to the range gap, maintenance date defaulting to the next free shop day; preview shows fuel range now → after and condition now → after with downtime, using the existing `PreviewPanel` pattern.
+- **Job ticket:** rate × units, travel, fuel, wear, labour, late liability and margin with each line marked estimate or settled, plus the standing effect if late; end on a receipt with "Quote another job" (`action-dialog.tsx:1129`).
+- **Booking calendar:** keyboard week grid with Enter opening a booking, conflict warning when two jobs overlap, and a text agenda of the same data. Cancellation shows the penalty before confirm.
+- **Season P&L:** service revenue, ancillary income within caps, machinery, fuel, upkeep, cancellations and late costs in the existing season recap.
+- **Empty state:** "No offers yet. The board refreshes as neighbours post; a well-maintained machine is required before you can quote."
+- Progressive disclosure: offer board and fleet strip always; calendar and ticket one layer; raw forms in More tools.
 
 ## Data and server needs
 
-- Extend `CustomHireOfferView` (`protocol.ts:1376-1382`) with neighbour label, service, field id, units/acreage, deadline day, expiry day, required machine class or horsepower, owner hours and a per-offer refusal reason. Keep ids in a disclosure.
-- Project a custom-hire booking record with accepted, delivered and paid days, work-order id, machine/operator, rate, units, penalty, standing delta and cap consumed; the engine already tracks offers and settlements (`finance.ts:2693-2810`).
-- Surface the delivery work order (or a Deliver action) in the frontend catalog so the pass can be run and its actual hours read; today only the quote/accept/record verbs exist (`action-catalog.ts:1290-1313`).
-- Publish standing history rows (day, delta, cause) instead of one score; the contractor panel already has to say the delta is not published (`contractor-desk.tsx:542-546`).
-- Reuse `context.machines` for the fleet strip and add booking overlap so a machine in the shop is visibly unavailable.
-- Add owner-hours remaining to the offer or the quote preview, from the same owner-day projection as `OwnerDayCard` (`people-desk.tsx:708-795`).
-- Expose the season P&L as ledger categories, not a new calculation; if a category is not published, say unavailable.
-- Keep redaction: neighbour names and rates survive, raw ids do not.
+- Type `desks.contractor` and the custom-hire slice (consumed at `people-desk.tsx:805-830`, `contractor-desk.tsx:355-359`) to publish your own offers, bookings with accepted/delivered/paid states, owner hours, required machine class, deadline, travel, fuel/wear and margin lines with estimate/settled basis.
+- Publish standing deltas with cause for timely, late and cancelled work; when the engine does not publish a per-booking delta, say "not published" rather than infer one.
+- Publish cancellation penalty and late liability before confirm, not only after the event.
+- Publish fleet condition, fuel capacity/headroom, service due and downtime from the existing equipment projection (`equipment-desk.tsx:422-483`, `:721-777`).
+- Keep RNG-seed redaction (`observation.ts:255-268`); neighbour, job and machine identity stay visible with context, not bare ids.
+- Any value the engine does not publish stays "unavailable" (`people-desk.tsx:820-828` already models this), never a guess.
 
 ## Accessibility
 
-- Keyboard path: People desk -> Custom work -> offer row -> Quote dialog -> Confirm; the shared dialog already traps and returns focus (`action-dialog.tsx:143`, `hooks/use-focus-trap.ts`).
-- The calendar is a grid reachable by arrow keys with Enter opening a booking and Escape closing with a discard guard; the text agenda is the same data in reading order.
-- Accepted, delivered and paid carry icons and words, never colour alone; so do booked, travel and shop blocks.
-- Units everywhere with tabular figures: acres, hours, litres, $/acre, $/unit; the quote table keeps its caption (`contractor-desk.tsx:406-409`).
-- At 360 px the calendar becomes the agenda, the fleet strip is one card per machine, and every action is at least 44 px tall with no horizontal overflow.
-- Reduced motion removes calendar slides and count-ups; the values remain (`global.css:216`).
-- Machine and job controls are named by neighbour, service and machine, matching the visible card text (`contractor-desk.tsx:320,354`).
+- Week calendar is a keyboard grid reachable by arrow keys with Enter opening a booking, Escape closing with a discard guard and focus returning to the slot; text agenda is the same data in reading order.
+- No colour-only condition: machine states carry words ("needs service", "down", "booked").
+- Units everywhere: acres, hours, litres, dollars per acre, tabular figures.
+- Margin line is a table with a summary sentence, not only a bar.
+- Reduced motion removes the calendar slide; booking appears immediately.
+- 8th-grade copy; add handbook entries for header width, wear, standing and ancillary cap.
+- 360 px: calendar becomes agenda list, chips stack, fleet strip one card per machine, 44 px actions (replace the current `h-6` buttons), axe-clean, names by neighbour/service/machine matching visible text.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** a service business sells time and machine work; a machine has limits; a contract is a promise, not a result.
-- **Likely misconception:** "Accepting the job is delivering it, and the posted rate is profit." The three chips and the ticket correct both.
-- **First success:** one small job delivered and paid, with the receipt read end to end.
-- **Teaching order:** browse, quote, accept, deliver, get paid, then maintenance, then standing.
-- **Safe practice:** practice mode; quotes are free; a booking can be cancelled before the penalty window with the cost shown.
+- **Prerequisites:** a service business sells time and machine work; a machine has limits.
+- **Likely misconception:** accepting a job means delivering it, or the posted rate is profit. The three chips and the itemised ticket correct both.
+- **First success:** completing one small job and reading the ticket.
+- **Teaching order:** browse, quote, accept, deliver, get paid, then maintenance and standing.
+- **Safe practice:** practice mode; quotes are free, and a booking can be cancelled before the penalty window with the cost shown.
 
 ## Usability risks
 
-- **Revenue is mistaken for completed work** - prevention: accepted/delivered/paid as three chips on the booking and in the journal; recovery: the pending delivery action sorts first.
-- **Machine capacity is assumed** - prevention: the offer states the required class and the fleet shows the gap; recovery: the refusal names the header, horsepower or implement.
-- **The cancellation penalty is a surprise** - prevention: the penalty sits on the booking card and in the cancel dialog; recovery: the receipt reconciles it.
-- **Trust risk: the margin is read as guaranteed** - prevention: every ticket line is labelled estimate or settled, late liability is shown, and the season P&L reconciles actuals; recovery: the settled receipt.
-- **An offer is disabled with no visible reason** - prevention: the reason is printed on the offer and links to the fleet or the calendar; recovery: fix the machine or the hours and re-quote.
-- **The queue estimate is read as a promise** - prevention: travel and queue times are estimates with a range until the job arrives; recovery: the delivery receipt shows actual hours.
+- **Revenue mistaken for completed work** - prevention: booking card shows Accepted/Delivered/Paid as separate chips; recovery: pending delivery is first in queue.
+- **Machine capacity assumed** - prevention: offer states required class and fleet shows gap (`equipment-desk.tsx:624-639`); recovery: refusal names header/horsepower/implement.
+- **Cancellation penalty a surprise** - prevention: penalty on booking and in cancel dialog; recovery: receipt reconciles.
+- **Trust risk - margin read as guaranteed** - prevention: every ticket line labelled estimate or settled, late liability shown; recovery: season P&L reconciles actuals.
+- **Offer disabled with no visible reason** - prevention: offer says "needs a 12-row combine" or "owner hours short" on the card; recovery: links to fleet strip/calendar.
+- **Queue estimate read as promise** - prevention: travel/queue times marked estimates with a range; recovery: delivered receipt shows actual hours.
 
 ## Emotional experience and pacing
 
-- **Before:** pride in the fleet and the calendar - "the neighbour everyone calls".
+- **Before:** pride in the fleet and the calendar.
 - **During:** logistics pressure - fuel, travel, weather, a machine that needs attention.
-- **After:** satisfaction when the field is done and the ticket settles; caution when standing drops.
-- **Peak and ending:** the peak is a fully booked week delivered on time; the ending is the season P&L. Remove the feeling of being a taxi service: every job should teach something about capacity or margin.
+- **After:** satisfaction when the neighbour's field is done and the ticket settles; caution when standing drops.
+- **Peak and ending:** a fully booked week delivered on time; ending is the season P&L. Remove the feeling of being a taxi service - every job should teach capacity or margin.
 
 ## Juice and feedback moments
 
-- **Job accepted** (level 1): the booking takes its calendar slot and the ticket appears; reduced motion: static slot; sound: none.
-- **Pass delivered** (level 2): the field tile updates and the Delivered chip turns done; reduced motion: final tile; sound: a short engine wind-down, opt-in.
-- **Machine repaired** (level 2): the condition bar fills and the paused booking chip flips to ready; reduced motion: final values; sound: one warm mechanical click, opt-in.
-- **Season P&L** (level 3): the revenue and cost columns settle, then the net; reduced motion: final table; sound: a quiet page turn, opt-in.
+- **Job accepted** (level 1): booking takes its calendar slot and ticket appears; reduced motion: static; sound: none.
+- **Pass delivered** (level 2): field tile updates and delivery chip turns done; reduced motion: final tile; sound: short engine wind-down, opt-in.
+- **Machine repaired** (level 2): condition bar fills and paused booking flips to ready; reduced motion: final values; sound: warm mechanical click, opt-in.
+- **Season P&L** (level 3): revenue and cost columns settle, then net; reduced motion: final table; sound: quiet page turn, opt-in.
 
 ## Open questions
 
-- Should the game auto-schedule deliveries inside a booked week, or should every slot be a choice?
-- How much shop detail is fun before the operator becomes a mechanic?
-- Does standing need a number, or is a tier plus a cause enough?
-- Should custom-hire offers live in the People desk, the Market desk or their own Service desk on the map?
+- Should the game auto-schedule deliveries within a booked week, or make every slot a choice? The current work-order queue auto-binds resources where available.
+- How much shop detail is fun before the operator becomes a mechanic? The equipment dossier is already deep (`equipment-desk.tsx:721-777`).
+- Does standing need to be a number, or is a tier and a cause enough? The build currently says the delta is not published.
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The offer board shows only published neighbour work with its terms.
-- [ ] Owner hours and machine class are checked before a job is accepted.
-- [ ] Accepted, delivered and paid are distinct states on the booking.
-- [ ] Revenue posts at most once per job, within caps, with late liability visible.
-- [ ] Standing changes after timely, late or cancelled work, and the cause is shown.
-- [ ] Cancelling a booking shows its penalty before confirm.
-- [ ] Any value the engine does not publish shows "unavailable", never a guess.
-- [ ] No raw job, machine or tool id is shown on the Service desk; ids live only in the booking disclosure.
-- [ ] Fuel litres, maintenance date and job fields are bounded, unit-labelled and defaulted where safe.
-- [ ] The quote, accept and cancel dialogs show the terms and margin estimate next to the choice, and end on an in-dialog receipt.
-- [ ] The Service desk is axe-clean, has no horizontal overflow at 360 px, and Escape returns focus to the booking slot.
-- [ ] A test names the behaviour: a booking renders accepted, delivered and paid as three separate chips, never one.
+- [ ] No JSON/tool names or raw job/machine ids on player surfaces; ids only in booking disclosures.
+- [ ] Expensive/irreversible actions have preview and confirmation (`action-dialog.tsx:115`, `:476-506`).
+- [ ] Results visible in journal/inbox and inspectable via Records.
+- [ ] Offer board shows only published neighbour work with terms.
+- [ ] Owner hours and machine class checked before acceptance.
+- [ ] Accepted, delivered and paid are three separate chips on the booking.
+- [ ] Revenue posts at most once per job within caps, late liability visible.
+- [ ] Standing changes after timely/late/cancelled work with cause shown.
+- [ ] Cancelling shows penalty before confirm.
+- [ ] Unpublished values show "unavailable", never a guess (`people-desk.tsx:820-828`).
+- [ ] Fuel litres, maintenance date and job fields bounded, unit-labelled and defaulted.
+- [ ] Quote/accept/cancel dialogs show terms and margin estimate beside the choice, ending in a receipt.
+- [ ] Service workspace axe-clean, 360 px no overflow, Escape returns focus to booking slot.
+- [ ] A test names the behaviour: a booking renders three separate chips, never one.
 
 ## Core dependencies (out of scope)
 
-- The custom-job market, published rates and acceptance terms are engine and catalog authority; the UI displays them.
-- Owner hours, machine qualification, wear and fuel are engine rules; the UI shows the constraints.
-- Contractor capacity, booking and cancellation terms are engine authority; the UI displays the week and the cost.
-- Standing, reputation multipliers and the ancillary cap are engine rules; the UI shows the changes.
-- Ledger, NAV and tax obligations are engine authority; the UI reconciles the P&L.
+- The custom-job market, published rates/terms, owner hours, machine qualification, wear and fuel, contractor capacity/booking/cancellation, standing/reputation multipliers, ancillary cap, ledger/NAV/tax are engine, catalog and scoring authority (`src/farmbench/...`). The UI displays published offers, bookings, machine state and receipts; it never invents demand or a price.
+- Typing the custom-hire/contractor slices (`protocol.ts:2735-2839`) is a server data need listed above, not an engine change.

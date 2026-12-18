@@ -1,6 +1,7 @@
 /** Acceptance regressions for the potato planter (4-row) fixes (PP4-01..13). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { requireSeedInventoryForPlantOrder } from '../../../src/farmbench/engine/input-market.ts';
@@ -29,6 +30,13 @@ const catalog = await loadCatalogBundle();
 const SEED = 'pp4-acceptance';
 
 type State = ReturnType<typeof buildStartingState>;
+
+function clockOn(state: State, day: number) {
+  return clockAtTick(
+    (state.clock.yearIndex * 365 + day - 1) * 4 +
+      PHASES.indexOf(state.clock.phase),
+  );
+}
 
 /** Opening farm state. */
 function baseState(): State {
@@ -106,7 +114,9 @@ function activePlantOrder(
 
 /** Run the machinery Night pass over a staged fleet/order set. */
 function runNight(state: State, day: number): State {
-  const clock = { ...state.clock, day, phase: 'night' as const };
+  const clock = clockAtTick(
+    (state.clock.yearIndex * 365 + day - 1) * 4 + PHASES.indexOf('night'),
+  );
   const staged: State = { ...state, clock };
   return createMachinerySystem().run(staged, {
     completedClock: clock,
@@ -126,7 +136,7 @@ function standFor(seam: Record<string, unknown> = {}) {
     staged,
     activePlantOrder(staged, machine.machineId),
     catalog.crops,
-    { ...staged.clock, phase: 'afternoon' },
+    clockAtTick(staged.clock.ticks - (staged.clock.ticks % 4) + 1),
   );
   return next.fields[0]?.cropStand;
 }
@@ -284,7 +294,7 @@ describe('PP4-09 late new-machine orders are refused before cash moves', () => {
         : run.state.ledger;
     const state: State = {
       ...run.state,
-      clock: { ...run.state.clock, day },
+      clock: clockOn(run.state, day),
       machinery: {
         ...run.state.machinery,
         operatorQualifiedTiers: ['T2'],
@@ -359,7 +369,7 @@ describe('PP4-11 the frost forecast comes from seeded weather', () => {
     if (freezeDay === undefined) throw new Error('no freeze day in the seed');
     const seeded: State = {
       ...state,
-      clock: { ...state.clock, day: freezeDay },
+      clock: clockOn(state, freezeDay),
     };
     const result = invoke('plant_field', seeded, {
       fieldId: field.id,

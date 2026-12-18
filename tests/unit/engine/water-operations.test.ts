@@ -41,11 +41,11 @@ describe('water operations', () => {
     if (!armed.ok) throw new TypeError('arm failed');
     expect(armed.state.finance.cashCents).toBeLessThan(cash);
     expect(waterOpsFor(armed.state).frostArms[0]?.resolved).toBe(false);
-    const later = {
+    const night = {
       ...armed.state,
-      clock: { ...armed.state.clock, day: armed.state.clock.day + 1 },
+      clock: armed.state.clock,
     };
-    const resolved = advanceWaterOpsNight(later, later.clock, SEED);
+    const resolved = advanceWaterOpsNight(night, night.clock, SEED);
     expect(waterOpsFor(resolved).frostArms[0]?.resolved).toBe(true);
     expect(
       resolved.notices.some((n) => n.code === 'FROST_PROTECTION_RESULT'),
@@ -81,24 +81,57 @@ describe('water operations', () => {
     ).toContain(herdId);
   });
 
-  test('frost guard buffers the next night of frost kill', async () => {
+  test('frost guard buffers the booked night of frost kill', async () => {
     const state = await base();
     const fieldId = state.fields[0]?.id ?? '';
+    const clock = {
+      ...state.clock,
+      day: 100,
+      ticks: (100 - 1) * 4,
+    };
+    const armed = armFrostProtection({ ...state, clock }, fieldId, clock);
+    expect(armed.ok).toBe(true);
+    if (!armed.ok) throw new TypeError('arm failed');
+    const resolved = advanceWaterOpsNight(armed.state, clock, SEED);
+    const field = resolved.fields.find((item) => item.id === fieldId);
+    expect(field?.frostGuardOrdinal).toBe(100);
+    expect(() => assertStateInvariants(resolved)).not.toThrow();
+  });
+
+  test('an arm is consumed only on its booked night, never a later one', async () => {
+    const state = await base();
+    const fieldId = state.fields[0]?.id ?? '';
+    const armedClock = { ...state.clock, day: 100, ticks: (100 - 1) * 4 };
     const armed = armFrostProtection(
-      { ...state, clock: { ...state.clock, day: 100 } },
+      { ...state, clock: armedClock },
       fieldId,
-      { ...state.clock, day: 100 },
+      armedClock,
     );
     expect(armed.ok).toBe(true);
     if (!armed.ok) throw new TypeError('arm failed');
-    const night = {
-      ...armed.state,
-      clock: { ...armed.state.clock, day: 101 },
-    };
-    const resolved = advanceWaterOpsNight(night, night.clock, SEED);
+    const missedClock = { ...state.clock, day: 101, ticks: (101 - 1) * 4 };
+    const missed = { ...armed.state, clock: missedClock };
+    const resolved = advanceWaterOpsNight(missed, missedClock, SEED);
     const field = resolved.fields.find((item) => item.id === fieldId);
-    expect(field?.frostGuardOrdinal).toBe(101);
-    expect(() => assertStateInvariants(resolved)).not.toThrow();
+    expect(field?.frostGuardOrdinal).toBeUndefined();
+    expect(waterOpsFor(resolved).frostArms).toHaveLength(0);
+  });
+
+  test('resolved arms are pruned so the record cap cannot end a season', async () => {
+    let state = await base();
+    const fieldId = state.fields[0]?.id ?? '';
+    for (let day = 1; day <= 30; day += 1) {
+      state = {
+        ...state,
+        clock: { ...state.clock, day, ticks: (day - 1) * 4 },
+      };
+      const armed = armFrostProtection(state, fieldId, state.clock);
+      expect(armed.ok).toBe(true);
+      if (!armed.ok) throw new TypeError('arm failed');
+      state = advanceWaterOpsNight(armed.state, state.clock, SEED);
+      expect(() => assertStateInvariants(state)).not.toThrow();
+    }
+    expect(waterOpsFor(state).frostArms.length).toBeLessThanOrEqual(1);
   });
 
   test('stock water check is seeded and bounded', async () => {

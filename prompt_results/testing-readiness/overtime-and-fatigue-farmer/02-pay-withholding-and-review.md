@@ -1,32 +1,43 @@
-# Pay withholding and task review
+# 02 - Pay withholding and critical review
 
-Covers `lat.md/machinery-labor.md#Labor` and `lat.md/scheduler.md#Supervisor hierarchy`
-(committed-artifact) against source (source-verified).
+## Intent (docs)
 
-## Withholding
+`lat.md/machinery-labor.md#Labor`: `settleWorkerPay` withholds accrued wages when
+`verifyTask` stamped a failed critical review, escrowing them as `withheldPayCents` and
+emitting a notice whose enabling tool is `verify_task`; `verifyTask` is the sole writer of
+that review flag. `lat.md/scheduler.md#Supervisor hierarchy`: the Night labour pass calls
+`advanceDelegationNight` so critical unreviewed work fails closed.
 
-`settleWorkerPay` (`src/farmbench/engine/labor.ts:391`):
+## Source truth
 
-- reads `payAccruedCents`;
-- withholds when `reviewState` is `failed`/`reviewed_bad`, or when the caller passes a
-  `failedCriticalPayCents` amount;
-- moves the withheld amount into `withheldPayCents`, emits a
-  `CRITICAL_TASK_REVIEW_FAILED` notice naming `verify_task`, and pays the rest.
+- `src/farmbench/engine/labor.ts#settleWorkerPay` (lines 399-441): `reviewFailed` reads
+  `reviewState === 'failed' | 'reviewed_bad'`; an explicit `failedCriticalPayCents` wins;
+  withheld is clamped to `[0, accrued]`; pay is cleared, `lastSettledPayCents` set, and
+  `withheldPayCents` accumulates with a `CRITICAL_TASK_REVIEW_FAILED` notice.
+- `src/farmbench/engine/labor-system.ts` (lines 959-983): the Night pass prices
+  `failedReviewWithholdingCents` from the worker's failed critical tickets and calls
+  `settleWorkerPay`, adding only the released amount to `wagesPayable`.
+- `src/farmbench/engine/delegation.ts#verifyTask` (lines 266-465): only the owner or a
+  properly authorised manager can review; a failed critical ticket is reopened by an
+  owner `ok` review, and the released amount is added back to `wagesPayableCents` and
+  removed from `withheldPayCents` (lines 388-444). `assertWithholdingReconciled` (labor.ts
+  lines 449-474) refuses escrow without an unreviewed failed or reviewed-bad task.
+- `src/farmbench/engine/delegation.ts#advanceDelegationNight` (lines 580-608) closes
+  overdue tickets, auto-verifying only under `nightAutoVerify`; otherwise critical work is
+  failed closed.
 
-## Review authority
+## Runtime probe
 
-`verifyTask` (`src/farmbench/engine/delegation.ts:266`) is the sole writer of the review
-state: it validates authority through the org tree (owner or the operator's manager),
-foreman/autonomy policy, task status and terminal states. `advanceDelegationNight` fails
-critical work that was never reviewed, so skipping review is not a way to keep pay.
+`settleWorkerPay` on a worker with `reviewState: 'failed'` and 16,000c accrued:
 
-## Release
+```
+{"amountCents":0,"withheldCents":16000,
+ "notice":{"code":"CRITICAL_TASK_REVIEW_FAILED","enablingTool":"verify_task"},
+ "worker":{...,"payAccruedCents":0,"withheldPayCents":16000}}
+```
 
-The delegation Night pass releases escrowed pay when the review is later satisfied
-(`delegation.ts:409-423`), decrementing `withheldPayCents`. Escrow is not a permanent
-confiscation, and `withheldPayCents` is the only wage-escrow seam.
+## Assessment
 
-## Observed outcome
-
-Skipping a critical review does not avoid withholding: the unreviewed task fails at Night,
-and pay is held until a lawful review releases it.
+Pass. Skipping review cannot avoid withholding: the Night pass fails critical unreviewed
+work closed, the withheld amount is persisted with a reconciling invariant, and only a
+review can release it back to the payable bill. The agent-visible notice names the remedy.

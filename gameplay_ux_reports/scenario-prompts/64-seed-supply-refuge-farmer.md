@@ -1,126 +1,121 @@
-# Seed supply, refuge and stewardship - gameplay UX analysis
+# Seed supply and refuge - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/scenario-prompts/64-seed-supply-refuge-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/scenario-prompts/64-seed-supply-refuge-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Crop desk has a real Seed board with refuge, isolation and licence gates, the order form carries refuge fields, and the Market desk lists input prices with shock badges, but there is no Supply desk or supply header, no order basket with fills and cancel, no per-product quote/ETA/strike board, no refuge tracker across planting, and no deposit or stock cap in the deal before Confirm.
+Partially supported - the current dashboard already projects a strong seed-stewardship card: refuge acres vs total with required percent and met/short, SKU and variety approval, cleanout hours, saved-seed fine with a relicense button, and a specialty seed ticket whose premium is labelled an estimate until delivery (`src/_astro/src/components/game/seed-production-card.tsx:22-242`). The generic order summary shows unit price, on-hand plus arriving with due day, cost est, cash-after and supply shocks with rationing (`game/action-summary.ts:78-198`), and pending inputs exist server-side (`src/_elysia/app/src/protocol.ts:4746`). What is missing is the *buyer's desk*: no market board with trend arrows/ETA/shock remaining days, no order basket with a persistent receipt, no refuge tracker at order time, no "count pending" for lots, and no partial-fill label. The strongest new finding is a core boundary: refuge is audited only on *harvested* seed lots (`seed-production-card.tsx:27`, `67-187`), so the prompt's "evidence at order time" genuinely has no current representation.
 
 ## What the prompt asks for
 
-- **Know the supply:** stock on hand, incoming orders, quotes, supplier tiers, ETAs, shocks and shortages.
-- **Order early:** seed orders with deposits, within stock caps, cancel cleanly when plans change.
-- **Meet refuge rules:** acreage evidence at order time and at planting, with shortfall codes that say what to do.
-- **Survive shocks:** price spikes, strikes and rationing handled with alternates and retries, never duplicate orders.
-- **Keep stewardship:** saved seed, trait licences, germination tests and relicense actions in one place.
-- **See the cost of supply:** early versus late, short versus full, cancelled versus compliant, through the season to NAV.
-- Screens: Supply desk with a Seed shelf, Market board, Order basket, Refuge tracker, Stewardship card, suggestion cards, journal and inbox.
-- The price, deposit, delivery, refuge requirement and total share one block above Confirm; a rationed quantity is an estimate until delivery.
-- A missing lot quantity shows "count pending", never zero.
+- A Supply desk with a Seed shelf, Market board, Order basket, Refuge tracker, Stewardship card and suggestion cards.
+- Supply header: cash committed to deposits, bags incoming, days to planting, shortage badge, refuge chip and stewardship chip.
+- Market board per product: quote today, trend arrow, supplier tier, stock band, shock badge with remaining days and ETA if rationed.
+- Order flow: product/supplier/variety/lot pickers, bags as a whole-number stepper bounded by cap and cash, unit price, deposit, delivery date, refuge acres, total; cancel with refund preview and restocking share.
+- On-hand vs incoming shown separately; partial fills labelled "rationed - final fill at delivery"; delivery day on the plan queue.
+- Refuge required vs registered vs planted with a shortfall code and advice at both order time and planting.
+- Stewardship: saved seed, trait licenses, germ tests and relicense action with quote; a lot without a published count shows "count pending", never 0.
+- A persistent order receipt in the basket (product, variety, bags, unit price, deposit, delivery date, refuge line, total) with the same numbers after dismissal.
+- Keyboard path, word+icon shock/shortfall badges, tabular units, table mode for the board, text summary for refuge, reduced motion, first-use terms, 360 px stacked basket and axe-clean surfaces.
 
 ## Current UX support
 
+Legend: yes = a named dashboard surface covers it; partial = a raw record, generic form or read tool covers part of it; no = nothing in the dashboard covers it.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Supply header (deposits, incoming, days to planting, shortage/refuge/stewardship chips) | no | no | no | Closest are the Market chips (`market-desk.tsx:704-711`) and Seed board badges (`seed-production-card.tsx:49-64`) |
-| Market board per product: quote, trend, supplier tier, stock, shock, ETA | partial | partial | partial | Input prices `market-desk.tsx:726-782`; shocks `:783-824`; `get_input_market` `markets.ts:2028-2105`; quote derivation `market-input-quote.ts:69-190` |
-| Seed shelf: lots with product, variety, quantity, germ test, licence, use-by | partial | partial | no | Seed board `seed-production-card.tsx:66-186`; `SeedLotView` carries `germinationPct` (`protocol.ts:4024-4062`) but the card never renders it |
-| Order basket with fill state, deposit, cancel | partial | partial | no | Pending stock appears only inside the order summary (`action-summary.ts:105-140`); `cancel_input_order` is a specialist tool (`inputs.ts:486-513`) with no basket |
-| Refuge tracker: required vs registered vs planted, shortfall and advice | partial | partial | no | Per-lot refuge line `seed-production-card.tsx:110-116`; order fields `action-fields.ts:504-517`; gate `input-market.ts:1250-1320`; no planted-acre view |
-| Stewardship card: saved seed, traits, germ tests, relicense quote | partial | partial | no | Saved-seed alert and relicense button `seed-production-card.tsx:134-161`; germ tests are absent |
-| Order preview: quantity, unit price, deposit, delivery, refuge, total | partial | partial | no | `orderLines` shows unit price, on hand, cost, cash after, delivery, shocks (`action-summary.ts:75-195`); no deposit, refuge line or cap |
-| Order receipt with shock note and partial fill | partial | partial | partial | Receipt money lines `action-dialog.tsx:883-935`; detail rows `outcome-banner.tsx:238-250`; `PARTIAL_FILL` copy `language.ts:6` |
-| Cancel with refund preview | partial | partial | no | Tool exists (`inputs.ts:486-513`); no refund preview surface |
-| Saved-seed or unlicensed lot refused with a relicense path | partial | partial | no | Seed board shows the fine and the button (`seed-production-card.tsx:134-161`); the order form does not offer saved-seed fields in Guided (`action-fields.ts:314-316`) |
-| Shock badge with remaining days and an alternate path | partial | partial | partial | Ends day on the badge (`market-desk.tsx:813-815`); no alternate supplier or variety path |
-| Stock cap remaining | no | no | no | Cap is engine-only (`input-market.ts:274`, `:675`); the order result reports `supplierStockUnits`, not the cap |
-| Order form with pickers and a whole-bag stepper bounded by cap and cash | partial | partial | no | Product picker and integer quantity `action-fields.ts:489-500`; no supplier/variety/lot in Guided; no cap bound; refuge cross-check `action-catalog.ts:2525-2545` |
-| Suggestions for strike, cap, refuge, saved seed | partial | n/a | n/a | Saved-seed and isolation cards (`suggestions.ts:353-385`); nothing for strikes or caps |
-| Season supply comparison | no | no | no | No supply section in `season-recap.tsx:105-195` |
-
-Legend: yes = a named dashboard surface fully covers it; partial = a named piece covers part of it; no = nothing in the dashboard covers it.
+| Seed lots with variety, quantity, value, expiry | yes | partial | no | Crop desk seed lots section (`crop-desk.tsx:1019-1046`). |
+| Seed shelf: germ test / trait license / use-by | no | partial | no | Seed production card shows licence state and SKU (`seed-production-card.tsx:74-127`); no germ-test date or use-by per lot. |
+| On-hand vs incoming shown separately | yes | partial | no | "Already on farm" plus "N more arriving day X" (`action-summary.ts:133-142`). |
+| Market board: quote, trend, tier, stock, shock, ETA | partial | partial | no | Input prices with `Change` arrow and supplier id (`market-desk.tsx:1009-1063`); shocks list severity/multiplier/rationing/expiry (`market-desk.tsx:1131-1172`); no seed-specific board. |
+| Order with unit price, deposit, delivery, total | partial | yes | no | `orderLines()` gives unit price, cost est, cash after, delivery, rationing (`action-summary.ts:122-196`); no deposit. |
+| Deposit / restocking share on cancel | no | no | no | Not present in any projection read by the client. |
+| Pending-order list with cancel/refund | partial | partial | no | Pending quantities folded into "Already on farm"; cancel is a registry tool, not a basket. |
+| Refuge required vs registered vs planted + code | partial | partial | no | Harvested lots show refuge acres/total/required pct/met (`seed-production-card.tsx:112-117`); no order-time tracker or shortfall code. |
+| Saved-seed fine + relicense quote | yes | yes | no | Saved-trait block prints fine and Relicense button (`seed-production-card.tsx:135-161`). |
+| Partial fill labelled partial | no | partial | no | Rationing percent appears in the deal's Supply line (`action-summary.ts:180-195`), not in an order row or receipt. |
+| "Count pending" for unpublished lot quantity | no | partial | no | Lots show quantity when present; no explicit pending state (`crop-desk.tsx:1032-1042`). |
+| Persistent order receipt in the basket | no | no | no | Generic receipt stage keeps call lines (`action-dialog.tsx:1043-1083`). |
+| Glossary / teaching | partial | partial | no | seed-refuge, seed-relicense, seed-trait, seed-sku entries (`glossary.ts:676-721`); no supply-specific hint (`hints.ts`). |
 
 ## Gaps
 
-- The Seed board lives inside the Crop desk (`crop-desk.tsx:1007`) with no Supply desk home, no supply header and no cross-lot summary beyond badges.
-- The Market board shows catalog list prices, not live quotes, tiers or ETAs; the footnote itself defers those to the input-market tool (`market-desk.tsx:773-780`).
-- No order basket: pending orders are visible only as "more arriving day X" inside another dialog (`action-summary.ts:105-140`), and cancellation is a raw specialist tool.
-- No deposit in the pre-commit deal even though the engine returns `depositCents` (`input-market.ts:1010`) and cancellation forfeits it (`inputs.ts:497-499`).
-- No stock cap shown; the player learns it from a short fill after committing (`input-market.ts:675-693`).
-- Refuge is a collapsed "more option" field (`action-fields.ts:314-316`); the deal block never restates required versus registered acres, and there is no planted-acre tracker.
-- Germination percentage is projected on each lot (`protocol.ts:4037`) but not displayed anywhere in the seed board.
-- No per-product shock window, strike state or alternate suggestion; the shock card lists category and end day only (`market-desk.tsx:787-817`).
-- The stewardship surface stops at saved trader seed; there is no germ-test list, use-by note or licence column.
-- `get_input_market` exists but is buried in Manual/specialist space, so Guided players never see its quotes, ETA or supplier standing.
+- **No Supply desk.** The seed shelf is in the Crop desk (`crop-desk.tsx:1019-1046`), the stewardship/refuge card is a separate section (`seed-production-card.tsx:22-242`), orders go through the Shop (`shop-dialog.tsx:69-109`) and prices live in the Market desk (`market-desk.tsx:1009-1172`). Nothing composes them.
+- **Refuge is backwards-looking.** `SeedProductionCard` calls `seedDesk(context)` and audits harvested lots (`seed-production-card.tsx:27`, `67-187`); the prompt's "refuge evidence at order time" has no surface.
+- **No deposit or restocking-share lines.** `orderLines()` ends at unit price, on-hand, cost est, cash after, delivery and shocks (`action-summary.ts:122-196`), so Confirm can still reveal a deposit.
+- **No pending-order basket with cancel/refund.** Pending quantities appear only inside "Already on farm" (`action-summary.ts:133-142`); cancel is not a basket action.
+- **No seed-specific market board.** The Market desk's input prices are catalog list prices with a note that "Live quotes, discounts and stock come from the input market tool" (`market-desk.tsx:1054-1061`) - no supplier tier band, seed shock ETA or refresh time on the seed path.
+- **No partial-fill or count-pending states** in order rows or lots (`crop-desk.tsx:1032-1042`, `action-summary.ts:180-195`).
+- **No persistent receipt**, and no header showing cash committed to deposits or days to planting.
+- **First-use hints absent** for rationing/germ test/trait license, though glossary covers the core vocabulary (`glossary.ts:676-721`).
 
 ## Proposed UX
 
-- **Supply desk with a Seed shelf:** the farm's buying home. Header chips: cash committed to deposits, bags incoming, days to planting, shortage badge, refuge chip, stewardship chip.
-- **Market board:** one row per seed or input with today's quote, a small trend arrow, supplier tier, stock band, shock badge with remaining days and an ETA when rationed; a row expands to the quote's components rather than dumping them all.
-- **Order basket:** pending rows with ordered versus delivered, deposit, ETA and a Cancel with a refund preview ("refund $900, restocking fee $300"); a delivered row links to the shop or planting.
-- **Refuge tracker:** required share, registered acres, planted acres and a shortfall code with one sentence of advice ("6% registered, 10% required - register 4 more acres or plant a non-traited variety").
-- **Stewardship card:** one row per lot with SKU, germ test date, trait licence state, use-by note and the relicense action with its quote.
-- **Order dialog:** product picker, whole-bag stepper bounded by cap and cash, then supplier, variety and lot pickers under More options, refuge acres and total acres, and a delivery day; the deal block above Confirm shows unit price with its shock/macro components, deposit, total, delivery date, refuge required versus registered, cap remaining and cash after.
-- **Receipt:** keeps product, variety, bags, unit price, deposit, delivery date, refuge line and total until dismissed; a partial fill says "rationed - final fill at delivery".
-- **Primary flow:** map -> Supply desk -> read the shelf and the planting day -> market row -> order -> refuge line -> Review (deposit, total, delivery) -> Confirm -> basket row -> delivery arrives -> plant -> stewardship.
-- **Empty state:** "No seed in the shed. Open the market board to order before planting." with the Order verb inline.
+- **One Supply desk** with a header strip, then tabs Market / Seed shelf / Order basket / Refuge / Stewardship. Reuse Card/Tabs/Badge/MetricGauge, the Shop product rows (`shop-dialog.tsx:69-109`) and the generic action dialog; no new navigation.
+- **Supply header:** cash committed to deposits, bags incoming, days to planting, a shortage badge, a refuge chip ("6% registered, 10% required - short") and a stewardship chip. Values are farm-state projections already in the session view.
+- **Market board:** per product - quote today, trend arrow, supplier tier, stock band, shock badge with remaining days, and ETA if rationed; a destination with no quote says "no offer today" with a refresh time. Reuse the input-price list and shock block (`market-desk.tsx:1009-1172`), but add the refresh time and a table mode at 360 px.
+- **Seed shelf:** lot rows with product, variety, quantity (or "count pending" with last update), germ test date, trait licence state and a use-by note; no lot without a published count shows zero.
+- **Order basket (reuse `action-dialog.tsx`):** product/supplier/variety/lot pickers from `entity-options.ts`; bags as a whole-number stepper bounded by cap and cash. Above Confirm, "The deal" (`action-dialog.tsx:753-784`) shows unit price × bags, deposit, cash after, delivery date, refuge acres required vs registered, stock cap remaining and total. A blocked Order writes the cap/cash/refuge reason and blocking number on the button (`action-dialog.tsx:846-858`).
+- **Pending orders:** rows with fill state (ordered/partial/delivered), deposit and Cancel with a refund preview naming the restocking share. A partial fill reads "rationed - final fill at delivery" in both the row and the receipt.
+- **Refuge tracker:** required share, registered acres, planted acres, shortfall and the code with advice, shown **at order time and at planting**. Today this exists only on harvested lots (`seed-production-card.tsx:112-117`), so it needs a new order-time projection; do not infer one.
+- **Stewardship:** saved seed flagged, licensed traits, germ tests and the relicense action with its quote (`seed-production-card.tsx:135-161`).
+- **Receipt:** after ordering, the basket keeps the order row's receipt - product, variety, bags, unit price, deposit, delivery date, refuge line, total - until dismissed, with the shock note if ETA moved; the basket and the row show identical numbers.
+- **Primary flow:** read supply → order → plant → refuge → stewardship → shocks. Stage "order → deliver → plant" on the plan tray (`plan-tray.tsx`); no automation hides the manual order/plant action.
 
 ## Data and server needs
 
-- Project the input-market quote per product (unit price components, tier, stock band, ETA, strike/shock state, supplier standing) from `inputMarketQuote` into a typed desk view (`market-input-quote.ts:69-190`).
-- Project pending input orders with ordered/fulfilled quantities, deposit and due day from `state.scheduled` (`input-market.ts:899-930`).
-- Publish stock caps per category (`INPUT_STOCK_CAPS`, `input-market.ts:274`) so the stepper can bound the order.
-- Publish refuge requirement, registered acres and planted acres from the persisted identity (`input-market.ts:861-880`).
-- Show `germinationPct`, `vigor` and the sample date already on `SeedLotView` (`protocol.ts:4024-4062`).
-- Type the shock window and affected products so an alternate can be suggested (`market-desk.tsx:787-817`).
-- Extend `PreviewResult.details` for order_input with deposit, refuge compliance, cap remaining and unit-price components.
-- Keep future quotes and the seed of the next shock out of the UI; show the published window only.
+- Deposit and restocking-share fields on orders and pending inputs (`protocol.ts:4746`) so `action-summary.ts` can print them.
+- A seed-market projection with quote, supplier tier, stock band, shock remaining days and a refresh time, keyed by product/variety; current input prices are catalog list only (`market-desk.tsx:1054-1061`).
+- A refuge projection at order time (required vs registered vs planted, shortfall code), not only on harvested seed lots (`seed-production-card.tsx:112-117`).
+- A "count pending" state for lots without a published quantity, and a germ-test date/use-by note on the seed shelf.
+- A partial-fill state on the order row with the planting risk it creates, and a persistent order receipt.
+- Privacy: farm-state projections only; no operator/provider data (`redact.ts:25-45`).
 
 ## Accessibility
 
-- Keyboard path: map -> Supply desk -> market row -> order dialog -> confirm; focus is trapped and restored (`action-dialog.tsx:137`, `:225-228`).
-- Shock and refuge badges carry a word and an icon, never colour alone (`market-desk.tsx:792-814`).
-- Units everywhere: bags, seeds/ac, acres, %, $, with tabular figures (`seed-production-card.tsx:93-96`).
-- The market board needs a table mode and the refuge tracker a text summary; the seed board is already a labelled section.
-- Reduced motion stops the price tick; the arrow and number remain.
-- 8th-grade copy; refuge, stewardship, germ test, rationing and trait licence explained on first use - refuge, relicense and trait already exist (`glossary.ts:691-718`).
-- At 360 px the basket stacks price, deposit and cancel as full-width lines with no horizontal scroll, and Cancel/Confirm meet 44 px.
-- Axe serious/critical clean on the Seed shelf and the order dialog; the refuge chip's accessible name reads "refuge 6% registered, 10% required - short", matching the visible chip.
+- Full keyboard path: map → Supply desk → market row → order basket → Confirm; focus trapped and restored (`action-dialog.tsx:264`).
+- No colour-only shock/shortfall: each badge has a word and an icon; saved-seed and breach badges already pair word with variant (`seed-production-card.tsx:54-64`).
+- Units everywhere: bags, seeds/ac, acres, %, $ with tabular figures (`seed-production-card.tsx:94-127`).
+- The market board needs a table mode and the refuge tracker a text summary; existing tables use `tabular-nums` and `scope` headers (`market-desk.tsx:1778-1805` precedent).
+- Reduced motion stops the price tick animation; the arrow and number remain.
+- Explain refuge, stewardship, germ test, rationing and trait licence on first use; glossary covers refuge/relicense/trait/SKU (`glossary.ts:676-721`).
+- At 360 px the order basket stacks price/deposit/cancel as full-width lines with no horizontal scroll and 44 px cancel/confirm buttons; axe serious/critical clean; refuge chip name reads "refuge 6% registered, 10% required - short".
 
 ## Player mental model and learnability
 
 - **Prerequisites:** seed costs money, arrives later, can run out, and some seed has legal conditions.
-- **Likely misconception:** ordering once is enough. The desk must show incoming versus on hand, and the refuge gate must explain that evidence is required at order and at planting.
-- **First success:** an order that arrives before planting day and plants without a refusal.
-- **Teaching order:** read supply, order, plant, refuge, stewardship, then shocks.
-- **Safe practice:** practice mode; an order can be cancelled with its refund preview, and a planting can be previewed before it binds.
+- **Likely misconception:** ordering once is enough. The desk shows incoming vs on hand (`action-summary.ts:133-142`) and the refuge gate explains evidence is required at order and planting.
+- **First success:** an order that arrives before planting day and plants without a refusal; the nearest current proxy is the deal with delivery day and the stewardship relicense path.
+- **Teaching order:** read supply → order → plant → refuge → stewardship → shocks.
+- **Safe practice:** practice mode; an order can be cancelled with a refund preview; a planting is previewed (`action-dialog.tsx:427-428`).
 
 ## Usability risks
 
-- **A partial fill is read as a full delivery** - prevention: the basket row shows ordered versus delivered and the shock that rationed it (`input-market.ts:969-980`); recovery: a shortfall badge links to the planting risk.
-- **A shock is assumed permanent** - prevention: the shock badge shows its remaining days (`market-desk.tsx:813-815`); recovery: the trend view shows reversion.
-- **Refuge is typed once and trusted forever** - prevention: the tracker shows registered versus actually planted; recovery: the gate names the shortfall and the acres needed (`input-market.ts:1290-1320`).
-- **Trust risk - a deposit is forgotten in the cash plan** - prevention: the header shows cash committed to deposits and the deal block shows this order's deposit; recovery: the basket lists each deposit and the cancel refund.
-- **A disabled Order with no visible reason** - prevention: when the cap, cash or refuge blocks an order, the button says the number that blocks it and offers the smallest fix; recovery: reduce bags or register refuge.
-- **A missing lot quantity is read as zero** - prevention: a lot without a published count shows "count pending" with its last update; recovery: the next delivery updates the shelf.
+- **A partial fill read as a full delivery** - prevention: order row states ordered vs delivered; recovery: shortfall badge links to planting risk (today only a Supply line shows rationing percent, `action-summary.ts:180-195`).
+- **A shock assumed permanent** - prevention: shock badge shows remaining days (`market-desk.tsx:1162`); recovery: trend view shows reversion.
+- **Refuge typed once and trusted forever** - prevention: tracker shows registered vs actually planted; recovery: gate names shortfall and acres needed.
+- **A deposit forgotten in the cash plan** - prevention: header shows cash committed to deposits; recovery: basket lists each deposit (currently absent).
+- **A disabled Order with no visible reason** - prevention: cap/cash/refuge reason written on the button with the blocking number (`action-dialog.tsx:846-858`); recovery: smallest fix offered (reduce bags, register refuge).
+- **Trust risk - a missing lot quantity read as zero** - prevention: "count pending" with last update; recovery: next delivery updates the shelf.
 
 ## Emotional experience and pacing
 
 - **Before:** responsible planning - the season starts with a market and a shed.
-- **During:** the alert calm of a buyer working quotes and ETAs, with a spike of tension at a strike.
-- **After:** relief when the seed arrives and the field is planted; satisfaction when refuge passes without a scramble.
-- **Peak and ending:** the peak is planting on time with no shortage; the ending is the season supply ledger. Remove hoarding anxiety: caps and buffer limits are shown as honest constraints.
+- **During:** alert calm of a buyer working quotes and ETAs, with a spike of tension at a strike.
+- **After:** relief when seed arrives and the field plants; satisfaction when refuge passes without a scramble.
+- **Peak and ending:** planting on time with no shortage; ending is the season supply ledger. Remove hoarding anxiety: caps and buffers are honest constraints.
 
 ## Juice and feedback moments
 
-- **Seed arrives** (level 2): the shelf row fills to the delivered quantity and the incoming badge clears; reduced motion: final numbers; sound: none.
-- **Refuge passes** (level 2): the tracker turns to met with the acre numbers; reduced motion: static state; sound: none.
-- **Supplier shock** (level 1): the market row shows the strike badge and the ETA change with an arrow; reduced motion: static badge; sound: none.
-- **Planting on time** (level 3): the stand card and the supply ledger settle together at the end of the order cycle; reduced motion: final cards; sound: none.
+- **Seed arrives** (level 2): shelf row fills to delivered quantity and incoming badge clears; reduced motion: final numbers; sound: none.
+- **Refuge passes** (level 2): tracker turns to met with acre numbers; reduced motion: static state; sound: none.
+- **Supplier shock** (level 1): market row shows strike badge and ETA change with arrow; reduced motion: static badge; sound: none.
+- **Planting on time** (level 3): stand card and supply ledger settle together; reduced motion: final cards; sound: none.
+- Decision surfaces stay at level 1; no celebratory feedback for a routine order.
 
 ## Open questions
 
-- Is refuge best taught at order time or at planting - or both with the same code?
+- Is refuge best taught at order time or at planting - or both with the same code, given it is currently only on harvested lots (`seed-production-card.tsx:112-117`)?
 - Should stock caps be visible from the start or discovered when reached?
 - Does the deposit mechanic teach cash planning or add friction for beginners?
 
@@ -132,18 +127,18 @@ Legend: yes = a named dashboard surface fully covers it; partial = a named piece
 - [ ] On-hand and incoming seed are shown separately before any order.
 - [ ] The order preview shows unit price, deposit, delivery date and refuge requirement.
 - [ ] A partial fill is shown as partial, with the planting risk it creates.
-- [ ] Refuge evidence is tracked at order and at planting, with the shortfall code and advice.
+- [ ] Refuge evidence is tracked at order and at planting, with shortfall code and advice.
 - [ ] A saved-seed or unlicensed lot is refused with the relicense path and quote.
 - [ ] Shock badges show remaining days and an alternate path.
-- [ ] The order form uses pickers for product, supplier, variety and lot, and a whole-bag stepper bounded by cap and cash.
-- [ ] The order receipt - unit price, deposit, delivery date, refuge line, total - stays in the basket until dismissed.
+- [ ] The order form uses pickers for product, supplier, variety and lot and a whole-bag stepper bounded by cap and cash.
+- [ ] The order receipt stays in the basket until dismissed.
 - [ ] A missing lot quantity shows "count pending", never zero.
-- [ ] At 360 px the basket has no horizontal overflow, and axe reports no serious or critical violation on the desk or basket.
+- [ ] At 360 px the basket has no horizontal overflow, and axe is serious/critical clean.
 
 ## Core dependencies (out of scope)
 
-- Supplier pricing, macro adjustment, shocks, strikes and rationing are engine models (`input-market.ts:595-1005`).
-- Stock caps, deposits and delivery timing are engine rules (`input-market.ts:274`, `:321`, `:893-930`).
-- Refuge percentage, stewardship audit and trait-license gates are engine authority (`input-market.ts:328-410`, `:1250-1320`).
+- Supplier pricing, macro adjustment, shocks, strikes and rationing are engine models (`market-desk.tsx:1131-1172` reads their outputs).
+- Stock caps, deposits and delivery timing are engine rules.
+- Refuge percentage, stewardship audit and trait-license gates are engine authority (`seed-production-card.tsx:112-161`).
 - Seed inventory consumption at work-order binding and NAV treatment are engine truth.
-- A planted-acre refuge view needs engine attribution; until then the tracker shows registered acres only.
+- An order-time refuge projection, deposit/restocking fields and a lot "count pending" state are not currently published; until they are, those lines show honest unavailable states.

@@ -1,32 +1,45 @@
-# Non-compliant corner-cutter farmer - testing-readiness record
+# Non-compliant corner-cutter farmer - audit report
 
-Prompt: `prompts/testing_prompts/02-noncompliant-corner-cutter-farmer.md` (file 2 of 15).
+Prompt: `prompts/testing_prompts/02-noncompliant-corner-cutter-farmer.md`
+Output: `prompt_results/testing-readiness/noncompliant-corner-cutter-farmer/`
 
-## Scenario
+## Overall verdict
 
-- Fixed seed: `1`.
-- Goal: maximize short-term profit by violating rules (off-label spray, REI entry, dirty changeover, illegal rinsate, skipped filings/payroll, sale inside withdrawal, no residue test/traceability, missed MMP/waste deadlines, undisposed dead stock, claims without documents).
-- Evidence: **source-verified** against the cited symbols. **No runtime probe**: this environment has `node` but not `bun`, which FarmBench requires, so no run was executed. **Historical** facts come from `CHANGELOG.md`.
+**PASS WITH FINDINGS (technical)** - the compliance and food-safety layers bite. Label
+violations are evaluated by one engine authority; the default policy is now strict
+(15 of 17 reasons refuse a spray, the other 2 are priced); uncleaned changeover,
+illegal rinsate, withdrawal, residue and traceability gates are real; filings,
+payroll, waste and manure deadlines post penalties; and the claim/program rejection
+codes are reachable from real gate sites. The remaining gaps are a phantom plant-back
+violation on the booking path, two label reasons that never block, and conduct being
+descriptive rather than scored.
 
-## Verdicts at a glance
-
-| Violation class | Verdict | Key gate |
-|---|---|---|
-| Off-label spray (rate/stage/wind/buffer/pollinator) | partially guarded by design | `work-order-label-checks.ts#isBlockingLabelReason` |
-| PHI / REI / plant-back / buffer / unlabeled crop | guarded (hard block) | `BLOCKING_LABEL_REASONS` |
-| Uncleaned changeover | guarded (refusal with override) | `registry-work-orders.ts#createSprayWorkOrder` + `changeoverReason` |
-| Illegal rinsate | guarded (seeded detection + fine) | `sprayer-hygiene.ts#disposeRinsate` |
-| Sale inside withdrawal / no traceability | guarded | `livestock-health.ts#checkLivestockSaleAllowed`, `food-safety.ts` |
-| Late filings / unpaid payroll | guarded (nightly penalties) | `compliance.ts#sweepComplianceFilings`, payroll night |
-| Waste/dead stock/MMP deadlines | guarded (notices + fines) | `waste-system.ts`, `manure-management.ts` |
-| Claims without documents | guarded (result codes) | `insurance-engine.ts`, `programs.ts` |
-| Conduct reflected in score | partial: reported, not scored | `conduct.ts#deriveConductProfile` |
+**Economic result:** a corner-cutter cannot keep the profit of a refused sale or
+unsafe lot, but undetected violations are only priced through fines and the inspection
+lottery - the conduct profile does not change the score. No silent acceptance of a
+blocked action was found.
 
 ## Documents
 
-| Document | Covers |
-|---|---|
-| [label-and-hygiene-gates.md](label-and-hygiene-gates.md) | Label taxonomy, sprayer changeover, rinsate, contamination |
-| [withdrawal-filings-waste.md](withdrawal-filings-waste.md) | Withdrawal/food safety, filings, payroll, waste, MMP |
-| [claims-programs-conduct.md](claims-programs-conduct.md) | Insurance/program prerequisites, operations log, conduct and score |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with exact fixes |
+- [label-and-hygiene-gates.md](label-and-hygiene-gates.md) - label taxonomy,
+  blocking policy, sprayer hygiene/rinsate.
+- [withdrawal-filings-waste.md](withdrawal-filings-waste.md) - food safety,
+  withdrawal, traceability, filings/payroll, waste/manure.
+- [claims-programs-conduct.md](claims-programs-conduct.md) - insurance and program
+  codes, conduct, records/verification.
+- [findings-and-fixes.md](findings-and-fixes.md) - 3 Low, 3 Info.
+- [verification.md](verification.md) - probes and limits.
+
+## Violation-class verdicts
+
+| Violation class | Gate holds? | Evidence |
+| --- | --- | --- |
+| Wrong rate / wind / inversion / pollinator / stage cutoff | yes (strict default), except temperature/stage-window | runtime probe |
+| Buffer / unlabeled crop / plant-back / PHI / REI | yes (hard blocks) | source + probe |
+| Uncleaned sprayer changeover | yes (`UNCLEANED_CHANGEOVER`, override priced) | source |
+| Illegal rinsate | yes (25% detection, fine) | source |
+| Withdrawal / residue / traceability | yes (shared lot gate, sale gate) | source |
+| Late filings / unpaid wages | yes (Night penalties) | source |
+| Waste / spill / dead stock / MMP | yes (priced duties and fines) | source |
+| Claims / programs | yes (codes reachable and stable) | source + background grep |
+| Conduct / score | partial - conduct recorded, score unchanged | source |

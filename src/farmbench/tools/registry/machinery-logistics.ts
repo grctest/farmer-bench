@@ -330,8 +330,6 @@ export const IMPLEMENT_CLEANING_WORKER_HOURS = 1;
 export const IMPLEMENT_FOULING_INTERVAL_DAYS = 30;
 /** Fouling share at or above which settlement refuses the implement. */
 export const IMPLEMENT_FOULING_REFUSAL_PCT = 0.5;
-/** Refusal code when residue/fouling persists until a paid cleanout. */
-export const IMPLEMENT_FOULED_CODE = 'IMPLEMENT_FOULED';
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /**
@@ -377,30 +375,6 @@ export function implementNeedsCleaning(
     implementFoulingPct(machine, nowYearIndex, nowDay) >=
     IMPLEMENT_FOULING_REFUSAL_PCT
   );
-}
-
-/**
- * Cleaning gate for wear/fuel/emergence settlement. Purpose: refusal with
- * contamination persisting until the paid cleanout clears it. Owner:
- * machinery logistics; Sync: pure, no state writes.
- */
-export function implementCleaningGate(
-  machine: {
-    readonly lastCleanoutDay?: number;
-    readonly lastCleanoutYearIndex?: number;
-  },
-  nowYearIndex: number,
-  nowDay: number,
-): {
-  readonly allowed: boolean;
-  readonly code?: typeof IMPLEMENT_FOULED_CODE;
-  readonly foulingPct: number;
-} {
-  const foulingPct = implementFoulingPct(machine, nowYearIndex, nowDay);
-  if (foulingPct >= IMPLEMENT_FOULING_REFUSAL_PCT) {
-    return { allowed: false, code: IMPLEMENT_FOULED_CODE, foulingPct };
-  }
-  return { allowed: true, foulingPct };
 }
 
 /** Fuel-burn uplift share from implement fouling (bounded 0..0.08). */
@@ -878,8 +852,8 @@ export const refuelToolEntry: OrderedToolDefinition = {
         day: state.clock.day,
       });
       // Yard-tank restock without a machine: next-morning diesel delivery.
-      // The delivery lot's grade is not persisted yet, so a caller grade is
-      // disclosed as ignored instead of silently dropped.
+      // Yard deliveries arrive summer-grade, so a caller grade is disclosed
+      // as ignored instead of silently dropped.
       if (machineId.length === 0) {
         const ordered = orderYardFuel(state, litres, dieselCentsPerL);
         if (ignoredArgs.length === 0) return ordered;
@@ -927,21 +901,20 @@ export const refuelToolEntry: OrderedToolDefinition = {
         machine.fuelCapacityL ?? catalogCapacity ?? defaultFuelCapacityL();
       const tankBefore = machine.fuelTankL ?? 0;
       const space = capacity - tankBefore;
-      // A winter-grade request may swap the existing load even when the tank
-      // is full, leaving the tank at its current level. The swap accepts
-      // litres only; the winter stamp below still comes from the drawn lot,
-      // so a caller label can never winterise summer stock.
-      const winterSwap = callerGrade === 'winter' && space <= 0;
-      if (space <= 0 && !winterSwap) {
+      if (space <= 0) {
         return {
           state,
           code: 'TANK_FULL',
-          data: { machineId, fuelTankL: tankBefore, capacity },
+          data: {
+            machineId,
+            fuelTankL: tankBefore,
+            capacity,
+            reason:
+              'a full tank cannot take a fuel load; burn fuel before switching grade',
+          },
         };
       }
-      const fill = winterSwap
-        ? Math.min(litres, capacity)
-        : Math.min(litres, space);
+      const fill = Math.min(litres, space);
       if (source === 'pump') {
         const costCents =
           fill * (dieselCentsPerL + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L);
@@ -978,13 +951,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
           ...machine,
           fuelCapacityL: capacity,
           fuelTankL:
-            Math.round(
-              refuelTank(
-                0,
-                winterSwap ? tankBefore : tankBefore + fill,
-                capacity,
-              ) * 100,
-            ) / 100,
+            Math.round(refuelTank(0, tankBefore + fill, capacity) * 100) / 100,
           winterDiesel: pumpGrade === 'winter',
           // Winter grade is the start-risk mitigation: drop the stale stamp so
           // the status and alert stop reporting a risk the fuel just removed.
@@ -1094,11 +1061,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
                   fuelCapacityL: capacity,
                   fuelTankL:
                     Math.round(
-                      refuelTank(
-                        0,
-                        winterSwap ? tankBefore : tankBefore + fromYard,
-                        capacity,
-                      ) * 100,
+                      refuelTank(0, tankBefore + fromYard, capacity) * 100,
                     ) / 100,
                   ...(fromYard > 0
                     ? {

@@ -1,15 +1,31 @@
 # Stage 3 — Lease terms and renewal (`home_place_40`)
 
-Verdict: **Fully functional**. Evidence class: **source-verified**.
+Verdict: **Partially functional**. Terms, installments, Night rent posting, notice helpers and the 14-day renegotiation expiry are all live; but the starting lease is skipped by the renewal sweep when notice is missed (HP40-05), rent renegotiation has no cooldown and compounds (HP40-02), the charged rent is 12% of the catalog term (HP40-06), and the renegotiation stamp is never read (HP40-12). Evidence: **source-verified**. Runtime **not re-probed** (seed 1, standard opening, 365 days).
 
-| Gate | Evidence | Result |
-|---|---|---|
-| Agreement creation | `src/farmbench/engine/lease-engine.ts#createLeaseAgreement` builds terms over `LEASE_TERM_START_DAY`/`LEASE_TERM_END_DAY` | Pass |
-| Notice day | `LEASE_NOTICE_DAY = 185`; `leases.ts#leaseNoticeRequiredDay` is called by the engine | Pass |
-| Installments | `LEASE_INSTALLMENT_DAYS = [1, 215]`; `splitLeaseRent` and invariants require two positive amounts summing to the annual rent | Pass |
-| Night settlement | `leaseRentNight` pays on days 1 and 215; late installment docks landlord standing by 4 | Pass |
-| Renewal | `renewLeasesOnNoticeDay`; a missed notice rolls via `missedNoticeRecurrenceDay` | Pass |
-| Renegotiation | `request_rent_renegotiation` stores `pending` with a 14-day deadline; `expireRentRenegotiations` expires them via `financial-lifecycle.ts`; `renegotiateLeaseRent` decides | Pass |
-| Non-destructive failure | Termination notices are term-scoped and cleared when consumed | Pass |
+## Terms of the opening lease
 
-Trace: `lease-engine.ts`, `leases.ts`, `finance/obligations-night.ts#leaseRentNight`. No finding.
+`createLeaseAgreement({ leaseId: 'home_place_40', acres: 40, annualRentCentsPerAcre: 22500, annualRentCents: 108000, landlordId: 'landlord-hansen' })` in `buildStartingState`: fixed structure (no `structure` key), installments `[54000, 54000]`, `noticeDay = renewalDay = 185`, no `parcelId`, no `source`. `annualRentCents = round(22500 × 40 × 0.12)` where `STARTING_LEASE_ANNUAL_RENT_FACTOR = 0.12` (`scenario.ts`).
+
+## Evidence matrix
+
+| Gate | Tool/schema | Registration/availability | Handler | Engine mutation | Night/scheduler | Persisted state/invariants | Observation | Ledger/NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `get_lease_status` (`leases`, 29.6, `*`), `give_lease_notice` (29.7), `terminate_lease` (29.8), `request_rent_renegotiation` (108), `decide_rent_renegotiation` (108.5) | no `available` predicates → visible in every opening | inline handlers | see rows | — | reads `leases.agreements`, `programsState.applications`, `landAuctions.renegotiations` | status publishes structure, rent, installments, notice/renewal days, filed notice, `noticeMissed`, pending settlements | none (reads) | `src/farmbench/tools/registry/leases.ts#leasesToolEntries`, `src/farmbench/tools/registry/land-auctions.ts#landAuctionsToolEntries` | source-verified |
+| Reachable | rent installments | day 1 and 215 every year | `leaseRentNight` | posts cash rent, docks standing 4 on shortfall, books uncovered remainder | `src/farmbench/engine/finance-system.ts#createFinanceSystem` calls `leaseRentNight`; `settlementSweepsNight` calls `settleDueCropShare` and `renewLeasesOnNoticeDay` | once keys `settlement:lease-rent:<lease>:<year>:<day>`; `assertLeaseRentObligations` requires two positive installments summing to the annual rent | `get_upcoming_obligations` and observation `cashFlow` list both installments for the current and next year | debit `rent`, credit `cash`; NAV carries unpaid rent through `contractedLeaseRentCents` | `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` | source-verified |
+| Executed | constants | `LEASE_NOTICE_DAY = 185`; `LEASE_INSTALLMENT_DAYS = [1, 215]`; term days 1..365 | `leaseNoticeRequiredDay`, `missedNoticeRecurrenceDay`, `leaseInstallments`, `leaseRentDueToday`, `splitLeaseRent` | `splitLeaseRent` accepts odd totals by floor/ceil | `renewLeasesOnNoticeDay` runs only on day 185 | `LEASE_TERM_*` constants | deadlines push `lease:<id>:notice` (enabling `give_lease_notice`) and `lease:<id>:renewal` | — | `src/farmbench/engine/lease-shared.ts#LEASE_NOTICE_DAY`, `src/farmbench/engine/lease-engine.ts#LEASE_INSTALLMENT_DAYS` | source-verified |
+| Executed | renewal | day-185 Night sweep | `renewLeasesOnNoticeDay` | renews via `leaseRenewalTerms` (standing-priced), applies +5% missed-notice uplift, terminates on timely notice, consumes term-scoped notice entries and updates the parcel rent | called from `settlementSweepsNight` | `noticeYearIndex`/`renewalYearIndex` roll forward; `assertUnique` over active leased parcels | emits `LEASE_RENEWAL` notice | no posting at renewal (rent changes for the next installments) | `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay`, `#leaseRenewalTerms`, `#MISSED_NOTICE_RENT_UPLIFT_PCT` | source-verified |
+| Executed | renegotiation | request stores `pending` with `decisionDueYearIndex/Day` (14 days); `expireRentRenegotiations` expires past-due on every Night (`financial-lifecycle.ts`) and inside `leaseRentNight`; decision also refuses expired | `request_rent_renegotiation`, `decide_rent_renegotiation` | `decideRentRenegotiationForState` applies `renegotiateLeaseRent` result to agreement and parcel rent, adjusts standing +1/−2 | `expireRentRenegotiationsForState` in `leaseRentNight` | request bounded by `MAX_ROUND5_ENTRIES` 400; ids unique | notice `RENT_RENEGOTIATION_ACCEPTED/REFUSED/EXPIRED` | changes future installments and `contractedLeaseRentCents` | `src/farmbench/engine/lease-engine.ts#renegotiateLeaseRent`, `#decideRentRenegotiationForState`, `#expireRentRenegotiations` | source-verified |
+| Effective | crop-share/flex | `settle_crop_share` refuses the fixed starting lease | `settleDueCropShare`, `leaseStructureSettlement`, `cropShareSettlement`, `flexLeaseRentCents` | Night delivers/settles reserved bushels or posts flex rent | `settleDueCropShare` in `settlementSweepsNight` | reservations released on settlement/block; shortfall notice | `get_lease_status` publishes `pendingLeaseSettlements` quotes | landlord split posted to `rent`/cash | `src/farmbench/engine/lease-engine.ts#settleDueCropShare`, `#pendingLeaseSettlements` | source-verified |
+
+## Starting-lease specifics
+
+1. `renewLeasesOnNoticeDay` skips any agreement with `parcelId === undefined` when no timely notice exists (`continue` before standing, notice and uplift). The opening lease has no `parcelId`, so a missed notice is silent continuation: no `LEASE_RENEWAL` notice, no +5% rollover, no standing delta. With timely notice it is processed and marked terminated.
+2. `terminate_lease` marks the agreement terminated immediately and stops rent, but leaves the parcel and `F-001` farmable (see stage 2/stage 12 and HP40-01).
+3. The charged rent (108,000¢/yr) is 12% of the catalog term (900,000¢/yr). `get_lease_status` reports the reduced figure; no lat.md document publishes the 0.12 factor, and the code comment still says "the catalog per-acre rent stays authoritative".
+
+## Findings
+
+- **HP40-02 (High)** Unbounded repeat renegotiation (no cooldown; `lastRenegotiatedYearIndex` written but never read).
+- **HP40-05 (Medium)** Starting lease exempt from the missed-notice consequence.
+- **HP40-06 (Medium)** Starting-lease rent is an undisclosed 12% of the catalog rent.
+- **HP40-12 (Low)** `lastRenegotiatedYearIndex`/`lastRenegotiatedDay` are persisted but never read.

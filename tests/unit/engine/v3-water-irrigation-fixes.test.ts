@@ -104,7 +104,7 @@ describe('v3 winterisation reachability', () => {
     const run = await createRun({ seed: WINTERISE_SEED });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
-    const ticks = 290 * 4 + 3;
+    const ticks = (290 - 1) * 4 + 3;
     const winterState: FarmState = {
       ...run.state,
       clock: { yearIndex: 0, day: 290, phase: 'night', ticks },
@@ -220,7 +220,7 @@ describe('v3 frost timing and survival', () => {
         yearIndex: 0,
         day: coldDay,
         phase: 'morning',
-        ticks: coldDay * 4,
+        ticks: (coldDay - 1) * 4,
       },
       fields: [{ ...field, cropStand: stand }],
     };

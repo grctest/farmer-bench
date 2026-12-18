@@ -1,30 +1,26 @@
-# Stage 12: Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Verdict: Not verifiable.** Source confirms the state seams and once-key/horizon machinery needed for a two-season run, but no fixed-seed dispatcher probe was performed (operator forbade tests/probes), so neither header profitability nor terminal-state success can be claimed.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | registered once, provider-visible |
-| Reachable | PASS | availability predicate admits the action |
-| Executed | PASS | handler routes to the engine writer |
-| Effective | PARTIAL | engine variable changes but a dependent read is incomplete |
-| Observable and recoverable | PARTIAL | status and codes exist; some next-step hint missing |
-| Settled and durable | PASS | posting/invariant path present |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed in this audit |
+| Claim | Evidence class | Exact source symbol | Result |
+|---|---|---|---|
+| `runTick` checks invariants at tick boundaries | source-verified | `engine/tick.ts#runTick` + `CANONICAL_SYSTEM_ORDER`; season cadence night-only via `facade.ts#endPhase` | pass |
+| `assertStateInvariants` runs on post-invoke state | source-verified | `runner/dispatcher.ts#1620` | pass — Resolved since prior audit |
+| `buildObservation` publishes header state, alerts, deadlines | source-verified | `observe.ts#buildObservation`; `observe-alerts.ts` machine/lodging/cold blocks | pass |
+| `postLedgerEntry` posts once with once-keys | source-verified | `ledger.ts#postOnceKeyedLedgerEntry`, `#hasLedgerOnceKey`; repair/purchase/sale callers | pass |
+| `scoreFarmRun` counts remaining-fleet resale + disposal | source-verified | `scoring.ts#780`; `machineBookValueCents` gain/loss | pass |
+| Year rollover preserves condition/resale/loss history | source-verified | `withRecomputedResale`, `machineLaidUpForYear` year comparison, `dayOrdinal` 365-day arithmetic | pass |
+| 365-day horizon / lead-time window feasibility | source-verified arithmetic | `equipmentLeadTimeDays` 7 (in-season) ≤ 365; winter wheat 730-day harvest horizon flagged (`registry-work-order-harvest.ts#harvestHorizonDaysForCrop`) as a disclosure | pass/no impossibility within one year |
+| Fixed-seed 365-day run reaches terminal state profitably | — | no probe executed (operator instruction) | **not verifiable** |
+| Second-season wear/resale/storage memory economically durable | — | no probe executed | **not verifiable** |
+| Guard paths fail safely in a live run | — | source guards only | **not verifiable at runtime** |
 
-## Trace
+## Complete trace / reconciliation outline (source-only)
 
-A fixed-seed 365-day reconciliation through purchase/lease, fuel, maintenance, repair, lay-up and sale/auction would settle through `postLedgerEntry`, `scoreFarmRun` and `assertStateInvariants`; no run was executed in this audit (`src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`).
+Acquisition (new 2,800,000¢ or used 1,470,000¢ or 63,000¢/mo lease) → 7-day queued delivery (`MACHINE_DELIVERED`) → mount on combine with 1 h switch (`HEADER_SWITCH_HOURS`) → capacity from 6.1 m × 8 kph (`planForZoneRequest`) → harvest lot with `combineLossFromSettings`/`headerMismatchOutcome` (18%) and `storageCapacityAvailable`/`UNSAFE_STORAGE` gates → fuel (`machineFuelBurnL`), wear (`applyMachineWear`, header curve), service (`runScheduledMaintenance`) → repair (`repair_machine`, once-keyed) → lay-up (`lay_up_machine`, 8,500¢) and storm/cold damage → resale/auction (`resaleValueAtCondition`, `auctionRealisedGrossCents`) → NAV (`scoreFarmRun`). Guards: grounded/laid-up/delivered checks in `resolveFleetBinding` and `machineCapabilityVerdict` (except the activation header gap GH-03). All state seams persist through `runTick`/`buildObservation`/`postLedgerEntry`/`assertStateInvariants`.
 
-## Entity-specific checks
+**Economic conclusion: not established.** The only source arithmetic available is the used-unit NAV cliff (609,000¢ vs 1,470,000¢ paid) and the graded-lot price/loss path; neither a scripted reference nor one seed can prove header profitability. Technical support is therefore reported separately from economic viability.
 
-- Machine state, condition, hours and service clock are persisted fields that survive the year boundary.
-- Technical support and economic viability are reported separately: technical support is source-proven; profitability is not established by any evidence in this pack.
-
-## Findings
-
-- No stage-specific finding beyond the pack-wide items in findings-and-fixes.md.
-
-Back to the [pack index](../README.md).
+Findings touching this stage: GH-USED-NAV (Medium), GH-03 (High), GH-LOSS-SPEED / GH-SETTINGS / GH-LOSS-INPUT (Medium), GH-HEADER-FUEL-LOAD (Low).

@@ -1,142 +1,143 @@
 # Grain dryer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-35-grain-dryer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/equipment-35-grain-dryer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the engine has a full dryer authority (capacity-limited batch plans, metered fuel, heat-damage share, a persisted batch queue and a Night controller), but the dashboard shows the dryer as a passive label/value card with a stale "batch queue is not persisted" note and offers drying through a generic `manage_storage` form with no planner, no moisture gauge, no temperature risk readout and no commercial comparison.
+**Partially supported.** The current dashboard can start a drying batch through a curated "Dry stored grain" action (`action-catalog.ts:833-840`), offers human-labelled storage actions including "Estimate drying and storage", "Dry a batch" and "Refuel the dryer" (`action-fields.ts:185-198`), and shows the wet-lot risks, crop drying gates and moisture bands that make drying necessary (`lot-quality.ts:807-839`, `crop-plan.ts:662-758`). Drying shows up as a labelled settlement line (`settlement-preview.ts:93`) and dryer faults have plain-language copy (`language.ts:553`). But there is no batch planner: no wet bushels × points × hours × fuel × cost preview, no provisional-versus-calibrated fuel-rate badge, no temperature slider with a "damage begins" marker, no commercial-drying comparison, and no batch card with a live moisture gauge. The AI trace has no drying domain.
 
 ## What the prompt asks for
 
 - Make batch planning tangible: wet bushels, points to remove, hours, fuel, cost.
-- Teach provisional versus calibrated fuel rate and why it matters.
-- Show heat damage and safe-moisture targets before a batch starts.
-- Let the player compare home drying with the elevator drying fee.
+- Teach provisional versus calibrated fuel rate and why the difference matters.
+- Make heat damage and safe-moisture targets visible before a batch starts.
+- Let the player compare home drying with the commercial drying fee.
 - Keep wet holding clocks and mycotoxin risk in view.
-- Support the dryer's life: acquire, run, wear, repair, automate, dispose.
-- Guided Farm: dryer card in Holdings, a "Dry grain" chore, a harvest unload prompt, Inbox batch report, journal and a wet-holding suggestion.
-- Manual: drying tools, dryer detail, automation purchase, repair, sale.
-- AI cockpit: trace of the batch plan, fuel, temperature, damage and destination.
+- Support acquire, run, wear, repair, automate and dispose.
+- Guided Farm: Dryer card in Holdings, "Dry grain" chore, "Too wet — dry?" unload prompt, Inbox batch report, journal, holding-clock suggestion.
+- Manual: plan batch, start, stop, dryer detail, automation purchase, repair, sale.
+- AI cockpit: trace the batch plan, fuel, temperature, damage and destination.
+- Bounded target moisture defaulting to the safe band; lot/bin/dryer picked by name; an in-dialog receipt and the deal visible before commitment.
 
 ## Current UX support
 
+Legend: yes = end to end; partial = data or generic form present but the player step is incomplete; no = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Dryer asset with capacity, fuel rate, condition | yes | yes | no | `equipment-desk.tsx:2681-2727`; `DryerAssetView` `protocol.ts:2945-2955` |
-| Calibrated/provisional fuel-rate badge | no | no | no | only the raw `fuelLitresPerBu` is shown (`equipment-desk.tsx:2695-2698`); no band or badge |
-| Current batch and progress | no | no | no | the queue is persisted (`state/types.ts:482-486`; `drying.ts:64-78`) and written by `dry_batch` (`storage.ts:1437,1660`) and the Night controller (`automation-effects.ts:776`), but the card says "Batch queue is not persisted yet" (`equipment-desk.tsx:2723-2725`; `observation.ts:3279`) |
-| Batch planner preview: hours, fuel, cost, damage | partial | partial | no | `planDryerBatch` computes `acceptedBu`, `overflowBu`, `dryingHours`, `fuelLitres`, `heatDamageShare`, `maxDryingAirTempC` (`drying.ts:1076-1093,1105-1180`); the dialog shows only a generic dry-run diff (`action-dialog.tsx:421-510`) |
-| Temperature control with a damage marker | no | no | no | drying air temperature is engine-owned (`storage.ts:1217-1223,1246-1248`; `infrastructure.ts:113-125`); caller `dryingTempC` is disclosed as ignored |
-| Destination bin picker with capacity/moisture check | partial | partial | no | `structureId` is a generic field; the engine refuses `UNSAFE_STORAGE` with accepted/available bushels (`storage.ts:1264-1300`) |
-| Home versus commercial drying comparison | partial | partial | no | the elevator docking appears only at sale (`markets-tool-sell-spot.ts:484-570`; `logistics.ts:1657-1690`; `haul-plan.ts:64-72`) |
-| Wet holding clock | partial | partial | no | `wetHoldingHours`/limit in `StorageLotView` (`protocol.ts:1491-1492`); glossary `glossary.ts:584`; no dryer prompt |
-| Mycotoxin risk | partial | partial | no | `mycotoxinRiskIndex` (`protocol.ts:1493`); not on the dryer card |
-| Refuel, repair and dispose the dryer | partial | partial | no | `refuel_dryer` (`storage.ts:627-699`; `action-fields.ts:192`); repair through the structure; resale value published (`protocol.ts:2954`) but unrendered |
-| Dryer controller automation | partial | partial | no | `autoGrainDrying` (`automation-effects.ts:587-780`) with honest idle notes (`automation-effects.ts:600-620`) |
-| Receipt after a batch | partial | partial | no | the shared action receipt (`action-dialog.tsx:883-930`) shows the raw tool result, no moisture before/after block |
-| AI replay of a batch decision and cost | no | no | partial | the domain trace lists `manage_storage` calls only (`decision-trace.ts:82`) |
-
-Legend: yes = a dedicated player-facing surface; partial = reachable through a generic form, list, log or engine text; no = absent.
+| Curated drying entry point | partial | partial | no | "Dry stored grain" → `manage_storage` with `action: dry_batch` (`action-catalog.ts:833-840`) |
+| Human-labelled drying/estimate/refuel actions | partial | partial | no | `storageAction` enum labels (`action-fields.ts:185-198`) |
+| Wet holding hours and limit | partial | partial | no | `wetHoldingHours` / `wetHoldingLimitHours` typed and shown as `h wet` (`protocol.ts:1569-1570`, `market-depth.tsx:175-177`) |
+| Mycotoxin risk readout | partial | partial | no | `mycotoxinRiskIndex` on lot and labelled risk line (`protocol.ts:1571`, `lot-quality.ts:151-156`) |
+| Crop drying gate and safe/market bands | yes | yes | no | `dryingGatePct` handling bands and "dry before storage" guidance (`crop-plan.ts:662-758`, `:885-908`) |
+| Drying guidance by lot class (grain vs roots) | yes | yes | no | `storageGuidance` drying text (`lot-quality.ts:807-839`, `:874-877`) |
+| Drying cost on a settlement ticket | partial | partial | no | `dryingCostCents` → "Drying" labelled line (`settlement-preview.ts:93`) |
+| Dryer fault / repair copy | partial | partial | no | "The grain dryer is broken. Repair it or the wet lot will spoil." (`language.ts:553`); equipment repair section (`equipment-desk.tsx:1610-1656`) |
+| Batch planner with hours, fuel, cost | no | partial | no | No planner symbol; generic `NumberControl` only (`action-inputs.tsx:695-808`) |
+| Provisional vs calibrated fuel-rate badge | no | no | no | No fuel-rate badge in the frontend; calibration board is about due dates (`machine-dossier.ts:783-832`) |
+| Temperature slider with damage threshold | no | no | no | No temperature control for drying in the tree |
+| Home vs commercial drying comparison | no | no | no | Elevator comparison exists for sales, not drying (`haul-plan.ts:135` says matrix tool is not projected) |
+| Live batch card / moisture gauge | no | no | no | No batch card symbol; moisture appears only as a lot readout |
+| Wet holding "dry?" unload prompt and suggestion | partial | partial | no | Alerts with enabling tools (`protocol.ts:1594-1599`), `SuggestionsPanel` pattern (`suggestions-panel.tsx:13-79`) |
+| AI replay of the batch decision | no | no | partial | No drying domain in `domainOfTool` (`decision-trace.ts:94-103`) |
+| In-dialog receipt | partial | partial | no | Generic `ToolReceipt` stays open (`action-dialog.tsx:1043-1134`) |
 
 ## Gaps
 
-- **The dryer card is a spec sheet, not a machine.** It prints a raw asset id, five numbers and an out-of-service line (`equipment-desk.tsx:2686-2722`); `airTemperatureC` and `fullResaleValueCents` are published (`protocol.ts:2952-2954`) and never rendered.
-- **A false statement about persistence.** Both the desk and the server observation say the batch queue is not persisted (`equipment-desk.tsx:2723-2725`; `observation.ts:3279`), while `dryingBatches` is a bounded persisted queue of 24 records (`state/types.ts:482-486`; `drying.ts:86-90`).
-- **No planner.** The engine can price a batch exactly, but the player sees only target moisture and a lot field (`action-fields.ts:724-740`); points removed, hours, fuel, cost, overflow and heat share are hidden until after commit.
-- **No temperature agency.** The prompt asks for a slider with a damage marker, but the engine derives air temperature from the dryer and ignores the caller (`storage.ts:1217-1223`). The UI must either expose a real dryer setting or show the threshold read-only and say who controls it.
-- **The commercial comparison arrives too late.** The elevator fee is priced inside the sale ticket, after drying and hauling are already sunk; nothing compares fees before a batch starts.
-- **Wet holding is not a suggestion.** `suggestions.ts:201-232` only reacts to `holdingWindowExceeded` and `siloHeatingRisk`; `wetHoldingHours` can run while no prompt appears.
-- **Mycotoxin risk is invisible where the decision is made.** It lives on the lot view (`protocol.ts:1493`) but not on the dryer card or the dry dialog.
-- **No batch receipt.** The generic receipt shows a tool result blob; there is no "18.2% -> 13%, 144 gal, grade X, damage 0, $Y vs elevator $Z" block.
-- **Dryer error codes have no plain copy.** `DRYER_BROKEN`, `ALREADY_DRY` and `UNSAFE_STORAGE` are absent from `language.ts` and fall through to the humanised fallback (`language.ts:390-391`).
-- The structure picker labels destinations `Structure ${id}` (`entity-options.ts:379-388`), so a bin is chosen by opaque id.
+- **No planner, no calculator.** `ActionDialog` shows a Details → Review wizard with a dry-run that reports changed sections and a state digest (`action-dialog.tsx:471-549`). Nothing in the tree derives points removed, hours, fuel or cost from wet bushels and target moisture, so the prompt's central teaching beat ("about 2.4 h, 144 gal, $X") has no surface.
+- **The fuel rate is invisible.** There is no "provisional" badge and no calibrated 0.018-0.022 band. `calibrationBoard` tracks calibration *due dates* (`machine-dossier.ts:783-832`), which is a different concept and would be misleading if presented as a fuel-rate band.
+- **No temperature/damage control.** No slider marks a damage threshold; the only damage-related copy is engine error text (`language.ts:553` for a broken dryer, `:401` for an already-dry lot). A player can confirm a batch without seeing heat risk.
+- **No commercial comparison.** `get_elevator_matrix` is explicitly described as "not projected into the turn context" (`haul-plan.ts:135`), so the "beat the elevator" lesson cannot be shown from current data.
+- **No batch state.** There is no batch card with moisture gauge, fuel remaining, hours left, temperature and damage so far; a stopped batch cannot visibly show an honest partial state.
+- **Automation status is not surfaced.** The equipment desk's automation section (`equipment-desk.tsx:2254`) is generic; there is no dryer-controller status or last action.
+- **Raw ids and tool names.** Lot/bin ids appear in `font-mono` (`market-depth.tsx:213`, `storage-desk.tsx:527`), enabling-tool rows print raw names (`storage-desk.tsx:443`) and the journal shows `entry.tool` raw (`journal-panel.tsx:533`).
+- **No AI drying domain.** Drying tools fall through to `other` or generic market prefixes in `domainOfTool` (`decision-trace.ts:94-103`).
 
 ## Proposed UX
 
-- **Dryer card** in Holdings and the Equipment desk: name, capacity bu/h, fuel rate with a `provisional` or `calibrated 0.018-0.022` badge, air temperature, condition, fuel on hand, controller state and the current batch line (`1,200 bu · 18.2% -> 13% · 2.4 h left · 144 gal`). No raw asset id in the title.
-- **Batch planner dialog** opened from "Dry stored grain": lot picker showing wet bushels and moisture, target-moisture stepper bounded to the crop safe band and defaulted to it, points removed, estimated hours, fuel, cost, a heat-risk meter that names the current air temperature and the crop ceiling, and a destination picker with free bushels plus a moisture check. A Start button disabled with each unmet reason named.
-- **Comparison strip** inside the planner: "Home: 2.4 h, 144 gal, $X" beside "Elevator: drying fee $Y at Z% moisture" with the assumptions (gate, rate, shrink) shown and a note that this is cost, not revenue.
-- **Batch monitor:** while a batch runs, a moisture gauge with text, fuel remaining, hours left, temperature, damage so far and a Stop button that says "Stopped lots are not dry".
-- **Receipt:** moisture before/after, bushels, fuel used, grade, heat damage, cost and the commercial comparison, with "Dry another lot" and "Store".
-- **Wet-holding chip** on the dryer card and the lot row: "Held 3 days - spoilage risk rising" with a Dry shortcut.
-- **Refuel and repair** as first-class buttons on the dryer card; refuel quotes litres and dollars; repair goes through the construct work order.
-- **Mode labels:** guided drying `Guided Farm · Human`, controller-run drying `Hybrid`, the replay `AI`.
+- **Dryer card (extend Equipment desk, no new desk):** capacity `500 bu/h` with a provisional/calibrated badge, fuel rate `0.02 gal/bu/point (provisional)` with the calibrated band, condition, controller status and current batch. Reuse the machine detail sections already present (`equipment-desk.tsx:1399-1656`).
+- **Batch planner (reuse `ActionDialog`):** a lot picker showing wet bushels and moisture, a target-moisture stepper bounded to the crop's safe band (default to the safe-storage value), and a temperature slider with the "damage begins" marker drawn on the track. Points removed, estimated hours, estimated fuel and estimated cost update with units (`bu`, `%`, `h`, `gal/L`, `$`) through `NumberControl`'s live typed-field/slider sync (`action-inputs.tsx:695-808`). Show the heat-damage risk in words beside the slider before `Start`.
+- **Destination picker:** bin by name with free capacity and a moisture check; blocked bins stay listed with a "bin entry blocked" reason, following `SaleGateBanner`'s status-word pattern (`sale-gate-banner.tsx:23-38`).
+- **Comparison panel:** two labelled bars, "Dry at home" and "Elevator fee", each listing its assumptions, with a note that this is cost-only, not revenue. Show "not published" if the engine does not project the elevator matrix (`haul-plan.ts:135`).
+- **Batch card:** moisture gauge, fuel remaining, hours left, temperature, damage so far and `Stop`. A stopped batch keeps an honest partial state and the lot is not marked dry.
+- **Receipt:** after settling, the dialog stays open with lot, bushels, moisture before/after, fuel used, grade, damage, cost and the commercial comparison, with `Dry another lot` and `Store` (`action-dialog.tsx:1043-1134`). The drying cost line already has a settlement label (`settlement-preview.ts:93`).
+- **Modes:** Guided Farm gets the planner and a level-3 completion celebration; Manual gets a dense, quiet form with the same numbers; AI cockpit gets a batch timeline with `AI`/`Human` labels (`PlayScreen.tsx:485`).
+- **Never:** a typed lot/bin id, a bare `Confirm`, or a fuel rate presented as exact when the engine marks it provisional.
 
 ## Data and server needs
 
-- Extend `DryerAssetView` (`protocol.ts:2945-2955`) with the queued batches from `dryingBatches` (`drying.ts:96-107`) and with `airTemperatureC`, `fullResaleValueCents`, `maxDryingAirTempC` and the damage threshold the engine actually applies.
-- Return the `DryerBatchPlan` fields (`requestedBu`, `acceptedBu`, `overflowBu`, `dryingHours`, `fuelLitres`, `heatDamageShare`, `maxDryingAirTempC`) in a `store`/`dry_batch` preview response (`drying.ts:1076-1093`).
-- Expose the elevator drying fee estimate from the handling profile before a sale (`logistics.ts:473-507`; `markets-tool-sell-spot.ts:484-570`).
-- Surface `wetHoldingHours`, `wetHoldingLimitHours` and `mycotoxinRiskIndex` on the dryer card (`protocol.ts:1491-1493`), and add a wet-holding suggestion (`suggestions.ts:201-232`).
-- Remove the stale non-persistence comments and copy (`equipment-desk.tsx:2723-2725`; `observation.ts:3279`).
-- Map `DRYER_BROKEN`, `ALREADY_DRY`, `UNSAFE_STORAGE` and `NON_GRAIN_LOT` to plain sentences in `language.ts` (`storage.ts:1172-1245`).
+- Publish a dryer slice with capacity, fuel rate, its basis (`provisional` vs `calibrated`), calibrated band, condition, controller status and current batch. The equipment desk already consumes machine facts (`equipment-desk.tsx:582-666`), so extend that view.
+- Add a dry-run planner endpoint returning points removed, hours, fuel, cost, damage risk at the chosen temperature and the destination check. The current preview only yields changed sections and a state digest (`action-dialog.tsx:530-549`).
+- Publish the commercial drying fee as a structured value for the comparison; today the elevator matrix is explicitly not projected (`haul-plan.ts:135`).
+- Publish batch progress (moisture, fuel, hours, temperature, damage) and a structured stopped/partial state so the lot is not silently marked dry.
+- Surface dryer faults and repair state through the existing machine detail (`equipment-desk.tsx:1610-1656`, `language.ts:553`).
+- Add a `drying` domain to `domainOfTool` (`decision-trace.ts:94-103`) and a typed batch decision to the run report.
+- Privacy: game entities only; the turn context is bounded to 40 rows / 64 keys (`observation.ts:301-303`).
 
 ## Accessibility
 
-- Keyboard: lot picker, target-moisture stepper, destination picker and Start/Stop are native controls with a visible focus ring.
-- Moisture and temperature are text values beside every gauge; the heat meter says "damage begins at N °C" in words.
-- Units: bu, %, °C, h, gal/L, $, kept in the line.
-- Damage risk uses text plus colour, never colour alone.
-- Reduced motion: gauges step in discrete values instead of animating.
-- Screen readers hear the batch progress from a polite live region ("Drying 60%, 14.9% moisture, 90 gal left").
-- At 360 px the planner fields, the risk meter and the comparison bars stack with no horizontal overflow.
+- Keyboard: planner fields, temperature slider, destination picker, start/stop and the receipt are reachable in order; focus returns to the dryer card on close.
+- Moisture and temperature have text values alongside gauges; damage risk uses text + colour, never colour alone (`sale-gate-banner.tsx:23-38`).
+- Units shown: `bu`, `%`, `°C`, `h`, `gal/L`, `$`. Numbers tabular and right-aligned (`shop-dialog.tsx:455-479` is the house table style).
+- Reduced motion on gauges and count-ups; count-ups end on the settled value and can be skipped. Sound opt-in.
+- 360 px: planner fields, slider and comparison bars stack with no horizontal overflow; moisture gauge keeps a text value; slider thumbs and start/stop are 44 px (`action-inputs.tsx:737-740`).
+- Axe serious/critical clean with the planner open; accessible names match visible content ("Moisture 18.2%, target 13%", "Fuel 144 gal"), not raw keys.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows wet grain spoils and that drying removes moisture points per bushel.
-- **Likely misconception:** a bigger temperature dries faster for free. Heat above the crop ceiling cracks grain; the planner must put the risk meter beside the temperature readout.
-- **First success:** plan one 1,200 bu batch from 6 points, compare the home cost with the elevator fee, run it and store it safely.
-- **Teaching order:** wet bushels and points -> fuel and cost -> temperature and damage -> destination and storage -> the commercial comparison.
-- **Safe practice:** a small starter batch with a forgiving target lets the first run finish even at a clumsy setting.
+- **Prerequisites:** wet grain spoils and drying removes moisture points per bushel.
+- **Likely misconception:** a hotter dryer dries faster for free. Heat above the damage threshold cracks grain; the planner must show the risk meter beside the slider before `Start` (`crop-plan.ts:885-908` already warns about drying gates).
+- **First success:** plan one 1,200 bu batch from 6 points, compare home cost with the elevator fee, run it and store it safely.
+- **Teaching order:** wet bushels and points → fuel/cost estimate → temperature and damage → destination and storage → commercial comparison.
+- **Safe practice:** a small starter batch with a forgiving target moisture; the dry-run and `Do another` receipt (`action-dialog.tsx:1127-1130`) let the student retry without a spoiled lot.
 
 ## Usability risks
 
-- **Treating the provisional fuel rate as exact** - prevention: the `provisional` badge sits beside the rate and the calibrated band is shown; recovery: the batch receipt shows actual fuel and an out-of-band label.
-- **Setting a hot batch** - prevention: the risk meter names the temperature and the ceiling; recovery: lower the dryer setting (or wait for a cooler day) and restart, while the lot keeps the damage already applied.
-- **Storing into a full or unsuitable bin** - prevention: the destination picker checks capacity and moisture and explains `UNSAFE_STORAGE`; recovery: pick another bin or sell, with the batch paused rather than lost.
-- **Reading a stopped batch as dry** - prevention: a stopped batch shows an honest partial state; recovery: the moisture gauge and "not claimed dry" note stay on the lot.
-- **A disabled Start with no reason** - prevention: each unmet precondition (no fuel, full destination, broken dryer) is named above the button with a shortcut.
-- **Trust risk: the home-vs-commercial bars read as profit** - prevention: both sides list their assumptions and the comparison is labelled cost-only; recovery: the receipt shows actual cost beside the estimate.
+- **Treating the provisional fuel rate as exact** - prevention: a "provisional" badge beside the rate and the calibrated band; recovery: the batch report shows actual fuel and an out-of-band label.
+- **Setting temperature above damage onset** - prevention: slider marker plus a worded risk in the preview; recovery: lower and restart, with the lot keeping damage-so-far.
+- **Trust risk: stored into a full or unsuitable bin** - prevention: destination picker checks capacity and moisture and writes the reason; recovery: pick another bin or sell, with the batch paused rather than lost.
+- **Disabled option with an invisible reason** - prevention: each unmet precondition (no fuel, full destination, no operator) is named above `Start` with a shortcut (`action-dock.tsx:57-92` is the chip pattern); recovery: the shortcut fixes it without losing the plan.
+- **A stopped batch read as dry** - prevention: an honest partial state with the moisture gauge and a "not claimed dry" note; recovery: restart or store wet with the risk stated.
+- **Home-vs-commercial bars read as profit** - prevention: both sides list assumptions and the comparison is cost-only; recovery: the batch report shows actual cost beside the estimate.
 
 ## Emotional experience and pacing
 
 - **Before:** urgency from the wet holding clock plus curiosity about the cost comparison.
 - **During:** watchfulness as moisture falls and fuel burns, with a jolt at an overheat warning.
 - **After:** relief at a safe lot; a clear ledger line whether it beat the elevator or not.
-- **Peak and ending:** the moisture gauge crossing into the safe band is the peak; the cost-versus-commercial line is the ending. Remove the feeling of drying blind.
+- **Peak and ending:** the moisture gauge crossing into the safe band is the peak; the cost-versus-commercial line is the ending.
 
 ## Juice and feedback moments
 
-- **Batch start** (level 2): the flame and fan indicators light and the moisture gauge begins to fall; reduced motion: gauge steps in discrete values; sound: burner hum, opt-in.
-- **Heat-damage warning** (level 1): the risk meter turns amber with a one-line reason; reduced motion: same; sound: none.
-- **Batch complete** (level 3): moisture settles to the final number and the fuel ledger line slides in; reduced motion: final values with a highlight; sound: the cooling fan winding down, opt-in.
-- **Commercial comparison** (level 1): two cost bars with the assumptions listed; reduced motion: same; sound: none.
+- **Batch start** (level 2): flame and fan indicators light and the moisture gauge begins to fall; reduced motion: gauge steps in discrete values; sound: burner hum, opt-in.
+- **Heat-damage warning** (level 1): risk meter turns text-amber with a one-line reason; reduced motion: same; sound: none — decision surface stays quiet.
+- **Batch complete** (level 3): moisture settles to the final number and the fuel ledger line slides in; reduced motion: final values with a highlight; sound: cooling fan, opt-in.
+- **Commercial comparison** (level 1): two labelled bars with assumptions; reduced motion: same; sound: none.
 
 ## Open questions
 
-- Which number should a student trust first, the hourly capacity or the fuel per point, and how is the other explained?
-- Is the heat-damage threshold legible as a read-only marker, or does it need a named "why" card?
+- Which number should a student trust first: hourly capacity or fuel per point, and how is the other explained?
+- Is the damage threshold legible as a slider marker, or does it need a named "why" card?
 - Does comparing with the commercial fee change the decision, or is wet holding the only pressure a student feels?
 
 ## Acceptance criteria
 
-- [ ] A student can plan, run and store a batch without JSON.
-- [ ] Provisional versus calibrated fuel rates are clearly distinguished.
-- [ ] The planner shows hours, fuel and cost before starting.
-- [ ] Heat-damage risk is visible before and after a batch, in words beside the temperature.
-- [ ] Commercial drying is a real comparison with its assumptions shown.
-- [ ] Wet holding and mycotoxin risk are visible where the batch decision is made.
-- [ ] Out-of-fuel and overheat states are recoverable and honest.
-- [ ] The fuel ledger line matches the batch receipt.
-- [ ] Repair and disposal are reachable and settle once.
-- [ ] The batch queue renders from persisted state, and the stale non-persistence copy is gone.
-- [ ] A stopped batch never marks the lot as dry.
-- [ ] A test asserts the planner's `acceptedBu` equals the amount actually dried.
+- [ ] A student can plan, run and store a batch without JSON or a tool name.
+- [ ] Provisional and calibrated fuel rates are distinguished with units.
+- [ ] The planner shows points, hours, fuel and cost before `Start`, with target moisture bounded and defaulted.
+- [ ] Heat-damage risk is shown in words beside the slider before and after the batch.
+- [ ] A stopped batch never marks the lot dry and shows an honest partial state.
+- [ ] Wet holding hours and mycotoxin risk are visible; out-of-fuel and overheat states are recoverable.
+- [ ] The fuel ledger line matches the batch report, and repair/disposal are reachable.
+- [ ] Lot and destination are picked by name with current state — no raw id.
+- [ ] The batch ends in a staying-open receipt with moisture before/after, fuel, grade, damage and the comparison.
+- [ ] The AI cockpit can replay the batch decision and its cost.
+- [ ] At 360 px there is no horizontal overflow, targets are 44 px and axe is serious/critical clean.
+- [ ] A test asserts that a dry-run planner reports cost/fuel before commitment and that a stopped batch is not dry.
 
 ## Core dependencies (out of scope)
 
-- Drying math, equilibrium moisture and heat-damage thresholds live in the engine; the UI shows the threshold the engine applies.
-- Dryer wear and breakdown on the Night tick are engine rules; the UI can only display the faults produced.
-- A player-facing drying-temperature control is a core dryer-state capability; today the air temperature is engine-owned.
-- The automation purchase schema may not carry dryer-specific targeting.
-- Dry-matter conservation and shrink rules are engine-side.
+- Drying math, equilibrium moisture and heat-damage thresholds live in the engine; the advertised 60 °C ceiling and the actual onset may differ, so the UI must show the engine's actual threshold.
+- Dryer wear and breakdown may not run on the Night tick; the UI can only display faults the engine produces.
+- The automation purchase schema may not carry dryer-specific targeting; a dry-run planner endpoint and a structured commercial fee are engine dependencies.
+- Dry-matter conservation and shrink rules are engine-side (`lot-quality.ts:115` already labels shrink and drying).

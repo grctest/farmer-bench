@@ -1,14 +1,31 @@
-# Stage 2 - Reachable
+# Stage 2 — Reachable
 
-**Gate:** availability, prerequisites, capacity, cash and enabling tools allow a correct agent.
+**Gate:** `availableToolsForState`, active-domain/opening prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
 
-| Check | Evidence | Class |
+## Evidence matrix
+
+| Reachability question | Source result | Evidence class |
 |---|---|---|
-| Specialty floors | milker 0.5, stockperson 0.5 (`src/farmbench/engine/workforce.ts:39-46`) enforced by `setWorkerSpecialty` (`:1002`) and `SPECIALTY_FOR_OPERATION` | source-verified |
-| Standing duty kinds | duty set includes feed/water/bedding/clean/vaccinate/deworm/foot_trim/shear/inspect/dispose/vet (`src/farmbench/engine/care.ts:21`, `:177`) | source-verified |
-| Duty status vocabulary | `'present' | 'late' | 'no_show'` (`src/farmbench/engine/workforce.ts:154`) | source-verified |
-| Muster nights defined | `night_check`, `lambing_watch` in `TASK_KIND_SPECS` (`src/farmbench/engine/task-assignments.ts:57-65`) | source-verified |
+| Can the agent hire a livestock hand from the opening? | Opening has no `state.labour` hands; `hire_worker` is available whenever `externalLaborAllowed` (default true). Requires cash ≥ published hire cost (`labor.ts:612-621`) with `borrow_operating_line` as enabling tool; `crewHint` advertises `hire_worker` (`observe.ts:4379`) | source-verified |
+| Does `workerAvailable` see the new worker? | `workerAvailable(worker, hours)` reads `employed`, `injury`, `illness`, `timeOffDays`, `fatigue < 90`, `hours ≤ shiftHours*1.5` (`labor.ts:499-510`); the hired record is appended by `hireWorker` (`labour-management.ts:22-27`) and stored in `state.labour.workers` (`labor.ts:642-659`) | source-verified |
+| Is the band caller-forgeable? | No. `role` must be one of five strings; band key resolved through `ROLE_WAGE_BAND`; caller wage must be a safe integer within `min..max` or `WAGE_OUT_OF_BAND` (`labor.ts:342-356,430-486`). Skill is capped by the seeded market; caller reliability cannot exceed a named candidate; caller certifications are refused (`labor.ts:499-546,499-514`) | source-verified |
+| Can the agent attach `milker`/`stockperson`? | `manage_workforce(specialty)` → `setWorkerSpecialty` gates on `worker.skill ≥ 0.5` and an employed worker (`workforce.ts:990-1011`); `manage_workforce(hire, specialty)` composes both in one action (`tools/registry/workforce.ts:53-91`) | source-verified |
+| Are training and certs reachable? | `train_worker` charges `TRAINING_COST_CENTS = 12,500`, applies `TRAINING_SKILL_GAIN = 0.1` (`labour-management.ts:114-117,508-535`; tool posts cost `labor-training.ts:54-158`); `manage_workforce(certify)` charges `CERT_EXAM_COST_CENTS = 6,000` on `labour.cert`, 7-day retry cooldown, `CERT_EXAM_IDS` includes `livestock_safety`, `vet_assistant` (`workforce.ts:59-62,1032-1177,1180-1187`) | source-verified |
+| Can all 11 duties be rostered? | `setStandingDuty` accepts any `isCareTask(task)` (CARE_TASKS includes feed/water/bedding/clean/vaccinate/deworm/foot_trim/shear/inspect/dispose/vet; `care.ts:18-35`), interval 1–30 days, known worker, known herd, and `careTaskBlocker` eligibility (`workforce.ts:343-413,277-305`) | source-verified |
+| Are health duties gated by skill/specialty at booking? | `careTaskBlocker` enforces `SKILL_REQUIRED_FOR_CARE_TASK` = 0.5 for vaccinate/deworm/foot_trim/shear/vet and `SPECIALTY_FOR_CARE_TASK` = `stockperson` for vaccinate/deworm/foot_trim/vet/inspect/shear (`workforce.ts:103-133,277-305`); refusal codes `SKILL_TOO_LOW`→`train_worker`, `SPECIALTY_REQUIRED`→`manage_workforce` | source-verified |
+| Are muster chores reachable? | `assign_task` is available after first hire; `planChore` gates night_check minSkill 0.3, lambing_watch 0.6, both require `stockperson` via `SPECIALTY_TASK_REQUIREMENTS` and a named escalation contact below skill 0.8 (`task-assignments.ts:57-72,447-459,915-945,966-984`) | source-verified |
+| Do duty hours affect schedulable capacity? | `overheadReserveHoursForState` adds `dutyHoursReservedForState(state)` (sum of `CARE_TASK_SPECS.hours × assignees / interval`) and one-off chore hours; `capacityResourcesForState` publishes the same budget (`workforce.ts:936-944`; `scheduler/capacity.ts:507-542,811-831`) | source-verified |
+| Can an injured/ill hand be replaced? | `workerAvailable` gates out injury/illness; `delegateWorkOrder` records a preferred hand that survives queueing (`delegation.ts:823+`; `lat.md/scheduler.md#Supervisor hierarchy`); a duty roster can be rebooked with a qualified assignee via `setStandingDuty` | source-verified |
+| Biosecurity/PPE gates | `ppeHazardFactor` is read by the Night injury roll (`labour-compliance.ts`; `labor-system.ts:262-288`); `buy_ppe` is an exposed tool (`lat.md/compliance-trade.md#Employment compliance and PPE`); vaccinate/dispose/vet run through the skill/specialty gate above and the herd sale/withdrawal gates (`lat.md/livestock-systems.md#Disease and health`) | source-verified |
 
-Trace: tools `manage_workforce` (roster/run_round), `assign_task` · registry workforce/labor · availability employed worker · handler `setStandingDuty`/`runDutyRound` · Night `advanceStandingDuties` · persisted duty records · observation duty gaps · ledger wages · symbols `setStandingDuty`, `advanceStandingDuties` · source-verified.
+## Complete trace
 
-Assessment: Pass.
+- **Exposed → reachable path:** `hire_worker(role:'livestock')` (cash + external-labor gate) → `manage_workforce(specialty:'stockperson'|'milker')` (skill floor) → `manage_workforce(roster, task, assignees, intervalDays, herdId)` (skill/specialty/availability gate) and `assign_task(kind:'night_check'|'lambing_watch', workerId, instructionText, stopRule, escalationContact)` (skill/specialty/supervision/shift-cap gate). No hidden state is required: the readiness view discloses skill, specialty, duty status, wage, no-show probability, night exposure and qualified operations (01-exposed trace).
+- **Phase locks:** hire/roster/assign/payroll are `M/A/E`; `night_check`/`lambing_watch` are assigned in interactive phases and *executed* at the Night close; Night mutations by an agent are refused with `PHASE_NOT_ALLOWED` while the engine Night systems still run (`lat.md/simulation.md#Phase clock`).
+- **Capacity/cash/cert prerequisites:** hiring cost, training cost, exam cost and care-task supplies are all debited from `finance.cashCents` with named enabling tools; caller-supplied wage/rate/capacity values are bounded or echoed as ignored, never trusted.
+- **Failure-to-arrive paths:** insufficient cash → `INSUFFICIENT_FUNDS` + `borrow_operating_line`; low skill → `SKILL_TOO_LOW` + `train_worker`; missing specialty → `SPECIALTY_REQUIRED` + `manage_workforce`; exhausted/injured → `OPERATOR_EXHAUSTED` + `rest_worker`/recover; no named supervisor for an under-0.8 night hand → `NEEDS_SUPERVISION`.
+- **Review route gap (LW-14):** the paid health-diagnostic route is reachable (`run_herd_diagnostic` requires stockperson + `vet_assistant`), but a *standing-duty* completion is not a lifecycle task, so `verify_task` cannot review it; the only duty-side remedies are pay deduction, morale/reliability drift and a `DUTY_UNAVAILABLE`/`DUTY_NO_SHOW` notice.
+
+## Assessment
+
+**Pass (reachability), with LW-14 carried.** All gates are satisfiable by a correct agent from the opening, and no caller-forged wage, specialty, certification or capacity value opens a path. The review-route gap is an observable/recoverable concern rather than an arrival blocker.

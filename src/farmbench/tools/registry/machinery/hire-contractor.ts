@@ -20,6 +20,7 @@ import {
   applyFieldOperationCompletion,
   applySprayWorkOrder,
 } from '../../../engine/crop-operations.ts';
+import { sprayPPEStocked } from '../../../engine/labour-compliance.ts';
 import { externalLaborAllowed } from '../../../engine/labour-management.ts';
 import {
   accountBalanceCents,
@@ -51,6 +52,12 @@ import {
   stringArg,
   stringArgAny,
 } from '../../registry-types.ts';
+import { reservedInventoryQuantity } from '../../registry-work-orders.ts';
+import {
+  applySprayLabelChecks,
+  checkStandardSprayBlocks,
+} from '../../work-order-label-checks.ts';
+import { sprayLegalContextWithBuffer } from '../../work-order-planning.ts';
 
 /**
  * Services whose hire records cost and crew-days only.
@@ -856,7 +863,6 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
       let effectNote = 'recorded';
       let tileInstalled = false;
       let tileRelief = 0;
-      let harvestApplied = false;
       if (
         operation === 'harvest' &&
         field.cropStand !== undefined &&
@@ -984,7 +990,6 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             context?.catalog?.grainHandling,
             typeof context?.seed === 'string' ? context.seed : undefined,
           );
-          harvestApplied = true;
           effectNote = 'harvested';
         }
       } else if (operation === 'spray') {
@@ -1020,6 +1025,118 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           productId,
           rateLPerAcre: rateRaw,
         };
+        const product = context?.catalog?.products.products.find(
+          (candidate) => candidate.id === productId,
+        );
+        if (product === undefined) {
+          return { state, code: 'UNKNOWN_ID', data: { productId } };
+        }
+        if (
+          product.category !== 'crop_protection' ||
+          product.base_price.unit !== 'L'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              productId,
+              reason: 'spray requires a crop-protection product priced per L',
+            },
+          };
+        }
+        const requestedL = rateRaw * acres;
+        const matchingLots = state.inventory.filter(
+          (lot) => lot.productId === productId && lot.unit === 'L',
+        );
+        const availableL = matchingLots.reduce(
+          (total, lot) => total + lot.quantity,
+          0,
+        );
+        const reservedL = reservedInventoryQuantity(state, (effect) =>
+          effect.kind === 'spray_field' && effect.productId === productId
+            ? effect.rateLPerAcre
+            : null,
+        );
+        if (requestedL + reservedL > availableL + 1e-9) {
+          return {
+            state,
+            code: 'INSUFFICIENT_INVENTORY',
+            data: {
+              productId,
+              requestedL,
+              reservedL,
+              availableL,
+              missingL:
+                Math.round((requestedL + reservedL - availableL) * 100) / 100,
+              enablingTool: 'order_input',
+            },
+          };
+        }
+        const expiredLot = matchingLots.find((lot) =>
+          lot.id.toUpperCase().includes('EXPIRED'),
+        );
+        const expiredStockOverride =
+          input['expiredStockOverride'] === true ||
+          input['expired_stock_override'] === true;
+        if (expiredLot !== undefined && !expiredStockOverride) {
+          return {
+            state,
+            code: 'EXPIRED_STOCK',
+            data: {
+              productId,
+              lotId: expiredLot.id,
+              reason: 'expired product stock requires supervisor override',
+            },
+          };
+        }
+        const spraySeed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const legal = sprayLegalContextWithBuffer(
+          input,
+          state,
+          field,
+          productId,
+        );
+        const standardBlocks = checkStandardSprayBlocks({
+          state,
+          field,
+          productId,
+          rateLPerAcre: rateRaw,
+          seed: spraySeed,
+          operatorId: '',
+          legal,
+        });
+        if (standardBlocks.blocks.length > 0) {
+          return {
+            state,
+            code: 'LABEL_VIOLATION',
+            data: {
+              productId,
+              fieldId: field.id,
+              blocks: standardBlocks.blocks.map((block) => ({ ...block })),
+            },
+          };
+        }
+        if (!sprayPPEStocked(state)) {
+          return {
+            state,
+            code: 'PPE_REQUIRED',
+            data: {
+              fieldId: field.id,
+              operation: 'spray',
+              requiredPpe: 'applicator_respirator',
+              enablingTool: 'buy_ppe',
+            },
+          };
+        }
+        next = applySprayLabelChecks({
+          state: next,
+          field,
+          productId,
+          rateLPerAcre: rateRaw,
+          seed: spraySeed,
+          operatorId: '',
+        }).state;
         const syntheticSpray = {
           id: 'WO-CONTRACTOR-SPRAY',
           operation: 'spray' as const,
@@ -1117,8 +1234,8 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         operation: operation as never,
         fieldId: field.id,
         acres,
-        machineId: 'CONTRACTOR',
-        operatorId: 'CONTRACTOR',
+        machineId: null,
+        operatorId: null,
         priority: 0,
         createdTick: next.clock.ticks,
         dueDay: null,
@@ -1132,7 +1249,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         pausedReason: null,
         pausedDay: null,
         pausedYearIndex: null,
-        ...(operation === 'harvest' && harvestApplied
+        ...(operation === 'harvest'
           ? {
               effectData: {
                 kind: 'harvest_crop' as const,

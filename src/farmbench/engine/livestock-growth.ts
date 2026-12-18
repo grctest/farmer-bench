@@ -6,6 +6,8 @@
  * so the tick, cohort readout and agent tools share one age-structured model.
  */
 
+import { resolveLivestockRoleBaseline } from './calibrated-livestock.ts';
+
 export type AgeClass =
   | 'neonate'
   | 'juvenile'
@@ -78,6 +80,33 @@ export const SPECIES_GROWTH_CURVES: Readonly<
     daysToMarket: 120,
     peakDailyGainKg: 0.85,
     feedConversionRatio: 3,
+    replacementRate: 0.4,
+    lifespanDays: 900,
+  },
+  // Stage-scoped swine roles: the nursery grows 15-55 lb stock to finisher
+  // entry, while a breeding sow is already mature and cycles on the 160-day
+  // farrowing interval. Both keep the swine species for housing and rations.
+  swine_nursery: {
+    speciesId: 'swine_nursery',
+    birthWeightKg: 7,
+    weanWeightKg: 7,
+    marketWeightKg: 25,
+    matureWeightKg: 30,
+    daysToMarket: 42,
+    peakDailyGainKg: 0.45,
+    feedConversionRatio: 1.8,
+    replacementRate: 1,
+    lifespanDays: 60,
+  },
+  swine_sow: {
+    speciesId: 'swine_sow',
+    birthWeightKg: 135,
+    weanWeightKg: 140,
+    marketWeightKg: 220,
+    matureWeightKg: 240,
+    daysToMarket: 160,
+    peakDailyGainKg: 0.3,
+    feedConversionRatio: 6,
     replacementRate: 0.4,
     lifespanDays: 900,
   },
@@ -238,14 +267,17 @@ export const WEAN_MIN_WEIGHT_SHARE = 0.35;
 // @lat: [[livestock-systems#Livestock systems#Weaning and young-stock sale]]
 /** Catalog product used when a weaned young animal is processed for sale. */
 export function weanedSaleProductId(speciesId: string): string | null {
+  // Swine roles share the species but not the outlet: nursery and finisher
+  // stock wean as piglets, while a breeding sow is culled, never weaned.
+  const roleId = resolveLivestockRoleBaseline(speciesId)?.roleId;
+  if (roleId === 'swine_nursery' || roleId === 'swine_finish') return 'piglet';
+  if (roleId === 'swine_sow') return null;
   switch (speciesId) {
     case 'beef_cow_calf':
     case 'dairy_cow':
       return 'beef-calf';
     case 'sheep':
       return 'lamb';
-    case 'swine':
-      return 'piglet';
     default:
       return null;
   }
@@ -325,6 +357,9 @@ export function weanedHeadPremiumCents(
   speciesId: string,
   head: number,
 ): number {
+  // A breeding sow has no weaned outlet (see weanedSaleProductId), so she
+  // earns no weaned premium even when head is tagged as weaned.
+  if (resolveLivestockRoleBaseline(speciesId)?.roleId === 'swine_sow') return 0;
   const curve = SPECIES_GROWTH_CURVES[speciesId];
   if (curve === undefined || !Number.isSafeInteger(head) || head <= 0) return 0;
   return Math.round(curve.weanWeightKg * head * 20);

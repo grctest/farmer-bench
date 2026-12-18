@@ -26,6 +26,21 @@ export function planCalls(plan: GamePlan): BatchCall[] {
   return plan.entries.flatMap((entry) => [...entry.calls]);
 }
 
+/**
+ * Wraps a loose call list as one-call plan entries, so a free-form staging
+ * list is validated by the same cap and phase-ending rules as a plan.
+ */
+export function planFromCalls(calls: readonly BatchCall[]): GamePlan {
+  return {
+    entries: calls.map((call, index) => ({
+      id: `call-${index}`,
+      actionId: call.name,
+      label: call.name,
+      calls: [call],
+    })),
+  };
+}
+
 /** Stable short digest of a call, so the same call retried keeps its id. */
 function callDigest(call: BatchCall): string {
   const text = JSON.stringify({ name: call.name, args: call.args ?? {} });

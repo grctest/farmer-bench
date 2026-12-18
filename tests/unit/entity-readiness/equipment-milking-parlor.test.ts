@@ -396,7 +396,7 @@ describe('MP-07 milking cadence in the provider schema', () => {
     const properties = schema?.inputSchema['properties'] as
       | Record<string, Record<string, unknown>>
       | undefined;
-    expect(properties?.['timesPerDay']).toMatchObject({
+    expect(properties?.['times_per_day']).toMatchObject({
       type: 'integer',
       maximum: 3,
     });
@@ -419,7 +419,7 @@ describe('MP-07 milking cadence in the provider schema', () => {
     const properties = schema?.inputSchema['properties'] as
       | Record<string, Record<string, number>>
       | undefined;
-    expect(properties?.['timesPerDay']?.['maximum']).toBe(3);
+    expect(properties?.['times_per_day']?.['maximum']).toBe(3);
   });
 });
 
@@ -430,9 +430,21 @@ describe('MP-08 six-stall concurrency', () => {
     );
     expect(row).toMatchObject({ stalls: 6 });
     expect(parlor().parlorStalls).toBe(6);
-    const six = collect(withParlor(), {
-      animalIds: ['A1', 'A2', 'A3', 'A4', 'A5', 'A6'],
-    });
+    const six = collect(
+      withParlor(
+        {},
+        {
+          individuals: ['A1', 'A2', 'A3', 'A4', 'A5', 'A6'].map((id) => ({
+            id,
+            herdId: 'H-D01',
+            status: 'active' as const,
+          })),
+        },
+      ),
+      {
+        animalIds: ['A1', 'A2', 'A3', 'A4', 'A5', 'A6'],
+      },
+    );
     expect(six.code).toBe('OK');
   });
 

@@ -28,7 +28,7 @@ describe('session status for farm outcome', () => {
   });
 });
 
-async function harness(): Promise<{
+async function harness(maxSessions = 4): Promise<{
   manager: SessionManager;
   dataDir: string;
 }> {
@@ -46,7 +46,7 @@ async function harness(): Promise<{
   return {
     manager: new SessionManager({
       context: { settings, dataDir, catalog },
-      maxSessions: 4,
+      maxSessions,
     }),
     dataDir,
   };
@@ -114,6 +114,44 @@ describe('session lifecycle', () => {
       );
       const stopped = await manager.stop(created.sessionId);
       expect(stopped.status).toBe('completed');
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('a reserved slot is released when creation fails or the board fills', async () => {
+    const { manager, dataDir } = await harness(1);
+    try {
+      // A rejected request must not keep its reservation: the next create
+      // would otherwise hit the one-slot board.
+      await expect(
+        manager.create({
+          mode: 'manual',
+          participant: 'local',
+          stance: 'bogus',
+          seed: 'slot-leak',
+        }),
+      ).rejects.toThrow('Unknown stance');
+      const first = await manager.create({
+        mode: 'manual',
+        participant: 'local',
+        practice: true,
+        seed: 'slot-first',
+      });
+      await expect(
+        manager.create({
+          mode: 'manual',
+          participant: 'local',
+          seed: 'slot-second',
+        }),
+      ).rejects.toThrow('Too many active human sessions');
+      await manager.stop(first.sessionId);
+      const next = await manager.create({
+        mode: 'manual',
+        participant: 'local',
+        seed: 'slot-third',
+      });
+      await manager.stop(next.sessionId);
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }

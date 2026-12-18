@@ -22,6 +22,10 @@ import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { WORKING_DOG_CAP } from './livestock-constants.ts';
 import { appendHerdMovement } from './livestock-movements.ts';
 import {
+  livestockWriteOffEntries,
+  removeHeadAndValue,
+} from './livestock-value.ts';
+import {
   guardianWalkReduction,
   withoutGuardianWalkStamp,
 } from './species-husbandry.ts';
@@ -323,6 +327,14 @@ export function assignGuardian(
   const current = herd.predation.guardianHerdIds ?? [];
   if (current.includes(guardianHerdId)) {
     return { ok: true, state, data: { id: guardianHerdId, costCents: 0 } };
+  }
+  const protectsElsewhere = state.livestock.some(
+    (other) =>
+      other.id !== herdId &&
+      (other.predation?.guardianHerdIds ?? []).includes(guardianHerdId),
+  );
+  if (protectsElsewhere) {
+    return { ok: false, state, code: 'GUARDIAN_ALREADY_ASSIGNED' };
   }
   if (current.length >= MAX_GUARDIAN_HERDS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
@@ -942,18 +954,28 @@ export function advancePredationNight(
       predation: { ...current, events: [...current.events, event] },
     };
     if (kill) {
-      updated = appendHerdMovement(updated, {
+      const removal = removeHeadAndValue(updated, head, { status: 'dead' });
+      updated = appendHerdMovement(removal.herd, {
         kind: 'death',
         head,
         yearIndex: clock.yearIndex,
         day: clock.day,
         note: `predation:${risk.predatorId}`,
       });
-      const remaining = Math.max(0, updated.head - head);
-      updated = { ...updated, head: remaining };
+      if (removal.valueRemovedCents > 0) {
+        next = {
+          ...next,
+          ledger: postLedgerEntry(
+            next.ledger,
+            clock,
+            `Predation loss: ${herd.id}`,
+            livestockWriteOffEntries(removal.valueRemovedCents),
+          ),
+        };
+      }
       // A walk stamp on an empty guard is invalid: clearing it here makes the
       // next night's risk rise immediately instead of lingering for 30 days.
-      if (remaining === 0 && updated.predation !== undefined) {
+      if (updated.head === 0 && updated.predation !== undefined) {
         updated = {
           ...updated,
           predation: withoutGuardianWalkStamp(updated.predation),

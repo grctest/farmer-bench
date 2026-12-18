@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - NAV is visible in the header and the Finance desk with a bucketed breakdown and an assets-minus-liabilities-minus-NAV residual check, and the Settlement desk already renders a liquidation priority stack, recovery sources, a discharge plan and a shortfall/surplus recap; but there is no liquidation what-if, no book-versus-forced-sale haircut per bucket, no sell-from-bucket preview and no rank-band outcome with a "why" list.
+**Partially supported** - the engine now carries both a holding and a forced-liquidation NAV basis with a published haircut table per bucket, and `get_nav_breakdown` exposes both with named components and a reconciliation; the dashboard shows only the holding basis, as a header line and a Finance desk ledger with a residual check, so the player still cannot see a haircut, run a what-if, or connect a sale to its NAV effect.
 
 ## What the prompt asks for
 
@@ -27,31 +27,33 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Net worth always visible with a delta and largest bucket | partial | partial | no | The farm header prints a muted `debt ... · net worth ...` line (`farm-summary.tsx:226-234`); the Finance desk has a NAV chip and a debt/NAV gauge (`finance-desk.tsx:721-731`, `:984-992`); no delta since last turn and no bucket bar. |
-| Balance sheet with buckets, book value and liquidation value | partial | partial | no | Assets and liabilities render as a ledger with a NAV total and a residual check (`finance-desk.tsx:1297-1323`, `finance-plan.ts:441-477`); there is no liquidation column or haircut. |
-| Inspect a bucket to its items and valuation notes | partial | partial | no | Records are grouped in generic lists (`finance-desk.tsx:702-714`); there is no bucket-to-item drawer with valuation notes. |
-| Forced-liquidation simulator with a price scenario | no | no | no | No simulator exists; the Settlement desk's recovery tab is a static report of records (`settlement-desk.tsx:658-681`). |
-| Haircut explained per bucket | partial | partial | no | Recovery rows name asset classes and values (`settlement-plan.ts:142-178`, `settlement-desk.tsx:658-681`); no haircut percentage or book-versus-realized pair. |
-| Sell an asset with a preview and receipt | partial | partial | partial | Generic action forms and the receipt stage (`action-dialog.tsx:421-455`, `:883-981`); no bucket context, no book/realized/haircut lines, and no "Back to balance sheet" action. |
-| Season outcome with rank and realized-value basis | partial | partial | no | The season recap shows money settled versus estimated and score components/gates (`season-recap.tsx:143-173`); no rank band with a realized-versus-book explanation. |
-| Debt visible with due dates and consequences | yes | yes | partial | Deadlines feed the Finance desk's nearest-deadline chip and Obligations panel (`finance-desk.tsx:715-720`, `:992`, `:1544-1546`); the Settlement recap also reports obligations (`settlement-desk.tsx:705-751`). |
-| Shortfall gives ranked recovery options | partial | partial | no | The settlement recap states a shortfall in one sentence (`settlement-plan.ts:377-404`) and the priority stack mirrors the insolvency order (`:71-135`); there is no least-damage ranked action list. |
-| Honesty rule: card number equals scoring number | partial | partial | no | The Finance residual checks assets against liabilities and NAV (`finance-desk.tsx:1313-1323`) and the Integrity desk repeats it (`integrity-desk.tsx:1409-1433`); no test or UI statement ties the card to the season score. |
-| Missing valuation shown as "not valued", never $0 | partial | partial | no | Recovery sources with no reported value are omitted rather than zeroed (`settlement-plan.ts:301-323`); no per-item "no buyer right now" state. |
-| Estimate versus settled labelling | partial | partial | no | The season recap separates settled and estimated money (`season-recap.tsx:143-158`); liquidation and what-if values do not exist to label yet. |
-| Empty state | yes | n/a | n/a | "No asset or liability buckets reported." (`finance-desk.tsx:1302-1304`) |
-| Keyboard, 360 px and axe | partial | partial | no | The finance ledger is a table and the NAV panel is text; no arrow-key slider exists, no 360 px test and no axe test in `src/_astro/tests`.
+| Net worth always visible with a delta and largest bucket | partial | partial | no | The farm header prints a muted `debt ... · net worth ...` line beside a cash readout that has a delta (`farm-summary.tsx:215-228`); the Finance desk has a NAV chip and a debt/NAV gauge (`finance-desk.tsx:863`, `:1117`, `:1432-1465`); there is no NAV delta and no bucket bar. |
+| Balance sheet with buckets, book value and liquidation value | partial | partial | no | Assets and liabilities render as a ledger with a NAV total and residual check (`finance-desk.tsx:1432-1465`, `finance-plan.ts:443-477`); the engine computes the forced basis (`scoring.ts:1054-1080`, `:1370-1376`) and `get_nav_breakdown` returns holding and forced sections (`observability.ts:1436-1521`), but no frontend reads the forced section. |
+| Inspect a bucket to its items and valuation notes | partial | partial | no | Rows are grouped generic ledger entries (`finance-desk.tsx:1432-1437`); there is no bucket-to-item drawer with valuation notes, though the NAV tool pages per-lot/per-head lines (`observability.ts:1478-1516`). |
+| Forced-liquidation simulator with a price scenario | no | no | no | No scenario slider exists; the forced basis is a single engine number with fixed haircuts (`scoring.ts:1054-1080`), and the Settlement recovery tab is a static record read (`settlement-desk.tsx:683-706`). |
+| Haircut explained per bucket | no | no | no | Haircuts are published in the engine table (`scoring.ts:1054-1080`) but no UI renders them; the receipt renderer drops nested sections like `forced` (`action-dialog.tsx:985-1007`, `settlement-preview.ts:143-164`). |
+| Sell an asset with a preview and receipt | partial | partial | partial | Generic action form and receipt stage (`action-dialog.tsx:477-555`, `:1043-1133`); no bucket context, no book/realized/haircut lines, and no "Back to balance sheet" action. |
+| Season outcome with rank and realized-value basis | partial | partial | no | The season recap shows a cosmetic milestone rank explicitly "not part of the score" (`season-recap.tsx:142-156`) plus score components and gates (`season-recap.tsx:226-239`); the engine scores on a terminal basis that can be forced (`scoring.ts:1284-1366`) but the recap never shows realized versus book value. |
+| Debt visible with due dates and consequences | yes | yes | partial | Deadlines feed the Finance desk's nearest-deadline chip and Obligations panel (`finance-desk.tsx:847-852`, `:1124-1125`, `:1679-1681`); loan rows carry due day and overdue labels (`:549-578`, `:685-687`). |
+| Shortfall gives ranked recovery options | partial | partial | no | The settlement recap states a shortfall in one sentence (`settlement-plan.ts:378-404`) and the priority stack mirrors the insolvency order (`:72-136`); there is no least-damage ranked action list with each option's NAV effect. |
+| Honesty rule: card number equals scoring number | partial | partial | no | The header NAV is the holding basis (`view-model.ts:334-338`), while scoring uses holding only for a completed outcome and forced otherwise (`scoring.ts:1284-1366`); the Integrity desk says opening NAV and settled deltas are not published (`integrity-desk.tsx:1003-1021`). No UI states the rule. |
+| Missing valuation shown as "not valued", never $0 | partial | partial | no | Recovery sources with no reported value are omitted rather than zeroed (`settlement-plan.ts:298-324`); there is no per-item "no buyer right now" state. |
+| Estimate versus settled labelling | partial | partial | no | The season recap separates settled and estimated money (`season-recap.tsx:196-211`); liquidation and what-if values do not exist in the UI to label. |
+| Empty state | yes | n/a | n/a | "No asset or liability buckets reported." (`finance-desk.tsx:1436`) |
+| Keyboard, 360 px and axe | partial | partial | no | The finance ledger is a table and the NAV panel is text; no arrow-key slider exists, and no 360 px or axe test is in `src/_astro/tests`. |
 
 ## Gaps
 
-- The net worth card is one muted line in the header (`farm-summary.tsx:231-234`). There is no prominent total, no change since last turn, no mini bucket bar and no liquidation toggle.
-- The balance sheet reports book buckets only. Nothing publishes a forced-sale value or haircut per bucket, so the player cannot see the difference the prompt is built around (`finance-desk.tsx:1297-1323`).
-- There is no what-if simulator and no scenario slider; the recovery rows are static record matches (`settlement-plan.ts:301-323`).
-- There is no asset item drawer with last-sale comparables, and the sell preview never shows book value, expected realized value, the haircut or net worth after (`action-dialog.tsx:457-511` shows a generic estimate).
-- The Settlement priority/recovery/discharge tabs are excellent evidence but sit in a different desk from NAV, with no bridge sentence connecting them to the balance sheet (`settlement-desk.tsx:631-752`).
-- A shortfall produces a warning and a sentence, not a ranked least-damage list of actions with each option's effect on NAV (`settlement-plan.ts:377-404`).
-- Season results show score rows but not a rank band or a "why" list comparing realized with book value (`season-recap.tsx:160-173`).
-- The honesty rule is not stated to the player, and nothing tests that the header NAV and the season score use the same value.
+- The net worth card is one muted line in the header (`farm-summary.tsx:222-227`). There is no prominent total, no change since the last turn, no mini bucket bar and no liquidation toggle.
+- The balance sheet reports the holding basis only. The engine's forced-sale haircut table (`scoring.ts:1054-1080`) and the forced breakdown (`observability.ts:1436-1492`) exist, but the Finance desk never requests or renders them, so the difference the prompt is built around is invisible (`finance-desk.tsx:1432-1465`).
+- `get_nav_breakdown` is a curated action (`action-catalog.ts:1156-1162`), but its result is mostly nested sections (`holding`, `forced`, `components`, `reconciliation`): previews flatten them into dotted detail keys capped at 40 and the outcome banner shows only the first 12 rows (`preview-details.ts:20-64`, `outcome-banner.tsx:217-227`, `:596-609`), so the forced basis never reads as a labelled section.
+- There is no what-if simulator and no scenario slider; the forced basis is fixed haircuts with no price-shock scenario.
+- There is no asset item drawer with last-sale comparables, and the sell preview never shows book value, expected realized value, the haircut or net worth after (`action-dialog.tsx:506-560` shows a generic preview and state hash).
+- The settlement receipt shows the NAV after a call but never the change it caused: `WitnessStrip` prints `navCents`, and `navCentsBefore` only exists when the state was unchanged (`outcome-banner.tsx:342-351`, `protocol.ts:4802-4805`), so a state-changing sale has no before value and no delta.
+- The Settlement priority/recovery/discharge tabs are excellent evidence but sit in a different desk from NAV, with no bridge sentence connecting them to the balance sheet (`settlement-desk.tsx:656-752`).
+- A shortfall produces a warning and a sentence, not a ranked least-damage list of actions with each option's effect on NAV (`settlement-plan.ts:378-404`).
+- The season rank is cosmetic (milestones), not economic: it is explicitly "not part of the score" (`season-recap.tsx:151-154`), and no realized-versus-book comparison or "why" list exists.
+- The honesty rule is not stated, and the two published numbers can disagree by construction: the header shows the holding NAV while a non-completed season scores on the forced basis (`scoring.ts:1284-1366`).
 - Debt due dates exist, but there is no "this payment is due before the season ends and here is the cash gap" card combining deadlines with NAV.
 
 ## Proposed UX
@@ -67,13 +69,13 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Data and server needs
 
-- Per-bucket liquidation values and haircut percentages from the engine; the recovery matcher is a client approximation today (`settlement-plan.ts:142-178`).
+- Per-bucket liquidation values and haircut percentages are now published by the engine (`FORCED_LIQUIDATION_HAIRCUTS`, `scoring.ts:1054-1080`; `get_nav_breakdown`, `observability.ts:1447-1521`); the dashboard needs to consume them and render the `holding`/`forced` sections.
+- A scenario pricer or an explicit statement that the what-if may only vary prices the engine already marks; the UI cannot invent haircut math.
 - Asset-level comparables and a buyer-availability state so "no buyer right now" is a real state, not an empty row.
 - A ranked asset-sale ordering with each option's NAV effect for the shortfall card.
-- The season rank band plus its realized-value basis and the "why" components, alongside the existing score rows (`season-recap.tsx:160-173`).
-- A NAV delta since last turn, or the opening NAV and settled deltas (the Integrity desk currently says these are not published, `integrity-desk.tsx:1007-1021`).
-- A published statement that the header NAV and the season score share one value, so the UI can repeat it honestly.
-- The what-if scenario model must come from the engine or be clearly labelled a UI estimate with its assumptions; the UI cannot invent haircut math.
+- The season rank band plus its realized-value basis and "why" components, alongside the existing score rows (`season-recap.tsx:226-239`).
+- A NAV delta since last turn, or the opening NAV and settled deltas (the Integrity desk says these are not published, `integrity-desk.tsx:1003-1021`).
+- A published statement of which basis the card and the score each use, so the UI can repeat it honestly.
 
 ## Accessibility
 
@@ -98,7 +100,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Reading the what-if as a forecast** - prevention: an "(estimate)" label and the scenario assumptions, with book value still visible beside it; recovery: the assumptions expand.
 - **Expecting a sale to create net worth** - prevention: the preview shows book, expected realized and the haircut difference; recovery: the receipt shows where value went and fees explain the rest.
 - **Panicking at a negative cash position** - prevention: a shortfall card with ranked options; recovery: sell the least-damaging asset, draw the line or renegotiate.
-- **Trusting a season score that differs from the card** - prevention: the honesty rule is stated; recovery: the results page shows realized versus book value and the rank basis.
+- **Trusting a season score that differs from the card** - prevention: the honesty rule names the basis each number uses; recovery: the results page shows realized versus book value and the rank basis.
 - **A disabled Sell with an invisible reason** - prevention: the button row says why (debt block, no buyer); recovery: the ranked list or the debt path.
 - **Estimate dressed as settled** - prevention: what-if totals and liquidation values carry "(estimate)" until a sale posts the realized price.
 
@@ -134,7 +136,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - [ ] The sell preview shows book, realized, haircut and NAV after, and ends on an in-dialog receipt with "Back to balance sheet".
 - [ ] No bucket id, asset id or JSON appears on the balance sheet; ids are confined to the item drawer's disclosure.
 - [ ] The bucket bar has a text-table alternative and the sheet is axe-clean with no horizontal overflow at 360 px.
-- [ ] A test names the honesty rule: the card total and the season score are computed from the same value.
+- [ ] A test names the honesty rule: the card total and the season score state which basis each uses, and the same value is used when the bases agree.
 
 ## Core dependencies (out of scope)
 

@@ -276,13 +276,13 @@ describe('BDL-003 clamp hold stays inside the 10-30 day window', () => {
     const result = invoke('store_root_crop', rootState(), {
       lotId: 'L-BEET',
       clampHoldDays: 30,
-      clampCondition: 'protected',
+      clampCondition: 'warm',
     });
     expect(result.code).toBe('OK');
     expect(dataOf(result)['clampHoldDays']).toBe(30);
     const lot = result.state.inventory.find((entry) => entry.id === 'L-BEET');
     expect(lot?.storageQuality?.clampHoldDays).toBe(30);
-    expect(lot?.storageQuality?.clampCondition).toBe('protected');
+    expect(lot?.storageQuality?.clampCondition).toBe('warm');
   });
 
   test('negative: holds below 10 and above 30 days are refused', () => {

@@ -1,39 +1,30 @@
-# Path 4 - Unit integrity
+# Unit integrity
 
-Claim under test: a root-weight or bunch lot must not be accepted by an outlet
-that expects another unit (`lat.md/marketing-channels.md#Unit-aware crop sale
-routing`).
+Design: `lat.md/marketing-channels.md#Unit-aware crop sale routing` - a lot's unit must
+match the outlet; a bunch must never be read as a bushel or a ton.
 
-## Source evidence (source-verified)
+## Source evidence
 
-- `bushelOnlyLotBlock` (`market-sale-paths.ts`) is fail-closed and shared by
-  spot, limit, futures, drying and insurance paths, returning
-  `NON_BUSHEL_LOT` with the expected unit for non-bushel lots.
-- `sharedOutletLotBlock` applies it for `BUSHEL_SETTLING_OUTLETS`.
-- `haul_load` accepts bushel lots only and requires a same-day delivery
-  booking (`lat.md/tool-catalog.md#Markets and logistics`).
-- `sellSpotLot` validates sale precision against the persisted lot unit
-  (fractional allowed for kg/lb/litre, whole for bu/bunch/head).
-- Flower lots are refused from mass-based paths with `FLOWER_BUNCH_ONLY_CODE`
-  (`src/farmbench/engine/flower-enterprise.ts#flowerLotMassPathRefusal`), and
-  `channelSaleUnit` resolves per-crop sale units (lb for oilseed buyers, bunch
-  for florists) before the bushel default (`direct-channels.ts`).
-- `cropSaleRedirectFor` (`src/farmbench/tools/registry/market-sale-redirect.ts`)
-  only reads inventory and returns a redirect; it executes no sale and mutates
-  no inventory, including the no-lot `OK` case.
+- `bushelOnlyLotBlock` / `bushelOnlyCropBlock`
+  (`src/farmbench/engine/market-sale-paths.ts:287-320`) return `NON_BUSHEL_LOT` for
+  flower/ornamental lots, with expected unit `bu`. `assertBushelOnlyLot`
+  (`market-sale-paths.ts:323-333`) is the throwing form.
+- `sell_spot` rejects flower crops before quoting (`markets-tool-sell-spot.ts:135-146`)
+  and non-bushel named lots (`markets-tool-sell-spot.ts:147-155`).
+- `sell_direct` resolves the channel's declared unit and rejects a named lot in the
+  wrong unit with `UNIT_MISMATCH` (`market-channels.ts:628-666`), including the
+  "ornamental bunches cannot enter a non-flower channel" check.
+- `src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor`
+  (`market-sale-redirect.ts:22-56`) is a pure read: it filters inventory, never writes,
+  and routes bushel lots to `sell_spot`/`settle_elevator`, weight/root lots to
+  `sell_spot`/`sell_direct`, and echoes a named missing lot as `NO_SUCH_LOT`.
 
-## Observed state changes
+## Observed behaviour
 
-None from the redirect; a mismatched sale is rejected with no inventory move.
+`markets.ts#sellSpotLot` validates sale precision per lot unit
+(`lat.md/marketing-channels.md:133`), so a fractional weight lot remains sellable while
+a bushel/bunch lot stays whole.
 
-## Rejection codes
+## Result
 
-`NON_BUSHEL_LOT`, `FLOWER_BUNCH_ONLY`, `NO_SUCH_LOT`.
-
-## Score effect
-
-None on rejection.
-
-## Verdict
-
-PASS (source-verified).
+PASS. Unit gates are shared and fail closed; the redirect mutates nothing. No finding.

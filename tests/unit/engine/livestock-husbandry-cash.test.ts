@@ -1,6 +1,7 @@
 /** Regression coverage for veterinary fee postings that keep cash and the ledger in sync. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
@@ -141,7 +142,7 @@ describe('Realized livestock losses reach the observation and NAV', () => {
     const base = buildStartingState(catalog);
     const state: FarmState = {
       ...base,
-      clock: { ...base.clock, day: 100, ticks: 100, phase: 'night' },
+      clock: clockAtTick(99 * 4 + 3),
       events: [
         {
           id: 'EVT-FOX',
@@ -208,11 +209,7 @@ describe('Realized livestock losses reach the observation and NAV', () => {
       yearIndex: base.clock.yearIndex,
       day: hotDay,
     });
-    const clock = {
-      ...base.clock,
-      day: hotDay,
-      phase: 'night' as const,
-    };
+    const clock = clockAtTick((base.clock.yearIndex * 365 + hotDay - 1) * 4 + 3);
     const preparedHerd = {
       ...(base.livestock[0] as NonNullable<(typeof base.livestock)[number]>),
       paddockId: 'P-1',

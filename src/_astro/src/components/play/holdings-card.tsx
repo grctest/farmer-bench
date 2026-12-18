@@ -8,6 +8,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { speciesModule } from '@/game/herd-plan';
+import { toolLabel } from '@/game/tool-labels';
 import { money, titleCase } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Holdings Card]]
@@ -244,7 +245,7 @@ function HoldingSection({
               title={tool.prerequisite ?? tool.description}
               className="rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted disabled:opacity-40"
             >
-              {tool.name}
+              {toolLabel(tool.name)}
             </button>
           ))}
         </div>

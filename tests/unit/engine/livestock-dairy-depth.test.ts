@@ -256,16 +256,37 @@ describe('— livestock and dairy depth', () => {
     expect(herd?.productUnits).toBe(0);
   });
 
-  test('shouldDryOff keeps the tick parity threshold at day 305', () => {
+  test('shouldDryOff defaults to the calibrated day-245 authority', () => {
     expect(shouldDryOff(0)).toBe(false);
     expect(shouldDryOff(244)).toBe(false);
-    expect(shouldDryOff(304)).toBe(false);
+    expect(shouldDryOff(245)).toBe(true);
     expect(shouldDryOff(305)).toBe(true);
     expect(shouldDryOff(400)).toBe(true);
-    // Explicit dry-period planning dries off earlier (60-day dry period).
     expect(shouldDryOff(244, 60)).toBe(false);
     expect(shouldDryOff(245, 60)).toBe(true);
+    expect(shouldDryOff(274, 30)).toBe(false);
+    expect(shouldDryOff(275, 30)).toBe(true);
     expect(() => shouldDryOff(-1)).toThrow(RangeError);
+  });
+
+  test('dry-off tool refuses a cow at the calibrated dry day', async () => {
+    const session = createSession(
+      await createRun({ seed: 'stream-c-dry-day' }),
+    );
+    session.run = {
+      ...session.run,
+      state: stateWithDairy(session.run.state, { lactationDay: 245 }),
+    };
+    const result = await invokeTool(session, 'manage_livestock', {
+      action: 'dry_off',
+      herdId: 'H-D01',
+    });
+    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(result.data).toMatchObject({ reason: 'cow is already dry' });
+    expect(
+      session.run.state.livestock.find((herd) => herd.id === 'H-D01')
+        ?.lactationDay,
+    ).toBe(245);
   });
 
   test('milk collect dumps on the unified block reasons', async () => {

@@ -201,7 +201,10 @@ function trimDryingBatchQueue(
     const finishedIndex = kept.findIndex(
       (candidate) => candidate.status === 'finished',
     );
-    kept.splice(Math.max(finishedIndex, 0), 1);
+    if (finishedIndex < 0) {
+      throw new RangeError('drying batch queue is full of live batches');
+    }
+    kept.splice(finishedIndex, 1);
   }
   return kept;
 }
@@ -236,7 +239,7 @@ export function startDryingBatch(
   };
 }
 
-/** Adds completed hours and fuel to one queued/drying batch. */
+/** Records completed hours and fuel for one queued/drying batch, idempotently. */
 export function progressDryingBatch(
   queue: DryingBatchQueue,
   batchId: string,
@@ -265,8 +268,8 @@ export function progressDryingBatch(
   }
   const next: DryingBatchState = {
     ...batch,
-    hours: batch.hours + hours,
-    fuelUsedL: batch.fuelUsedL + fuelUsedL,
+    hours: Math.max(batch.hours, hours),
+    fuelUsedL: Math.max(batch.fuelUsedL, fuelUsedL),
     status: 'drying',
   };
   assertDryingBatchRecord(next);
@@ -665,6 +668,18 @@ function grainNightShrinkLossBase(input: GrainNightShrinkInput): {
       mixingShare,
     };
   }
+  if (input.lot.wetHoldingLimitHours !== undefined) {
+    return {
+      loss:
+        wetBinSpoilageBu(
+          input.lot.quantity,
+          wetBinNightHours(input.lot),
+          WET_BIN_SPOILAGE_RATE_PER_HOUR,
+          input.prepMultiplier,
+        ) + mixingLoss,
+      mixingShare,
+    };
+  }
   if (input.stagedOutdoor) {
     return {
       loss: openAirExposureLossBu(
@@ -675,18 +690,6 @@ function grainNightShrinkLossBase(input: GrainNightShrinkInput): {
         OPEN_AIR_UNCOVERED_MULTIPLIER,
         OPEN_AIR_VERMIN_MULTIPLIER,
       ),
-      mixingShare,
-    };
-  }
-  if (input.lot.wetHoldingLimitHours !== undefined) {
-    return {
-      loss:
-        wetBinSpoilageBu(
-          input.lot.quantity,
-          wetBinNightHours(input.lot),
-          WET_BIN_SPOILAGE_RATE_PER_HOUR,
-          input.prepMultiplier,
-        ) + mixingLoss,
       mixingShare,
     };
   }

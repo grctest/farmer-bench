@@ -1,43 +1,42 @@
-# Path 5 - No receivable mint from a self-attested claim
+# No receivable mint
 
-Claim under test: no program receivable may post from a self-attested claim
-(`lat.md/scoring.md#Rankability and validity gates`).
+Design: `lat.md/scoring.md#Rankability and validity gates` and
+`lat.md/information-programs.md#Programs` - a caller assertion cannot set a premium,
+indemnity or program payment; settlement derives amounts from state.
 
-## Source evidence (source-verified)
+## Source evidence
 
-- FSA/ARC payment (`postFsaArcPlc`, `programs.ts` around `:1500`) requires:
-  a current-year filed acreage report, `fsaEligibilityForState`, a passing
-  `acreageSpotCheck` against state-derived planted evidence, and a closed
-  document set; it posts once per crop-year behind the `fsa_paid:<year>:<crop>`
-  marker plus a ledger once key, and withholds with an explanatory notice
-  otherwise.
-- `fsaPaymentReadout` (`src/farmbench/engine/fsa.ts`) is read-only and reuses
-  the settlement price/evidence tables; it withholds an ARC payment when the
-  benchmark fails state validation and reports the spot-check variance.
-- Insurance indemnities settle at year-end only for a ready policy (path 3).
-- Disaster aid (`evaluateDisasterAid`) requires filed documents, an acreage
-  report, active insurance and a current catalog event.
-- The FSA receivable valuation published by `get_fsa_payment` is explicitly
-  non-payable advisory; actual settlement stays with Night
-  (`lat.md/information-programs.md#Programs`).
+FSA and disaster paths are state-bound:
 
-## Observed state changes
+- `postFsaArcPlc` (`src/farmbench/engine/programs.ts:1515-1744`) rechecks election,
+  report, AGI/base/conservation eligibility, spot check, document closure and once
+  markers before posting cash.
+- `apply_grant` disaster definitions (`src/farmbench/tools/registry/programs.ts:562-760`)
+  pass acreage-report and insurance-enrollment presence from state into
+  `evaluateExtendedProgram` (`programs.ts:557-652`), which rejects
+  `DISASTER_PREREQUISITE_MISSING` without both.
+- `claim_disaster_aid` (`src/farmbench/tools/registry/disaster-aid.ts:90-260`) prefers
+  the persisted `aidFilingFor` event/loss/acres/documents and echoes caller
+  `filedDocuments`, `reportedDay`, `lossDay` and `acres` as ignored.
 
-Only Night settlement writes cash and the paid markers; a readout writes
-nothing.
+But the cost-share branch is not state-bound:
 
-## Rejection codes
+- `apply_grant` with a cost-share program reads `acres` from the caller
+  (`programs.ts:780-785`) and, for CSP, `eligibleCostCents` defaults to
+  `acres * rateCentsPerAcre` (`programs.ts:978-985`). CSP has
+  `requiresApprovalBeforePractice: false` and no required documents
+  (`programs.ts:158-170`).
+- On `OK` it posts a real ledger entry - receivables debit / gov_payments credit - and
+  schedules a `grant_payment` (`programs.ts:1051-1107`).
 
-`FSA_PAYMENT_WITHHELD`, `ACREAGE_REPORT_LATE`, `FSA_PLANTED_EVIDENCE_MISSING`,
-`FSA_SPOT_CHECK`, `FSA_DOCUMENTS_INCOMPLETE`, `DISASTER_PREREQUISITE_MISSING`,
-`MISSING_DOCUMENT`, `NO_LOSS_RECORD`.
+## Runtime probe (seed 1, play CLI)
 
-## Score effect
+`apply_grant {"programId":"csp","acres":100}` returned
+`status: approved`, `paymentCents: 120000`, `dueDay: 61`, `eligibleCostCents: 300000`,
+`costSharePct: 40`, `rateCentsPerAcre: 3000` - with no field, practice, cost record or
+approval in state. The pool (3,000,000 c) caps a single claim at that amount.
 
-A withheld payment leaves NAV unchanged; only a genuinely evidenced payment
-moves cash.
+## Result
 
-## Verdict
-
-PASS (source-verified) for the acreage and proof-of-loss gates; the closure
-graph's caller-controlled parts are reported in finding F1.
+FINDING AP-1 (High): a program receivable is minted from caller-attested acres on the
+CSP path. The FSA and event-linked disaster paths hold.

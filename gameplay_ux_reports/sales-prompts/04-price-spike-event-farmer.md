@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the engine already applies a seeded, capped price-spike multiplier to the market close and keeps the unshocked base beside it (`market-system.ts:466-517`), and the dashboard shows a `spike ×N` badge, the pre-spike close on the price board and an active-event list with days left (`market-desk.tsx:859-874`, `market-depth.tsx:1396-1444`), but there is no event card, stage ladder, duration band, affected-lot readout, spike line in the sale dialog or event history.
+**Partially supported** - the engine already applies a seeded, capped price-spike multiplier to the market close and keeps the unshocked base beside it (`market-system.ts:460-517`), and the dashboard shows a `spike ×N` badge, the pre-spike close on the price board and an active-event list with days left (`market-desk.tsx:667-681`, `market-depth.tsx:1702-1750`). There is no event card in Alerts, no stage ladder, no duration band, no affected-lot readout, no spike line in the sale dialog and no event history.
 
 ## What the prompt asks for
 
@@ -14,7 +14,7 @@
 - Keep the decision honest: the bumped close is real, but the next close may be lower.
 - Attribute the outcome afterwards: "you sold 2 days into the spike at $5.14; the price is now $4.71".
 - Let the event be noticed without flashing, sound-only cues or panic design.
-- Surfaces: Event card in the Alerts tab, spike badge on the Price board, Market banner, sell dialog; manual active-events list, sale event line, event history; an AI decision card with the realized result in replay.
+- Surfaces: Event card in the Alerts tab, spike badge on the Price board, Market desk banner, sell dialog; manual active-events list, sale event line, event history; an AI decision card with the realized result in replay.
 - Bounded quantities, a limit order during the window, a labelled Hold, and full keyboard and 360 px support.
 
 ## Current UX support
@@ -23,58 +23,62 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Spike visible on the board | partial | partial | partial | A `spike ×N` badge and pre-spike line per price row (`market-desk.tsx:859-874`); the cockpit sees it only through generic tool output. |
-| Active event listed with remaining time | partial | partial | no | `MarketEventBoard` lists active events with severity and `Nd left` (`market-depth.tsx:1396-1444`); start day is never shown. |
-| Stage ladder (watch → warning → active → resolved) | no | partial | no | `eventStage` exists in the engine (`events-breadth.ts:86-110`) and `get_events action=summary` returns it (`tools/registry/events.ts:60-72`); no desk renders it. |
-| Magnitude chip | partial | partial | no | Header badge `price ×1.32` (`market-depth.tsx:1407-1411`); no percent chip and no per-commodity magnitude. |
-| Pre-spike close beside the current close | partial | partial | no | Shown per row only while a spike is active (`market-desk.tsx:865-872`); the event board does not show it. |
-| Affected lots with spike-adjusted value | no | no | no | No surface joins saleable lots to the event; `SaleableLots` shows the lot quote only (`market-depth.tsx:55-218`). |
-| Typical duration band | no | no | no | The catalog duration is 4 ticks, one day (`events/events.json:32-38`); no band exists and the desk shows only days left. |
-| Sell into the spike with a spike line | no | no | no | `estimateSale` has no spike row (`sale-estimate.ts:35-143`); the ticket groups generic adjustments by key pattern (`settlement-preview.ts:37-60`). |
-| Limit order during the window | partial | partial | partial | `limit-order` fields exist (`action-fields.ts:399-401`); no event context or prefilled expiry. |
+| Spike visible on the board | partial | partial | partial | A `spike ×N` badge and pre-spike line per price row, guarded to multipliers above 1 (`market-desk.tsx:667-681`); the cockpit sees it only through generic tool output. |
+| Active event listed with remaining time | partial | partial | no | `MarketEventBoard` lists active events with severity and `Nd left` (`market-depth.tsx:1702-1750`); start day is never shown. |
+| Stage ladder (watch -> warning -> active -> resolved) | no | partial | no | `eventStage` exists in the engine (`events-breadth.ts:83-107`) and `get_events action=summary` returns it (`tools/registry/events.ts:59-74`); no desk renders it. |
+| Magnitude chip | partial | partial | no | Header badge `price ×{spikeMultiplier}` (`market-depth.tsx:1713-1717`); no percent chip and no per-commodity magnitude. |
+| Pre-spike close beside the current close | partial | partial | no | Shown per row only while a spike is active (`market-desk.tsx:672-679`); the event board does not show it. |
+| Affected lots with spike-adjusted value | no | no | no | No surface joins saleable lots to the event; `SaleableLots` shows the lot quote only (`market-depth.tsx:244-374`). |
+| Typical duration band | no | no | no | The catalog duration is 4 ticks (`events/events.json:32,36`); no band exists and the desk shows only days left. |
+| Sell into the spike with a spike line | no | no | no | `estimateSale` has no spike row (`sale-estimate.ts:36-144`); the ticket groups generic adjustments by key pattern (`settlement-preview.ts:201-243`). |
+| Limit order during the window | partial | partial | partial | `limit-order` fields exist (`action-fields.ts:405-408`); no event context or prefilled expiry. |
 | Labelled Hold choice | no | no | no | No hold state exists on the event or the card. |
-| Event history | no | no | no | `state.events` history is not projected to any desk; only active events reach the board (`observation.ts:3164-3167`). |
-| Resolution line with player outcome | partial | partial | no | Start/end notices are appended (`market-system.ts:394-435`) and appear in Notices (`journal-panel.tsx:145-150`); they name a tick, not the player's outcome. |
-| Combined note with a report day | no | no | no | Reports and events are separate systems with separate cards (`market-rhythm.ts:195-265`, `market-system.ts:466-531`); nothing joins them. |
-| No flashing or strobing | yes | yes | yes | The event surfaces are static badges and lists; no animation is attached (`market-depth.tsx:1396-1444`). |
-| Same seed, same event and bumped close | yes | yes | yes | Event scheduling and the market step are seeded (`market-system.ts:475-517`). |
+| Event history | no | no | no | `state.events` history is not projected to any desk; only active events reach the board (`observation.ts:5391`). |
+| Resolution line with player outcome | partial | partial | no | Start/end notices are appended (`market-system.ts:388-429`) and appear in Notices (`journal-panel.tsx:907-985`); they name a tick, not the player's outcome. |
+| Combined note with a report day | no | no | no | Reports and events are separate systems with separate cards (`market-rhythm.ts:195-265`, `market-system.ts:460-517`); nothing joins them. |
+| No flashing or strobing | yes | yes | yes | The event surfaces are static badges and lists; no animation is attached (`market-depth.tsx:1702-1750`). |
+| Same seed, same event and bumped close | yes | yes | yes | Event scheduling and the market step are seeded (`market-system.ts:460-517`). |
 
 ## Gaps
 
-- The spike is market-wide: one `spikeMultiplier` multiplies every crop's base price (`market-system.ts:505-517`), yet the badge is repeated on each price row (`market-desk.tsx:859-874`), implying each commodity spiked on its own. The honest wording is "a market-wide spike lifted every quote".
-- Only active events are projected, and `startDay` is never filled even though `MarketEventView` allows it (`protocol.ts:3036-3045`, `observation.ts:3151-3188`); the player cannot see since when.
-- No stage ladder, though `eventStage` is already computed for the events tool (`events-breadth.ts:86-110`, `tools/registry/events.ts:60-72`).
-- No duration band: the real window is 4 ticks (`events/events.json:32-38`), so a "day 2 of typically 3-6" line would be fiction; the UI must show the real window instead.
+- The spike is market-wide: one `spikeMultiplier` multiplies every crop's base price (`market-system.ts:497-517`), yet the badge is repeated on each price row (`market-desk.tsx:667-681`), implying each commodity spiked on its own. The honest wording is "a market-wide spike lifted every quote".
+- The event-board badge is not guarded: `MarketEventBoard` renders `price ×{spikeMultiplier}` whenever the number is defined (`market-depth.tsx:1713-1717`), and the market step always writes `spikeMultiplier`, even as 1 (`market-system.ts:487-510`). A routine desk therefore shows a meaningless `price ×1` badge when nothing is spiking.
+- Only active events are projected, and `startDay` is never filled even though `MarketEventView` allows it (`protocol.ts:3543-3553`, `observation.ts:4046-4084`). The engine already computes a start day, end day and days remaining in `marketEventReadout` (`market-system.ts:341-381`), but the desk projection duplicates the math and drops the start day instead of using it (`observation.ts:5391`).
+- No stage ladder on any desk, though `eventStage` is already computed for the events tool (`events-breadth.ts:83-107`, `tools/registry/events.ts:59-74`).
+- No duration band: the real window is 4 ticks (`events/events.json:32,36`), so a "day 2 of typically 3-6" line would be fiction; the UI must show the real window instead.
 - The pre-spike close lives only on the price board and disappears when the spike ends; the event board never pairs bumped and unshocked closes.
 - No affected-lot list and no spike-adjusted value, so the opportunity is not attached to the player's grain.
-- The sale dialog has no spike line and no reversion caution; `estimateSale` rows are quantity, base, grade, standing, moisture, dockage, haircut and net (`sale-estimate.ts:44-120`).
+- The sale dialog has no spike line and no reversion caution; `estimateSale` rows are quantity, base, grade, standing, moisture, dockage, haircut and net (`sale-estimate.ts:36-144`).
 - No hold toggle, no event history, no post-event comparison, no "missed window" entry.
-- The start/end notices are technical ("expires at tick 1234") and land in Notices, not Alerts (`market-system.ts:413,429`).
+- The start/end notices are technical ("expires at tick 1234", "prices return to the unshocked close") and land in Notices, not Alerts (`market-system.ts:407,423`).
 - No limit-order prefill from the event, no combined spike-plus-report note, and no "event on a commodity you do not hold" state.
-- `spikeMultiplier` is a bare number in `MarketDeskView` (`protocol.ts:2769`) with no window, stage or affected products.
+- `spikeMultiplier` is a bare number in `MarketDeskView` (`protocol.ts:3257-3266`) with no window, stage or affected products.
+- The event list shows the engine `name` and severity, but no magnitude, start day or pre-spike close, so it cannot carry the "temporary" lesson on its own (`market-depth.tsx:1722-1745`).
+- Events reach the Alerts tab only as free-text notices, not as an event card, so there is no route from an alert to a sell or hold action.
 
 ## Proposed UX
 
-- **Event card** in the Alerts tab (not a new panel): headline `Corn price spike`, magnitude chip `+9%` derived from the multiplier, a stage ladder as a text list (`watch → warning → active → resolved`), `active since day 3 · ends day 4`, and the affected lots with their spike-adjusted value.
+- **Event card** in the Alerts tab (not a new panel): headline `Corn price spike`, magnitude chip `+9%` derived from the multiplier, a stage ladder as a text list (`watch -> warning -> active -> resolved`), `active since day 3 · ends day 4`, and the affected lots with their spike-adjusted value.
 - **Honest scope line.** Because one multiplier hits every quote, the card says `A market-wide spike is lifting every quoted commodity` and lists the crops the player actually holds first.
-- **Price board badge.** Keep it, but word it `market ×1.32` and always pair it with the unshocked close, which is already in `MarketPriceView.basePriceCents` (`protocol.ts:2924-2938`).
+- **Price board badge.** Keep it, but word it `market ×1.32` and always pair it with the unshocked close, which is already in `MarketPriceView.basePriceCents` (`protocol.ts:3432-3446`). Hide the event-board badge at ×1.
 - **Sell dialog spike line.** `Base price $4.70 + spike $0.44 = $5.14/bu`, then fees and net, with a caution that carries a number: `The spike ends on day 4; if it ends first you would get about $X`. The split must come from the server, never be recomputed in the dialog.
 - **Hold toggle.** A labelled choice with its consequence ("you keep the full reversion risk; the card stays marked holding"), never a silent default.
 - **Limit order.** Prefilled with the bumped close, the distance in words (`above the spike close`), and expiry defaulted to the event's end.
 - **Result line.** After resolution: `Spike ended day 4 at +6%; you sold on day 3 at $5.14` with the post-event close beside it, no scolding.
 - **Event history.** Rows with date, commodity or market-wide, magnitude, duration, whether the player sold, and the difference from the post-event price.
-- **Primary flow.** Badge → event card → compare pre-spike and current → sell part or set order or hold → preview with the caution → ticket with the spike line → resolution line → history.
+- **Primary flow.** Badge -> event card -> compare pre-spike and current -> sell part or set order or hold -> preview with the caution -> ticket with the spike line -> resolution line -> history.
 - **Empty state.** `No market events today` with one sentence on how spikes arrive.
 
 ## Data and server needs
 
-- Project event start day, stage and magnitude into `MarketEventView`; `startDay` is already optional in the protocol (`protocol.ts:3036-3045`) and `eventStage`/`marketEventReadout` already compute the rest (`events-breadth.ts:86-110`, `market-system.ts:347-387`).
-- Project the real duration band from the event catalog (`events/events.json:32-38`) rather than a fictional multi-day typical band.
-- Expose the spike/base split on the lot quote so the sale preview can itemize it; `SaleableLotView` carries base and net per unit (`protocol.ts:1060-1092`) but no spike-labelled line.
+- Project event start day, stage and magnitude into `MarketEventView`; `startDay` is already optional in the protocol (`protocol.ts:3543-3553`) and `eventStage`/`marketEventReadout` already compute the rest (`events-breadth.ts:83-107`, `market-system.ts:341-381`).
+- Project the real duration window from the event catalog (`events/events.json:32,36`) rather than a fictional multi-day typical band.
+- Expose the spike/base split on the lot quote so the sale preview can itemize it; `SaleableLotView` carries base and net per unit (`protocol.ts:1164-1196`) but no spike-labelled line.
 - Project affected lots and their adjusted values by joining saleable lots with the multiplier.
-- Structured start/end notices with the final magnitude, the post-event close and the player's realized action, replacing the tick-number messages (`market-system.ts:413,429`).
+- Structured start/end notices with the final magnitude, the post-event close and the player's realized action, replacing the tick-number messages (`market-system.ts:407,423`).
 - An event history slice from `state.events`, and a persisted hold marker if Hold is offered.
 - A combined market note when a report day and a spike overlap.
+- Stop writing `spikeMultiplier` into the desk when it is 1, or guard it in `MarketEventBoard` the way the price board already guards it.
 
 ## Accessibility
 
@@ -83,7 +87,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - Magnitude and direction are always text (`+9%`, `up`), never colour alone; the chip's accessible name says `up 9 percent`.
 - Screen readers announce the event once when it becomes active and once when it resolves.
 - The reversion caution is part of the normal reading order, not a hidden tooltip.
-- Keyboard path: Alerts tab event card → chart → sell dialog → Review → receipt; Escape closes and focus returns to the event card; the stage ladder is a text list readable in order.
+- Keyboard path: Alerts tab event card -> chart -> sell dialog -> Review -> receipt; Escape closes and focus returns to the event card; the stage ladder is a text list readable in order.
 - At 360 px the event card, duration window and affected-lot list stack without horizontal overflow, sell steppers keep 44 px targets, and axe is clean for serious/critical.
 
 ## Player mental model and learnability
@@ -101,6 +105,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Missing the window entirely** - prevention: a badge on the board and an Alerts entry; recovery: the history entry shows the missed delta and what a limit order would have done.
 - **An unholdable lot disabled without a reason** - prevention: a lot already in transit or committed stays listed with the reason under it ("in transit to elevator, arrives day 4") and the hold option preselected; recovery: the dialog links to Orders for that lot.
 - **Trust risk - a market-wide spike read as one crop's fault** - prevention: the card says every quote is lifted and ranks the player's holdings first; recovery: the resolution line names the post-event close per commodity.
+- **A no-op badge read as an active spike** - prevention: the event-board badge hides at multiplier 1, as the price board already does; recovery: the event card's stage ladder is the only place the state is asserted.
 
 ## Emotional experience and pacing
 
@@ -139,7 +144,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 ## Core dependencies (out of scope)
 
-- The seeded event roll that creates a spike and the magnitude ceiling that bounds it (`events-breadth.ts:33-77`).
-- The market step that writes a persistent bumped evening close which later sales read (`market-system.ts:503-517`).
+- The seeded event roll that creates a spike and the magnitude ceiling that bounds it (`events-breadth.ts:56-77`).
+- The market step that writes a persistent bumped evening close which later sales read (`market-system.ts:497-517`).
 - Whether active events are exposed in the observation before a sale; the UI cannot show what the engine does not publish.
-- The event lifecycle and duration model that the window describes (`events/events.json:32-38`).
+- The event lifecycle and duration model that the window describes (`events/events.json:32,36`).

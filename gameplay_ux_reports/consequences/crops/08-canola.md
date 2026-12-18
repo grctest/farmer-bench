@@ -1,166 +1,144 @@
 # Canola - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/consequences/crops/08-canola.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/consequences/crops/08-canola.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - canola's 5.5 lb/ac seed rate appears on the crop card, crust loss is a field chip and a stand-card row, the pollination chip and bin-heating flags exist, and the rotation hint already says an oilseed after soybeans "fixes no nitrogen of its own"; but the 0.65 expected stand is never stated as normal, the no-legume-credit lesson is conditional and buried, the hive bloom deadline is missing, pod shatter is computed but unread, the small-seed self-heating page is thin, and the Jul 25-Aug 15 harvest window is unread.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/consequences/crops/08-canola.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 239 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The 5.5 lb/ac seed rate and 0.65 expected stand are shown, not replaced by row-crop… | gap holds | gap: the engine applies the 0.65 final stand at planting and publishes it as the replant target, but it is not projected to the card, so the card cannot say it is normal for canola [assertion: Error: expect(locator).toBeVisible() failed] |
-| A legume predecessor grants no N credit or rotation bonus, and the card says so | gap holds | gap: the engine excludes both the legume N credit and the +2% rotation bonus for canola, but the lesson is conditional on the previous crop being soybean and buried in one sentence; the credit block shows a silent legume 0 instead of "no legume credit - canola is not a legume" [assertion: Error: expect(locator).toBeVisible() failed] |
-| Hives show a boost and a bloom deadline | gap holds | gap: K5 - the hive surface is a pollination chip only: no hive count, boost or bloom deadline is shown on the crop page, and pollination settles only as a price factor absent from the harvest report [assertion: Error: expect(locator).toBeVisible() failed] |
-| Crusting and pod shatter are visible before they become a sale discount | gap holds | gap: K3 - pod shatter is computed as a harvest limiter but never read, and the generic and canola-specific shatter curves compose without a pinned product; crust has no resolving action or recovery band on the row. [assertion: Error: expect(locator).toBeVisible() failed] |
-| A damp lot shows self-heating risk before the sale | gap holds | gap: K2 - the bin strip shows moisture, holding and heat flags, but not the oilseed 8-10% safe band or the rapid self-heating note before the sale; storage risk thresholds ignore the catalog band [assertion: Error: expect(locator).toBeVisible() failed] |
-| The seed field is bounded to stock, defaults to 5.5 lb/ac and labels pounds, not an… | gap holds | gap: the seed field is a generic bounded input: no stock bound, no 5.5 lb/ac default and no pound unit on the field. [assertion: Error: expect(locator).toBeVisible() failed] |
-| The rotation row states "no legume credit" with its reason in text, never a silent zero | gap holds | gap: the engine never mints a legume credit for canola, but the rotation timeline says the credit ledger is not published; there is no explicit "no legume credit" row with the reason canola is not a legume [assertion: Error: expect(locator).toBeVisible() failed] |
-| The crust-break receipt shows the recovered stand before the next action | gap holds | gap: Gate 6 (Functional) gives crust/replant an alert with a deadline and an enabling tool, but the crust row is read-only - the roll pass exists in the catalog but is not linked, and no receipt reports a recovered stand [assertion: Error: expect(locator).toBeVisible() failed] |
-| Shatter and self-heating estimates are labelled as estimates and replaced by settled… | gap holds | gap: K2/K3 - no shatter or self-heating estimate is surfaced, let alone labelled, and no settled discount replaces it on a ticket. [assertion: Error: expect(locator).toBeVisible() failed] |
-| At 360 px the crust card and sale dialog do not overflow and axe reports no serious or… | gap holds | gap: there is no crust card and no canola sale dialog on the Crops desk to open. [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-
-<!-- test-run-evidence:end -->
+Partially supported. The dashboard has the generic pieces: a stand card that reports emergence, crust loss and a replant verdict (`src/_astro/src/components/game/field-stand-card.tsx:440-541`), crop flags and pollination effect (`src/_astro/src/game/crop-plan.ts:566-606`, `src/_astro/src/components/game/crop-desk.tsx:319-322`), a rotation/credit board (`crop-desk.tsx:888-954`, `:1259-1370`) and an oilseed-specific heating gate in storage (`src/_astro/src/components/game/storage-desk.tsx:297-313`). But the crop's two signature lessons are absent: there is no 5.5 lb/ac fine-seed control with a 0.65 expected stand, and no row that says "no legume credit - canola is not a legume" even after a soybean predecessor. The generic credit board could imply exactly the phantom credit the prompt forbids.
 
 ## What the prompt asks for
 
-- Baseline: field id, stand stage and GDD, seed rate debited, the previous crop's legume status, hive arrangement, soil crust and compaction, weed seedbank, N sufficiency and opening NAV.
-- Trigger in the player's words: an early frost or crusted seedbed, no hives, drought or heat at flowering, no harvest by Aug 15, pod shatter, or a damp small-seed bin.
-- Immediate damage: stand loss or crust failure, pollination shortfall, infection pressure, or a lot graded on the oilseed profile.
-- Delayed degradation under visible bounds: stand and Ky yield loss, shatter and seed drop, self-heating spoilage and grade decay.
-- Spread: pressure on neighbouring fields, the hired hive, shared machines and header, bins, specialty-oil buyers and the following rotation crop.
-- Persistence across the year boundary: failed stands, seedbank, pathogen pressure, lot condition and debts - and no phantom legume credit.
-- Observation: crust or frost risk, drought, a pollination opportunity, shatter risk or a self-heating bin, each with the resolving action.
-- Recovery priced once: replant, hive booking, spray, drying and aeration, with residual damage kept and no phantom credit.
-- Refusal and valuation: shatter-damaged, damp and off-type lots at 1,050¢/bu through every outlet.
-- Settlement: seed, N with no credit, hives, fuel, drying, inventory, cash and NAV reconciled exactly once.
+- Baseline: field id, stand stage/GDD, seed rate debited, previous crop's legume status, hives, soil crust/compaction, weed seedbank, N sufficiency and opening NAV.
+- Trigger: early frost or crusted seedbed, no hives, drought/heat at flowering, no harvest by Aug 15, pod shatter or a damp small-seed bin.
+- Immediate damage: stand/crust failure, pollination shortfall, infection pressure or a lot graded on the oilseed profile.
+- Delayed degradation: stand and Ky yield loss, shatter/seed drop, self-heating spoilage and grade decay under visible bounds.
+- Spread: neighbouring fields, hired hive, shared machines/header, bins, specialty-oil buyers and the following rotation crop.
+- Persistence: failed stands, seedbank, pathogen pressure, lot condition and debts survive the year boundary - no phantom legume credit.
+- Observation: crust/frost risk, drought, pollination opportunity, shatter risk or self-heating bin with the resolving action.
+- Recovery: price replant, hive booking, spray, drying and aeration once, with residual damage kept.
+- Refusal: trace shatter-damaged, damp and off-type lots at 1,050¢/bu through every outlet.
+- Settlement: reconcile seed, N with no credit, hives, fuel, drying, inventory, cash and NAV exactly once.
+- Seed field bounded to stock, default 5.5 lb/ac, step 0.5, with expected stand recomputed; drying target bounded and defaulted.
+- Rotation row states "no legume credit" with reason in text, never a silent zero; receipts itemise emerged %, moisture, grade and ¢/bu.
 
 ## Current UX support
 
-Legend: yes = a dedicated surface exists today; partial = reachable through a generic form, record dump or single-value gauge; no = nothing in the dashboard reads it.
+Legend: yes = dedicated player surface; partial = generic form, read-only gauge or shared component; no = nothing in the dashboard reads or lets the player do it.
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Field header: stage, GDD to 1,100, stand, moisture, N, weeds | partial | partial | no | Stress chips `crop-plan.ts:71-174`; risk strip `crop-plan.ts:201-433`; GDD only as a percent `crop-plan.ts:111-119`; N planner `crop-desk.tsx:1245-1374` |
-| Fine-seed card: 5.5 lb/ac and the expected 0.65 stand | partial | partial | no | Seed rate on the crop card `crop-desk.tsx:427-435`; the 0.65 typical stand in `canola.json` is projected nowhere; stand card shows emerged versus target `field-stand-card.tsx:504-538` |
-| Crust card: severity, break action, expected recovery band | partial | partial | no | Crust chip `crop-plan.ts:90-96`; stand-card crust row `field-stand-card.tsx:481-499`; the roll pass exists `action-catalog.ts:186-197` but is not linked from the crust row |
-| Hive card: bloom date, hives booked, pollination band | partial | partial | no | Pollination chip `crop-plan.ts:266-287` from `observe-alerts.ts:4059-4073`; apiary rows `apiary-desk.tsx:670-705`; required hives unread |
-| Rotation-credit card: previous crop and "no legume credit" in plain language | partial | partial | no | One sentence only when the previous crop was soybean `crop-plan.ts:523-527`; the timeline says the credit ledger is not published `crop-desk.tsx:2023-2027` |
-| Shatter card: pod condition, wind risk, Jul 25-Aug 15 window | no | no | no | Shatter is a harvest limiter `observe-views.ts:3133`, `observe-views.ts:3188-3192`; the window `observation.ts:4892` is unread for grain |
-| Bin page: moisture, self-heating risk, days held | partial | partial | no | Bin strip `crop-plan.ts:963-988`; lot passport `lot-quality.ts:375-541`; the oilseed profile notes rapid self-heating `grain-handling.json:138-157` |
-| Sale gate: 1,050¢/bu, grade, shatter and self-heating discounts | partial | yes | yes | Estimate `sale-estimate.ts:35-143`; gate `sale-estimate.ts:188-298`; moisture gate applies to bu lots `sale-estimate.ts:235-277` |
-| Warnings: frost on seedlings, crust forming, no hives at bloom, ripe and windy pods, bin heat | partial | partial | partial | Crust chip `crop-plan.ts:90-96`; pollination chip `crop-plan.ts:266-287`; frost suggestion `suggestions.ts:180-198`; no shatter warning |
-| Estimates labelled, settled values stamped | partial | partial | no | Estimate tag `game-ui.tsx:136-196`; no settled stamp |
-| History: events with cause and magnitude | partial | no | no | Rotation timeline seasons only `crop-desk.tsx:1917-2031` |
-| Year-boundary persistence | partial | partial | no | Prior seasons `crop-plan.ts:1018-1087`; no rotation-interval or legume-credit line |
+| Field header: stage, GDD, stand, moisture, N, weeds | partial | partial | no | GDD `src/_astro/src/components/game/field-desk.tsx:225-233`; `StandCard` `src/_astro/src/components/game/field-stand-card.tsx:440-541` |
+| Fine-seed card: 5.5 lb/ac and 0.65 expected stand | no | no | no | `plant` extras machine/operator only `src/_astro/src/game/action-catalog.ts:159-167` |
+| Crust severity and break-crust action | partial | no | no | crust loss and high-crust badge `field-stand-card.tsx:482-501`; no break-crust verb |
+| Hive booking with bloom deadline | partial | partial | no | pollination flag/effect `src/_astro/src/components/game/crop-desk.tsx:319-322`; `hire-contractor` `action-catalog.ts:755-762` |
+| "No legume credit" row with reason | no | no | no | legume credit rows `crop-desk.tsx:1261-1264`, `:1338-1344`; soybean note `crop-plan.ts:550-555` |
+| Shatter card / Jul 25-Aug 15 window | no | no | no | readiness moisture only `crop-desk.tsx:2086-2123` |
+| Small-seed self-heating bin | partial | partial | no | oilseed heating gate `src/_astro/src/components/game/storage-desk.tsx:297-313` |
+| Specialty-oil gate and commodity fallback | partial | partial | no | `settle-specialty` `action-catalog.ts:779-784`; `buyerComparison` `src/_astro/src/game/lot-quality.ts:345` |
+| 1,050¢/bu price stamp | no | no | no | buyer standing multiplier `lot-quality.ts:66-73`; no crop price row |
+| Plant / spray / harvest / dry / dispose verbs | partial | yes | no | `action-catalog.ts:159`, `:235`, `:264`, `:834`, `:826` |
+| Sale gate with discounts and refusal | yes | partial | no | `SaleGateBanner` `src/_astro/src/components/game/sale-gate-banner.tsx:48-140`; `lot-quality.ts:57-182` |
+| Work orders / crew / header | partial | partial | no | `WorkOrdersDesk` `src/_astro/src/components/game/work-orders-desk.tsx:77` |
+| Receipt with emerged %, moisture, grade, ¢/bu | partial | partial | no | receipt stage `src/_astro/src/components/game/action-dialog.tsx:1043-1085`; no emerged % line |
+| Year-boundary carry-over of stand/seedbank/grade | no | no | partial | current History `animals-desk.tsx:2130-2135`; `carryover-plan.ts` |
 
 ## Gaps
 
-- The 0.65 expected stand is invisible as "normal": `typical_final_stand_fraction: 0.65` (`canola.json`) is not projected, and the stand card only compares emerged plants with the engine target (`field-stand-card.tsx:504-538`), so a healthy canola field can read as a failure.
-- The no-legume-credit lesson is conditional: the only copy appears when the previous crop was soybean (`crop-plan.ts:523-527`), and the nitrogen credits block (`crop-desk.tsx:930-949`) shows "legume 0" as a plain number rather than "no legume credit - canola is not a legume".
-- Crust has no resolving action on the row: the roll pass exists (`action-catalog.ts:186-197`) with establishment-bonus copy, but the crust chip and the stand-card row (`field-stand-card.tsx:481-499`) never link to it or show an expected recovery band.
-- Pod shatter is computed but unread: the harvest explain block applies `shatterLossFactor` (`observe-views.ts:3133`) and pushes a `shatter-loss` limiter (`observe-views.ts:3188-3192`), while `harvestReadiness` reads only `qualitySplit.moisturePct` (`crop-plan.ts:787-791`).
-- No hive bloom deadline: `requiredHivesPerAcre` and `enablingTool` are published (`observe-alerts.ts:4066-4069`) but unread; there is no hive date picker constrained around bloom and no cost preview on the crop page.
-- The harvest window has no card: `harvestWindow` is in the crop slice (`observation.ts:4892`) and read only for produce (`crop-desk.tsx:296-353`).
-- Small-seed storage is thin: the bin strip shows moisture, holding and heat (`crop-plan.ts:963-988`), but the oilseed-specific 8-10% safe band and "self-heats rapidly" note (`grain-handling.json:138-157`) are not on the bin card.
-- No canola-specific glossary entries for crusting, shatter or self-heating; the glossary covers stand, emergence, harvest window, mycotoxin and moisture only (`glossary.ts:19-1002`).
-- The seed is a generic bounded input (`action-inputs.ts:35-45`); the expected stand is not recomputed as the rate changes despite the prompt's control spec.
+- No fine-seed control. The `plant` verb exposes only machine and operator (`action-catalog.ts:159-167`), so the 5.5 lb/ac default, 0.5 step, stock bound and recomputed 0.65 stand are never shown. `StandCard` prints emerged plants and a target (`field-stand-card.tsx:504-540`) but not a seed-rate input.
+- No crust-break action. High crust loss is a badge (`field-stand-card.tsx:494-501`) and a replant verdict exists (`:465-469`, `:537-539`), but the partial-recovery "break crust" action is not offered.
+- The no-legume-credit rule is missing. `crop-desk.tsx:1261-1264` prints a legume credit row when present and the MRTN board applies `previousCropId` (`:1334-1335`); the soybean-specific note (`crop-plan.ts:550-555`) does not generalise to "canola is not a legume", so a soybean predecessor could imply a phantom credit.
+- There is no shatter card or harvest window; `crop-desk.tsx:2086-2123` is moisture/readiness only.
+- Specialty oil is a settlement verb (`action-catalog.ts:779-784`), not a visible gate with identity requirements on disabled rows and a crush fallback.
+- No 1,050¢/bu reference appears on tickets; `buyerComparison` (`lot-quality.ts:345`) scales by standing only.
+- Raw ids print as labels (`lot.lotId` `storage-desk.tsx:190`); the inbox renders `entry.tool` (`journal-panel.tsx:533`) despite `toolLabel` (`tool-labels.ts:66`); buttons are 28 px (`button.tsx:25`).
 
 ## Proposed UX
 
-- **Entry:** Crops desk -> Canola group -> field card -> active-field panel.
-- **Fine-seed card:** "Seed 5.5 lb/ac · expected stand 0.65 (normal for canola) · shallow planting" with the seed stepper, the stock left and the cost; the expected stand updates as the rate moves and is labelled an estimate.
-- **Crust card:** severity band, the break action with its implement picker, and "expected recovery: 40-70% of the lost stand" as an estimate; after the pass, the receipt shows the recovered stand before the next action.
-- **Hive card:** bloom date, hives booked against hives required, the pollination band, the cost, and a conflict line when a spray is planned inside bloom.
-- **Rotation-credit card (always on):** "Previous crop: Soybean · No legume credit - canola is not a legume" with one plain sentence of why, and the N plan showing the full requirement rather than a zero credit.
-- **Shatter card:** pod condition, wind risk, the Jul 25-Aug 15 window with days left, and a "harvest now" action that trades higher moisture against shatter.
-- **Bin page:** moisture against the 8-10% oilseed band, self-heating risk with its source moisture, days held, and Aerate.
-- **Primary flow:** plant with the stand estimate -> crust row -> break the crust -> book hives -> harvest in the window -> dry a damp lot -> sale gate itemises shatter and heating discounts.
-- **Empty state:** "No canola yet. Plant the tiny-seeded oilseed from the Crops desk; it needs a fine seedbed."
+**Mode presentation.** Guided Farm treats the fine-seed and crust cards as level 1-2 with the expected stand labelled in text, reserving level 3 for neither a seed pour nor a shatter discount but for a genuinely earned clean lot; the no-credit row is always text, never a zero-colored cell. Manual exposes plant, spray, harvest and dry as level-1 schemas (`src/_astro/src/game/action-catalog.ts:159`, `:235`, `:264`, `:834`), with the seed rate bounded and the legume predicate named inline. The AI cockpit shows field jobs, stand deltas and rejected codes through status and log lines (`src/_astro/src/islands/AIScreen.tsx:87`, `:253`, `:636`) with cancel (`:406`), at juice 0-1. The autonomy label persists (`src/_astro/src/components/game/farm-summary.tsx:299`, `:303`).
+
+- **Entry and header:** Crops desk → canola field page; header shows stage, GDD to 1,100, stand near 0.65 with a "expected stand" label (not a failure), moisture, N and weed pressure.
+- **Fine-seed card (new, reuse `action-inputs` bounds/units):** seed rate as a number in lb/ac, default 5.5, step 0.5, bounded to stock, with the expected stand recomputed in the preview; shallow-planting note visible.
+- **Crust card (reuse `StandCard`, new action):** crust severity, expected recovery band and a "Break crust" implement picker ending on a receipt with emerged percentage before the next action; a high-crust badge stays text-labelled (`field-stand-card.tsx:494-501`).
+- **Hive card (reuse `hire-contractor`):** bloom date, hives booked, pollination band and bee-hazard window; disabled bloom-spray rows keep the reason (`action-inputs.tsx:221-223`).
+- **Rotation-credit card (new, reuse credit rows):** previous crop named plus "No legume credit applies to canola" in plain text, with the reason "canola is not a legume"; the N plan shows the full requirement. Never a silent zero.
+- **Shatter and harvest (new):** pod condition, wind risk and Jul 25-Aug 15 window; the harvest dialog shows shatter risk before commit and keeps a receipt with lot, moisture, grade and `¢/bu` settled.
+- **Small-seed bin and sale (reuse `StorageDesk`, `SaleGateBanner`, `buyerComparison`):** moisture, self-heating risk and days held on an oilseed card; the sale gate stamps 1,050¢/bu and itemises shatter/self-heating discounts; damaged seed routed to crush at commodity value.
+- **Records and plan queue:** stage plant → break crust → book hives → harvest → dry; a bloom-overlapping spray is flagged in `WorkOrdersDesk`. No new desk is required.
 
 ## Data and server needs
 
-- Project `typical_final_stand_fraction` and the expected stand range for the crop into the crop slice so the card can say "normal" (`observation.ts:4873-4945`).
-- Link the crust observation to the roll action and publish an expected recovery band from the engine (`field-stand-card.tsx:481-499` reads only the loss today).
-- Carry the shatter limiter and harvest window into the field harvest projection (`observe-views.ts:3188-3192`, `observation.ts:4892`).
-- Read `requiredHivesPerAcre` and the enabling tool (`observe-alerts.ts:4066-4069`), and publish a bloom date and hive-booking cost.
-- Publish the previous crop's legume status and an explicit "no credit" reason in the rotation or N advisory projection (`crop-plan.ts:491-532`).
-- Publish the oilseed safe-storage band and holding profile on the bin rows (`crop-plan.ts:963-988`).
-- Add a seed-rate-to-stand preview to the plant action schema.
+- Session GET publishes `session.view()`, `latestTurnContext()` and `currentInbox()` (`src/_elysia/app/src/routes/sessions.ts:58-65`); preview and history routes exist (`:144-159`, `:182`). The UI needs per-field projection of: GDD target, seed rate and stock bound, expected and measured stand, crust severity and recovery band, bloom date/hive count/pollination band, shatter risk and harvest window, previous crop and legume-credit predicate, and per-lot moisture, heating risk, grade and crop price reference.
+- Publish a seed-rate input and expected-stand projection on the plant preview; the client cannot derive a stand fraction from a seed rate.
+- Publish an explicit no-credit predicate for canola in the observation; `crop-plan.ts:550-555` only names soybean.
+- Publish a 1,050¢/bu reference on the sale response so tickets can stamp it; `buyerComparison` (`lot-quality.ts:345`) has no crop price.
+- Keep raw ids in technical details; use `toolDisplayName` (`tool-labels.ts:80`) for inbox rows instead of `entry.tool` (`journal-panel.tsx:533`).
+- Server redaction covers provider keys and provenance (`src/_elysia/app/src/redact.ts:26-45`, `:47-74`); preserve autonomy label (`farm-summary.tsx:299`, `:303`).
 
 ## Accessibility
 
-- Keyboard path: Crops desk -> canola field -> action -> confirm.
-- Crust, pollination and self-heating are icon plus text, never colour alone.
-- Numbers in lb/ac of seed, bu/ac, %, ¢/bu and bu, tabular; the tiny seed rate is always shown in lb, not implied.
-- Reduced motion freezes the emergence animation; sound is opt-in.
-- The seed stepper and hive date controls are 44 px targets; the accessible name states the unit ("Seed rate, pounds per acre").
-- At 360 px the fine-seed card, crust card and bin page fit without horizontal overflow; axe is serious/critical clean with the sale dialog open.
+- Keyboard: Crops desk → canola field → action → confirm; dialog focus trap and Escape discard (`action-dialog.tsx:76`, `:264`).
+- Crust, pollination and self-heating are icon + text; the 0.65 stand is labelled "expected stand" with the crop's normal range.
+- Numbers in lb/ac seed, bu/ac, %, ¢/bu and bushels in tabular figures; the tiny seed rate is always shown in lb, never implied.
+- 44 px targets are not met by `size="sm"` (28 px, `button.tsx:25`); seed stepper and hive date controls need 44 px.
+- At 360 px fine-seed, crust and bin cards fit without horizontal overflow.
+- Reduced motion: emergence animation freezes; ARIA live receipt remains (`action-dialog.tsx:1065`).
+- Axe-clean with sale dialog open; accessible name states the unit ("Seed rate, pounds per acre", `action-inputs.tsx:33-56`).
 
 ## Player mental model and learnability
 
 - **Prerequisites:** small seed needs a fine seedbed; canola is an oilseed, not a legume; hives improve set.
-- **Likely misconception:** "following soybeans gives canola the nitrogen credit." The rotation card must say no in plain words, with the reason.
+- **Likely misconception:** "following soybeans gives canola the nitrogen credit." The rotation card must say no in plain words with the reason.
 - **First success:** an even emergence from a fine seedbed despite the low 0.65 stand.
-- **Teaching order:** fine seedbed -> crust -> hives -> shatter -> small-seed storage -> specialty sale -> rotation interval.
-- **Safe practice:** Practice mode with a legume predecessor and a crust event, so both lessons can be seen without a real loss.
+- **Teaching order:** fine seedbed → crust → hives → shatter → small-seed storage → specialty sale → rotation interval.
+- **Safe practice:** Practice mode with a legume predecessor and a crust event so both lessons can be seen without real loss.
 
 ## Usability risks
 
-- **A legume credit is assumed from the rotation** - prevention: the credit card reads "none" for canola and names the predecessor; recovery: the N plan shows the full requirement.
-- **The 0.65 stand is read as a failure** - prevention: the card labels it the expected stand, not a loss; recovery: the comparison with other crops explains it.
-- **The 0.65 stand is read as a missing value** - prevention: the card says "expected stand 0.65" with the crop's normal range; recovery: the field header shows the measured stand beside it.
-- **Shatter is invisible until the lot shrinks** - prevention: the pod card shows shatter risk before harvest; recovery: the ticket itemises the loss.
-- **Self-heating is discovered at sale** - prevention: the bin page shows heat risk and the airflow action; recovery: dry and keep the discount visible.
-- **The no-credit row is read as a zero credit** - prevention: the rotation card reads "no legume credit - canola is not a legume", not a silent 0; recovery: the N plan shows the full requirement.
+- **A legume credit is assumed from rotation** - prevention: card reads "none" and names predecessor and reason; recovery: N plan shows full requirement.
+- **The 0.65 stand is read as a failure or a missing value** - prevention: label "expected stand 0.65" with range; recovery: field header shows measured stand beside it.
+- **Shatter invisible until the lot shrinks** - prevention: pod card shows risk before harvest; recovery: ticket itemises loss.
+- **Self-heating discovered at sale** - prevention: bin page shows heat risk and airflow action; recovery: dry and keep discount visible.
+- **Trust risk: shatter and heating estimates read as settled** - prevention: label estimates with text (`crop-desk.tsx:2089` pattern); recovery: settled ticket replaces them.
+- **Disabled specialty outlet with invisible reason** - prevention: row reads "needs clean, dry seed" while disabled; recovery: crush fallback selectable.
 
 ## Emotional experience and pacing
 
 - **Before:** precision anxiety - everything about this crop is small and exact.
-- **During:** careful emergence checks, then bloom and pod watch.
-- **After:** relief at a clean lot, or a wince at the shatter discount.
-- **Peak and ending:** the peak is a perfect emergence from tiny seed; the ending is the oilseed ticket. Remove fiddliness without removing precision.
+- **During:** careful emergence checks, then bloom and pod watch; level 1 at decisions.
+- **After:** relief at a clean lot, wince at a shatter discount.
+- **Peak and ending:** perfect emergence from tiny seed is the peak; oilseed ticket is the ending. Remove fiddliness, keep precision.
 
 ## Juice and feedback moments
 
-- **Fine seed pours** (level 1): the seed counter ticks down 5.5 lb/ac; reduced motion: final number; sound: none.
-- **Hives at bloom** (level 2): a hive marker settles at the edge and the pollination band lifts; reduced motion: static marker; sound: soft buzz, opt-in.
-- **Shatter warning** (level 2): pods flicker once and the card turns amber with the harvest action; reduced motion: static amber card; sound: one dry rattle, opt-in.
+- **Fine seed pours** (level 1): seed counter ticks down 5.5 lb/ac; reduced motion: final number; sound: none.
+- **Hives at bloom** (level 2): hive marker settles at edge and pollination band lifts; reduced motion: static marker; sound: soft buzz, opt-in.
+- **Shatter warning** (level 2): pods flicker once and card turns amber with harvest action; reduced motion: static amber card; sound: dry rattle, opt-in.
 
 ## Open questions
 
 - How can the "no legume credit" rule be taught without a lecture?
 - Should crust-breaking be a distinct tool or a replant variant?
-- Is the tiny seed rate better understood through the seed tile or through the planting animation?
+- Is the tiny seed rate better understood through the seed tile or the planting animation?
+- Can a no-credit predicate be shown honestly before the successor crop is planted?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] The 5.5 lb/ac seed rate and 0.65 expected stand are shown, not replaced by row-crop defaults.
-- [ ] A legume predecessor grants no N credit or rotation bonus, and the card says so.
-- [ ] Hives show a boost and a bloom deadline.
-- [ ] Crusting and pod shatter are visible before they become a sale discount.
-- [ ] A damp lot shows self-heating risk before the sale.
-- [ ] The seed field is bounded to stock, defaults to 5.5 lb/ac and labels pounds, not an implied row-crop rate.
-- [ ] The rotation row states "no legume credit" with its reason in text, never a silent zero.
-- [ ] The crust-break receipt shows the recovered stand before the next action.
-- [ ] Shatter and self-heating estimates are labelled as estimates and replaced by settled discounts on the ticket.
-- [ ] At 360 px the crust card and sale dialog do not overflow and axe reports no serious or critical violations.
+- [ ] A student can plant at 5.5 lb/ac, break crust, book hives, harvest and sell without reading JSON or a tool name.
+- [ ] Every expensive or irreversible action has preview and confirmation (`action-dialog.tsx:115`).
+- [ ] Results appear in journal/inbox and are inspectable (`journal-panel.tsx:129`).
+- [ ] Seed rate and 0.65 expected stand shown, not row-crop defaults.
+- [ ] Legume predecessor grants no credit and card says so.
+- [ ] Hives show boost and bloom deadline; crusting/shatter visible before sale discount.
+- [ ] Damp lot shows self-heating risk before sale.
+- [ ] Seed field bounded to stock, defaults 5.5 lb/ac, labels pounds.
+- [ ] Rotation row states "no legume credit" with reason, never silent zero.
+- [ ] Crust-break receipt shows recovered stand; shatter/heating estimates labelled and replaced on ticket.
+- [ ] At 360 px crust card and sale dialog do not overflow; axe serious/critical clean.
 
 ## Core dependencies (out of scope)
 
-- The seed rate, stand fraction, oilseed profile and rotation interval are catalog truth.
+- Seed rate, stand fraction, oilseed profile and rotation interval are catalog truth; the UI displays them.
 - Pollination sensitivity, crusting and storage-heating models are engine calibration.
-- The legume-credit predicate, grade discounts and settlement are engine truth; the UI displays them.
-- Any value the engine does not publish keeps an honest unavailable state instead of a UI estimate.
+- The legume-credit predicate, grade discounts and settlement are engine truth; no phantom credit can be minted client-side.
+- A seed-rate input, crust-break tool and explicit no-credit projection must be published; without them the UI cannot teach the crop's precision.
+- Year-boundary carry-over depends on engine persistence; unpublishable values stay unavailable.

@@ -1,24 +1,9 @@
-# Stage 2 - Reachable
+# Gate roll-up — Reachable (superseded index)
 
-**Gate:** `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+Refreshed from the prior packet. Authoritative detail: [01-identity-and-reachability.md](01-identity-and-reachability.md), [04-capital-calls-and-capacity.md](04-capital-calls-and-capacity.md), [05-assignment-and-delegation.md](05-assignment-and-delegation.md).
 
-## Evidence matrix
+**Result: Pass.** `neighbour-coop` (kind `coop`, 4.2 km north, standing 50) is loaded once by `loadCommunityCatalog` and resolved uniquely by `findNeighbour`; `get_community` exposes it. `npc-prairie` is a separate competitor-arena farm. No co-op tool carries an `available`/`prerequisite` predicate that hides it; membership is a handler-level precondition with `enablingTool: 'join_coop'`. Calls require an existing scheduled item (`schedule_coop_capital_call` or the day-30 engine producer). Cash/inventory/capacity gates are reachable and specific.
 
-| Check | Evidence | Class |
-|---|---|---|
-| Membership cost | `COOP_MEMBERSHIP_SHARE_CENTS = 100000` (`src/farmbench/engine/coop.ts:16`) | source-verified |
-| Patronage | `COOP_PATRONAGE_CENTS_PER_BU = 5` and `PATRONAGE_CASH_PCT` (`coop.ts:19`, `:28`-family) | source-verified |
-| Capital call | `COOP_CAPITAL_CALL_PCT = 0.1`, issue day 30, 14-day notice (`coop.ts`) | source-verified |
-| Equity valued | `coopEquityValueCents` (`coop.ts:129`) | source-verified |
+Caveat: `deliver_to_coop` does not require the same-day booking its description advertises (COOP-M1, Medium), and capacity is published twice (COOP-M3, Medium).
 
-## Trace
-
-- Tool: coop actions
-- Mutation: coop equity, cash
-- Night: `settleDueCoopCapitalCalls` (`src/farmbench/engine/coop-system.ts`)
-- Symbols: `coopEquityValueCents`, `capitalCallCents`
-- Class: source-verified
-
-## Assessment
-
-Pass: capital calls settle at Night, not by agent tool.
+Evidence class: source-verified. Runtime not re-probed.

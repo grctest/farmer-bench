@@ -110,6 +110,7 @@ export function decideLOD(input: LodInput): LodDecision {
     const estMB = estimateGridMB(estCells, layers);
     if (estMB <= maxGridMB || cellM === 10) {
       const degraded = cellM !== requestedCellM;
+      const overBudget = estMB > maxGridMB;
       return {
         cellM,
         estCells,
@@ -117,7 +118,9 @@ export function decideLOD(input: LodInput): LodDecision {
         degraded,
         warning: degraded
           ? `LOD guard: estimated ${estimateGridMB(cellsAt(input, requestedCellM), layers).toFixed(1)}MB exceeds maxGridMB ${maxGridMB}MB; cellM ${requestedCellM}m → ${cellM}m (${estCells.toLocaleString('en-US')} cells, ${estMB.toFixed(1)}MB). Fidelity reduced — see realism/08.`
-          : null,
+          : overBudget
+            ? `LOD guard: estimated ${estMB.toFixed(1)}MB exceeds maxGridMB ${maxGridMB}MB even at cellM ${cellM}m (${estCells.toLocaleString('en-US')} cells). Fidelity reduced — see realism/08.`
+            : null,
       };
     }
   }

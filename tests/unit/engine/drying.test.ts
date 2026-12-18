@@ -5,6 +5,7 @@ import {
   binEntryAllowed,
   dryingCostCents,
   estimateDrying,
+  grainNightShrinkLoss,
   PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
   planDryerBatch,
   safeStorageMoisture,
@@ -98,6 +99,42 @@ describe('grain drying', () => {
       grainQualityDecayBu(1_000, 10, 0.01),
     );
     expect(() => storageDecayBu(100, 2, 0.01, -1)).toThrow(RangeError);
+  });
+
+  test('a staged wet lot is priced by wet holding, not open air', () => {
+    const lot = {
+      id: 'L-WET',
+      productId: 'corn',
+      quantity: 1_000,
+      unit: 'bu',
+      valueCents: 500_000,
+      moisturePct: 19,
+      wetHoldingHours: 12,
+      wetHoldingLimitHours: 72,
+    };
+    const staged = grainNightShrinkLoss({
+      lot,
+      prepMultiplier: 1,
+      moistureSpreadPct: 0,
+      stagedOutdoor: true,
+    });
+    const binned = grainNightShrinkLoss({
+      lot,
+      prepMultiplier: 1,
+      moistureSpreadPct: 0,
+      stagedOutdoor: false,
+    });
+    expect(staged.loss).toBe(binned.loss);
+    expect(staged.loss).toBe(wetBinSpoilageBu(1_000, 12, 0.001, 1));
+    const { wetHoldingLimitHours: _limit, ...unclocked } = lot;
+    expect(staged.loss).toBeGreaterThan(
+      grainNightShrinkLoss({
+        lot: unclocked,
+        prepMultiplier: 1,
+        moistureSpreadPct: 0,
+        stagedOutdoor: true,
+      }).loss,
+    );
   });
 
   test('bin entry gate requires oxygen, sound grain, harness and observer', () => {

@@ -27,6 +27,7 @@ import {
   ownerHoursForState,
   parlorHoursForState,
   phaseCapacity,
+  reservePhaseShareHours,
   resolveOverheadReserveHours,
 } from '../../engine/scheduler/capacity.ts';
 import {
@@ -211,6 +212,10 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         }
         const capacity = phaseCapacity(state.clock, resources);
         const reserve = resolveOverheadReserveHours(state, resources);
+        const milkingHoursReserved = reservePhaseShareHours(
+          parlorHoursForState(state),
+          capacity.windowHours,
+        );
         const effectiveCrew = resources.crew;
         const crewAfterReserve = crewSlotsAfterReserves(
           state,
@@ -266,11 +271,10 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             windowHours: capacity.windowHours,
             crewHours: Math.max(
               0,
-              Math.round(
-                (capacity.crewHours - parlorHoursForState(state)) * 1000,
-              ) / 1000,
+              Math.round((capacity.crewHours - milkingHoursReserved) * 1000) /
+                1000,
             ),
-            milkingHoursReserved: parlorHoursForState(state),
+            milkingHoursReserved,
             dutyHoursReserved: dutyHoursReservedForState(state),
             choreHoursReserved: choreReserveEnabled ? choreHours : 0,
             choreReservationEnabled: choreReserveEnabled,
@@ -442,6 +446,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           context?.catalog?.equipment
             ? { equipment: context.catalog.equipment }
             : undefined,
+          context?.seed,
         );
       },
     },
@@ -873,6 +878,8 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             staged,
             { id: verifyId, machineId, operatorId },
             context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+            undefined,
+            context?.seed,
           );
           if (activated.code !== 'OK') {
             return { state, code: activated.code, data: activated.data };
@@ -1540,6 +1547,9 @@ function resumeContextFor(
   order: WorkOrderState,
   seed: string,
 ) {
+  const field = state.fields.find(
+    (candidate) => candidate.id === order.fieldId,
+  );
   return {
     currentDay: state.clock.day,
     currentYearIndex: state.clock.yearIndex,
@@ -1548,6 +1558,7 @@ function resumeContextFor(
     // Manual resume/activate calls may lift an operator pause; the automatic
     // Night path does not. TTL, window and resume gates still apply.
     allowOperatorResume: true,
+    ...(field === undefined ? {} : { field }),
     observed: {
       ...observedConditionsForOrder(state, order, state.clock, seed),
       ...observedWorkWindow(state),

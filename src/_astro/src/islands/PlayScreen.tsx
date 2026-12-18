@@ -35,8 +35,14 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { buildEntityOptions } from '@/game/entity-options';
-import { withCallIds } from '@/game/plan';
+import {
+  canAddToPlan,
+  MAX_PLAN_CALLS,
+  planFromCalls,
+  withCallIds,
+} from '@/game/plan';
 import { useEventStream } from '@/hooks/use-event-stream';
+import { useFocusTrap } from '@/hooks/use-focus-trap';
 import { useStore } from '@/hooks/use-store';
 import { money } from '@/lib/format';
 import { parsePlayQuery, serializePlayQuery } from '@/lib/route-query';
@@ -49,6 +55,8 @@ import {
 } from '@/state/ui-state';
 
 // @lat: [[web-client#Web client#Islands and pages#Play workspace screen]]
+/** The 44 px minimum target for the icon-only controls this screen owns. */
+const TOUCH_TARGET = 'min-h-11 min-w-11';
 const SESSION_EVENTS = [
   'session_started',
   'turn_requested',
@@ -159,6 +167,7 @@ function PlayScreenInner() {
   const [lastResult, setLastResult] = useState<TurnResultView | undefined>();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
+  const paletteRef = useFocusTrap<HTMLDivElement>(paletteOpen);
 
   useEffect(() => {
     const sync = () =>
@@ -180,6 +189,11 @@ function PlayScreenInner() {
   useEffect(() => {
     setDetail(undefined);
     setHistory(undefined);
+    setStaged([]);
+    setSelectedTool(undefined);
+    setFormValue({});
+    setPreview([]);
+    setFormPreview([]);
     if (sessionId !== undefined) void refresh(sessionId);
   }, [sessionId]);
 
@@ -225,6 +239,20 @@ function PlayScreenInner() {
           effectiveValue,
           entities,
         );
+  const pendingCall: BatchCall | undefined =
+    selectedTool === undefined
+      ? undefined
+      : { name: selectedTool.name, args: effectiveValue };
+  const planBlock =
+    pendingCall === undefined
+      ? undefined
+      : canAddToPlan(planFromCalls(staged), [pendingCall]);
+  const stageReason =
+    stageBlock ?? (planBlock?.ok === false ? planBlock.reason : undefined);
+  const submitBlock =
+    staged.length === 0
+      ? undefined
+      : canAddToPlan(planFromCalls([]), staged);
 
   const tools = context?.tools ?? [];
   const toolByName = (name: string): ToolView | undefined =>
@@ -330,11 +358,10 @@ function PlayScreenInner() {
   };
 
   const stageCall = (): void => {
-    if (selectedTool === undefined) return;
-    setStaged((current) => [
-      ...current,
-      { name: selectedTool.name, args: effectiveValue },
-    ]);
+    if (selectedTool === undefined || stageReason !== undefined) return;
+    const call: BatchCall = { name: selectedTool.name, args: effectiveValue };
+    if (!canAddToPlan(planFromCalls(staged), [call]).ok) return;
+    setStaged((current) => [...current, call]);
     setSelectedTool(undefined);
     setFormValue({});
     setFormPreview([]);
@@ -342,6 +369,7 @@ function PlayScreenInner() {
 
   const submitBatch = (): void => {
     if (sessionId === undefined || context === undefined) return;
+    if (!canAddToPlan(planFromCalls([]), staged).ok) return;
     void act(async () => {
       const response = await api.submitTurn(sessionId, {
         turnId: context.turnId,
@@ -354,7 +382,7 @@ function PlayScreenInner() {
   };
 
   const advance = (to: 'phase' | 'day' | 'reflection'): void => {
-    if (sessionId === undefined) return;
+    if (sessionId === undefined || busy || dispatching || terminal) return;
     void act(async () => {
       const response = await api.advanceSession(sessionId, to);
       setLastResult(response.result);
@@ -689,7 +717,7 @@ function PlayScreenInner() {
                     type="button"
                     aria-label="Clear context"
                     onClick={() => setContextSelection(undefined)}
-                    className="rounded px-1 hover:bg-muted"
+                    className={`rounded px-1 hover:bg-muted ${TOUCH_TARGET}`}
                   >
                     ×
                   </button>
@@ -824,7 +852,7 @@ function PlayScreenInner() {
                   <Button
                     size="sm"
                     onClick={stageCall}
-                    disabled={stageBlock !== undefined}
+                    disabled={stageReason !== undefined}
                   >
                     Stage call
                   </Button>
@@ -862,8 +890,8 @@ function PlayScreenInner() {
                     Cancel
                   </Button>
                 </div>
-                {stageBlock === undefined ? null : (
-                  <p className="text-xs text-muted-foreground">{stageBlock}</p>
+                {stageReason === undefined ? null : (
+                  <p className="text-xs text-muted-foreground">{stageReason}</p>
                 )}
                 <PreviewResults results={formPreview} />
               </CardContent>
@@ -874,7 +902,8 @@ function PlayScreenInner() {
             <CardHeader>
               <CardTitle>Staged batch</CardTitle>
               <CardDescription>
-                {staged.length}/12 calls · one round per submitted batch
+                {staged.length}/{MAX_PLAN_CALLS} calls · one round per submitted
+                batch
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -896,6 +925,7 @@ function PlayScreenInner() {
                       <Button
                         size="sm"
                         variant="outline"
+                        className={TOUCH_TARGET}
                         aria-label={`Edit ${call.name}`}
                         onClick={() => {
                           const tool = context?.tools.find(
@@ -915,6 +945,7 @@ function PlayScreenInner() {
                       <Button
                         size="sm"
                         variant="outline"
+                        className={TOUCH_TARGET}
                         aria-label={`Move ${call.name} earlier`}
                         onClick={() =>
                           setStaged((current) => {
@@ -932,6 +963,7 @@ function PlayScreenInner() {
                       <Button
                         size="sm"
                         variant="outline"
+                        className={TOUCH_TARGET}
                         aria-label={`Remove ${call.name}`}
                         onClick={() =>
                           setStaged((current) =>
@@ -952,6 +984,7 @@ function PlayScreenInner() {
                   disabled={
                     busy ||
                     staged.length === 0 ||
+                    submitBlock?.ok === false ||
                     dispatching ||
                     terminal ||
                     context === undefined
@@ -1055,6 +1088,7 @@ function PlayScreenInner() {
       {paletteOpen ? (
         <div className="fixed inset-0 z-50 bg-black/30 p-4">
           <div
+            ref={paletteRef}
             className="mx-auto mt-20 max-w-xl rounded-lg border bg-background shadow-lg"
             role="dialog"
             aria-modal="true"
@@ -1070,6 +1104,7 @@ function PlayScreenInner() {
               <Button
                 size="sm"
                 variant="outline"
+                className={TOUCH_TARGET}
                 onClick={() => setPaletteOpen(false)}
               >
                 Close

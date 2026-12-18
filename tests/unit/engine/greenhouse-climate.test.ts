@@ -5,10 +5,11 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   advanceGreenhouseNight,
   enableGreenhouseClimate,
+  GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS,
+  GREENHOUSE_ENERGY_UNPAID_CODE,
   greenhouseAlerts,
   greenhouseDiseaseFactor,
   greenhouseFor,
-  GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS,
   releaseGreenhouseBeneficials,
   scoutGreenhouse,
   setGreenhouseClimate,
@@ -100,6 +101,56 @@ describe('greenhouse climate and IPM', () => {
     expect(
       greenhouseFor(next, state.state.fields[0]?.id ?? '')?.degreeHours,
     ).toBeGreaterThan(0);
+  });
+
+  test('degree-hour pressure tracks the latest night, not the season', async () => {
+    const initial = enabled(structured(await base()));
+    const fieldId = initial.fields[0]?.id ?? '';
+    const set = setGreenhouseClimate(initial, fieldId, 'heat', 20);
+    if (!set.ok) throw new TypeError('set failed');
+    const first = advanceGreenhouseNight(set.state, set.state.clock, SEED);
+    const nextClock = { ...set.state.clock, day: set.state.clock.day + 1 };
+    const second = advanceGreenhouseNight(
+      { ...first, clock: nextClock },
+      nextClock,
+      SEED,
+    );
+    const fresh = enabled(structured(await base()));
+    const freshSet = setGreenhouseClimate(fresh, fieldId, 'heat', 20);
+    if (!freshSet.ok) throw new TypeError('set failed');
+    const freshNight = advanceGreenhouseNight(
+      { ...freshSet.state, clock: nextClock },
+      nextClock,
+      SEED,
+    );
+    const secondDay = greenhouseFor(second, fieldId)?.degreeHours ?? 0;
+    const freshDay = greenhouseFor(freshNight, fieldId)?.degreeHours ?? 0;
+    expect(secondDay).toBe(freshDay);
+    expect(secondDay).toBeLessThan(
+      (greenhouseFor(first, fieldId)?.degreeHours ?? 0) + freshDay,
+    );
+  });
+
+  test('a short-cash night emits a priced notice and posts nothing', async () => {
+    const initial = enabled(structured(await base()));
+    const fieldId = initial.fields[0]?.id ?? '';
+    const set = setGreenhouseClimate(initial, fieldId, 'heat', 20);
+    if (!set.ok) throw new TypeError('set failed');
+    const broke: FarmState = {
+      ...set.state,
+      finance: { ...set.state.finance, cashCents: 0 },
+    };
+    const next = advanceGreenhouseNight(broke, broke.clock, SEED);
+    const notice = next.notices.find(
+      (entry) => entry.code === GREENHOUSE_ENERGY_UNPAID_CODE,
+    );
+    expect(notice).toBeDefined();
+    expect(notice?.message).toContain('cents due');
+    expect(next.finance.cashCents).toBe(0);
+    expect(next.ledger.postings).toEqual(broke.ledger.postings);
+    expect(greenhouseFor(next, fieldId)?.degreeHours).toBe(
+      greenhouseFor(broke, fieldId)?.degreeHours,
+    );
   });
 
   test('an aggregated protected-energy posting suppresses the per-structure charge', async () => {

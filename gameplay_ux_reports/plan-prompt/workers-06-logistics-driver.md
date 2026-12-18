@@ -1,139 +1,135 @@
 # Logistics driver - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-06-logistics-driver.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-06-logistics-driver.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the Destination board and the Haul & settle wizard already show receiving capacity, queue days, handling and the net estimate, but there is no driver or truck step, no gate checklist, and the CDL, frost-axle and GVW gates are only enforced when the work order activates, never previewed on the run.
+**Partially supported — the destination and estimate exist, the gate checklist does not.** `haul-plan.ts` projects a real destination board with slot capacity, bookings, fill status, queue days, handling, freight and queue-cost rates (`src/_astro/src/game/haul-plan.ts:78-214`), and `haulEstimate` builds an estimate-only ticket (quantity × net quote minus handling, with a moisture-drying offer) (`:27-76`). `HaulSettleWizard` steps through "Haul & settle" with that ticket and an elevator-queue line (`src/_astro/src/components/game/haul-settle-wizard.tsx:100-149`). `workerReadiness` even carries `cdlExemptMiles` (`src/_astro/src/game/crew-plan.ts:978,1024`) and the People desk prints "CDL-exempt within N mi" (`people-desk.tsx:437-439`). But the prompt's defining surface — a live gate checklist of driver licence, radius, payload, frost axle limit, gross weight, fuel reserve and elevator hours, each with a fix link — is absent. Worse, `destinationBoard` declares per-buyer distance, net estimates and receiving capacity **not published** (`haul-plan.ts:131-147`), so the planner cannot show "distance inside the exemption radius." Contractor hauling is also not visually separated in this flow.
 
 ## What the prompt asks for
 
-- A haul from field or bin to buyer as a guided, checkable plan instead of a leap.
-- The driver's qualifications, the truck's legal limits and the elevator's hours shown before commitment.
-- Compliance taught: CDL or farm exemption inside the radius, payload, seasonal axle limits, gross weight.
-- Delay and fuel as real costs the player can plan around.
-- Hired driving kept clearly separate from booking a contractor.
-- A four-step planner (Load -> Destination -> Driver & truck -> Review), a gate checklist with fix links, a driver card, a queue board, a load tracker and an empty state.
-- Every blocked gate named on its row and on the button, with a fix link that opens the right step.
-- The pre-run net labelled `estimate`, and a settlement ticket that replaces it with settled figures and the difference.
+- Make a haul from field/bin to buyer a guided, checkable plan instead of a leap.
+- Show driver qualifications, truck legal limits and elevator hours before commitment.
+- Teach compliance: CDL or valid farm exemption inside radius, payload, seasonal axle limits, gross weight.
+- Make delay and fuel real: queue time and reserve are costs the player can plan around.
+- Keep hired driving clearly separate from booking a contractor.
+- Guided Farm Haul action, Haul run planner, driver card, elevator queue board; Manual logistics tools; AI haul job view with gate checklist, queue wait, fuel state and settlement.
+- Planner stepper Load → Destination → Driver & truck → Review with persistent summary; gate rows with pass/warning/blocked, reason and fix link.
+- Load bounded by payload, destination picker with distance/hours/queue, driver picker grouped by licence/fatigue/availability, truck defaults.
+- Deal line on Review with net labelled `estimate`; settlement ticket replaces estimates with settled figures and the difference; in-dialog receipt.
+- Accessibility: Enter advances, Escape leaves, summary is a live region, gate rows icon + text, switchable units, queue as range, reduced motion, 360 px, 44 px, axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = end to end; **partial** = a projection or form exists but the decision-critical piece is missing; **no** = absent.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Hire a logistics driver | partial | partial | no | `hireRole` offers `Logistics` (`src/_astro/src/game/action-fields.ts:159-165`); the generic hire form applies (`:633-648`); no licence or hauling skill guidance at hire |
-| Haul run planner with steps | partial | partial | no | Two steps only, lot then delivery (`src/_astro/src/components/game/haul-settle-wizard.tsx:19-50, 148-250`); no destination card step, no driver/truck step, no review |
-| Gate checklist (skill, licence, distance, weight, axle, fuel, hours) | no | no | no | No gate UI exists in `src/_astro/src/components/game/`; the CDL gate is enforced at activation (`src/farmbench/tools/registry-work-order-activation.ts:530-580`), the frost axle gate at `:580-610` and the GVW verdict at `:612-630` |
-| CDL or exemption explained with the radius | partial | partial | no | Radius is 150 mi (`src/farmbench/engine/task-assignments.ts:214-215`) and the gate is `cdlGateForHaul` (`:318-348`); the only player-facing hint is `CDL-exempt within N mi` on a worker card (`people-desk.tsx:436-438`); glossary defines CDL (`glossary.ts:624-634`) |
-| Frost axle limit named with months | no | no | no | `axleLimitLb(month)` (`src/farmbench/engine/calibrated-livestock.ts:578`) and the refusal text `spring frost axle limit ... split into lighter loads` (`registry-work-order-activation.ts:596-607`); no UI states it before the run |
-| Destination picker with distance, hours, queue | partial | partial | no | Shared `DestinationBoard` (`destination-board.tsx:1-120`) over `destinationBoard` (`src/_astro/src/game/haul-plan.ts:152-214`): capacity, bookings, farm reservations, queue days, handling and idle cost; no distance or hours per buyer |
-| Ranked buyer matrix | partial | partial | no | The board names it not published with reasons (`haul-plan.ts:130-150`) and links `get_elevator_matrix` (`destination-board.tsx:110-119`); the matrix is a tool result, not projected |
-| Queue wait before commitment | partial | partial | no | Elevator `queueDays` and `queueCostCentsPerHour` render (`src/_elysia/app/src/protocol.ts:1226-1229`; `haul-settle-wizard.tsx:140-143`); a single number, no range, no timestamp |
-| Load step bounded by payload with unit | partial | partial | no | Quantity is a free number input with the lot unit beside it (`haul-settle-wizard.tsx:203-218`); no payload maximum, no axle or GVW live check |
-| Fuel reserve check | partial | partial | no | The Equipment desk shows yard diesel, machine fuel and refuel (`equipment-desk.tsx:423-500`); the haul wizard never reads fuel |
-| Driver card (licence, hours, hauls) | partial | partial | no | Generic worker card with certification badges (`people-desk.tsx:290-483`), certification ledger (`:1169-1207`) and training/exam rows (`:1890-1935`); no hauls, late deliveries or licence status |
-| Elevator hours and "wait" recommendation | partial | partial | no | Queue days and idle cost are shown (`haul-settle-wizard.tsx:140-143`); no opening hours and no leave-now/wait advice |
-| Load tracker through queued -> settled | partial | partial | no | `deliveryStage` maps the booking status (`haul-plan.ts:6-15`) and shows `next: <stage>` (`haul-settle-wizard.tsx:224-265`); no stage timeline and no ticket link |
-| Contractor clearly separate from a hired driver | partial | partial | no | Contractor desk and booking wizard exist (`contractor-desk.tsx`, `contractor-booking-wizard.tsx`); the haul planner has no `Custom haul` label or side-by-side quote |
-| Empty state | partial | partial | no | `No saleable lots in storage.` (`haul-settle-wizard.tsx:158-160`) and `No delivery bookings yet` (`:219-222`); no "harvest or dry a lot first" haul-specific state |
-| AI cockpit haul job view | no | no | no | `AIScreen` is a job launcher with log and timeline (`src/_astro/src/islands/AIScreen.tsx:1-120`); no gate, queue or settlement view |
-
-Legend: yes = the mode exposes the task end to end; partial = something exists but the information, preview or recovery is incomplete; no = absent from that mode.
+| Haul action on lots/bins with a planner | partial | partial | no | "Haul & settle" wizard (`haul-settle-wizard.tsx:100-105`); delivery stages (`haul-plan.ts:7-25`) |
+| Gate checklist with pass/warning/blocked + fix link | no | no | no | No gate projection; `cdlExemptMiles` only shown as a badge (`people-desk.tsx:437-439`) |
+| Driver skill / licence / fatigue picker | no | partial | no | Generic worker options with fatigue (`entity-options.ts:122-139`); no licence grouping |
+| Load bounded by payload with live weight checks | no | no | no | No load field override; `haulEstimate` takes arbitrary quantity (`haul-plan.ts:37-42`) |
+| Destination picker with distance, hours, queue | no | no | no | Distance explicitly not published (`haul-plan.ts:142-146`) |
+| Elevator queue board with position + wait range | partial | yes | no | Slots with capacity/fill/status and `queueDays` (`haul-plan.ts:154-214`); no live position or wait range |
+| Fuel reserve and refuel action | no | no | no | No fuel projection in the haul flow |
+| Frost axle / GVW compliance | no | no | no | No axle/GVW fields in `action-fields.ts` |
+| Freight + handling + net estimate before commit | partial | yes | no | `haulEstimate` ticket with handling/drying (`haul-plan.ts:27-76`; `haul-settle-wizard.tsx:116-149`) |
+| Settlement ticket reachable from tracker and records | partial | partial | no | Tool receipt stage generic (`action-dialog.tsx:1043-1136`); no load tracker |
+| Contractor haul labelled "Custom haul", separate | no | partial | no | Contractor tools exist (`action-catalog.ts`) but not in the haul planner |
+| AI view of dispatcher decisions and failed gate | no | no | no | Decision trace groups tool calls (`decision-trace-panel.tsx:230-232`) |
 
 ## Gaps
 
-- **No driver or truck step.** The wizard goes lot -> delivery (`haul-settle-wizard.tsx:148-250`); a haul order can only be opened from a generic action, so the driver is chosen elsewhere or not at all.
-- **No gate checklist.** CDL, frost axle, GVW and payload refusals arrive at activation (`registry-work-order-activation.ts:530-630`), after the player has committed.
-- **No distance or per-buyer terms on the board.** The elevator slice carries queue and capacity but not buyer distance, moisture discount or grade (`haul-plan.ts:130-150`).
-- **No queue range or freshness.** `queueDays` is one number with no timestamp (`haul-settle-wizard.tsx:140-143`), so a stale estimate reads as settled.
-- **No fuel reserve on the run.** Fuel lives on the Equipment desk (`equipment-desk.tsx:423-500`), not in the planner.
-- **No driver card.** The worker card is generic; no hauls, late deliveries, licence badge or exemption radius per driver.
-- **No stage tracker.** A booking row shows its next stage word (`haul-settle-wizard.tsx:224-265`) but no timeline, timestamps or settlement ticket link.
-- **No contractor comparison.** The planner never shows a `Custom haul` quote beside a hired-driver run.
-- **The button never states its blocker.** `confirmLabel` is the next action's label (`haul-settle-wizard.tsx:112`), and a missing action reads `no matching elevator action is available right now`.
+- **No gate checklist.** Nothing in `haul-plan.ts` or `haul-settle-wizard.tsx` models licence, radius, payload, axle, GVW, fuel or elevator hours as checkable rows with a fix link. The prompt's "see every gate before you commit" is unmet.
+- **Distance and net by buyer are explicitly absent.** `MATRIX_NOT_PUBLISHED` states that `get_elevator_matrix` ranks buyers by net revenue but the result is not projected into the turn context, and that "haul distances, moisture discounts and grade discounts are computed inside the elevator matrix tool" (`haul-plan.ts:131-147`). The radius-exemption gate cannot be shown without this.
+- **Load is not bounded.** `haulEstimate` accepts any `quantity` (`haul-plan.ts:42`) and no `load` field override exists, so payload/axle/GVW cannot be enforced in the UI.
+- **No driver/truck choice.** The wizard takes a lot and a booking, not a driver picker or a truck defaults rule (`haul-settle-wizard.tsx:100-149`); `cdlExemptMiles` is a badge, not a gate.
+- **Queue is a day count, not a wait range.** `destinationBoard` publishes `queueDays` (`haul-plan.ts:205`) but no position or "45-70 min" range, and no "leave now / wait" recommendation.
+- **No fuel state or refuel action** in the haul flow.
+- **No contractor separation.** Contractor booking is a different tool family; the planner does not show "Custom haul" side by side with hired driving.
+- **Raw ids.** Lots and deliveries appear as `lot?.lotId ?? '' → booking?.id ?? 'new delivery'` (`haul-settle-wizard.tsx:120`), and `entity-options.ts:141-156` appends ids to picker labels.
+- **No load tracker or settled-vs-estimate difference.** The wizard ends at a generic receipt; there is no loading → queued → unloading → settled timeline with timestamps and a difference line.
 
 ## Proposed UX
 
-- **Haul run planner (four steps):** `Load` (lot, quantity bounded by payload, unit switch) -> `Destination` (buyer picker with distance, hours, queue) -> `Driver & truck` (driver picker grouped by licence, fatigue and availability; truck picker with payload, GVW and fuel) -> `Review` (gate checklist and summary).
-- **Gate checklist:** pass / warning / blocked rows for driver skill, licence or exemption, distance inside the radius, payload, frost axle limit, GVW, fuel above reserve and elevator hours. Each row names its reason in one line and carries a `Fix` link to the exact step.
-- **Primary button honesty:** the button label states the first blocker (`Needs CDL or a closer buyer`) and the gate row keeps its fix link, never a disabled button with a tooltip-only reason.
-- **Queue strip:** `Queue 3 days (45-70 min at the window) · updated day 12 morning` and a `Leave now / Wait` recommendation from the board.
-- **Load tracker:** a four-stage timeline (loading, queued, unloading, settled) with timestamps and a ticket link; the settlement ticket replaces the estimate rows and shows the difference.
-- **Driver card:** licence badge with `CDL-exempt within 150 mi`, wage, hours, fatigue and this season's hauls and late deliveries.
-- **Contractor split:** the same planner shows `Custom haul` with its own quote and capacity chip, and the two are never summed into one line.
-- **Primary flow:** a full bin shows `Ready to move` -> Load defaults to the ready amount -> Destination shows the queue -> Driver & truck shows `CDL-exempt within 150 mi` and a frost-axle warning -> Review lists every gate -> `Send haul` -> the ticket stays on screen and the tracker advances.
-- **Empty state:** `No grain ready to haul. Harvest or dry a lot first.`
+- **Haul run planner** on `ChoreWizard` (`game-flows.tsx:216-295`) with steps Load → Destination → Driver & truck → Review and a persistent right-hand summary (reuse `SettlementTicket`, `haulEstimate`).
+- **Gate checklist** as the spine of the planner: rows for driver skill, licence or exemption, distance inside the exemption radius, payload, axle limit in frost months, GVW, fuel above reserve, elevator hours. Each row is `pass`/`warning`/`blocked` with a one-line reason and a fix link that opens the exact step (`Certify`, `Choose another driver`, `Change buyer`, `Adjust load`, `Refuel`, `Rebook`). Reuse `SaleGateBanner`'s reason + remedy pattern (`sale-gate-banner.tsx:70-132`). The primary button states the first blocker on its face when disabled.
+- **Load and pickers:** `load` a bounded number in the player's unit, default the bin's ready amount, max payload; destination picker with distance, hours and queue; driver picker grouped by licence/fatigue/availability with reasons; truck defaults to the least-loaded available one and driver to the first licensed-and-rested one, never a blocked default.
+- **Review deal:** every gate state, expected queue wait as a range, fuel used vs reserve, freight, handling and net — all labelled `estimate` together with load and buyer named. Confirm becomes a run ticket with `load, buyer, driver, freight, net, queue position` that stays until dismissed; the tracker and records hold the same ticket, and settled figures replace estimates with the difference shown.
+- **Load tracker:** loading → queued → unloading → settled with timestamps and a ticket link; rejected haul rolls back load, fuel and queue time with a visible reason.
+- **Elevator queue board:** queue length, average wait, your position and a "leave now / wait" recommendation; show a labelled range (`45-70 min`) or `No estimate yet` with a timestamp, never `0 min`.
+- **Contractor separation:** offer `Custom haul` in the same planner with its own cost/capacity and a distinct badge; never merge with hired driving.
+- **Per mode:** Guided Farm makes the first haul short, inside the exemption radius, with the owner driving; Manual keeps the logistics tools and raw quote forms; the AI cockpit shows which load, which gate failed and what was tried next, with `humanizeTool` labels (`decision-trace-panel.tsx:48-50`), no juice.
 
 ## Data and server needs
 
-- Project the haul gate inputs (distance, payload, GVW, axle limit, fuel reserve, elevator hours) into `TurnContext` so the planner can pre-check what activation enforces (`registry-work-order-activation.ts:530-630`; `src/farmbench/engine/crop-haul.ts:410-455`).
-- Publish per-worker licence state and exemption radius on the worker row (`cdlExemptMiles` already exists, `observe-views.ts:4761`).
-- Project the ranked buyer matrix or its per-buyer rows (`get_elevator_matrix`; `haul-plan.ts:130-150` names it missing).
-- Add queue range and as-of timestamp to the elevator slice (`protocol.ts:1226-1229`).
-- Add hauls and late deliveries per driver to the crew projection (`people-desk.tsx` has no such field).
-- Add a settlement ticket link from the delivery booking to the records list (`haul-plan.ts:6-15` only maps a status word).
+- Publish the elevator-matrix result the UI needs: per-buyer `distanceMiles`, `hoursOpen`, `queueMinutes{low,high}`, `netEstimateCents`, `moistureDiscount`, `gradeDiscount`, and a `distanceInsideExemption` flag — currently declared not published (`haul-plan.ts:131-147`).
+- Publish a per-run gate projection: `skill`, `licenceOrExemption`, `distance`, `payload`, `frostAxleLimit`, `grossWeight`, `fuelReserve`, `elevatorHours`, each with status/reason/enabling action.
+- Publish truck `payloadKg`, `fuelLitres`, `reserveLitres` and a refuel action; publish load tracker stages with timestamps and a single settled ticket id so a second settlement is refused.
+- Return a run receipt (load, buyer, driver, freight, net, queue position, settled vs estimate difference) into records/journal. Privacy: farm logistics and buyer terms are farm-private; keep them out of shared compare/report views; AI cockpit calls keep autonomy labels.
+- No per-diem field — it is explicitly not simulated.
 
 ## Accessibility
 
-- The planner is keyboard operable: Enter advances, Esc leaves, and the summary is a polite live region.
-- Gate rows use an icon plus text (`pass`, `warning`, `blocked`), never colour alone.
-- Weight and distance units switch between lb/t/miles/km while the underlying value stays exact.
-- Queue waits show a time and a range (`45-70 min`).
-- Reduced motion removes the truck animation from the tracker; the timeline remains.
-- The queue board reads as a table as well as a visual lane.
-- At 360 px the stepper collapses to one column with no horizontal overflow, and gate fix links keep 44 px targets.
+- Planner operable by keyboard with Enter to advance and Escape to leave; the summary is a polite live region (`action-dialog.tsx:166,264`); gate rows use icon + text, never colour alone.
+- Weight/distance units switchable between lb/t/miles/km in Settings while the underlying value stays exact (`ui-state.ts` persisted preferences); long queue waits shown as a time and a range; reduced motion removes the truck animation from the tracker while the timeline remains (`global.css:216-218,263-264`).
+- The queue board is readable as a table as well as a visual lane (`ui/table.tsx`); at 360 px the stepper collapses to one column with no horizontal overflow and gate fix links keep 44 px targets; axe serious/critical clean; each gate row's accessible name is its requirement and pass/warn/blocked state, and the summary is a polite live region.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows grain must move from bin to buyer and can read a load.
-- **Likely misconception:** any truck and driver can haul anywhere. Distance needs a CDL or the exemption radius (`task-assignments.ts:214-215`), frost months lower the axle limit (`calibrated-livestock.ts:578`) and the elevator has a queue (`protocol.ts:1226-1229`).
+- **Likely misconception:** any truck and driver can haul anywhere. Distance needs a CDL or exemption radius, frost months lower the axle limit, and the elevator has hours and a queue.
 - **First success:** plan a haul on the gate checklist, see every row pass or warn, and receive the settlement ticket.
-- **Teaching order:** the Haul action, the gate checklist, the queue estimate, the load tracker, then the contractor fallback.
-- **Safe practice:** the first haul is short, inside the radius, owner-driven and a small load.
+- **Teaching order:** haul action → gate checklist → queue estimate → load tracker → contractor fallback.
+- **Safe practice:** the first haul is short, inside the exemption radius, with the owner driving and a small load.
 
 ## Usability risks
 
-- **Sending an unlicensed driver past the radius** - prevention: the licence row blocks with the distance and options; recovery: `Certify`, `Choose driver` or `Change buyer`.
-- **Overloading the truck** - prevention: the load step shows weight, axle and GVW live; recovery: `Adjust load` keeps the destination.
-- **Ignoring frost axle limits** - prevention: the frost warning names the months; recovery: reduce the axle load on the same run.
-- **Confusing a contractor haul with a hired driver** - prevention: contractor jobs are labelled `Custom haul` with their own cost; recovery: the planner shows both side by side.
-- **A blocked gate behind a disabled button with no reason on the face** - prevention: the button states the first blocker and the row keeps its fix link; recovery: the fix link opens that step.
-- **A missing queue estimate read as zero wait** - prevention: the queue shows a labelled range or `No estimate yet` with its timestamp; recovery: the board refreshes.
+- **Unlicensed driver past the radius** - prevention: licence row blocks with distance and options; recovery: `Certify`, `Choose driver`, `Change buyer`.
+- **Overloading the truck** - prevention: load step shows weight, axle and GVW live; recovery: `Adjust load` keeps the destination.
+- **Ignoring frost axle limits** - prevention: frost warning names the months; recovery: reduce axle load on the same run.
+- **Contractor vs hired driver conflated** - prevention: contractor jobs labelled `Custom haul` with own cost; recovery: planner shows both side by side, never merged.
+- **Blocked gate behind a disabled button with no face reason** - prevention: primary button states the first blocker and the gate row keeps its fix link; recovery: fix link opens that exact step.
+- **Missing queue estimate read as zero wait** - prevention: labelled range or `No estimate yet` with timestamp, never `0 min`; recovery: queue board refreshes.
+- **Refuel disabled with no reason** - prevention: button reads "No fuel available — Buy diesel" with the action beside it; recovery: the fix opens the fuel purchase with focus returned.
 
 ## Emotional experience and pacing
 
-- **Before:** the satisfaction of a full bin ready to move.
-- **During:** attention on the checklist and the queue.
+- **Before:** the satisfaction of a full bin ready to move. **During:** attention on the checklist and the queue.
 - **After:** relief when the ticket settles exactly as previewed.
-- **Peak and ending:** the settlement ticket is the peak and the ending together. Remove the feeling that a legal limit is a surprise.
+- **Peak and ending:** the settlement ticket is peak and ending together. Remove the feeling that a legal limit is a surprise.
 
 ## Juice and feedback moments
 
-- **Gate checklist resolves** (level 1): rows settle pass, warning or blocked with a fix link; reduced motion: all at once; sound: none.
-- **Load settled** (level 2): the tracker advances through queued to unloading and the ticket appears; reduced motion: the timeline jumps to its final state; sound: none.
-- **Queue position moves** (level 1): the position and ETA range update; reduced motion: same; sound: none.
+- **Gate checklist resolves** (level 1): rows settle pass/warning/blocked with a fix link; reduced motion: all at once; sound: none — this is a decision surface, keep it at level 1.
+- **Load settled** (level 2): tracker advances through queued → unloading and the ticket appears; reduced motion: timeline jumps to final state; sound: none.
+- **Queue position moves** (level 1): position number and ETA range update; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Does the exemption radius make sense without a map ruler?
-- Is the queue wait a good cost to feel, or just a delay?
+- Is the queue wait a cost to feel, or just a delay?
 - Should a contractor haul appear on the same load tracker or its own board?
+- How should the planner behave when the elevator matrix is not published — hide the gate or show `Not published` with a reason?
 
 ## Acceptance criteria
 
-- [ ] A student can plan and send a legal haul without knowing what a CDL exemption is beforehand, because the planner explains it.
+- [ ] A student can plan and send a legal haul without knowing what a CDL exemption is, because the planner explains it.
 - [ ] Every blocked gate names a specific reason and a way forward.
 - [ ] Queue wait and fuel reserve are shown before the player commits.
 - [ ] A rejected haul never loses the load or mints freight revenue.
 - [ ] Hired driving and contractor hauling are never visually or economically conflated.
-- [ ] The settlement ticket is reachable from the load tracker and from the records list.
+- [ ] The settlement ticket is reachable from the load tracker and the records list.
 - [ ] Load, destination and driver are pickers or bounded unit-labelled inputs with safe defaults; no id is typed as text.
-- [ ] The pre-run net is labelled `estimate`, and the ticket replaces it with settled figures and the difference.
-- [ ] The planner is axe clean, keyboard complete (Enter advances, Escape leaves) and overflow-free at 360 px.
-- [ ] A test names the behaviour: an unlicensed out-of-radius run is blocked, and a rejected haul rolls back the load and fuel.
+- [ ] Every blocked gate names its reason on the row and on the button, with a fix link opening the right step.
+- [ ] Pre-run net is labelled `estimate`; the settlement ticket replaces it with settled figures and the difference.
+- [ ] No raw tool name, JSON, lot id, booking id or enabling-tool name appears on a player surface.
+- [ ] The planner is axe clean, keyboard-complete (Enter advances, Escape leaves), overflow-free at 360 px.
+- [ ] A test names that an unlicensed out-of-radius run is blocked and a rejected haul rolls back load and fuel.
 
 ## Core dependencies (out of scope)
 
-- Road distance, axle and GVW enforcement, frost-season dates, queue draws and the exact exemption radius are engine rules; the UX displays and explains them (`task-assignments.ts:214-215, 318-348`; `calibrated-livestock.ts:578`).
-- Per-diem is explicitly not simulated; do not add a per-diem line to the driver's pay.
+- Road distance, axle and GVW enforcement, frost-season dates, queue draws and the exact exemption radius are engine rules (`src/farmbench/engine/...`); the UI displays and explains them.
+- Per-diem is explicitly not simulated — do not add a per-diem line.
 - Contractor pool sizing and regional rates are engine-side; the planner only shows the quote and availability the engine publishes.
+- The elevator-matrix result and a per-run gate projection must be published before the UI can promise the distance/radius, net and queue-range behaviour described here; this report does not design that engine change.

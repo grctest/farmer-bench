@@ -3,8 +3,11 @@
 Lens: warm humid storage downgrades honey and cool storage crystallizes it,
 while residue holds force processing. Fixed seed, 365 days, public tools.
 
+Re-audited after remediation against current `src/` (static audit only).
+
 Evidence labels: **source-verified**, **committed-artifact**,
-**runtime-probed**, **historical**. No full-season run or provider was executed.
+**runtime-probed**, **historical**. No runtime probe, test run, check chain or
+365-day season simulation was executed for this re-audit.
 
 ## Documents
 
@@ -21,11 +24,33 @@ Evidence labels: **source-verified**, **committed-artifact**,
 
 ## Verdict
 
-Grade responds to storage climate at Night (ambient weather feeds a running
-average), suitability rules and extraction capacity are real, and residue holds
-gate sales. The `dry_storage` tool is still caller-climate-driven, regrades all
-lots, and broadcasts one climate to every colony; the residue read still probes
-a non-existent apiary-level field. One High, three Medium, two Low.
+Storage quality is live: the Night pass feeds real weather humidity and
+temperature into a per-colony store, grades it, and the grade reaches the
+harvest lot and the sale price. The previous High trust hole (caller climate
+regrading/revaluing every lot) and the phantom apiary residue field are
+**resolved**: `manageBeesStorage` now ignores caller climate, writes no apiary
+state and returns `revaluedLots: 0`, and `apiarySaleBlocked` reads the per-entry
+withdrawal clock and persisted residue flag. One previous Medium (storage
+climate readout) is **partially resolved**; two previous Lows (crystallization
+step, no storage structure) are **still present**.
+
+The remaining picture is not readiness, though. 24 new findings, including
+**2 Critical**: on an apiary-only farm `sell_product` is hidden
+(`availableToolsForState` is livestock-only), and even when exposed it refuses a
+harvested honey lot as untraceable (`harvestApiaryHoney` stamps no origin). Two
+new **High** findings distort the storage grade itself: `storageDays` is a
+calendar counter never reset at harvest, and the first Night's moisture/purity
+defaults are frozen for the season. Storage economics are also not
+settlement-backed: the carryover charge repeats per call with no once key, and
+the oversupply discount is never persisted on a lot.
+
+Counts: 3 resolved, 1 partially resolved, 2 still present, 24 new
+(2 Critical, 2 High, 11 Medium, 9 Low).
+
+Note: the prompt's "Remaining high-priority caveat" (storage tool regrades from
+caller climate and broadcasts one climate; food-safety holds read a nonexistent
+field) does **not** reproduce on current source - see the prompt-note
+verification in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Key sources
 
@@ -33,7 +58,12 @@ a non-existent apiary-level field. One High, three Medium, two Low.
 `#apiaryStorageQuality`, `#advanceHoneyStorage`, `#harvestCapacity`,
 `#HONEY_EXTRACTION_KG_PER_WORKER_DAY`;
 `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts#manageBeesStorage`;
+`src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBeesCore`;
 `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`;
 `src/farmbench/engine/weather.ts#relativeHumidityForDay`;
-`src/farmbench/engine/food-safety.ts#apiarySaleBlocked`;
+`src/farmbench/engine/food-safety.ts#apiarySaleBlocked`,
+`#traceabilityComplete`;
+`src/farmbench/tools/registry.ts#availableToolsForState`;
+`src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney`;
+`src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`;
 `lat.md/livestock.md#Apiary`.

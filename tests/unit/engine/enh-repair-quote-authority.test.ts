@@ -339,7 +339,7 @@ describe('repair quote authority', () => {
     // basis, so the assertions distinguish the auction authority from the
     // book-value mark instead of passing by coincidence.
     const bought = await invokeTool(session, 'buy_machine', {
-      equipmentId: 'planter_8row',
+      equipmentId: 'subsoiler',
       used: true,
     });
     expect(bought.code).toBe('OK');

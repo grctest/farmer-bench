@@ -1,31 +1,56 @@
-# Stage 5 — Failed lot
+# Stage 5 - Failed lot
 
 Question: check `FAILED_LOT_DISCOUNT_CENTS_PER_BU`; does a failed gate actually discount or reject
 the lot?
 
-## What works
+**Verdict: PARTIAL.** A failed gate is **rejected** (zero settlement, lot retained), and one
+diversion outlet applies a real discount. The documented general 40 c/bu failed-lot price is not
+applied on the settlement path.
 
-- **source-verified** A failed gate on a gated settlement returns `IDENTITY_GATES_FAILED` with
-  `settlementCents: 0`, `failed: specialtyIdentityFailures(gates)`, `enablingTool: 'sample_lot'` and
-  unchanged state (`markets-specialty.ts:1163-1231`). No cash, no inventory consumption.
-- **source-verified** `FAILED_LOT_DISCOUNT_CENTS_PER_BU` is 40 (`specialty-contracts.ts:328`) and
-  `failedLotPriceCents` subtracts it from the commodity price, floored at 0
-  (`specialty-contracts.ts:331-345`).
-- **source-verified** The discount is applied on exactly one public path: canola specialty oil
-  diverted to `feed` (`markets-specialty.ts:1167-1216`), which pays
-  `round(quantity * failedLotPriceCents(commodityPrice))` and records `identityFailures` in the
-  result. That is a real discounted cash settlement, not a notice.
-- **source-verified** `contaminationDowngrade` appends `_downgraded` to a caller-contaminated grade
-  (`specialty-contracts.ts:219`), and the downgraded label prices through the default 5% grade
-  discount rather than the conforming grade's rate (documented in `lat.md/marketing-channels.md:19`).
+## Design intent (lat.md)
 
-## What is missing for an agent
+- `lat.md/compliance-trade.md` (Specialty contracts): "`identityPreservedSettlementCents` ...
+  falls back to `failedLotPriceCents` at the `FAILED_LOT_DISCOUNT_CENTS_PER_BU` discount;
+  `contaminationDowngrade` relabels a failed lot"; "A failed lot loses `FAILED_LOT_DISCOUNT_CENTS_PER_BU`
+  40 cents per bushel".
+- `lat.md/marketing-channels.md`: "a failed lot is downgraded and priced at commodity less
+  `failedLotPriceCents`' 40-cent discount"; `contaminationDowngrade`'s `_downgraded` label falls
+  through to `DEFAULT_GRADE_DISCOUNT` (5%).
 
-- **source-verified** There is no general failed-lot discount outlet: other programmes simply
-  refuse. An agent holding a failed lot must dispose of it elsewhere (spot/elevator), where the
-  `_downgraded` label and the ordinary grade ladder apply. The rejection payload names
-  `sample_lot` as the enabling tool, but re-sampling cannot change gate outcomes that derive from
-  persisted field/seed/refuge state.
+## What the code does (source-verified)
 
-Fix: surface the ordinary-outlet redirect (lot id, expected unit, `sell_spot`) in the
-`IDENTITY_GATES_FAILED` payload so the agent knows where the discounted lot can actually go.
+- `specialty-contracts.ts#FAILED_LOT_DISCOUNT_CENTS_PER_BU = 40`; its only uses are the default
+  argument of `#failedLotPriceCents` and `#identityPreservedSettlementCents`.
+- `#identityPreservedSettlementCents` does return `round(q x failedLotPriceCents(price))` when
+  `passedSpec` is false (pure probe: 1,000 bu at 500 c with 500 c premium -> 1,000,000 c conforming
+  vs 460,000 c failed, a 540,000 c difference).
+- **But in `settle_specialty_contract` a failed gate returns early** (`IDENTITY_GATES_FAILED`,
+  `settlementCents: 0`, lot untouched) at lines 1159-1227. `identityPreservedSettlementCents` is
+  never reached with `passedSpec: false` on that path.
+- When `usesPersistedGates` is false, `passedSpec` is false, but `ipBaseCents` is the plain
+  `amount` from `contractSettlementCents`, so the failed-lot price is discarded anyway
+  (line 1402).
+- The one live discounted outlet is the canola feed diversion: an identity-failed `canola_oil` lot
+  with `diversion: 'feed'` settles at `round(quantity x failedLotPriceCents(commodityPrice))`
+  (lines 1163-1212). `contaminationDowngrade` is applied to the grade at line 1259 and then priced
+  through the default 5% grade haircut.
+
+## What this means for the agent
+
+- A failed gate costs the agent the premium, not 40 c/bu: the lot stays in inventory and can still
+  be sold through `sell_spot` at the full commodity quote (spot does not consult
+  `specialtyIdentity`).
+- The `_downgraded` grade path is only reachable when the caller passes `contaminated: true`
+  (a self-inflicted downgrade), not when a gate fails.
+- No buyer standing moves on a failed specialty lot; there is no consequence beyond the lost
+  premium.
+
+## Fixes
+
+1. Either implement the documented discount for a failed lot (settle at
+   `failedLotPriceCents(quote)`, downgrade the grade, and consume the lot) or change the docs to
+   say a failed gate is a hard rejection at this outlet with a spot fallback.
+2. Route every failed-gate outcome through one helper so `FAILED_LOT_DISCOUNT_CENTS_PER_BU` is not
+   dead outside the canola diversion.
+3. If rejection is intended, mark the lot with a persisted failure stamp so the spot fallback is
+   visible in NAV and in later reads, rather than looking like an untouched lot.

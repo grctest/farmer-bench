@@ -74,6 +74,7 @@ import {
   aggregateCoverage,
   assertSourceProvenanceEvidence,
   assertSourceRegister,
+  assertSourceRegisterRequired,
   REQUIRED_SOURCE_CONSTANT_IDS,
   SOURCE_REGISTER,
   type SourceRecord,
@@ -355,6 +356,7 @@ export function assertOperatorEvidenceRegistered(
 /** Validates cross-catalog references and attaches a deterministic content hash. */
 export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
   assertSourceRegister(SOURCE_REGISTER);
+  assertSourceRegisterRequired(SOURCE_REGISTER);
   assertOperatorEvidenceRegistered();
   const coverage = aggregateCoverage(
     SOURCE_REGISTER,
@@ -440,17 +442,29 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
     varieties: bundle.varieties,
     water: bundle.water,
     landAuctions: bundle.landAuctions,
-    runModes: bundle.runModes,
-    negotiation: bundle.negotiation,
-    options: bundle.options,
-    competitors: bundle.competitors,
-    humanBaselines: bundle.humanBaselines,
-    climate: bundle.climate,
-    managementZones: bundle.managementZones,
-    genetics: bundle.genetics,
-    ecosystemMarkets: bundle.ecosystemMarkets,
-    supplyShocks: bundle.supplyShocks,
-    chains: bundle.chains,
+    ...(bundle.runModes === undefined ? {} : { runModes: bundle.runModes }),
+    ...(bundle.negotiation === undefined
+      ? {}
+      : { negotiation: bundle.negotiation }),
+    ...(bundle.options === undefined ? {} : { options: bundle.options }),
+    ...(bundle.competitors === undefined
+      ? {}
+      : { competitors: bundle.competitors }),
+    ...(bundle.humanBaselines === undefined
+      ? {}
+      : { humanBaselines: bundle.humanBaselines }),
+    ...(bundle.climate === undefined ? {} : { climate: bundle.climate }),
+    ...(bundle.managementZones === undefined
+      ? {}
+      : { managementZones: bundle.managementZones }),
+    ...(bundle.genetics === undefined ? {} : { genetics: bundle.genetics }),
+    ...(bundle.ecosystemMarkets === undefined
+      ? {}
+      : { ecosystemMarkets: bundle.ecosystemMarkets }),
+    ...(bundle.supplyShocks === undefined
+      ? {}
+      : { supplyShocks: bundle.supplyShocks }),
+    ...(bundle.chains === undefined ? {} : { chains: bundle.chains }),
     provenance: hashCatalogProvenance(),
   });
 }

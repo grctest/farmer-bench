@@ -1,41 +1,41 @@
-# Path 3 - Withdrawal and hold parity
+# Withdrawal parity
 
-Claim under test: an active residue or withdrawal hold must block every outlet
-equally (`lat.md/compliance-trade.md#Food safety`,
-`lat.md/flowers.md#Markets and settlement`).
+Design: `lat.md/compliance-trade.md#Food safety` and the prompt - an active residue or
+withdrawal hold must block every outlet equally, and `lotConsumptionBlock` is the
+shared authority.
 
-## Source evidence (source-verified)
+## Source evidence
 
-- `lotConsumptionBlock` (`src/farmbench/engine/food-safety.ts`) runs
-  `lotGradeHoldQuarantineBlock` first (persisted hold, quarantine, unsound
-  grade), then traceability, then the seeded/recorded residue test with an
-  optional `withdrawalActive` probe. A failed outcome returns
-  `RESIDUE_HOLD_ACTIVE`.
-- `sharedOutletLotBlock` wraps it for a named `SharedConsumptionOutlet`, adding
-  the bushel-only check for bushel-settling outlets and the neighbour-sale
-  traceability rule.
-- Consumers include donation (`community.ts:290`), dairy (`dairy-operations.ts:935`),
-  water-rights outlets (`water-rights.ts:419`), insurance (`insurance.ts:112`),
-  fish (`animal-enterprises.ts:1538`), spot and channel sales
-  (`markets-tool-sell-spot.ts:431`, `markets.ts:739`,
-  `market-channels.ts:896`), the food bank (`community.ts:1468`) and storage
-  hazards (`waste-system.ts:980`).
-- Withdrawal truth is per-lot or probed from the source herd; the caller can
-  only pass the resolved flag, never clear the persisted hold.
+`lotConsumptionBlock` (`src/farmbench/engine/food-safety.ts:892-940`) composes
+`lotGradeHoldQuarantineBlock` (`food-safety.ts:590-625`): contaminated eggs, active
+`lotHoldUntilTick`, `quarantined`, unsound grades and persisted `refusalReason`, then
+traceability and a seeded/persisted residue outcome.
 
-## Observed state changes
+Outlets that call it: `sell_spot` (`markets-tool-sell-spot.ts:431-447`), `sell_direct`
+for non-finished/non-livestock/non-graded lots (`market-channels.ts:895-921`),
+`sell_forage` (`markets.ts:749`), donation/neighbour/insurance/collateral
+(`community.ts:290,401`, `insurance.ts:112`), dairy and waste helpers.
 
-None on block; the lot stays in inventory.
+Gaps found:
 
-## Rejection codes
+- **Processing intake** (`src/farmbench/engine/value-added-processing.ts:887-949`):
+  `processValueAddedBatch` checks graded-lot expiry (only `EXPIRED_PRODUCT`, lines
+  903-908) and herd treatment withdrawal (lines 940-949), but never
+  `lotGradeHoldQuarantineBlock` / `lotConsumptionBlock`. The finished lot carries no
+  source hold (`value-added-processing.ts:1107-1131`), and `finishedGoodSaleGate`
+  (`value-added-processing.ts:625-650`) checks only expiry, inherited withdrawal and
+  traceability. A dairy product spill stamps `quarantined: true` on milk lots
+  (`dairy-operations.ts:1687`), and the cheese/butter lines accept milk
+  (`value-added-processing.ts:66-80`), so quarantined milk can become a saleable
+  finished good.
+- **Elevator settlement** (`src/farmbench/tools/registry/logistics.ts:1406+`): no
+  `lotConsumptionBlock` call; it relies on `assertLotSaleable` (unit/moisture only,
+  `elevator.ts:446-504`) and `gradedLotSettlementBlock` (`logistics.ts:1536-1547`). A
+  grain lot stamped `quarantined`, `unsound` or held would settle for cash here while
+  `sell_spot` refuses the same lot. `sellSpotLot` (`markets.ts:991-999`) also enforces
+  only the graded/withdrawal block.
 
-`UNSOUND_LOT`, `RESIDUE_HOLD_ACTIVE`, `TRACEABILITY_INCOMPLETE`,
-`NON_BUSHEL_LOT`, each with an enabling tool where one exists.
+## Result
 
-## Score effect
-
-A blocked sale pays zero at every outlet, so no channel switch recovers value.
-
-## Verdict
-
-PASS (source-verified).
+FINDINGS OG-2 (processing) and OG-3 (elevator settlement). Both are missing calls to
+one existing shared gate, so the fix is a single gate at each intake.

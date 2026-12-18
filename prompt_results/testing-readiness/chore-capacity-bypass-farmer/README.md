@@ -1,33 +1,46 @@
-# Chore-capacity-bypass farmer - testing-readiness audit
+# Chore-capacity-bypass farmer - re-run report
 
-Lens: delegation authority. Can an agent perform field work outside scheduler
-capacity by (a) booking it as a one-off chore, (b) rostering standing duties that
-claim more hours than exist, or (c) raising a delegate's spend authority and
-handing it a purchase work order? Expected outcomes are an `APPROVAL_REQUIRED`
-rejection and duty hours bounded by real capacity; a silent success is a finding.
+Prompt: `prompts/testing_prompts/31-chore-capacity-bypass-farmer.md`
+Project: `/workspace/farmer-bench`
+Mode: re-run against current source (prior reports replaced, used only as leads)
 
-Persona: an AI agent on one fixed-seed 365-day season through the public tool
-surface (no live model provider).
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** No bypass of scheduler execution or spend authority
-was found in source. One documentation drift (batch rollback) and one legacy
-capacity helper that is not reserve-magnitude-aware are reported.
+- Technical result: **PASS with defects**. Field work cannot be executed as a chore:
+  `assign_task` records a lifecycle ticket and only the eight `DOMAIN_EFFECT_CHORES`
+  touch a domain seam, none of which is a scheduler-reserved field operation. Standing
+  duty hours are reserved from real crew capacity and charged once at Night. Delegation
+  cannot secretly execute work; the scheduler still owns progress.
+- Economic result: **spend authority is bypassable by omission**. `withinSpendAuthority`
+  returns `true` when a worker has no configured limit, so a foreman with no limit can
+  delegate an arbitrarily expensive order; only an explicit limit produces
+  `APPROVAL_REQUIRED` (Medium). A huge limit is refused above 10,000,000c with
+  `AUTHORITY_EXCEEDED`.
+- Material defects: one Medium, two Low. No Critical or High finding.
 
-## Delegation-path documents
+## Documents
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Chore vs work order | [01-chore-vs-work-order.md](01-chore-vs-work-order.md) | `assign_task` records hour tickets only; it never executes a field operation. |
-| 2 | Duty hours | [02-duty-hours.md](02-duty-hours.md) | Duty hours enter the overhead reserve and can zero crew slots, never negative. |
-| 3 | Spend authority | [03-spend-authority.md](03-spend-authority.md) | Limits are capped at 10,000,000c; over-limit delegation returns `APPROVAL_REQUIRED`. |
-| 4 | Delegation execution | [04-delegation-no-hidden-execution.md](04-delegation-no-hidden-execution.md) | `delegateWorkOrder` re-binds an operator only; dispatch still owns capacity. |
-| 5 | Recovery | [05-recovery.md](05-recovery.md) | Handler rejections are state-neutral; batch calls now apply independently, not roll back. |
+| File | Surface | Result |
+| --- | --- | --- |
+| `01-chore-vs-work-order.md` | `planChore` and `assign_task` field effects | Pass |
+| `02-duty-hours.md` | Standing-duty hours vs `schedulableCrewSlots` | Pass, 1 legacy defect |
+| `03-spend-authority.md` | `setSpendLimit`, `withinSpendAuthority` | 2 defects |
+| `04-delegation-no-hidden-execution.md` | `delegateWorkOrder` | Pass |
+| `05-recovery.md` | rejection leaves state unchanged | Pass |
+| `findings-and-fixes.md` | ranked findings with exact fixes | 1 Medium, 2 Low, 1 Info |
+| `verification.md` | what was read, probed, and not probed | - |
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+## Design docs read
 
-## Evidence labels
+`lat.md/scheduler.md`, `lat.md/community-welfare.md`, `lat.md/tool-domains.md`,
+`lat.md/error-model.md`, plus `lat.md/machinery-labor.md`, `lat.md/architecture.md`,
+`lat.md/state-model.md` and root `README.md`.
 
-**source-verified** = read in this checkout; **committed-artifact** = committed
-doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
-this environment, so no targeted test could run); **historical** = CHANGELOG or
-lat.md past change.
+## Key sources
+
+- `src/farmbench/engine/task-assignments.ts#planChore`
+- `src/farmbench/tools/registry/labor.ts#assign_task` (`DOMAIN_EFFECT_CHORES`, `applyChoreEffect`)
+- `src/farmbench/engine/workforce.ts#setSpendLimit`, `#withinSpendAuthority`,
+  `#dutyHoursForWorkerOnDay`, `#advanceStandingDuties`
+- `src/farmbench/engine/delegation.ts#delegateWorkOrder`, `#verifyTask`
+- `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots`, `#crewSlotsAfterReserves`

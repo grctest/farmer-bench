@@ -69,14 +69,12 @@ export function disasterProgramPrerequisites(
   return missing;
 }
 
-/** Stable per-event, per-field key that prevents duplicate disaster claims. */
+/** Stable per-event key that prevents duplicate disaster claims in one year. */
 export function disasterAidDedupeKey(
-  kind: DisasterAidKind,
   eventId: string,
-  fieldId: string | undefined,
   yearIndex: number,
 ): string {
-  return `disaster_aid:${kind}:${encodeURIComponent(eventId)}:${encodeURIComponent(fieldId ?? 'farm')}:${yearIndex}`;
+  return `disaster_aid:${encodeURIComponent(eventId)}:${yearIndex}`;
 }
 
 /** Shared disaster-aid tool entries constant used across registry construction. */
@@ -89,7 +87,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
       action: 'claim_disaster_aid',
       phase: 'M/A/E',
       description:
-        'Claim feed or grazing disaster aid linked to an active catalog event. The same prerequisites as apply_grant apply: a filed acreage report (file_acreage_report) and active crop insurance (enroll_insurance). The loss must be reported within 30 days with required documents; one claim per event and field; payment is a provisional per-acre amount with a 45-day lag.',
+        'Claim feed or grazing disaster aid linked to an active catalog event. The same prerequisites as apply_grant apply: a filed acreage report (file_acreage_report) and active crop insurance (enroll_insurance). The loss must be reported within 30 days with required documents; one claim per event and year; payment is a provisional per-acre amount with a 45-day lag.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind');
@@ -247,12 +245,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const dedupeKey = disasterAidDedupeKey(
-          aidKind,
-          eventId,
-          fieldId.length === 0 ? undefined : fieldId,
-          state.clock.yearIndex,
-        );
+        const dedupeKey = disasterAidDedupeKey(eventId, state.clock.yearIndex);
         const applications = state.programsState?.applications ?? [];
         if (applications.includes(dedupeKey)) {
           return {

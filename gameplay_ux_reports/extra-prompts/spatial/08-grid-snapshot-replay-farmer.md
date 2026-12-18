@@ -1,117 +1,128 @@
 # Grid-snapshot-replay farmer - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/08-grid-snapshot-replay-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/extra-prompts/spatial/08-grid-snapshot-replay-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - grid snapshots are persisted as sorted chunk deltas, verified by hash, and restored by a CLI replay that compares the resumed checksum (`grid-snapshots.ts:228-267`, `replay.ts:343-380`), but the Guided Farm has no checkpoint card, replay dialog, comparison or replay evidence; the grid drawer explicitly defers snapshots and checkpoints to `get_grid_status` (`grid-telemetry.tsx:1063-1066`).
+Not supported. The Grid telemetry board states plainly that "Snapshot layers and checkpoints need a run store attached; open get_grid_status for the persisted snapshot read" (`src/_astro/src/components/game/grid-telemetry.tsx:1064-1067`), and its layer buttons are display-only toggles that never change the farm (`1036-1041`). There is no checkpoint card, no replay dialog, no checksum verification action, no tamper state and no replay comparison. The season recap has no replay evidence row at all (`src/_astro/src/game/season-recap.ts:623-792`). The only related fact the UI does publish — a per-field checksum — is a live state value, not a saved-restore receipt (`src/_astro/src/components/game/grid-telemetry.tsx:447-451`). The prompt's magical promise, "the map you left is the map you get", has no player-facing surface.
 
 ## What the prompt asks for
 
-- Snapshot ids, checksums and a replay path visible in the normal interface, not only in JSON.
-- Taking a checkpoint as a checksummed record of the field's live grid world.
-- A restore that returns byte-identical rasters and refuses a tampered checksum.
-- Deterministic encoding: dirty chunks sorted, delta payload identical across replays.
+- Snapshot ids, checksums and a replay path visible in the normal interface.
+- A checkpoint producing a checksummed record of the field's live grid world.
+- Restore returning byte-identical rasters and refusing a tampered checksum.
+- Dirty chunks sorted and delta payload identical across replays.
 - A real phase commit writing grid rows to storage, not only a test fixture.
-- Reading the newest snapshot, verifying hashes and ordering by field.
-- Stopping and replaying from the persisted record to reproduce the uninterrupted final fingerprint.
+- A persisted read returning the newest snapshot, verifying hashes and ordering by field.
+- Stopping and replaying from a persisted record reproducing the uninterrupted run's final fingerprint.
 - A season report distinguishing an in-memory check from a persisted replay.
-- A checkpoint list, snapshot detail, replay dialog with branch behaviour, a side-by-side result and a tampered state.
-- Replay never overwrites the original run; the current run stays as a branch.
+- A checkpoint list sorted newest first with day, field, checksum prefix and size.
+- A snapshot detail listing layers, grid dimensions, phase and checksum.
+- A replay dialog stating what is restored and that the current run is kept as a branch.
+- A post-replay comparison with both fingerprints and cells compared, and a receipt that stays in place.
 
 ## Current UX support
 
+Legend: yes = the surface carries the requirement today; partial = a published value or generic surface exists but the core interaction is missing; no = no player-facing affordance.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Snapshot ids and checksums in the interface | no | partial | partial | `get_grid_status` returns `snapshotId`, per-layer `deltaChecksum` and `dirtyChunkIds` (`grid.ts:231-241`); the Runs detail shows only record and field counts (`RunDetail.tsx:162-167`) |
-| Snapshot the live grid with a checksum | yes | yes | yes | `persistGridSnapshots` writes base rasters plus per-layer deltas with a record hash (`grid-snapshots.ts:40-69`) |
-| Restore in memory and refuse tampering | yes | yes | yes | `restoreGridSnapshotsForReplay` (`grid-snapshots.ts:228-267`) and `assertRestoredGridChecksum` (`grid-snapshots.ts:163-202`); a bad record hash throws (`grid-snapshots.ts:106-111`) |
-| Encode deterministically | yes | yes | yes | Layer keys are sorted (`grid-snapshots.ts:72-83`) and `dirtyList()` walks chunk indices in ascending order (`grid.ts:258-264`) |
-| Persist at a real phase commit | yes | yes | yes | `writeSnapshot` runs in a transaction and prunes by retention (`run-store.ts:502-507`); phase/nightly cadence (`run-store.ts:267-275`) |
-| Read newest, verify hashes, order by field | yes | yes | yes | Latest state snapshot id (`grid-snapshots.ts:116-130`), `ORDER BY field_id` read (`grid-snapshots.ts:92-94`), hash check (`grid-snapshots.ts:106-111`) |
-| Replay the season and compare fingerprints | partial | partial | no | The CLI replay restores snapshots, computes both checksums and reports `resumedMatches` (`replay.ts:343-380`); nothing in the dashboard |
-| Checkpoint list and card | no | no | no | No checkpoint component exists; the History desk lists state snapshots only (`history-desk.tsx:443-509`) |
-| Replay dialog with branch choice | no | no | no | The Runs Replay panel seeks state frames with no branch concept (`RunDetail.tsx:311-443`) |
-| Post-replay side-by-side comparison | no | no | no | CLI JSON only (`replay.ts:360-380`) |
-| Tampered state with disabled Replay | no | partial | no | The engine throws on a record hash or checksum mismatch (`grid-snapshots.ts:106-111`, `:195-200`); no UI state renders it |
-
-Legend: yes = the mode can do this today; partial = a fragment exists but not the player-facing requirement (a raw tool read counts as partial); no = nothing in that mode.
+| Checkpoint list / snapshot ids | no | no | no | No checkpoint component exists; grid drawer says a run store is needed (`grid-telemetry.tsx:1064-1067`) |
+| Checksum shown and copyable | partial | partial | no | `grid-telemetry.tsx:447-451`, `1042-1052` show short live/field checksums; no copy action |
+| Snapshot detail with layers/dimensions | partial | no | no | Layer inventory and geometry exist separately (`grid-telemetry.tsx:463-485`, `961-1062`) but are not tied to a saved snapshot |
+| Checksum verification / tamper state | no | no | no | No verify action anywhere; `src/_astro/src/game/verification-panel.ts:98-152` is field verification, not snapshot integrity |
+| Replay dialog and branch choice | no | no | no | No replay control; `src/_astro/src/components/game/office-dialog.tsx:267` mounts only Field/other desks |
+| Post-replay comparison | no | no | no | Compare view compares runs, not checkpoints (`src/_astro/src/islands/CompareScreen.tsx:136-149`) |
+| Replay progress with text status | no | no | no | No replay operation exists in the frontend |
+| Persisted versus in-memory label | no | no | no | The grid drawer only says the persisted read lives in `get_grid_status` (`grid-telemetry.tsx:1064-1067`) |
+| Dirty chunk / closed chunk counts | partial | partial | no | `dirtyBefore` and `closedChunks` are shown in the Day close line (`grid-telemetry.tsx:707-714`), not as a replay delta list |
+| Season replay evidence row | no | no | no | `src/_astro/src/game/season-recap.ts:623-792` has no replay row; unavailable rows are `not reported` (`11-23`) |
+| Delete checkpoint with confirmation | no | no | no | No deletion control exists |
+| Session/checkpoint persistence UI | partial | no | no | Session list shows resumable sessions (`src/_astro/src/components/common/session-list.tsx:52-60`), not grid checkpoints |
+| Empty state | no | no | no | No checkpoint affordance to be empty |
+| AI job view of snapshot/replay | no | no | no | AI components render job list and logs only (`src/_astro/src/components/ai/job-list.tsx`) |
 
 ## Gaps
 
-- No checkpoint surface exists in the Guided Farm or the Office. The Field desk's grid drawer ends with "Snapshot layers and checkpoints need a run store attached; open get_grid_status for the persisted snapshot read" (`grid-telemetry.tsx:1063-1066`).
-- Grid snapshot truth is not on `TurnContext`: `SpatialFieldView` (`protocol.ts:3644-3697`) carries no snapshot id, delta checksum or dirty chunk ids; the only read is the tool payload (`grid.ts:214-241`).
-- The Runs Replay panel replays state frames, not grid rasters: it slides frames, inspects a frame state and diffs ticks (`RunDetail.tsx:311-443`; route `runs.ts:464-534`). It has no branch, no restore and no fingerprint comparison.
-- The History desk Snapshot drawer lists committed state snapshots with day, phase, tick and state hash (`history-desk.tsx:443-509`) but no checksum, layers or replay action; its own copy says restore is used only by resume and branch (`history-desk.tsx:638-643`).
-- Persisted grid replay is CLI-only (`replay.ts:343-380`); no dashboard route serves it. The Runs detail exposes just `gridStatus.records` and `fields` (`runs.ts:427-436`).
-- Nothing labels the verification level: an in-memory round trip and a persisted replay look the same to a player because neither is shown.
-- No branch management, no "return to original", no "replay anyway" path, and no visible protection of the last good checkpoint. `pruneSnapshots` deletes all but the newest N (`snapshot-storage.ts:29-58`) while retention defaults to 0, which disables pruning by default (`run-store.ts:274-306`).
-- No empty state ("No checkpoints yet"), no tampered card, no progress status, and no glossary entry for "checkpoint".
+- **The projection has no snapshot concept.** `src/_elysia/app/src/protocol.ts:4120-4173` publishes live grid telemetry, day-close receipts and application logs; no snapshot id, checksum record, delta payload or replay state is present.
+- **The UI says so explicitly.** `grid-telemetry.tsx:1064-1067` defers the persisted snapshot read to an engine tool the player cannot see as a designed surface; layer buttons are display-only (`1036-1041`).
+- **No verification action.** The verification panel is about field checks (`verification-panel.ts:5-6`, `98-152`), so a tampered checksum cannot be gated.
+- **No branch model.** Sessions are opened and resumed (`session-list.tsx:14-68`), but there is no fork/branch choice, so "your current run stays saved" cannot be promised.
+- **No replay evidence.** `season-recap.ts:623-792` covers Grid world, cache, checksums, LOD, Day close, Zone strips and layers; nothing distinguishes an in-memory round trip from a persisted replay.
+- **Dirty chunks are a count, not a list.** `grid-telemetry.tsx:707-714` shows `dirtyBefore` minus `closedChunks`; there is no sorted chunk table with ids and layers for a replay detail.
+- **Checksums are display-only.** `shortHash` is used for text (`grid-telemetry.tsx:450`, `1045`) with no copy shortcut or "copied" announcement.
 
 ## Proposed UX
 
-- **Checkpoints entry (season menu):** one row `Checkpoints · 4 saved · latest day 120` opens a checkpoint list. It is one layer down, never a permanent panel.
-- **Checkpoint list:** a table sorted newest first with columns day, field, snapshot, checksum prefix, layers, size and verification level (`in-memory` or `persisted replay`). Row actions: `Inspect`, `Replay`, `Delete`. No free-text id input.
-- **Snapshot detail:** day, phase, fields and layers included, grid dimensions, checksum prefix with copy, and the delta summary ("4 layers, 24 chunks, 1,152 cells"). A tampered record shows "This snapshot does not match its checksum" and disables Replay.
-- **Replay dialog:** "Replaying restores Day 120 exactly and creates a new branch. Your current run stays saved." Shows the checkpoint's day, layers, checksum and verification level, plus a branch radio (`Keep current run` default, `Switch to replay`), before the Replay button enables. A warning that replay takes time sits beside a determinate progress bar with "restoring chunk 12 of 40".
-- **Replay result:** side-by-side fingerprints (restored vs original), cells compared, a `match` or `differs` stamp, and buttons `Return to original` and `Close`. The dialog stays until dismissed.
-- **Season report Replay evidence card:** rows `Snapshot checksum`, `Delta determinism`, `Round-trip`, `Persisted replay`, `Settlement`, each pass, fail or unavailable with a short detail; an in-memory-only check is labelled as such.
-- **Primary flow:** a daily checkpoint appears -> the player inspects it -> replays into a branch -> sees both fingerprints match -> returns to the original or continues the branch. Nothing is lost by trying.
+- **Checkpoints entry:** add a "Checkpoints" item to the season menu (reuse the existing shell in `src/_astro/src/islands/GameScreen.tsx:829-840` for Shop/Records-style entry points) leading to a checkpoint table with day, field, id prefix, checksum prefix, size and verification level, newest first. Empty state: "No checkpoints yet. Finish a day to create one."
+- **Checkpoint card / detail:** layers included, grid dimensions, phase and checksum, with a "Replay from here" action. Ids stay in a details disclosure with copy.
+- **Verify action:** "Verify checksum" producing a match or "does not match its checksum" state; a tampered card disables Replay with the reason printed beside it, not only a red badge.
+- **Replay dialog:** "Replaying restores Day 120 exactly and creates a new branch. Your current run stays saved." Show day, field, layers, checksum, verification level and branch default ("Keep the current run") before Replay is enabled.
+- **Replay progress:** determinate bar plus text status ("restoring chunk 12 of 40"); Cancel keeps the original run. Reduced motion shows the final state in one step.
+- **Post-replay receipt:** reuse `src/_astro/src/components/game/action-dialog.tsx:1061-1129` to keep both fingerprints, cells compared and "match"/"differs" in place, with "Return to original" and "Close".
+- **Verification-level honesty:** if only an in-memory round trip was possible, the receipt says so and the season evidence row reads "in-memory check only"; never claim a persisted replay.
+- **Evidence card:** add a Replay row to Spatial evidence (`src/_astro/src/components/game/season-recap.tsx:186-194`) with real pass/fail/unavailable states (`season-recap.ts:11-23`).
+- **Four checkpoint states:** a row is either `fresh` (verified, newest), `older` (still restorable, with a day gap note), `unverified` (checksum not computed — replay disabled with the reason) or `tampered` (broken seal, replay disabled, "does not match its checksum"). Every state is a word plus an icon plus a colour, never colour alone; the words match what the receipt later says.
+- **Take-checkpoint flow:** a single "Take a checkpoint" action with no destructive default; the card appears in the list with its day and layers and the line "Saved as a copy — your run keeps going". A daily automatic checkpoint is shown as such ("automatic, day 120") so it is not mistaken for a player-made one.
+- **Delete flow:** Delete names the day and the layers it will remove, refuses the last good checkpoint with a visible reason, and takes an automatic checkpoint before removal; the confirmation names what is kept, not only what is lost.
+- **Branch management:** after replay, both the original and the restored branch are listed with their day and checksum prefix; switching between them is a labelled action, and the active branch is highlighted in the header and in both Compare columns.
+- **AI cockpit:** job detail shows snapshot id, replay call and restored fingerprint, read-only and level 0-1. No celebration for a successful replay in this mode.
 
 ## Data and server needs
 
-- A checkpoint projection on `TurnContext` or a dedicated route: `{ snapshotId, day, phase, fields: [{ fieldId, checksumPrefix, layers, dirtyChunks }], verification: 'in-memory' | 'persisted', sizeBytes }` sourced from `gridSnapshotStatus` and `gridSnapshotDeltaStats` (`grid-snapshots.ts:133-158`, `:210-221`).
-- Extend `RunDetail.gridStatus` (`runs.ts:427-436`) from counts to the per-field delta stats and verification level.
-- A replay endpoint that wraps `restoreGridSnapshotsForReplay` (`grid-snapshots.ts:228-267`) and returns both checksums plus `resumedMatches`, mirroring the CLI output (`replay.ts:343-380`).
-- Branch metadata in the run store so "keep the current run" is real; the existing snapshot truncate/checkpoint seams are `checkpointRun` and `truncateRunAfter` (`run-store.ts:151-171`).
-- A dirty-chunk list per layer from `record.deltas[].gridChunks` (`grid-snapshots.ts:22-28`), bounded and paginated like `get_grid_status`.
-- Never decode or compare rasters in the UI; checksums and counts are engine values.
+- Publish a bounded checkpoint projection: id, day, field, layers, dimensions, checksum, size, verification level (`in-memory` vs `persisted`) and a tamper state.
+- Publish a replay operation with a branch result and a post-replay comparison (both fingerprints, cells compared, verdict). Today no route serves this (`grid-telemetry.tsx:1064-1067`).
+- Publish sorted dirty-chunk rows (id, layer, change count) for a delayed-day detail; today only counts are projected (`protocol.ts:4154-4156`).
+- Publish whether a real phase commit wrote grid rows to storage, so the UI can distinguish a fixture from a persisted replay.
+- Publish a delete operation that refuses to remove the last good checkpoint.
+- No personal data is involved; ids and full checksums live in a details disclosure with copy.
 
 ## Accessibility
 
-- Checkpoints are a real table with text statuses, not a row of icons; each row has a caption naming its field and day.
-- Keyboard: move the list, open a checkpoint, confirm or cancel the replay, and return focus to the row after the dialog closes.
-- Checksums are copyable with a short prefix and the full value on demand.
-- Reduced motion: the progress bar is determinate and the comparison appears at the end; no map reassembly animation.
-- "Checkpoint" is explained as "a saved copy of the farm" on first use, ideally in the glossary.
-- At 360 px the table becomes stacked rows and the comparison stacks with no horizontal overflow; row actions are 44 px targets.
-- Axe-clean with the replay dialog open; the "match" stamp's accessible name includes both fingerprint values.
+- Checkpoints are a table with text statuses, not a row of icons; the existing zone table is the pattern (`field-desk.tsx:754-857`).
+- Keyboard moves the list, opens a card and confirms or cancels replay; focus returns to the Checkpoints entry on close.
+- Checksums are copyable with a short prefix; the full value is available on demand and copy announces "copied".
+- Reduced motion: replay progress is a determinate bar and the map updates at the end; existing CSS is at `src/_astro/src/styles/global.css:216-235`.
+- "Checkpoint" is explained as "a saved copy of the farm" on first use; link from the empty state.
+- At 360 px the table becomes stacked rows and the comparison stacks without horizontal overflow; row actions are 44 px targets.
+- Axe-clean on the checkpoint card and replay dialog; the "match" stamp's accessible name includes both fingerprint values, not just a checkmark.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** the student knows a saved copy can restore a game.
-- **Likely misconception:** "A snapshot saves only the field picture." The snapshot detail corrects it by listing the grid layers it contains.
-- **First success:** replaying a checkpoint and seeing the same map and fingerprint.
-- **Teaching order:** checkpoint card, snapshot detail, replay dialog, comparison.
-- **Safe practice:** replay forks by default and the original stays, so trying costs nothing.
+- **Likely misconception:** "A snapshot saves only the field picture." The detail lists the grid layers it contains.
+- **First success:** replaying a checkpoint and seeing the same map with both fingerprints matching.
+- **Teaching order:** checkpoint, detail, replay, compare, return to original.
+- **Safe practice:** a replay forks by default and the original stays, so nothing is lost by trying.
 
 ## Usability risks
 
-- **The player overwrites the original run** - prevention: replay forks by default with an explicit branch choice; recovery: `Return to original`.
-- **A damaged snapshot is replayed** - prevention: the checksum gate disables Replay and names the mismatch; recovery: choose another checkpoint.
-- **Trust risk: "match" is claimed after an in-memory-only restore** - prevention: the verification level is labelled on the card and the result; recovery: persisted replay evidence.
-- **A replay silently uses a snapshot from another ruleset** - prevention: the ruleset is shown in the detail; recovery: pick a matching checkpoint.
-- **The progress bar is the only sign the replay is running** - prevention: a text status beside it; recovery: Cancel keeps the original run.
-- **Deleting a checkpoint removes a day's only copy** - prevention: Delete names the day and refuses the last good checkpoint; recovery: an automatic checkpoint before deletion.
+- **The player overwrites the original run** - prevention: replay forks by default with an explicit dialog; recovery: return to the original branch.
+- **A damaged snapshot is replayed** - prevention: checksum gate disables Replay with a visible reason; recovery: pick another checkpoint.
+- **Trust risk: "match" shown after an in-memory-only restore** - prevention: verification level labelled; recovery: persisted replay evidence row.
+- **The player expects an exact restore but the ruleset changed** - prevention: ruleset shown in the detail; recovery: choose a matching checkpoint.
+- **The progress bar is the only sign of activity** - prevention: text status beside the bar; recovery: Cancel keeps the original run.
+- **Deleting a checkpoint removes the only copy of a day** - prevention: name the day and refuse to remove the last good checkpoint; recovery: an automatic checkpoint is taken before deletion.
 
 ## Emotional experience and pacing
 
 - **Before:** caution about rewinding.
-- **During:** watching chunks tick off with a readable status.
-- **After:** relief when the fingerprints match; honest concern when they do not, with both values kept.
+- **During:** watching replay progress; this is an instrument surface, not a delight surface.
+- **After:** relief when the map returns identical; concern when it does not.
 - **Peak and ending:** the fingerprint match is the peak; the ending is a branch you can trust. Remove the fear of losing progress.
 
 ## Juice and feedback moments
 
 - **Checkpoint taken** (level 1): the card stamps with a checksum; reduced motion: static; sound: a camera click, opt-in.
-- **Replay matches** (level 3, milestone): the comparison seal closes and both fingerprints align; reduced motion: static match; sound: a warm completion, opt-in.
-- **Tamper detected** (level 2): the card turns amber with a broken-seal icon and the words "does not match its checksum"; reduced motion: static; sound: none.
+- **Replay matches** (level 3): the map reassembles and the two fingerprints merge; reduced motion: static match; sound: a warm completion, opt-in. Earned and skippable.
+- **Tamper detected** (level 2): the card turns amber with a broken seal; reduced motion: static; sound: a low alert, opt-in.
 
 ## Open questions
 
-- Should checkpoints be automatic, manual, or both?
-- How many branches can a student manage before it gets confusing?
+- Should checkpoints be automatic, manual, or both, and how many can a student manage?
 - Should a mismatch block replay or allow "replay anyway" with a warning?
+- Will a run store ever be attached, or should the UI show "persisted replay unavailable" indefinitely?
+- Is a branch a player-facing save or an evidence-side concept?
 
 ## Acceptance criteria
 
@@ -120,19 +131,18 @@ Legend: yes = the mode can do this today; partial = a fragment exists but not th
 - [ ] The result is visible in the journal/inbox and can be inspected.
 - [ ] A checkpoint shows its id, checksum and the layers it contains.
 - [ ] A tampered snapshot is rejected before replay.
-- [ ] Replay from a persisted checkpoint restores the same final fingerprint as the uninterrupted run, or is labelled unavailable.
+- [ ] Replay from a persisted checkpoint restores the same final fingerprint, or is labelled unavailable.
 - [ ] Replay never overwrites the original run.
 - [ ] The comparison shows what was compared and at what verification level.
 - [ ] Checkpoints are ordered and readable by field.
-- [ ] Checkpoints are chosen from a sorted table with day, field, checksum prefix and verification level; no snapshot id is typed.
-- [ ] The replay deal (day, layers, branch behaviour, verification level) is visible before Replay, and the result ends in a side-by-side receipt.
+- [ ] Checkpoints are chosen from a sorted table with day, field, checksum prefix and verification level; no id is typed.
+- [ ] The replay deal is visible before Replay, and the result ends in a side-by-side receipt.
 - [ ] No raw snapshot id, chunk key or storage row appears on the card; ids live in the detail disclosure with copy.
-- [ ] At 360 px there is no horizontal overflow, row actions are 44 px, and axe is clean with the replay dialog open.
+- [ ] At 360 px there is no horizontal overflow, row actions are 44 px and axe is clean with the replay dialog open.
 - [ ] A test names the behaviour: a tampered checksum disables Replay and the card says "does not match its checksum".
 
 ## Core dependencies (out of scope)
 
-- Snapshot storage, the SQLite commit and replay are engine and persistence concerns (`persistence/grid-snapshots.ts`, `run-store.ts`).
-- The checksum and delta encoding are engine-owned (`spatial/grid-tick.ts`, `spatial/io.ts`).
-- Branch semantics for a replayed run are a run-store design decision.
+- Snapshot storage, the SQLite commit, the checksum, delta encoding and replay are engine and persistence concerns; the UI only displays published records.
+- The run store attachment is a server capability; without it the UI shows an explicit unavailable state, not a simulated checkpoint.
 - If a persisted replay is not available, the UI shows the in-memory verification only, clearly labelled.

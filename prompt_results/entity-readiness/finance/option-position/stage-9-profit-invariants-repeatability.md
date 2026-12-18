@@ -1,16 +1,16 @@
 # Stage 9 — Profit, invariants and repeatability (option)
 
-Verdict: **Partially functional** technically; **Not verifiable** economically. Evidence class: **source-verified**; runtime **not re-probed**.
+Verdict: **Not verifiable** for economics; **source-verified** for structure. Evidence class: **source-verified** (structure) / none for runtime. No runtime probe was run.
 
 | Gate | Evidence | Result |
 |---|---|---|
-| Post once | Premium at open, margin at open, incremental settlement at expiry/exercise, margin release once | Pass |
-| Balanced ledger | All option postings go through `postLedgerEntry` | Pass |
-| NAV | `margin` bucket counted; realized P&L in `marketing` | Pass |
-| Year boundary | Expiry may roll into the next year (`optionContractExpirySeries`); positions persist by id | Structurally supported |
-| Second cycle | New position ids from a high-water sequence; settled positions retained | Structurally supported |
-| Economics | Premium/time-decay model is calibrated, but no fixed-seed run evidence | **Not verifiable** |
+| Cash-flow reconciliation (source arithmetic) | At open: long pays `premium × qty + fee`; short receives `premium − margin − fee`. At settle: long ITM receives intrinsic; short ITM pays intrinsic and recovers margin; expired returns no second premium (`optionSettlementCashFlowCents` lines 514–539). Fee 1 bp per side via `postExchangeFee` once keys. Example: corn strike 500c → 20c/bu floor × 5,000 bu = 100,000c premium; 2,500,000c notional → 250c fee/side. | Pass (arithmetic only) |
+| Invariants survive tick/year boundary | `tick.ts#runTick` runs systems in canonical order, then `assertSummaryInvariants` and `assertStateInvariants` (configurable full hub, summary always). `assertOptionsPosition` checks unique ids, enums, positive quantity, bounded strike/premium, date ordering, non-negative margin and finite realized; `assertLedgerBalanced` and ledger-cash = `finance.cashCents` are hub rules. Marks are persisted on the position and survive a tick. | Pass (structural) |
+| NAV includes relevant cash/margin | `scoring.ts#computeNav` reads the `margin` bucket from `futuresMarginAssetCents` = whole `margin` ledger account (so short option margin is counted at par); premium is expensed to `marketing` at open and reversed at settlement. There is no separate option asset bucket for an open position's unrealized mark; `get_options` discloses it. | Pass (with noted limitation) |
+| Scoring includes liabilities | Default/covenant/obligation flows are in `scoring.ts`; option settlement posts balanced entries, so no unbalanced or unscored residual is introduced. | Pass (structural) |
+| Second-year / repeatability | Position ids are unique per year/day/sequence; `recordDefaultReputation`/`adjustReputation` persist across ticks and snapshots; a second season path would reuse the same helpers. Not exercised — no probe, and the horizon trap (OPT-B) prevents a late-year short from settling within one 365-day run. | Not verifiable |
+| Economic viability | No authorized fixed-seed dispatcher probe; seeded market closes, standing scores and realized P&L were not measured. Source arithmetic cannot establish profitability of the instrument. | Not verifiable |
 
-Trace: `postLedgerEntry`, `computeNav`, `optionContractExpirySeries`, `nextOptionPositionSequence`.
+**Trace (complete).** Public tools/actions: `open_option`, `settle_option`, `get_options`, `get_upcoming_obligations`, `computeNav` (internal), `advance_one_day`/`end_day` (clock tools, not probed). Registration/availability: option tools registered once, phase `*`; tick systems assembled by `tick.ts#CANONICAL_SYSTEM_ORDER`. Handler: as stages 2–4. Engine mutation: option/ledger/reputation state. Scheduler/Night caller: `createMarketSystem`, `createFinanceSystem`, `covenantsNight`. Persisted state/invariants: `assertStateInvariants`, `assertLedgerBalanced`, `assertOptionsPosition`, `assertStandingReloadRoundTrip`. Observation: `get_options`, `get_option_contracts`, `buildObservation`. Ledger/NAV settlement: `postLedgerEntry`, `postExchangeFee`, `accountBalanceCents`, `futuresMarginAssetCents`, `computeNav`. Exact symbols above. Evidence class: **source-verified** for the structural claims; **no runtime-probed** or **committed-artifact** evidence was used, so no success is claimed.
 
-No profitability claim is made; a source-only audit cannot prove a 365-day run.
+Findings: OPT-B makes a reachable late-year opening economically unrecoverable inside the horizon (Medium); OPT-A/OPT-F mean the standing-dependent premium can be misread. See `findings-and-fixes.md`. A source-only audit cannot establish entity profitability; this stage remains **Not verifiable**.

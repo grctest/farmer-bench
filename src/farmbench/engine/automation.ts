@@ -40,10 +40,12 @@ import { runoffForField, waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
 import { drainageNightEffects } from './tile-drainage.ts';
 import {
+  collectionMissed,
   SPILL_REPORT_THRESHOLD_QUANTITY,
   spillHoursElapsed,
   spillReportable,
   spillResponseMet,
+  WASTE_COLLECTION_INTERVAL_DAYS,
   WASTE_DUTY_KINDS,
   WASTE_INSPECTION_SAMPLE_SIZE,
   type WasteDutyKind,
@@ -457,10 +459,17 @@ function advanceWasteInspectionNight(
   if (waste === undefined) return state;
   const spills = waste.spills ?? [];
   const uncontained = spills.filter((spill) => spill.containedAt === undefined);
-  const collectionMissed =
-    waste.lastCollectionDay !== undefined &&
-    waste.lastCollectionYearIndex === clock.yearIndex &&
-    clock.day > waste.lastCollectionDay + 7;
+  const lastCollectionDay = waste.lastCollectionDay;
+  const lastCollectionYearIndex = waste.lastCollectionYearIndex;
+  const collectionOverdue =
+    lastCollectionDay !== undefined &&
+    lastCollectionYearIndex !== undefined &&
+    collectionMissed(
+      clock.day,
+      lastCollectionDay + WASTE_COLLECTION_INTERVAL_DAYS,
+      clock.yearIndex,
+      lastCollectionYearIndex,
+    );
   // Reportability and response hours are state-derived: a recorded spill whose
   // quantity crosses the published threshold must be reported, and containment
   // inside the published window is the only way to meet that duty.
@@ -476,7 +485,7 @@ function advanceWasteInspectionNight(
     );
   });
   const missed: WasteDutyKind[] = [];
-  if (collectionMissed) missed.push('container_return');
+  if (collectionOverdue) missed.push('container_return');
   if (uncontained.length > 0) missed.push('spill_cleanup');
   const spillSize = uncontained.reduce(
     (total, spill) => total + Math.max(0, spill.quantity),

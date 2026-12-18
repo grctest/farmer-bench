@@ -1,6 +1,7 @@
 /** Supply-shock tick and lifecycle expiry: shock revalidation, automatic expiry, settlement and cleanup. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   ecosystemCreditPaymentCents,
   ecosystemEnrollmentRecord,
@@ -39,6 +40,15 @@ const tool = (
   return definition.invoke(state, args, context as never);
 };
 
+/** Coherent clock for a run day and phase, derived from the tick authority. */
+function clockOn(
+  yearIndex: number,
+  day: number,
+  phase: (typeof PHASES)[number],
+) {
+  return clockAtTick((yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(phase));
+}
+
 // @lat: [[unit-engine#Engine unit tests#supply-shock tick and revalidation]]
 describe('supply-shock tick and revalidation', () => {
   test('work-order fuel costs stop using a shock on its expiry date', async () => {
@@ -58,7 +68,7 @@ describe('supply-shock tick and revalidation', () => {
       expiresYearIndex: 0,
       expiresDay: 5,
     };
-    const clock = { ...run.state.clock, yearIndex: 0, day: 5 };
+    const clock = clockOn(run.state.clock.yearIndex, 5, run.state.clock.phase);
     const state: FarmState = {
       ...run.state,
       clock,
@@ -388,7 +398,7 @@ describe('automatic lifecycle expiry and settlement', () => {
     const cashBefore = short.state.finance.cashCents;
     const state: FarmState = {
       ...short.state,
-      clock: { ...short.state.clock, day: 20, phase: 'night' },
+      clock: clockOn(short.state.clock.yearIndex, 20, 'night'),
       leases: { agreements: [] },
       market: {
         ...(short.state.market ?? { pricesCents: {} }),

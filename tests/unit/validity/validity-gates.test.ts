@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { runScriptedFarmYear } from '../../../src/farmbench/runner/scripted.ts';
+import { CALIBRATION_BANDS } from '../../../src/farmbench/validity/calibration.ts';
 import {
   evaluateValidityGates,
   type FairnessModelEvidence,
@@ -172,15 +173,47 @@ describe('validity gates', () => {
     expect(result?.evidence).toContain('runKnobsPinned=false');
   });
 
+  test('V8 requires every band exactly once and fails open blockers', () => {
+    const full = CALIBRATION_BANDS.map((band) => ({
+      id: band.id,
+      withinBand: true,
+    }));
+    const v8 = (metrics: readonly { id: string; withinBand: boolean }[]) =>
+      evaluateValidityGates({ v8: { metrics } }).find(
+        (gate) => gate.id === 'V8',
+      );
+    expect(
+      v8([{ id: CALIBRATION_BANDS[0]?.id ?? '', withinBand: true }])?.pass,
+    ).toBe(false);
+    const blocked = v8(full);
+    expect(blocked?.pass).toBe(false);
+    expect(blocked?.evidence).toContain('open acceptance blockers');
+    expect(v8([...full, full[0] ?? { id: '', withinBand: true }])?.pass).toBe(
+      false,
+    );
+  });
+
   test('V10 blocks one-run boards from publishing a rank', () => {
-    const small = evaluateValidityGates({
-      v10: { rankedAttemptCount: 1 },
-    }).find((gate) => gate.id === 'V10');
+    const board = (count: number) => () => count;
+    const small = evaluateValidityGates(
+      { v10: { rankedAttemptCount: 1 } },
+      { verifyRankedAttemptCount: board(1) },
+    ).find((gate) => gate.id === 'V10');
     expect(small?.pass).toBe(false);
-    const sufficient = evaluateValidityGates({
+    const sufficient = evaluateValidityGates(
+      { v10: { rankedAttemptCount: 5 } },
+      { verifyRankedAttemptCount: board(5) },
+    ).find((gate) => gate.id === 'V10');
+    expect(sufficient?.pass).toBe(true);
+    const unverified = evaluateValidityGates({
       v10: { rankedAttemptCount: 5 },
     }).find((gate) => gate.id === 'V10');
-    expect(sufficient?.pass).toBe(true);
+    expect(unverified?.pass).toBe(false);
+    const forged = evaluateValidityGates(
+      { v10: { rankedAttemptCount: 5 } },
+      { verifyRankedAttemptCount: board(1) },
+    ).find((gate) => gate.id === 'V10');
+    expect(forged?.pass).toBe(false);
   });
 });
 

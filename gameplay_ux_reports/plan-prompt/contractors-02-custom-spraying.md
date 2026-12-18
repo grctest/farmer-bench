@@ -1,10 +1,10 @@
 # Custom spraying - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/contractors-02-custom-spraying.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/contractors-02-custom-spraying.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the spray tool already exists with a bounded form, the pest desk publishes label windows and PHI/REI facts, the sprayer-hygiene card carries pollinator notices and bloom alerts, and the weather strip publishes a spray work-window verdict; but the two-step "book the crew, then apply the spray" relationship is never shown as a task, there is no gate checklist before submission, no persistent Apply task after a booking, no application receipt listing the gates, and the booking and the spray are not linked in the UI at all.
+Partially supported, with no material movement since the previous audit: the spray tool still exists with a partly curated form, the pest desk now carries a full crop-protection label catalog (max rate, wind cap, PHI, REI, rainfast, buffer, stage window), the sprayer-hygiene card carries pollinator notices and bloom alerts, the field risk strip flags a bloom-spray bee hazard, and the weather strip publishes a spray work-window verdict. But the two-step "book the crew, then apply the spray" relationship is still never shown as a task, there is no gate checklist before submission, no persistent Apply task after a booking, no application receipt listing the gates, no hive proximity, no certification or calibration gate in the spray form, and the booking and the spray are not linked anywhere in the UI. The `enablingApplied` flag the engine projects on a booking is not read by any frontend component.
 
 ## What the prompt asks for
 
@@ -24,40 +24,44 @@ Partially supported - the spray tool already exists with a bounded form, the pes
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Spray tool with bounded form | yes | yes | no | `spray_field` action `action-catalog.ts:231-239`; fields `action-fields.ts:544-557`; product category `:1275-1282` |
-| Two-step relationship (hire secures capacity, spray applies) stated to the player | no | no | no | stated only in the tool description (`tools/registry/machinery/hire-contractor.ts:202`) and the error language (`language.ts:145`); the catalog card says only "Reserve custom crew capacity" (`action-catalog.ts:757`) |
-| Persistent Apply task after booking | no | no | no | no task card or suggestion links a booking to `spray_field`; `tutorial.ts` has no contractor/spray objective |
-| Product label summary in the planner | partial | partial | no | `ProtectionLabelCatalogPanel` in the pest desk (`pest-desk.tsx:340`); not in the spray dialog |
-| PHI/REI shown as an earliest date | partial | partial | no | window facts grouped from records (`pest-desk.tsx:73-74`, `:284-287`, `:443`); `phiDays` read for pest records (`pest-plan.ts:485`, `:537-564`); the spray dialog has no PHI field |
-| Wind, humidity, leaf wetness with ranges | partial | partial | no | spray work-window verdict in the weather strip (`weather-strip.tsx:141-153`); no values or ranges inside the spray dialog |
-| Pollinator hazard with hive proximity | partial | partial | no | pollinator notices and bloom alerts (`sprayer-hygiene-card.tsx:270-316`); hive proximity per sprayed field is not shown |
-| Applicator certification line | no | partial | no | certifications exist in the crew ledger (`crew-plan.ts:806-843`); no gate in the spray dialog |
-| Calibration status | no | partial | no | machine care lives in the equipment desk; no calibration gate in the spray form |
-| Final review / deal visible before commitment | partial | partial | no | generic preview stage `action-dialog.tsx:428-506` |
-| Application receipt listing gates | no | no | no | generic receipt `action-dialog.tsx:883-921` has no gate list |
-| Booking consumed and pest/disease change shown | no | no | no | the generic receipt shows the tool result summary only |
-| Refusal keeps the booking and names the gate | partial | partial | no | code explanations `language.ts:145-157`; no booking-retention guarantee in the UI |
-| Double-booking prevented visibly | no | no | no | no existing-window check in the wizard or the hire form |
-| Quote, total, penalty, capacity previewed | yes | yes | no | quote table `contractor-desk.tsx:397-512`; wizard ticket and 25% note `contractor-booking-wizard.tsx:113-146` |
+| Spray tool with bounded form | yes | yes | no | `spray_field` card `action-catalog.ts:234-242`; curated fields `action-fields.ts:565-577` (rate L/ac, water volume, nozzle); product category `:1378` |
+| Two-step relationship (hire secures capacity, spray applies) stated to the player | no | no | no | stated only in the tool description `hire-contractor.ts:208`; the market card says "Reserve custom crew capacity for a field operation" `action-catalog.ts:757-758` |
+| Persistent Apply task after booking | no | no | no | no task or suggestion links a booking to `spray_field`; `tutorial.ts:119-139` has no spray objective; the only spray suggestions are sprayer hygiene `suggestions.ts:324-349` |
+| Product label summary in the planner | partial | partial | no | `ProtectionLabelCatalogPanel` is in the pest desk, not the spray dialog (`pest-desk.tsx:1968-2092`, rendered `:344`) |
+| PHI/REI shown as an earliest date | partial | partial | no | label catalog lists `PHI 7 d` / `REI h` (`pest-desk.tsx:1996-1997`); stage-window facts `:1860-1880`; the spray form has no PHI/REI field |
+| Wind, humidity, leaf wetness with ranges | partial | partial | no | spray work-window verdict `weather-strip.tsx:154-170`; the spray dialog carries no values or ranges |
+| Pollinator hazard with hive proximity | partial | partial | no | pollinator notices and bloom alerts `sprayer-hygiene-card.tsx:298-330`; bloom risk on a pest record `pest-desk.tsx:1591`; field risk chip `crop-plan.ts:286-312`; no hive distance or buffer |
+| Applicator certification line | no | partial | no | certification ledger `crew-plan.ts:813-850`; no gate in the spray dialog |
+| Calibration status | no | partial | no | machine care lives in the equipment desk; the engine refusal exists (`language.ts:932`) but no pre-submit gate |
+| Final review / deal visible before commitment | partial | partial | no | generic preview stage `action-dialog.tsx:470-589` |
+| Application receipt listing gates | no | no | no | generic receipt stage `action-dialog.tsx:492-505` has no gate list |
+| Booking consumed and pest/disease change shown | no | no | no | `enablingApplied` is projected (`protocol.ts:1705`; `observe-views.ts:5496-5503`) and never read in the frontend |
+| Refusal keeps the booking and names the gate | partial | partial | no | spray refusal copy `language.ts:932-934`; no booking-retention guarantee in the UI |
+| Double-booking prevented visibly | no | no | no | no existing-window check in the wizard or the hire form; only the engine refusal `language.ts:1026` |
+| Quote, total, penalty, capacity previewed | yes | yes | no | quote table `contractor-desk.tsx:505-620`; wizard ticket and 25% note `contractor-booking-wizard.tsx:114-146` |
 
 Legend: yes = a dedicated working surface; partial = a generic or read-only surface covers part of it; no = nothing in the dashboard presents it.
 
 ## Gaps
 
-- The two-step lesson is only in the engine's tool description (`hire-contractor.ts:202`); no player surface says hiring a crew does not spray the field.
-- No linkage between a spray booking and `spray_field`: no task, no prefill of the booked week or field, no consumption on application.
-- The spray dialog asks for rate, water volume and nozzle (`action-fields.ts:544-557`) but shows no label, PHI/REI date, wind, humidity, pollinator buffer or certification before submit.
-- Gate information is scattered across the pest desk (`pest-desk.tsx:284-287`, `:443`), the sprayer-hygiene card (`sprayer-hygiene-card.tsx:270-316`) and the weather strip (`weather-strip.tsx:141-153`); the planner never joins them for the chosen field and product.
-- A red gate blocks Submit only after the refusal, as an error code sentence (`language.ts:145-157`), not as a pre-submit checklist.
-- No pollinator card with hive proximity in the spray form; the bloom alert is on a different desk.
+- None of the previous report's eight gaps is fixed; each is re-verified below with current evidence.
+- The two-step lesson is only in the engine's tool description (`hire-contractor.ts:208`); no player surface says hiring a crew does not spray the field.
+- No linkage between a spray booking and `spray_field`: no task, no prefill of the booked week or field, no consumption on application (`enablingApplied` unread).
+- The spray dialog asks for rate, water volume and nozzle (`action-fields.ts:565-577`) but shows no label, PHI/REI date, wind, humidity, pollinator buffer or certification before submit.
+- Gate information is scattered across the pest desk (`pest-desk.tsx:1860-1880`, `:1968-2092`), the sprayer-hygiene card (`sprayer-hygiene-card.tsx:298-330`), the field risk strip (`crop-plan.ts:286-312`) and the weather strip (`weather-strip.tsx:154-170`); the planner never joins them for the chosen field and product.
+- A red gate blocks Submit only after the refusal, as an error code sentence (`language.ts:932-934`), not as a pre-submit checklist.
+- No pollinator card with hive proximity in the spray form; the bloom hazard is on other desks and carries no distance.
 - No calibration or applicator-certification gate visible at application time.
 - No application receipt with the gates that passed; the booking-consumed fact is not shown.
 - No "Book a spray crew first" link from a spray attempt, and no double-booking guard.
+- (new) The pest desk's label catalog has grown into a real product picker with max rate, wind cap, PHI/REI/rainfast/buffer and stage window (`pest-desk.tsx:1968-2092`) - the spray form still shows none of it, so the richest gate data in the app is one desk away from the decision it governs.
+- (new) The field risk strip now names a bee hazard at bloom (`crop-plan.ts:286-312`) and a pest record flags `bloomSprayHiveRisk` (`pest-desk.tsx:1591`), but neither carries hive distance, so the prompt's "hive 120 metres, minimum 60" announcement has no data source.
+- (new) The contractor booking already projects `enablingTool` and `nextEnablingTool` for spray bookings (`protocol.ts:1708-1711`; `observe-views.ts:5489-5490`) and the frontend renders neither.
 
 ## Proposed UX
 
 - **Two-step task card** in Guided Farm and at the top of the contractor desk: `1 Book crew window [Done] -> 2 Apply spray [Next: week 30, Field 2]`. Step 2 is disabled with the reason `Blocked: no booking` until step 1 completes, and after booking it stays pinned with the window and field.
-- **Spray planner** as a labelled panel sequence, not one long form: Product (picker with a one-line label summary), Rate (bounded to the label range with L/ac), Timing (PHI/REI as `Earliest harvest day 18 (PHI 7 days)`), Weather (wind, humidity, leaf wetness, rain forecast as value + acceptable range), Pollinators (`hive 120 m from field, minimum 60 m`), Certification and calibration lines, then Review.
+- **Spray planner** as a labelled panel sequence, not one long form: Product (picker with a one-line label summary from the same catalog the pest desk uses), Rate (bounded to the label range with L/ac), Timing (PHI/REI as `Earliest harvest day 18 (PHI 7 days)`), Weather (wind, humidity, leaf wetness, rain forecast as value + acceptable range), Pollinators (`hive 120 m from field, minimum 60 m`), Certification and calibration lines, then Review.
 - **Gate checklist** with icon + label + reason for each gate, `green/amber/red` plus words; a red row links to its fix (`change product`, `wait for wind`, `log certification`, `book another week`). Submit stays enabled but the review explains the block, or Submit is disabled with the same visible reason.
 - **Booking dialog** repeats `This books a crew. You will still need to apply the spray.` beside the confirm, and a booking receipt names the week, field, crew-days and locked cost.
 - **Application receipt**: each gate and its value, the booking consumed, the pest/disease change, the single ledger post and the standing change; a refused application keeps the booking and shows the failed gate.
@@ -65,10 +69,10 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 
 ## Data and server needs
 
-- A booking-to-application link in the projection: booking id, field, week, and a `nextEnablingTool` (the engine already names `spray_field`, `hire-contractor.ts:997`, `:1015`).
-- Product label data for the chosen product: PHI days, REI, rate range, pollinator caution, and an earliest-date calculation the UI can display.
-- Field-level pollinator and hive proximity plus the buffer rule, not only a notice record.
-- Weather values (wind, humidity, leaf wetness, rain) with acceptable ranges for the day of application.
+- A booking-to-application link in the projection: booking id, field, week, and `nextEnablingTool` - the engine already names `spray_field` and the fields are already projected (`protocol.ts:1708-1711`); the UI needs to read them.
+- Product label data for the chosen product in the spray form: PHI days, REI, rate range, pollinator caution, and an earliest-date calculation the UI can display (the catalog exists in the pest desk view).
+- Field-level pollinator and hive proximity plus the buffer rule, not only a boolean bloom hazard (`crop-plan.ts:286-312`).
+- Weather values (wind, humidity, leaf wetness, rain) with acceptable ranges for the day of application, not only a work-window verdict (`weather-strip.tsx:154-170`).
 - Applicator certification and sprayer calibration status per operator and machine.
 - Gate results in the application response so the receipt can list what passed.
 
@@ -78,7 +82,7 @@ Legend: yes = a dedicated working surface; partial = a generic or read-only surf
 - Gate rows are a real list with headings: icon + label + reason + fix link; `aria-describedby` ties each row to its field.
 - Weather values carry units and ranges (`wind 12 km/h, acceptable under 15`).
 - The planner is keyboard operable with focus moved to the first red gate on submit and returned to the task card on close.
-- Charts and the quote table have data-table alternatives; reduced motion removes transitions.
+- Charts and the quote table have data-table alternatives (`contractor-desk.tsx:505-620`); reduced motion removes transitions.
 - At 360 px each gate is a labelled row and the panels stack with no horizontal overflow; Book crew and Apply spray stay 44 px targets.
 - Axe must be clean with the planner open.
 

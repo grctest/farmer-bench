@@ -1,17 +1,47 @@
 # Stage 4 — Partial coverage
 
-Question: is `workedFraction` used so an unworked cell contributes zero burn rather than lowering the mean burn of worked cells?
+**Question:** is `workedFraction` used so an unworked cell contributes zero burn rather than lowering
+the mean burn of worked cells? Does a 2× rate over half a field get capped on the covered half?
+
+**Verdict:** no-dilution is real, but it is achieved by **zone isolation**, not by the documented
+`coverageCappedRate` path — that rate cap is inert in tool-driven work orders because the fraction
+resolves to 1 at the zone-complete commit.
 
 ## What works
 
-- **source-verified** burn is evaluated per cell, never as a field mean: an unworked cell's soil pool is unchanged, so its `burnFactorsForSoil` stays 1 and its quality stays near 1. The worked half carries its own burn; no average is taken across the worked and unworked halves for the burn factor itself.
-- **source-verified** `spatial/coverage.ts#workedFraction` measures the share of mask-1 cells and is used by `advanceWorkOrder` for the mask/acres cross-check (`work-orders.ts:1262-1275`) and by `spatial-nutrients-spray-health.ts#coverageCappedRate` to scale a partial pass rate by `min(1, workedFraction)`, so a 2x rate over half a field cannot deposit double on the covered half.
-- **source-verified** `qDayRollup` averages `qDay` per zone over all zone cells, but untouched cells keep the neutral allocation value 1 (`spatial/layers.ts:189`), so a half-worked zone is a true mean of burned and clean cells, not dilution of the burn by zeros.
+- `src/farmbench/engine/spatial/coverage.ts#workedFraction` (lines 156-163) counts `mask[cell] === 1`
+  over all cells; `#coverageMetadata` (lines 178-186) wraps it. `work-orders.ts:1272` uses it to
+  cross-check `impliedAcres` against `order.acres`.
+- `src/farmbench/engine/spatial-nutrients-spray-health.ts#coverageCappedRate` (lines 488-504) returns
+  `rate * min(1, workedFraction)` and is called by `applyFertilizerToZones` (line 540),
+  `applySprayToZones` (line 820) and `applyManureToZones` (line 1031).
+- **No mean dilution:** `applyFertilizerToZones`/`applySprayToZones` mutate only `targetZoneIds`
+  (lines 556-566 / 835-885). In the live commit `targetZoneIds: [zoneId]`; the clean half keeps its
+  soil. Unworked grid cells initialize `qDay = 1` (`spatial/layers.ts#allocFieldGrid`, line 189), so
+  `qDayRollup` over all zone cells is not dragged down by zeros.
+- The half-field test (`zone-commit-grid-delta.test.ts:187`) confirms the untouched zone's N and
+  qDay stay unchanged while the worked strip burns.
 
-## Gaps
+## What is broken or missing
 
-- `coverageCappedRate` caps the *rate* by worked fraction; the actual application path (fertilizer/spray work orders) still deposits per worked cell. The parity claim (half-field at 2x equals whole-field at 1x) holds for deposit mass but not for burn, which is nonlinear in per-cell concentration - by design ("burn locally"), but not stated to the agent.
+- **`workedFraction` at commit is 1, always.** `crop-zone-commit.ts#zoneWorkedFraction` (lines
+  167-174) returns `order.zoneProgress[zoneId] / 100`. The D/E commit fires only from
+  `newlyCompletedZones` (`scheduler/index.ts:1140`; `work-orders.ts#newlyCompletedZones`, line 1363),
+  i.e. when progress has reached 100. `coverageCappedRate` therefore receives `1` for every live
+  application and never caps a partial pass. The coverage mask's real `workedFraction` is used only
+  for invariant cross-checks. **Finding M2.**
+- Consequence: a half-field, high-rate pass cannot be exercised through the public tool surface as
+  a *partial within a zone* application; it exists only as "one zone fully worked, the other
+  untouched" (which still avoids dilution) and in the direct-commit test. The dashboard parity view
+  (`_elysia/.../observation.ts#applicationReceipts`, lines 4858-4880) computes
+  `wholeFieldRate = requestedRate * workedFraction` and `parity`, but since `workedFraction` is 1 it
+  always reports `match` — the parity display is effectively cosmetic in production.
 
 ## Fix
 
-- Document the nonlinearity in the agent-facing tool description: a 2x rate on half a field is not burn-equivalent to 1x on the whole field.
+- Feed the coverage mask's real worked share into zone applications: in `#applyZoneDECommit`, derive
+  `workedFraction` from `coverageMetadata(order.coverage.mask).workedFraction` (or expose
+  `zoneWorkedFraction` from the mask) rather than `zoneProgress/100`, so a genuinely partial pass
+  caps the rate. If zone-complete commit is the only supported path, remove the `coverageCappedRate`
+  claim from the agent-facing docs and add an explicit partial-application tool path if the
+  guarantee is meant to be live.

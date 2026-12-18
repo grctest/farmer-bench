@@ -1,0 +1,47 @@
+# Stage 6 - Payroll and compliance
+
+Persona: large-crew owner-manager with multiple foremen. Seed `1`, ruleset `realism_v1`, standard opening, 365-day horizon (no run executed).
+Verdict: **Partially functional** (payroll, comp premium/claims, filings and status all settle through one ledger; the unfiled-obligation penalty has two authorities, the night-reserve bond is not actually escrowed, and wages accrue on weather-paused orders that hold no operator).
+
+## Scope
+
+`pay_payroll`, `set_workers_comp`, `file_labour_compliance`, `get_labour_compliance_status`. Trace accrued wages, review withholding, comp premiums/claims, seven-day deadlines, late penalties, PPE effects and once-per-year follow-up charges.
+
+## Evidence matrix
+
+| Gate | Public tool/action | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state/invariants | Observation/alert | Ledger/NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `pay_payroll` | `src/farmbench/tools/registry/labor-payroll.ts:19`, order 49.9, phase `M/A/E` | validates the amount against `wagesPayableCents`, a union-rep block, cash, posts wages and covered premium, clears worker accrual | `labour.wagesPayableCents`, worker `payAccruedCents`, payroll markers | - | labour invariants | `paidCents`, `premiumCents`, `remainingPayableCents`, `coveredHands`, `reviewWithheldCents` | `labor` + `insurance` debits / `cash` credits | `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` | source-verified |
+| Exposed | `set_workers_comp` | `src/farmbench/tools/registry/labor-payroll.ts:227`, order 49.95 | writes the coverage flag on one employed hand; refuses `CONTRACTOR` | `workerSeams[].workersCompCovered` | claim settlement and premium read it | - | flag | changes future claim cost | `src/farmbench/engine/labour-management.ts#workersCompFarmCostCents` | source-verified |
+| Exposed | `file_labour_compliance` | `src/farmbench/tools/registry/compliance.ts:930`, order 96, phase `M/A/E` | `src/farmbench/engine/labour-compliance.ts#fileLabourFiling`: one filing per id per year, posts late penalty | `labourCompliance.filings`, ledger | follow-up Night pass | filings cap 30 | penalty, follow-up, annual liability | `fines`/`cash` | `src/farmbench/engine/labour-compliance.ts#fileLabourFiling` | source-verified |
+| Exposed | `get_labour_compliance_status` | `src/farmbench/tools/registry/compliance.ts:991`, order 98, phase `*` | reads requirements, filings, PPE allocation, unfiled markers, obligations, liability previews | none | - | - | all of the above | - | `src/farmbench/tools/registry/compliance.ts:997-1036` | source-verified |
+| Executed | 7-day payroll deadline | Night stamps `payrollDueDay/YearIndex` on the first unpaid bill, computes overdue as elapsed - 7 | `payrollOverdueDays` | labour Night | - | preserved by roster edits and partial payment | PAYROLL_NOW notice | - | `src/farmbench/engine/labor-system.ts:1064-1085`; `src/farmbench/engine/labour-management.ts#PAYROLL_DEADLINE_DAYS` | source-verified |
+| Executed | compounding late penalty | `payrollPenaltyNight` posts the cumulative-minus-assessed increment to `fines`/`cash` and advances the high-water mark | `payrollPenaltyAssessedCents` | finance Night | - | marker clamped after payment | `PAYROLL_LATE_PENALTY` notice | `fines`/`cash` | `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight` | source-verified |
+| Executed | comp premium | `pay_payroll` prices 6% of the covered share of the amount paid as an `insurance` debit | ledger | - | - | - | `premiumCents` | `insurance`/`cash` | `src/farmbench/engine/labour-management.ts#workersCompPremiumCents` | source-verified |
+| Executed | comp claims | Night injury hook prices medical + 2/3 wage replacement; covered pays min(deductible, claim), uncovered pays the claim | `insurance`/`cash` posting | labour Night | injury days bounded 1..4 | `WORKER_COMP_CLAIM` notice | `insurance`/`cash` | `src/farmbench/engine/labour-management.ts#workersCompClaimCents` | source-verified |
+| Executed | NAV liability | unpaid wages are inside `obligations` for both holding and forced bases | - | - | - | - | - | NAV | `src/farmbench/engine/scoring.ts:1550-1585` | source-verified |
+| Inconsistent | unfiled filing penalty | with a `labourCompliance` seam, `advanceLabourComplianceNight` charges the full day-accrued penalty (capped) and writes a marker/obligation; without the seam, `payrollPenaltyNight` charges only the two-day follow-up and writes the marker | two different amounts for the same obligation | labour Night vs finance Night | - | marker `labour_filing_unfiled:<year>:<id>` | `LABOUR_FILING_OVERDUE` / `LABOUR_FILING_UNFILED` | `fines`/`cash` | `src/farmbench/engine/labour-compliance.ts:414-462`; `src/farmbench/engine/finance/payroll-night.ts:30-93` | source-verified |
+| Not escrowed | night reserve bond | `set_labour_reserve` stores `bondCents` after checking cash but posts nothing; `resolve_night_emergency` spends cash and decrements the stored bond | `labourReserve` only | - | - | invariant only bounds integers | `reserveHours` | no ledger entry | `src/farmbench/engine/labour-management.ts:198-236`; `src/farmbench/tools/registry/labor.ts:1524-1585` | source-verified |
+| Caller-declared | on-call head | the tool accepts `onCallHead` 0..10 with no tie to employed hands | - | - | `resolveNightEmergency` | - | - | - | `src/farmbench/tools/registry/labor.ts:1530-1545` | source-verified |
+| Reachable | weather-paused wages | `orderHoursByOperator` in the labour system counts `active`, `paused_weather` and non-no-show `paused_operator` orders at 2 h/phase | wages accrue | labour Night | `orderHoldsOperator` releases weather/zone pauses | - | - | `updateWorkerDay` pay | `src/farmbench/engine/labor-system.ts:585-615`; `src/farmbench/engine/scheduler/work-orders.ts:1788-1795` | source-verified |
+
+## Full trace
+
+1. **Accrue.** Field orders bound to a hand add 2 h per phase to `orderHoursByOperator` (flower harvest adds cut hours); chores add their planned effective hours; standing-duty completions add their care hours once at Night. `updateWorkerDay` turns hours into `payAccruedCents` at the hand's wage, and `dailyLaborCycle` adds the overtime premium above the shift.
+2. **Settle.** At Night each employed hand is settled: `settleWorkerPay` moves `payAccruedCents` into `wagesPayableCents` minus any withholding, records `lastSettledPayCents`, and appends `withheldPayCents` when blocked. The bill's due day is stamped and `payrollOverdueDays` recomputed.
+3. **Pay.** `pay_payroll` pays all or part of the bill, posts wages and the covered comp premium, draws down each worker's remaining accrual so the same wages cannot become payable twice, and resets the deadline and penalty high-water marks when the bill is cleared.
+4. **Penalise.** The finance Night pass posts the incremental compounded late fee. Labour filings are separate: `file_labour_compliance` prices lateness at filing time, and the Night passes charge the once-per-year follow-up/unfiled amount with a marker so a year cannot be charged twice.
+5. **Comp.** The Night injury hook prices the claim, posts it to `insurance`/`cash`, and records a notice. The premium is charged when payroll is paid; the reserve bond never pays fines or claims.
+6. **NAV.** `wagesPayableCents` is added to the obligations bucket in both bases, so the unpaid bill lowers NAV until paid. Withheld pay is not in that bucket.
+7. **Emergency reserve.** `set_labour_reserve` records an on-call head and a bond ceiling; the Night persisted resolver and the `resolve_night_emergency` tool spend farm cash against that ceiling. No cash is set aside.
+
+## Defects and notes
+
+- **LCF-10 (Medium): two unfiled-obligation penalty authorities.** A farm with the optional labour-compliance seam is charged up to the full annual cap by `advanceLabourComplianceNight`; an otherwise identical farm without the seam is charged only the two-day follow-up by `payrollPenaltyNight`. Buying PPE (which creates the seam) can therefore change a later year's penalty from 3,000c to 45,000c for the same unfiled obligation.
+- **LCF-11 (Medium): the night-reserve bond is a stored number, not escrowed cash.** It is never posted or held, so the farm can spend the cash and still draw the bond, and `onCallHead` need not correspond to any employed hand. Fix: post the bond to a restricted cash reserve on set and release it on draw, or rename it to a credit limit and validate the head against the roster.
+- **LCF-06 (High): wages accrue on weather-paused orders that hold no operator.** The labour pay path counts `paused_weather` (and non-no-show operator pauses) as 2 h/phase, while `orderHoldsOperator` explicitly releases the operator for weather and zone pauses. A large bound crew therefore collects standby wages with zero progress. Fix: derive the pay hours from `orderHoldsOperator` (or document and price standby deliberately).
+- **Positive:** the payroll bill posts once, comp premiums and claims are separate balanced lines, the deadline and penalty markers survive partial payments, filings are once-per-year, and `get_labour_compliance_status` now publishes the unfiled markers and charged cents (CRE-04 resolved).
+
+## Residual risk
+
+No payroll was paid and no filing was made. The ledger reconciliation is by construction (balanced postings plus `accountBalanceCents` reads); it was not executed.

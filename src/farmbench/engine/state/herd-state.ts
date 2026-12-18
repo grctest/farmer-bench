@@ -39,6 +39,13 @@ declare module '../housing.ts' {
   }
 }
 
+declare module './types.ts' {
+  interface ExtendedSystemsState {
+    /** Monotonic high-water mark for herd ids after herds leave. */
+    readonly herdIdHighWater?: number;
+  }
+}
+
 // @lat: [[livestock#Livestock and apiary#Herds]]
 // REALISM contracts live in ./realism-contracts.ts (PRE frozen, RFC-only).
 // `standard` leaves them absent, which is legacy-identical because canonical
@@ -254,6 +261,16 @@ export interface HerdState {
   milkingsToday?: number;
   /** Day ordinal of the most recent collect, used to reset `milkingsToday`. */
   lastMilkingOrdinal?: number;
+  /**
+   * Day ordinal of the milking session that settled this herd-day's crew wage
+   * to a hired milker. Purpose: the day wage is paid once per herd-day
+   * regardless of who works first, so an owner-first session cannot leave a
+   * later hired session unpaid; a value from an earlier day never suppresses
+   * today's wage. Owner: parlor collect; Sync: written only when a hired
+   * milker is actually charged, compared against `dayOrdinal` from the clock,
+   * and bounded to a positive safe integer.
+   */
+  milkingWagePaidOrdinal?: number;
   /** Bulk-tank milk temperature in C (dairy). Persisted cooler state for the
    * graded warm-tank gate: absent means a passing tank at the 3 C target, so
    * legacy states without the field behave exactly as before. */
@@ -306,7 +323,9 @@ export interface HerdState {
    * Persisted sow count derived from the purchase/breeding role, never from a
    * caller `sows` argument. Purpose: the catalog's 0-8 sow band is enforced on
    * both the buy side and the invariant hub. Owner: livestock acquisition;
-   * Sync: absent means a legacy herd with no explicit sow seam.
+   * Sync: absent means a legacy herd with no explicit sow seam. Role resolution
+   * for stage baselines, housing caps and sale gates reads this field through
+   * `calibrated-livestock.ts#livestockRoleForHerd`.
    */
   readonly sowHead?: number;
   /** Foundation seams (07/08): ration identity, micro-environments, breeding, parasites. */

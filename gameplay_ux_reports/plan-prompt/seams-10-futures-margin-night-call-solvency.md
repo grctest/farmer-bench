@@ -1,98 +1,97 @@
 # Futures margin, night call and solvency chain - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/seams-10-futures-margin-night-call-solvency.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/plan-prompt/seams-10-futures-margin-night-call-solvency.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-**Partially supported** - the Market desk's position book already shows each futures position with entry, mark, unrealized P&L, posted margin, maintenance floor, a margin-call alert with the shortfall and cure day, and two gauges, and the nightly call and forced-liquidation lifecycle is real; but the call is buried in the desk rather than pinned, the top-up is a generic cents form with no cash/margin preview, the payable and credit consequence are invisible, there is no settlement history, and the margin asset is not named in the NAV breakdown.
+**Partially supported.** The current market desk already projects the nightly mark and the call: `FuturesPositionView` carries `markCents`, `unrealizedCents`, `maintenanceFloorCents`, `equityCents`, `marginCallAmountCents`, `marginCallRisk`, `marginCallDeadlineDay` and `marginCallYearIndex` (`src/_elysia/app/src/protocol.ts:1198-1220`), and `market-depth.tsx` renders a "Margin call risk" alert plus two gauges (margin cover, equity vs maintenance floor) for each open position (`src/_astro/src/components/game/market-depth.tsx:1510-1637`). The action catalog offers open, close and `deposit_futures_margin` (`action-catalog.ts:856-897`). What is missing is the *decision*: no cure window expressed as a three-day countdown, no top-up dialog that previews cash before → after and the resulting margin level, no consequence preview that shows the payable and credit-band hit before the deadline, no "counted once" NAV line, and no duplicate-call guard the player can see. A call can also arrive with a raw code and a raw position id on the surface.
 
 ## What the prompt asks for
 
-- Make the nightly mark-to-market visible: position, mark, equity and maintenance floor, updated each night with a timestamp.
-- Trigger a call only when equity is below the floor, and show the amount, deadline and cure window.
+- Make the nightly mark-to-market visible: position, mark price, equity and maintenance floor, updated each night with a timestamp.
+- Trigger a call only when equity is below the floor, and show amount, deadline and cure window.
 - Let the player top up as a real cash transfer that posts once; a duplicate deposit posts nothing and says so.
 - Count the margin asset once in NAV and never mint cash through the call path.
-- Show an unmet call flowing into payables and credit standing, with the consequence previewed before the deadline.
+- Show an unmet call flowing into accounts payable and credit standing, with the consequence previewed before the deadline.
 - Prevent double settlement: a position cannot settle twice through close and expiry.
-- Guided Farm surfaces (Futures card, call banner with countdown, top-up suggestion, payables warning), Manual futures desk, and an AI trace that reads the call, checks cash, tops up and shows the resulting payable and credit effect.
-- Deal-before-commit previews (cash before → after, equity versus floor after; realized P/L and margin release before close) and in-dialog receipts.
-- Failure copy for a missed call, insufficient cash, a duplicate deposit, an already-cleared call, an expired position and a close/expiry race.
-- Accessibility: a gauge with a text readout, tabular money and units, status as text plus icon plus colour, a captioned sortable history, focus-trapping dialogs, reduced motion, 360 px stacking and axe-clean desk.
+- Guided Farm Futures card / Margin call banner / top-up suggestion; Manual futures desk, call detail, top-up dialog, settlement history, NAV and payables; AI trace reading the call, checking cash, topping up and showing the payable/credit effect.
+- Deal-before-commit previews (cash and margin before/after; realized P/L and margin released before close) and in-dialog receipts.
+- Failure copy for missed call, insufficient cash, duplicate deposit, cleared call, expiry and close/expiry race.
+- Accessibility: gauge pairs visual with text, tabular units, status as text + icon + colour, captioned history table, focus-trapping dialogs, reduced motion, 360 px, axe-clean.
 
 ## Current UX support
 
+Legend: **yes** = the mode exposes the task end to end; **partial** = a projection or generic form exists but the decision-critical piece is missing; **no** = absent from that mode.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Positions table with mark, equity and floor | partial | yes | partial | `PositionBook` (`market-depth.tsx:1200-1330`); protocol fields (`protocol.ts:1127-1158`) |
-| Margin-level gauge with text readout | partial | partial | no | Two gauges per position (`market-depth.tsx:1300-1325`); the numeric "equity vs floor - call" sentence lives only in the alert (`:1227-1252`) |
-| Call card with amount, reason, deadline, cure window and actions | no | partial | partial | Alert with call and cure date (`market-depth.tsx:1217-1255`); no buttons, cash or consequence there |
-| Top-up with max and before/after preview | no | partial | partial | Catalog action with `positionId` and `amountCents` (`action-catalog.ts:888-895`); deposit engine (`market-system.ts:1266-1360`) |
-| Consequence preview (payable, credit band, date) | no | no | no | Payable posting at settlement (`market-system.ts:1197-1230`); no payables surface in the dashboard |
-| Settlement history | no | partial | no | `SettlementReceiptBoard` covers sales receipts (`market-depth.tsx:548-625`); no futures history |
-| NAV names the margin asset once | no | partial | no | Scoring counts `futuresMarginAssetCents` once (`scoring.ts:851,939-1021`); the NAV breakdown is generic (`finance-desk.tsx:1436-1470`) |
-| Duplicate top-up refused | no | no | no | No once-key on the deposit; each valid deposit posts a transfer (`market-system.ts:1281-1300`) |
-| No double settlement at close and expiry | no | partial | no | Position removed after settlement (`market-system.ts:1436-1450`); no receipt or refusal copy |
-
-Legend: yes = the mode exposes the task end to end; partial = data or a generic form exists but the decision-critical piece is missing; no = absent from that mode.
+| Nightly mark with equity vs floor | partial | yes | partial | Position rows show entry/mark, unrealized, margin, floor, two gauges (`market-depth.tsx:1564-1633`); `futuresMarks` reads marks (`integrity-plan.ts:269-294`) |
+| Margin call shown with amount, floor, reason | partial | yes | partial | `role="alert"` call list with margin, equity, floor, call, deadline (`market-depth.tsx:1529-1563`) |
+| Cure window as a three-day countdown with timestamp | no | partial | no | Deadline day published (`protocol.ts:1216-1217`) but no mark timestamp, no days-left countdown |
+| Top-up dialog previewing cash and margin before/after | no | partial | no | Generic `deposit_futures_margin` form (no field override in `action-fields.ts:784-794` is for `buy_futures`) |
+| One transfer posts; duplicate refused visibly | no | partial | no | No duplicate guard or "already posted today" copy in the desk |
+| Unmet call → payable + credit effect, previewed first | no | partial | no | No payable/consequence preview in `market-depth.tsx:1529-1563`; no credit-band projection |
+| Margin asset counted once in NAV | no | partial | no | `navBreakdown` dedupes labels generally (`finance-plan.ts:443-479`); no futures-specific "counted once" line |
+| Close/expiry settle once | no | partial | no | `FUTURES_EXPIRY_SETTLED` copy exists (`language.ts:145`); no visible race guard |
+| Settlement history with realized P/L and released margin | no | partial | no | Tool receipts render generically (`action-dialog.tsx:1043-1136`); no futures settlement table |
+| Call/history inspectable after season | no | partial | no | No dedicated call-history view on the desk |
+| Position named by contract, side, quantity | no | partial | partial | Rows render `position.id` in mono (`market-depth.tsx:1569`) with crop/side/bu nearby (`:1570-1573`) |
+| In-dialog receipt at the desk, not a toast | no | partial | no | Shared receipt stage exists (`game-flows.tsx:216,295`) but no desk-local futures receipt |
 
 ## Gaps
 
-- **The call is not pinned.** It appears as one alert inside the market desk (`market-depth.tsx:1217-1255`) and as a journal notice (`market-system.ts:1408-1414`); there is no plan-queue card, no banner on the farm board and no countdown outside the desk.
-- **No consequence preview.** The engine posts the shortfall to `accounts_payable` (`market-system.ts:1197-1230`) and the liquidation notice names the loss (`:1419-1450`), but no screen shows the payable, the credit-band effect or the date before the deadline.
-- **No payables list.** `accounts_payable` appears in scoring (`scoring.ts:1573-1600`) and the ledger, but the finance desk has no payables panel.
-- **The top-up is a raw form.** It asks for `positionId` and `amountCents` (`action-catalog.ts:888-895`); the cents field prints a dollar hint (`action-inputs.tsx:537-540,594`) but there is no max link, no cash before/after and no margin level after.
-- **A duplicate deposit is not refused.** `depositFuturesMargin` posts every valid transfer and only clears the call when equity reaches the floor (`market-system.ts:1281-1340`); a second deposit is a second cash movement, not a no-op.
-- **The call reasoning is terse.** The alert shows the numbers but not "mark moved from X to Y"; the mark timestamp is absent from the position row.
-- **No settlement history or receipt.** Close and expiry return realized P/L and released margin (`markets.ts:1330-1355`) but the desk keeps no history.
-- **The margin asset is invisible in NAV.** Scoring counts it once (`scoring.ts:851`), yet the breakdown does not name it, so a student cannot tell it from cash.
-- **The AI trace loses the top-up.** `buy_futures` maps to market by prefix but `deposit_futures_margin` and `close_position` fall to `other` (`decision-trace.ts:55-100`).
+- **No mark timestamp.** `FuturesPositionView.markCents` and the call fields are published (`protocol.ts:1204-1217`) but no "as of last night" stamp is rendered in `market-depth.tsx:1575-1602`, so a stale or missing mark can read as today's price. `integrity-plan.ts:281-284` also drops any timestamp it might read.
+- **The call has no cure window on screen.** The alert lists a cure-by day (`market-depth.tsx:1551-1557`) but no "3 days left" countdown and no consequence preview beside it; the prompt's "three days" is not visible anywhere.
+- **No top-up deal.** `buy_futures` has bounded crop/side/quantity/delivery day (`action-fields.ts:784-794`), but there is no field override or preview for `deposit_futures_margin`, so the player cannot see cash before → after or the margin level the deposit will produce before committing.
+- **No duplicate-call notice.** Nothing in the desk states "a top-up for this call already posted today"; the shared receipt (`action-dialog.tsx:1065-1084`) shows a call result but does not dedupe by call.
+- **No payable/credit consequence preview.** The debt and standing effects live in the engine; the only credit rating text in the dashboard is the emergency-loan default receipt (`finance-desk.tsx:679-689`), not a futures call consequence.
+- **NAV "counted once" is generic.** `assetLiabilityBuckets` dedupes by label (`finance-plan.ts:447-463`) but nothing marks margin as a counted-once asset separate from cash.
+- **Raw ids on the surface.** `market-depth.tsx:1569` renders `position.id` in `font-mono`; `entity-options.ts:141-156` also appends ids to option labels. The prompt wants contract + side + quantity, not an internal id.
+- **No double-settlement guard visible.** No row-level state distinguishes "settled at close" from "expired and removed"; the second attempt has no visible refusal.
 
 ## Proposed UX
 
-- **Futures card** in the plan queue whenever a position is open: contract, side, quantity, margin level, and a status chip (`ok`, `call`, `cured`, `missed`).
-- **Call banner** with a persistent card: "Margin call $800 - equity $4,200 vs floor $5,000 - cure by day 92", a three-day countdown, available cash, and three buttons (`Top up`, `Close part`, `See what happens if unmet`).
-- **Top-up dialog:** dollars bounded by available cash, defaulted to the call, a `Max` link, cash and margin before → after, the resulting margin level, and confirm; the receipt stays in place with the ledger line.
-- **Consequence preview:** shortfall as a payable, its due date, the credit-band effect, and the liquidation possibility, all labelled as the engine's current rules.
-- **Positions table:** add the mark timestamp, "no mark yet" when absent, a text line "Equity $4,200 vs floor $5,000", and row actions for close and top-up.
-- **Settlement history tab:** each closed or expired position with realized P/L, margin released, and its ledger lines.
-- **NAV breakdown row:** "Futures margin $X - counted once, separate from cash".
+- **Futures card in the plan queue** (Guided Farm): one line per open position — "Corn short, 8,000 bu — equity $4,200 vs floor $5,000 — call $800, cure by day 240" — with a suggestion to top up or close part. Reuse `SuggestionsPanel` (`suggestions-panel.tsx:16-79`) and `MetricGauge` for the floor line.
+- **Positions table** on the Manual Futures desk: contract (crop + delivery), side, quantity, entry, mark with timestamp, unrealized, margin, maintenance floor, equity, margin level and a status chip (`ok / call / cured / missed`). Keep the two existing gauges (`market-depth.tsx:1603-1633`) but add a text readout ("Margin level 84% — below floor").
+- **Margin call card** (persistent, not a toast): amount, reason ("mark moved from X to Y"), a three-day countdown, available cash, and buttons `Top up`, `Close part`, `View consequence`. Reuse the shared `PreviewPanel`/`SettlementTicket` (`game-flows.tsx:39,104`) and the `ChoreWizard` step/preview/receipt stages (`:216-295`).
+- **Top-up dialog:** amount input defaulted to the call amount, bounded by available cash, with cash before → after, margin before → after and the resulting equity vs floor on the confirm button ("Top up $800 — cash $2,400 after — equity above floor"). End on a desk-local receipt with ledger line and call-cleared state.
+- **Consequence preview:** the shortfall as a payable, the credit-band effect and the date it hits, shown before the deadline; label it `estimate` with the same `state` mechanism `MoneyValue` already uses (`market-depth.tsx:1583-1586`).
+- **Duplicate and race states:** a call card that says "A top-up for this call already posted on day X" with the ledger line; a position row that says "Settled at close on day X — expiry ignored" after the first settlement.
+- **NAV breakdown:** one futures-margin line titled "Futures margin (counted once)" separate from cash, using the deduped bucket logic already in `finance-plan.ts:443-479`.
+- **Per mode:** Guided Farm gets the card and one guided first call; Manual keeps the full desk, history and payables; the AI cockpit shows the mark, the cash check, the top-up call and any payable it created, with `humanizeTool` labels (`decision-trace-panel.tsx:48-50`) and no celebration.
 
 ## Data and server needs
 
-- Surface the margin-call notice as a first-class view (position, call amount, floor, equity, deadline, year) instead of only a `NoticeState`.
-- Add a payables view to the finance desk, sourced from the `accounts_payable` balance and the futures posting.
-- Return a top-up receipt (amount, margin after, margin level after, ledger line) and a close/expiry receipt (realized P/L, margin released, ledger lines) from the tools.
-- Add a once-key per call or per day to `depositFuturesMargin` so a duplicate posts nothing and returns the existing line (`market-system.ts:1281-1340`).
-- Include the mark timestamp and mark source on `FuturesPositionView` (`protocol.ts:1127-1158`).
-- Name the margin asset in the NAV breakdown the client receives, so it is not lost among generic asset buckets.
-- Map `deposit_futures_margin` and `close_position` explicitly in `decision-trace.ts`.
+- Add `markDay`/`markTimestamp` to `FuturesPositionView` (`protocol.ts:1198-1220`) and carry it into the call alert so "no mark yet" can be stated instead of zero.
+- Publish `cureDaysLeft`, `callReason`, `insufficientCashGap`, `duplicateCall` and `settlementStage` on the same view; expose an enabling action for `deposit_futures_margin` and `close_futures` on the call card.
+- Project the unmet-call payable and credit-band effect from the engine's settlement preview into a consequence panel; this is farm-financial data — keep it in the operator's session, out of shared compare/report surfaces.
+- Return one top-up receipt per call with amount, margin after, ledger line and realized P/L; expose settlement history (close and expiry) with a single settlement id so the UI can refuse a second one.
+- Add a field override for `deposit_futures_margin` with a bounded, cash-defaulted amount (`action-fields.ts` pattern at `:978-980`).
 
 ## Accessibility
 
-- The gauge pairs the visual with text ("margin level 84% - below floor").
-- Prices, quantities and money use tabular figures with units.
-- Status is text plus icon plus colour.
-- The history table has a caption and sortable headers.
-- Dialogs trap focus and return it; the call card is announced when it appears.
-- Reduced motion stops gauge animations; the values remain.
-- Keyboard: the positions table, call actions and top-up field are reachable in order; Escape closes the top-up dialog with a discard guard and returns focus to the call card; at 360 px the gauge and history stack with 44 px targets and no horizontal overflow; the desk is axe-clean and the top-up button's name matches its visible text ("Top up $800").
+- The gauge pairs its visual with text ("Margin level 84% — below floor"); prices, quantities and money use tabular figures with units; status is text + icon + colour.
+- The call card is announced when it appears (`role="alert"` already at `market-depth.tsx:1531`); dialogs trap focus (`action-dialog.tsx:166`) and Escape closes with a discard guard (`:264`) returning focus to the call card.
+- Reduced motion stops gauge animation while values remain (`global.css:216-218,263-264`); history is a caption-and-header table (reuse `ui/table.tsx`).
+- Keyboard: positions rows → call actions → top-up field in order; the top-up button's accessible name matches visible text ("Top up $800"); at 360 px the gauge and history stack with 44 px targets, no horizontal overflow, axe-clean.
 
 ## Player mental model and learnability
 
-- **Prerequisites:** the student knows a hedge can lose money when the market moves against the position.
-- **Likely misconception:** a margin call is optional or can be ignored. The call card must show the deadline and the consequence preview together.
+- **Prerequisites:** the student knows a hedge can lose money when the market moves against it.
+- **Likely misconception:** a margin call is optional or ignorable. The card must show deadline and consequence together.
 - **First success:** respond to one call by topping up and watch the gauge return above the maintenance floor.
-- **Teaching order:** open a position, read the nightly mark, understand the call, cure or accept the consequence, then settle.
-- **Safe practice:** before opening, the position preview shows the mark that would trigger a call.
+- **Teaching order:** open a position → read the nightly mark → understand the call → cure or accept the consequence → settle.
+- **Safe practice:** before opening, the preview shows the mark that would trigger a call (the teaching beat "a hedge is a cash commitment, not one-click insurance"); the first call is small.
 
 ## Usability risks
 
-- **Missing the three-day cure window** - prevention: the call card countdown plus the consequence preview; recovery: top up, close part of the position, or accept the payable and its credit hit.
-- **Topping up twice** - prevention: one transfer per call, with the posted ledger line shown; recovery: the duplicate message points at the existing deposit.
-- **Believing equity is cash** - prevention: the mark-to-market explanation with its timestamp; recovery: the NAV breakdown separates the margin asset from cash.
-- **Double settlement at close and expiry** - prevention: the position is removed after the first settlement; recovery: the second attempt is refused with the history shown.
-- **A stale or missing mark read as today's price** - prevention: every mark carries its timestamp and "no mark yet" is stated; recovery: the next nightly mark and the history table.
-- **A call amount shown without its basis** - prevention: the card shows equity, floor and the difference, not just the call; recovery: the gauge and mark history explain any change.
+- **Missing the three-day window** - prevention: countdown plus consequence preview on the card; recovery: top up, close part, or accept the payable and credit hit knowingly.
+- **Topping up twice** - prevention: one transfer per call with the posted ledger line shown; recovery: duplicate message points at the existing deposit.
+- **Equity read as cash** - prevention: mark-to-market explanation with timestamp; recovery: NAV separates the margin asset from cash.
+- **Double settlement at close and expiry** - prevention: row removed after first settlement; recovery: second attempt refused with history shown.
+- **Stale or missing mark read as today's price** - prevention: every mark carries its timestamp and "no mark yet" is stated; recovery: next nightly mark and history table.
+- **Call amount shown without its basis** - prevention: card shows equity, floor and difference, not just the call; recovery: gauge and mark history explain any change.
+- **Disabled top-up with invisible reason** - prevention: button shows "Insufficient cash — gap $X, emergency credit available" on its face, not only as a `title`; recovery: a `Certify`/`Change buyer`-style enabling action opens the cash source.
 
 ## Emotional experience and pacing
 
@@ -103,35 +102,37 @@ Legend: yes = the mode exposes the task end to end; partial = data or a generic 
 
 ## Juice and feedback moments
 
-- **Margin call** (level 2): the call card appears with the amount and a marker on the gauge; reduced motion: instant card; sound: alert, opt-in.
-- **Top-up posts** (level 1): the gauge rises and the call clears; reduced motion: instant; sound: none.
-- **Settlement** (level 3): realized P/L and margin release appear on the receipt; reduced motion: final values; sound: cash, opt-in.
-- **Missed call** (level 1): the payable line posts in amber; reduced motion: same; sound: none.
+- **Margin call** (level 2): call card appears with amount and gauge marker, `fb-pulse-dot` once (`juice.ts:18-33`, `global.css:166-171`); reduced motion: instant card; sound: alert, opt-in.
+- **Top-up posts** (level 1): gauge rises, call clears; reduced motion: instant; sound: none.
+- **Settlement** (level 3): realized P/L and margin release on the receipt; reduced motion: final values; sound: cash, opt-in, earned and rare.
+- **Missed call** (level 1): payable line posts in amber with plain copy; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Is a nightly mark too fast for a student to learn from before the first call?
 - Should the tutorial offer closing part of the position before topping up?
-- After one call, do students understand the difference between the margin asset and cash?
+- After one call, do students distinguish the margin asset from cash?
+- Does a raw `marginCallRisk` boolean need a plain-language band before it reaches the alert?
 
 ## Acceptance criteria
 
-- [ ] A student can see a margin call, understand the amount and deadline, and top up or close without reading JSON or a tool name.
-- [ ] The call is derived from the nightly mark and the maintenance floor, never typed by the player.
+- [ ] A student can see a call, understand amount and deadline, and top up or close without reading JSON or a tool name.
+- [ ] The call is derived from the nightly mark and maintenance floor, never typed by the player.
 - [ ] Topping up posts one cash transfer and a duplicate posts nothing.
 - [ ] An unmet call becomes a payable with a visible credit consequence and no minted cash.
-- [ ] The margin asset is counted once in NAV.
+- [ ] The margin asset is one NAV line, counted once, separate from cash.
 - [ ] A position cannot settle twice through close and expiry.
-- [ ] The call history and settlement history remain inspectable after the season.
-- [ ] No raw tool name, JSON or contract id appears on the futures desk; the position is named by contract, side and quantity.
-- [ ] The top-up amount is bounded by cash, defaulted to the call, and the dialog shows cash and margin after before posting.
-- [ ] Equity, the maintenance floor and the call are shown together with the mark's timestamp; a missing mark is stated, not zero.
-- [ ] The margin asset is one NAV line with a "counted once" note, separate from cash.
+- [ ] Call history and settlement history remain inspectable after the season.
+- [ ] No raw tool name, JSON, contract id or `position.id` appears on the futures desk; the position is named by crop, side and quantity.
+- [ ] Top-up amount is bounded by cash, defaulted to the call, and the preview shows cash and margin after before posting.
+- [ ] Equity, floor and call are shown together with the mark's timestamp; a missing mark is stated, not zero.
+- [ ] Each blocked or disabled top-up states its reason on the button face with an enabling action.
+- [ ] At 360 px the gauge and history table have no horizontal overflow, 44 px targets and are axe-clean.
 - [ ] A test names the no-double-settlement behaviour: close and expiry on the same night settle once and the second attempt is refused.
 
 ## Core dependencies (out of scope)
 
-- Mark prices, maintenance floors, standing adjustments, settlement entries, liquidation and NAV are engine-owned; the UI displays them.
-- Cash and payables postings flow through the finance system; the UI shows the ledger lines.
-- Emergency micro-credit terms belong to the credit system; the UI quotes them.
-- The per-call duplicate guard and a payable view must be provided by the engine before the UI can promise "posts nothing" and a consequence preview.
+- Mark prices, maintenance floors, standing adjustments, settlement entries, liquidation and NAV are engine-owned (`src/farmbench/engine/finance.ts`, `src/farmbench/tools/registry/finance-credit.ts`); the UI displays them.
+- Cash and payables postings flow through the finance system; the UI shows the ledger lines it is given.
+- Emergency micro-credit terms belong to the credit system; the UI quotes them rather than recomputing an annual rate.
+- A mark timestamp, duplicate-call flag and single settlement id must be published by the engine before the UI can promise the timestamped, deduped, once-only behaviour described here.

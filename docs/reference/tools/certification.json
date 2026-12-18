@@ -15,9 +15,6 @@
         "certification": {
           "type": "string"
         },
-        "certificationId": {
-          "type": "string"
-        },
         "certification_id": {
           "type": "string"
         },
@@ -76,22 +73,13 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "applicationId": {
-          "type": "string"
-        },
         "application_id": {
           "type": "string"
         },
         "id": {
           "type": "string"
         },
-        "fieldId": {
-          "type": "string"
-        },
         "field_id": {
-          "type": "string"
-        },
-        "herdId": {
           "type": "string"
         },
         "herd_id": {
@@ -111,10 +99,6 @@
           "minimum": 1,
           "maximum": 365
         },
-        "yearIndex": {
-          "type": "integer",
-          "minimum": 0
-        },
         "year_index": {
           "type": "integer",
           "minimum": 0
@@ -123,6 +107,75 @@
     },
     "outputSchema": {
       "title": "log_certification_recordOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_certifications",
+    "description": "Read certification status, transition remaining, premium, records filed, audit history and per-program auditProbabilityPct / annualRecordRequirement. organic_transitional is reachable in one season; longer transitions are flagged unreachableThisRun. Audits are seeded by the run seed and are not bookable.",
+    "domain": "certification",
+    "action": "get_certifications",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_certificationsInput",
+      "description": "Read certification status, transition remaining, premium, records filed, audit history and per-program auditProbabilityPct / annualRecordRequirement. organic_transitional is reachable in one season; longer transitions are flagged unreachableThisRun. Audits are seeded by the run seed and are not bookable.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "program_id": {
+          "type": "string"
+        },
+        "seasonId": {
+          "type": "string"
+        },
+        "seed_lot_id": {
+          "type": "string"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_certificationsOutput",
       "type": "object",
       "properties": {
         "ok": {

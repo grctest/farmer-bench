@@ -186,11 +186,19 @@ export const runCounterfactualReplay = labelCounterfactualExperiment;
 /** Shared compare counterfactual outcomes constant used across counterfactual calculations. */
 export const compareCounterfactualOutcomes = compareArchivedOutcomes;
 
-/** Multi-seed lens sweep over already-graded paired lens results. */
+/** Multi-seed lens sweep over already-graded paired lens results.
+ *
+ * Only measured rows count as holds or enter the means: hash-derived
+ * fallback rows are reported by count and never read as evidence.
+ */
 export function multiSeedLensSweep(
-  results: readonly LensCounterfactualResult[],
+  results: readonly (LensCounterfactualResult & {
+    readonly synthetic?: boolean;
+  })[],
 ): {
   readonly seeds: number;
+  readonly measured: number;
+  readonly synthetic: number;
   readonly holdCount: number;
   readonly holdFraction: number;
   readonly meanDeltaNavCents: number;
@@ -199,10 +207,17 @@ export function multiSeedLensSweep(
 } {
   const seeds = new Set<string>();
   let holdCount = 0;
+  let measured = 0;
+  let synthetic = 0;
   const deltas: number[] = [];
   const fractions: number[] = [];
   for (const result of results) {
     seeds.add(result.seed);
+    if (result.synthetic === true) {
+      synthetic += 1;
+      continue;
+    }
+    measured += 1;
     if (result.pass) holdCount += 1;
     deltas.push(result.navDeltaCents);
     fractions.push(
@@ -213,7 +228,7 @@ export function multiSeedLensSweep(
   }
   deltas.sort((left, right) => left - right);
   fractions.sort((left, right) => left - right);
-  const count = results.length;
+  const count = measured;
   let navCentsTotal = 0;
   let navFractionTotal = 0;
   for (let index = 0; index < count; index += 1) {
@@ -222,6 +237,8 @@ export function multiSeedLensSweep(
   }
   return {
     seeds: seeds.size,
+    measured,
+    synthetic,
     holdCount,
     holdFraction: count === 0 ? 0 : holdCount / count,
     meanDeltaNavCents: count === 0 ? 0 : navCentsTotal / count,
@@ -390,7 +407,7 @@ export function multiSeedLensResults(
         deltaCents,
         carefulHash: entry.beforeStateHash,
         controlHash: entry.afterStateHash,
-        pass: entry.pass,
+        pass: pair !== undefined && deltaCents > 0,
         synthetic: pair === undefined,
         rationale:
           pair === undefined

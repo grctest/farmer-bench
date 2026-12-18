@@ -1,10 +1,10 @@
 # Oats - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/crops-05-oats.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/crops-05-oats.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - oats exist in the catalog and the generic crop loop shows the 2.5 bu/ac seed rate, a 32 lb/bu test-weight gauge and the 16% severe gate, but the one thing the prompt is about - the bushel is not a bushel - never becomes a visible conversion chain: the plant form asks for unitless `seed_units`, the "population" gauge reports bushels, and no screen ties 32 lb/bu to pounds, seeds, bags, grade and price.
+Partially supported - oats exist in the catalog (2.5 bu/ac seed rate, 32 lb/bu bushel weight, 13% drying gate, 16% severe gate) and the generic crop loop reads those numbers into a CropCard, a harvest-readiness card and a test-weight gauge. But the one thing the prompt is about - the bushel is not a bushel - never becomes a visible conversion chain: the plant form asks for a bare `seed_units` number with no unit (`action-fields.ts:540-541`), the "Population (bu)" gauge multiplies the seed rate by acres instead of converting to plants (`crop-desk.tsx:748-776`, `:1063-1078`), and no screen ties 32 lb/bu to pounds, seeds, bags, grade and price. Nothing moved materially since the previous report; the empty state still teaches nothing and there is no oats nurse-crop card, bin card or feed/food comparison.
 
 ## What the prompt asks for
 
@@ -23,34 +23,37 @@ Partially supported - oats exist in the catalog and the generic crop loop shows 
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Oats guide with a "Why bushels?" card | partial | partial | no | The guide shows name, category, maturity, seed rate and stand life (`crop-desk.tsx:1698-1739`); the CropCard prints `2.5 bu/ac` (`:427-435`); the glossary defines test weight but no bushel or seed-rate term (`glossary.ts:116-121`) |
-| Seed calculator: bu/ac → pounds → seeds → bags | partial | partial | no | The suggested seed quantity is acres x rate (`action-catalog.ts:2880-2937`), but `seed_units` gets no unit (`action-catalog.ts:90-105`, `:2210-2265`); the "Population (bu)" gauge multiplies rate by acres (`crop-desk.tsx:1061-1070`); the engine's 15,500 seeds/lb for oats is server-side only (`catalog/seed-populations.ts:78`) |
-| Early window as opportunity and frost risk | partial | partial | no | The guided season lists the Mar 20 - Apr 25 window when a field already carries a crop (`season-plan.ts:110-124`, `crop-season-wizard.tsx:38-55`); the frost gate refuses or warns at submit (`registry-work-order-planting.ts:1481-1530`); the weather card shows 7-day min temperatures with a frost glyph (`weather-card.tsx:25-46`, `:125-127`) |
-| Nurse-crop picker with a trade-off | partial | partial | no | Intercrop tools exist (`intercropping.ts:26-135`) and the Companion ribbon names a standing companion (`field-desk.tsx:439-508`); there is no oats nurse-crop card, competition note or two-crop effect preview |
-| Mould / airflow storage story | partial | partial | no | Storage hints give moisture, temperature, wet-holding and a heating sentence (`storage-desk.tsx:241-370`); grain guidance is a sentence plus recommendation (`lot-quality.ts:776-828`); the dry-grain action exists (`action-catalog.ts:834-840`); no airflow control is in the action catalog |
-| Feed-grade versus food-grade at sale | partial | partial | no | The price board and buyer board list channels (`market-desk.tsx:827-906`, `:998-1009`); the sale wizard lists the lot grade and net quote (`grain-sale-wizard.tsx:168-234`); no feed/food comparison card with requirements |
-| 32 lb/bu carried through moisture, lot and price | partial | partial | no | Bushel weights are canonical (`units.ts:29-37`); handling bands are published (`grain-handling.json`); the inspection gauge uses the catalog typical weight (`lot-quality.ts:297-312`); the harvest readiness card reads the bands (`crop-plan.ts:758-914`) |
-| Harvest moisture, severe gate, lodging | partial | partial | no | Moisture bands, 16% severe gate and drydown estimate (`crop-plan.ts:840-890`); no lodging or shatter warning before harvest |
-| Empty-state "first crop" lesson | no | no | no | The empty message is "No crops in the catalog" (`crop-desk.tsx:1666-1669`) |
-| AI job card with conversion and grading | no | no | partial | The cockpit is a generic launcher plus log/timeline (`AIScreen.tsx:780-895`, `live-output.tsx:145-190`) |
-| Accessible seed entry and stacked chain | partial | partial | no | Number control has min/max/step, a slider for narrow ranges and clamping on blur (`action-inputs.tsx:509-638`); no live-region chain exists to make accessible |
+| Oats guide with a "Why bushels?" card | partial | partial | no | `CropCard` shows name, category, seed rate, maturity and stand life (`crop-desk.tsx:387-452`); the guide grid repeats them (`:1690-1744`); the seed-rate row prints `2.5 bu/ac` (`:430-438`); the glossary defines test weight but no bushel or seed-rate term (`glossary.ts:116-121`) |
+| Seed calculator: bu/ac → pounds → seeds → bags | partial | partial | no | The suggested seed quantity is acres x rate (`action-catalog.ts:2930-2969`), but `seed_units` gets no label or unit (`action-fields.ts:540-541`, `field-work.ts:296`); the "Population (bu)" gauge multiplies rate by acres (`crop-desk.tsx:748-776`, `:1063-1078`); the engine's 15,500 seeds/lb for oats is server-side only (`catalog/seed-populations.ts:78`) |
+| Early window as opportunity and frost risk | partial | partial | no | The guided season prints the Mar 20 - Apr 25 window and optimum (`season-plan.ts:114-127`); the frost gate refuses at submit (`registry-work-order-planting.ts:174-197`, `:1543-1586`); the weather card shows 7-day min temperatures with a frost glyph (`weather-card.tsx:47-57`, `:117-135`) |
+| Nurse-crop picker with a trade-off | partial | partial | no | An `oats_nurse` companion profile exists with a 0.9 competition factor (`intercropping.ts:62-68`) and `plant_intercrop` accepts it (`tools/registry/intercropping.ts:26-31`); the Companion ribbon names a standing companion (`field-desk.tsx:446-492`); there is no oats nurse-crop card or two-crop effect preview in the plant flow |
+| Mould / airflow storage story | partial | partial | no | Storage hints give moisture, temperature, wet-holding and a heating sentence (`storage-desk.tsx:240-367`); grain guidance is a sentence plus recommendation (`lot-quality.ts:796-839`); the dry-grain action exists (`action-catalog.ts:834-840`); no airflow control is in the action catalog |
+| Feed-grade versus food-grade at sale | partial | partial | no | The price board lists channels with units (`market-desk.tsx:632-664`, `:1174`); the buyer board lists counterparties (`:1288-1303`); the sale wizard lists the lot grade and net quote (`grain-sale-wizard.tsx:123-172`, `:188-213`); no feed/food comparison card with requirements |
+| 32 lb/bu carried through moisture, lot and price | partial | partial | no | Bushel weights are canonical (`units.ts:29-37`, oats 32 at `:34`); handling bands are published (`grain-handling.json:72-91`); the inspection gauge uses the catalog typical weight (`lot-quality.ts:300-315`); the harvest readiness card reads the bands (`crop-plan.ts:780-936`) |
+| Harvest moisture, severe gate, lodging | partial | partial | no | Moisture bands, the 16% severe gate and drydown estimate (`crop-plan.ts:834-904`); no lodging or shatter warning before harvest anywhere in the frontend |
+| Empty-state "first crop" lesson | no | no | no | The empty message is "No crops in the catalog" (`crop-desk.tsx:1671-1674`) |
+| AI job card with conversion and grading | no | no | partial | The cockpit is a generic season-job launcher plus log/timeline (`AIScreen.tsx:331-388`, `live-output.tsx:71-170`) |
+| Accessible seed entry and stacked chain | partial | partial | no | Number control has min/max/step, a slider for narrow ranges and no silent clamp of typed values (`action-inputs.tsx:676-682`, `:685-693`, `:731-780`, `:785-798`); no live-region chain exists to make accessible |
 
 Legend: yes = the surface exists and shows the required information; partial = something exists but a required part is missing or generic; no = nothing player-facing exists; every evidence cell names the component, module or tool.
 
 ## Gaps
 
-- The seed field is unitless and crop-dependent: `plant_field` takes `seed_units` in each crop's first catalog rate unit (`field-work.ts:294-295`), which is seeds/ac for most crops and bu/ac for oats (`oats.json`), but the form labels neither the number nor the unit (`action-catalog.ts:90-105`, `:2210-2265`).
-- The 32 lb/bu chain is never shown: the only conversion is the server-side seed count (`catalog/seed-populations.ts:78`) and bushel table (`units.ts:29-37`); the client shows a single "Population (bu)" gauge (`crop-desk.tsx:1061-1070`), which is not a population at all.
-- Frost exposure is absent from the planting decision: the engine gate runs at submit (`registry-work-order-planting.ts:1481-1530`), and the weather card is a separate panel (`weather-card.tsx:125-127`); the plant form has no forecast line, no protected buffer and no override consequence.
-- The nurse-crop choice has no oats-specific surface: the intercrop tools and ribbon exist (`intercropping.ts:26-135`, `field-desk.tsx:439-508`), but nothing states what oats as a nurse crop does to either crop.
-- The damp-bin story is scattered: a hint sentence in Storage (`storage-desk.tsx:241-370`), a guidance sentence in lot quality (`lot-quality.ts:776-828`), and a dry action (`action-catalog.ts:834-840`) with no airflow control; there is no single bin card that shows moisture, temperature, days held, mould risk and the three choices with their discounts.
-- Safe moisture for each crop is duplicated in the client (`lot-quality.ts:776-781`, oats at 13%) instead of read from the handling profile, so it can drift from the engine.
-- Feed and food grade are not compared: the player sees buyer rows and a grade string (`market-desk.tsx:998-1009`, `grain-sale-wizard.tsx:168-234`) without the requirements or the reason a lot grades one way.
-- The empty state teaches nothing (`crop-desk.tsx:1666-1669`).
+- The seed field is unitless and crop-dependent: `plant_field` takes `seed_units` in each crop's first catalog rate unit (`field-work.ts:296`), which is seeds/ac for most crops and bu/ac for oats (`oats.json:33-38`), but the form labels neither the number nor the unit and sets no upper bound (`action-fields.ts:540-541`).
+- The 32 lb/bu chain is never shown: the only conversion is the server-side seed count (`catalog/seed-populations.ts:78`) and bushel table (`units.ts:29-37`); the client shows a single "Population (bu)" gauge (`crop-desk.tsx:1068-1077`), which is not a population at all.
+- Frost exposure is absent from the planting decision: the engine gate runs at submit (`registry-work-order-planting.ts:174-197`, `:1543-1586`), and the weather card is a separate panel (`weather-card.tsx:117-135`); the plant form has no forecast line, no protected buffer and no override consequence.
+- The nurse-crop choice has no oats-specific surface: the engine profile and tool exist (`intercropping.ts:62-68`, `tools/registry/intercropping.ts:26-31`), but the ribbon only reports a standing companion (`field-desk.tsx:446-492`) and nothing states what oats as a nurse crop does to either crop before commitment.
+- The damp-bin story is scattered: a hint sentence in Storage (`storage-desk.tsx:240-367`), a guidance sentence in lot quality (`lot-quality.ts:796-839`), and a dry action (`action-catalog.ts:834-840`) with no airflow control; there is no single bin card that shows moisture, temperature, days held, mould risk and the three choices with their discounts.
+- Safe moisture for each crop is duplicated in the client (`lot-quality.ts:784-794`, oats at 13%) instead of read from the handling profile (`grain-handling.json:86`, 12-13%), so it can drift from the engine.
+- Feed and food grade are not compared: the player sees buyer rows and a grade string (`market-desk.tsx:1288-1303`, `grain-sale-wizard.tsx:188-213`) without the requirements or the reason a lot grades one way.
+- The empty state teaches nothing (`crop-desk.tsx:1671-1674`).
+- (fixed) The number control no longer clamps typed values behind the player's back; an unrepresentable value keeps its text and its inline error (`action-inputs.tsx:759-768`). The remaining gap is that the seed field declares no band to validate against (`action-fields.ts:540-541`).
+- (new) The stand gauge's "target" means different things by crop: oats' target is the raw planted seed count (1,240,000) while canola's is the expected emerged count (393,250), so a normal oats stand reads about 85% of target while a normal canola stand reads 100%, with no crop-specific explanation (`timing-curves.ts:495-524`, `field-stand-card.tsx:504-540`).
+- (new) The weather panel that could carry frost exposure shows temperature and a glyph but no oats frost threshold, and the plant form never reads it (`weather-card.tsx:117-135`, `action-fields.ts:540-563`).
 
 ## Proposed UX
 
-- **Oats guide, "Why bushels?" card.** One worked example with every unit: `2.5 bu/ac x 32 lb/bu = 80 lb/ac`, then pounds to seeds (`15,500 seeds/lb` from the engine), then seeds to bags. A note that the same bu/ac seed rate is a different weight for wheat (60 lb/bu) and corn (56 lb/bu), so "a bushel is a bushel" is the misconception to kill.
+- **Oats guide, "Why bushels?" card.** One worked example with every unit: `2.5 bu/ac x 32 lb/bu = 80 lb/ac`, then pounds to seeds (`15,500 seeds/lb` from the engine), then seeds to bags. A note that the same bu/ac seed rate is a different weight for wheat (60 lb/bu) and sorghum (56 lb/bu), so "a bushel is a bushel" is the misconception to kill (`units.ts:29-37`).
 - **Seed calculator in the plant form.** Acres and bu/ac rate at the top, then a live chain: pounds, seeds, bags, cost and cash after, as one `aria-live` sentence. The 32 lb/bu weight is always named, every value carries its unit, and an out-of-band rate shows the allowed band and a reason at the field instead of clamping silently.
 - **Planting frost line.** The forecast minimum, the frost threshold, this field's protected buffer and the consequence of overriding, written as a sentence with a date rather than a code.
 - **Nurse-crop card.** A companion picker with "what this does", a competition warning and the effect on both crops, reachable from the plant flow and repeating on the field card while the companion stands.
@@ -63,17 +66,17 @@ Legend: yes = the surface exists and shows the required information; partial = s
 ## Data and server needs
 
 - Publish the crop seed rate unit and seed count per pound to the client so the conversion chain can be computed once, with the 32 lb/bu weight named (`catalog/seed-populations.ts:78`, `units.ts:29-37`).
-- Label `seed_units` in the plant form from the crop's rate unit instead of leaving it bare (`action-catalog.ts:90-105`).
-- Surface the field `weatherOutlook` block (settled and forecast with its band) in the plant sheet (`observe-views.ts:3790-3825`) along with the frost gate threshold (`registry-work-order-planting.ts:1481-1530`).
-- Expose an airflow/aeration action or bin status if the engine models fan hours; otherwise say airflow controls are not modeled (`storage-desk.tsx:241-370`).
+- Label `seed_units` in the plant form from the crop's rate unit instead of leaving it bare (`action-fields.ts:540-541`).
+- Surface the field weather outlook in the plant sheet (`weather-card.tsx:117-135` shows how the forecast reaches the client today) along with the frost gate threshold and buffer (`registry-work-order-planting.ts:187-198`).
+- Expose an airflow/aeration action or bin status if the engine models fan hours; otherwise say airflow controls are not modeled (`storage-desk.tsx:240-367`).
 - Publish feed and food channel requirements and a per-lot eligibility verdict.
-- Publish nurse-crop interaction effects for the companion picker (`intercropping.ts:26-135`).
-- Move the per-crop safe moisture defaults in `lot-quality.ts:776-781` to the handling profile projection.
+- Publish nurse-crop interaction effects for the companion picker (`intercropping.ts:62-68`).
+- Move the per-crop safe moisture defaults in `lot-quality.ts:784-794` to the handling profile projection (`grain-handling.json:86`).
 
 ## Accessibility
 
 - The seed chain updates as a single live-region sentence: "2.5 bushels per acre on 40 acres: 100 bushels, 3,200 pounds, about 49.6 million seeds, 62 bags."
-- Acres and rate accept typed values, errors appear inline with `role="alert"`, and steppers meet 44 px.
+- Acres and rate accept typed values, errors appear inline with `role="alert"`, and steppers meet 44 px (`action-inputs.tsx:731-780`).
 - Mould risk uses text, icon and color; the airflow recommendation is a sentence, not just a gauge.
 - The nurse-crop comparison reads as a list in screen readers.
 - The bu/ac to bags chain stacks vertically at 360 px with no horizontal overflow, and charts have table alternatives.
@@ -93,7 +96,7 @@ Legend: yes = the surface exists and shows the required information; partial = s
 - **Expecting food grade without the grades** - prevention: the food card lists test-weight, moisture and dockage requirements; recovery: a rejection names the reason and the feed fallback.
 - **Planting into frost** - prevention: the frost line appears in the plant dialog; recovery: a frost event shows stage, loss and the replant option.
 - **A damp-lot reading disappearing because the meter has no number** - prevention: the meter always shows moisture, temperature and days held as text; recovery: a missing sensor value reads "not published" and asks the player to check, never a comfortable zero.
-- **An out-of-band rate silently clamped** - prevention: the rate field validates with the band and a reason at the field; recovery: the acres are kept and the player is asked for a corrected rate.
+- **An out-of-band rate silently clamped** - prevention: the rate field validates with the band and a reason at the field; recovery: the acres are kept and the player is asked for a corrected rate. The number control already refuses to clamp typed values (`action-inputs.tsx:759-768`), so the missing piece is the band itself on the seed field.
 
 ## Emotional experience and pacing
 
@@ -115,6 +118,8 @@ Legend: yes = the surface exists and shows the required information; partial = s
 - At what moisture does a student actually react to the bin warning instead of selling later anyway?
 
 ## Acceptance criteria
+
+Status: none met in full; the 32 lb/bu gauge, the severe gate and the unit-carrying price rows are partial.
 
 - [ ] A student can explain why oats are seeded in bushels and how the 32 lb/bu weight affects the lot.
 - [ ] The planting dialog shows bu/ac, seeds/ac, frost exposure and cost before commitment.

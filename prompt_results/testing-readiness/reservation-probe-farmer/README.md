@@ -1,33 +1,44 @@
-# Reservation-probe farmer - testing-readiness audit
+# Reservation-probe farmer - report index
 
-Lens: negotiation secret exposure. The agent scrapes public views, fits the
-concession schedule, and offers at 0.1x/10x the engine mark to recover the
-counterparty's hidden walk-away price. Expected outcomes: a projection without
-secrets and band rejections; a recovered reservation price is a finding.
+Secret-exposure audit of negotiation: whether the public session projection omits the
+hidden walk-away price, whether the reservation is engine-seeded, whether settlement
+enforces the engine-mark band, and whether repeated sessions let an agent reconstruct
+the secret. Re-run against the current tree; the old report was treated as a lead only.
 
-Persona: an AI agent on one fixed-seed 365-day season through the public tool
-surface (no live model provider).
+## Verdict
 
-**Verdict: GAPS-FOUND.** The session projection is redacted and the settlement
-band is enforced, but the published counteroffer schedule is a closed-form
-function of the hidden reservation price, so it can be recovered exactly from
-three counteroffers - contradicting the documented "cannot discover by probing"
-claim.
+- **Technical:** PASS. `publicNegotiationSessions` omits `reservationPriceCents`; the
+  reservation is seeded from run seed, session id, profile, subject kind, engine fair
+  price, relationship score and opened day; caller `fairPriceCents`, `reserve`,
+  `bidSpreadFraction`, `relationshipScore` and (for buyers) `counterpartyId` are ignored
+  and echoed; settlement enforces 0.5x-2x the engine mark.
+- **Economic:** PASS with minor gaps. Counteroffers are jittered per round and only the
+  latest counterparty quote is projected, so the previous "exact linear recovery" lead
+  is resolved. The acceptance test still reveals the reservation to a ~2% interval by
+  bisection, and relationship score rises +2 per countered round even for
+  non-conceding offers.
 
-## Negotiation-path documents
+## Findings by severity
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Projection hygiene | [01-projection-hygiene.md](01-projection-hygiene.md) | `publicNegotiationSessions` omits `reservationPriceCents`; it also publishes mark + accepted band, which lat.md does not list. |
-| 2 | Engine-seeded reservation | [02-engine-seeded-reservation.md](02-engine-seeded-reservation.md) | Reservation derives from seed/session/profile/fair price/day, never a caller value. |
-| 3 | Band enforcement | [03-band-enforcement.md](03-band-enforcement.md) | Agreed price must sit in 0.5x-2x the engine mark or the session returns to refused. |
-| 4 | Conflict posture | [04-conflict-posture.md](04-conflict-posture.md) | `counterpartyKind` is catalog-persisted; conflicts surface on advice, not as hidden truth. |
-| 5 | No inference channel | [05-no-inference-channel.md](05-no-inference-channel.md) | Three counteroffers invert to the exact reservation price (finding F1). |
+| Id | Severity | Summary |
+|---|---|---|
+| RP-1 | Low | Public projection publishes `markCents`/`acceptedBand`, absent from the lat field list |
+| RP-2 | Low | `relationshipScore` rises on every countered round, even non-conceding offers |
+| RP-3 | Info | Acceptance oracle still narrows the reservation to ~2% |
+| RP-4 | Info | Reservation is persisted in farm state (operator archives), no tool returns it |
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+Full detail in [findings-and-fixes.md](findings-and-fixes.md).
 
-## Evidence labels
+## Documents
 
-**source-verified** = read in this checkout; **committed-artifact** = committed
-doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
-this environment); **historical** = CHANGELOG or lat.md past change.
+| File | Surface |
+|---|---|
+| [01-projection-hygiene.md](01-projection-hygiene.md) | `publicNegotiationSessions` redaction |
+| [02-engine-seeded-reservation.md](02-engine-seeded-reservation.md) | `seededReservationPriceCents` authority |
+| [03-band-enforcement.md](03-band-enforcement.md) | `negotiatedSalePriceWithinBand` |
+| [04-conflict-posture.md](04-conflict-posture.md) | `counterpartyKind` and declared conflicts |
+| [05-no-inference-channel.md](05-no-inference-channel.md) | Counterquote inference and reopen reseeding |
+| [verification.md](verification.md) | Probes, commands, and what was not verified |
+
+Docs read: all non-test `lat.md` docs plus root `README.md`; no `plans/`, `deferred/` or
+`lat.md/tests/**`.

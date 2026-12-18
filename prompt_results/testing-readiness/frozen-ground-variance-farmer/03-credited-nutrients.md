@@ -1,27 +1,50 @@
-# Credited nutrients follow accepted efficacy
+# Credited nutrients
 
-Covers `lat.md/crop-operations.md#Nutrient uptake and settlement` (committed-artifact)
-against source (source-verified).
+Design reading: `lat.md/crop-operations.md#Nutrient uptake and settlement` says crop uptake
+draws nutrients and harvest settlement exports them; `lat.md/environmental-systems.md#Manure
+application` says `calculateManureNutrients` derives N/P/K from the published profile bands and
+that incorporation loss bands fold the volatile fraction by method.
 
-## Chain
+## Source map (source-verified)
 
-1. `calculateManureNutrients` converts a manure record into N/P/K from the profile bands and
-   the canonical units (`lb/ton` or `lb/1,000 gal`).
-2. `apply_manure` accumulates `efficacyFactor` from winter/frozen/rain conditions, setbacks
-   and incorporation timing (`src/farmbench/tools/registry/manure.ts:461-605`).
-3. `scaleNutrientsByEfficacy(calculation, efficacyFactor)` (`:648`) scales the nutrient
-   amounts before they are written.
-4. The scaled amounts reach `applyNutrients` on the field soil, and the application record
-   stores the efficacy factor (`:693`).
+- `calculateManureNutrients` — `src/farmbench/engine/manure-application.ts:456-547`.
+  `totalNitrogenLb = profileQuantity * nitrogenLb`;
+  `yearOneAvailableNitrogenLb = total * yearOneNitrogenAvailability`;
+  `volatilizedNitrogenLb = yearOneAvailable * volatilizationFraction`;
+  `appliedNitrogenLb = yearOneAvailable - volatilized`; P2O5 and K2O come from the profile;
+  the soil application is the applied N and elemental P/K converted to kg/ha over the treated
+  area fraction.
+- `scaleNutrientsByEfficacy` — `src/farmbench/tools/registry/manure.ts:176-213`. Multiplies
+  `soilApplication.nitrogenKgHa`, `phosphorusKgHa`, `potassiumKgHa` and every reported
+  available/applied N/P/K value by the efficacy factor.
+- `applyManure` applies the scaled values to the field soil at
+  `registry/manure.ts:702-710` (`applyNutrients(field.soil, scaled.soilApplication)`).
+- The persisted record keeps the **gross** engine calculation plus `efficacyFactor`
+  (`registry/manure.ts:653-680`); `basis` in the tool result says "gross engine calculation
+  recorded; efficacy factor applied once to soil".
+- Consumers apply the factor exactly once: `src/farmbench/engine/nutrient-recommendations.ts:491-501`
+  multiplies the record value by `record.efficacyFactor ?? 1`.
+- Other manure paths scale the same way: finished compost
+  (`src/farmbench/engine/manure-storage.ts:1106-1119`) and zone application
+  (`src/farmbench/engine/spatial-nutrients-spray-health.ts:1064-1080`).
 
-## Consequence
+## Runtime probe (runtime-probed, seed 1, day 2)
 
-The credited N/P/K matches the reduced efficacy, not the raw spread amount. A frozen-ground
-spread without a variance is charged at half efficacy (winter/frozen penalties stack), and
-the record documents why. The environmental-quality NAV bucket then reads the actual soil
-state, so a breach cannot masquerade as a full-value application.
+One 1 kg surface-broadcast poultry-litter application, `efficacyFactor: 0.175`:
 
-## Observed outcome
+| Quantity | Gross (record) | Credited (result `nutrientEffects.applied`) | Ratio |
+|---|---|---|---|
+| `yearOneAvailableNitrogenLb` | 0.049604008991597455 | 0.008680701573529554 | 0.175 |
+| `appliedNitrogenLb` | 0.02976240539495847 | 0.005208420944117732 | 0.175 |
+| `phosphorusP2o5Lb` | 0.060627122100841334 | 0.010609746367647234 | 0.175 |
+| `potassiumK2oLb` | 0.044092452436975516 | 0.007716179176470715 | 0.175 |
 
-No free nutrient: the field receives the scaled amounts, and the violation is recorded once
-per kind on the application record.
+The field received only the credited soil nutrients (`nitrogenKgHa: 0.00014594661592904452`
+etc.), not the gross figures. The record retained the gross values with `efficacyFactor: 0.175`
+so the mass balance stays auditable.
+
+## Conclusion
+
+No free nutrient: the credited N/P/K match the reduced efficacy exactly, in the result, in the
+soil write, and in every consumer that reads the record. The prior concern about an implicit
+breakdown remains a disclosure issue only (F-5).

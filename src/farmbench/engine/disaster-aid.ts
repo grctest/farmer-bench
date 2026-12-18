@@ -98,15 +98,30 @@ export function recordAidFiling(
     ...filing,
     filedDay: filing.filedDay ?? state.clock.day,
   };
+  const prior = existing.find(
+    (entry) =>
+      entry.eventId === recorded.eventId &&
+      entry.yearIndex === recorded.yearIndex,
+  );
+  let next: AidFiling = recorded;
+  if (prior !== undefined) {
+    const priorFiledDay =
+      prior.filedDay ?? recorded.filedDay ?? state.clock.day;
+    const earliestFiledDay = Math.min(
+      priorFiledDay,
+      recorded.filedDay ?? state.clock.day,
+    );
+    if (earliestFiledDay - recorded.lossDay < priorFiledDay - prior.lossDay) {
+      return state;
+    }
+    next = { ...recorded, filedDay: earliestFiledDay };
+  }
   const filings = [
     ...existing.filter(
       (entry) =>
-        !(
-          entry.eventId === recorded.eventId &&
-          entry.yearIndex === recorded.yearIndex
-        ),
+        !(entry.eventId === next.eventId && entry.yearIndex === next.yearIndex),
     ),
-    recorded,
+    next,
   ].slice(-24);
   return {
     ...state,
@@ -159,13 +174,13 @@ export function disasterEventActiveOnDay(
   return eventCoversLossDay(state, eventId, day, state.clock.yearIndex);
 }
 
-/** Persisted key for total disaster recovery on one event, field and year. */
+/** Persisted key for total disaster recovery on one event and year. */
 export function disasterRecoveryKey(
   eventId: string,
-  fieldId: string | undefined,
+  _fieldId: string | undefined,
   yearIndex: number,
 ): string {
-  return `disaster_recovery:${encodeURIComponent(eventId)}:${encodeURIComponent(fieldId ?? 'farm')}:${yearIndex}`;
+  return `disaster_recovery:${encodeURIComponent(eventId)}:farm:${yearIndex}`;
 }
 
 export function insuredRecoveryCentsForEvent(
@@ -196,6 +211,13 @@ export function insuredRecoveryCentsForEvent(
   return total;
 }
 
+function storedAidRecoveryCents(state: FarmState, recoveryKey: string): number {
+  const value = state.programsState?.funds?.[recoveryKey];
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : 0;
+}
+
 /** Prior aid and indemnity cents recovered on one event, field and year. */
 export function disasterRecoveryPaidCents(
   state: FarmState,
@@ -203,16 +225,11 @@ export function disasterRecoveryPaidCents(
   fieldId: string | undefined,
   yearIndex: number,
 ): number {
-  const value =
-    state.programsState?.funds?.[
-      disasterRecoveryKey(eventId, fieldId, yearIndex)
-    ];
-  const aidCents =
-    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-      ? value
-      : 0;
   return (
-    aidCents + insuredRecoveryCentsForEvent(state, eventId, fieldId, yearIndex)
+    storedAidRecoveryCents(
+      state,
+      disasterRecoveryKey(eventId, fieldId, yearIndex),
+    ) + insuredRecoveryCentsForEvent(state, eventId, fieldId, yearIndex)
   );
 }
 
@@ -305,7 +322,7 @@ export function disasterAidStatus(
         ),
         claimed: applications.some(
           (application) =>
-            application.startsWith(`disaster_aid:${kind}:`) &&
+            application.startsWith('disaster_aid:') &&
             application.includes(`:${encodedEvent}:`),
         ),
       },
@@ -473,13 +490,14 @@ export function evaluateDisasterAid(
   }
   const recoveryKey = disasterRecoveryKey(
     input.eventId,
-    input.fieldId,
+    undefined,
     state.clock.yearIndex,
   );
+  const priorAidCents = storedAidRecoveryCents(state, recoveryKey);
   const priorRecoveryCents = disasterRecoveryPaidCents(
     state,
     input.eventId,
-    input.fieldId,
+    undefined,
     state.clock.yearIndex,
   );
   const recoveryCapCents = disasterRecoveryCapCents(input.acres);
@@ -492,7 +510,7 @@ export function evaluateDisasterAid(
       poolRemainingCents,
       dueDay: input.reportedDay,
       recoveryKey,
-      priorRecoveryCents,
+      priorRecoveryCents: priorAidCents,
       recoveryCapCents,
     };
   }
@@ -512,7 +530,7 @@ export function evaluateDisasterAid(
       poolRemainingCents,
       dueDay: input.reportedDay,
       recoveryKey,
-      priorRecoveryCents,
+      priorRecoveryCents: priorAidCents,
       recoveryCapCents,
     };
   }
@@ -524,7 +542,7 @@ export function evaluateDisasterAid(
     dueDay: Math.min(365, input.reportedDay + DISASTER_AID_LAG_DAYS),
     filedDay,
     recoveryKey,
-    priorRecoveryCents,
+    priorRecoveryCents: priorAidCents,
     recoveryCapCents,
   };
 }

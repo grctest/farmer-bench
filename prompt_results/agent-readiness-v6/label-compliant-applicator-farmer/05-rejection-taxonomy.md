@@ -1,0 +1,38 @@
+# Stage 5 — Rejection taxonomy (what actually blocks, books or prices)
+
+Evidence basis: seed not drawn (source-only audit; runtime not re-probed) · rulesetId `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks.
+
+## Evidence matrix
+
+| Element | Public tool/action and exact schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Exact source symbol | Evidence class |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Label-mirror blocks | `spray_field` (`field_work`, 15, M/A/E) | single registration | `isBlockingLabelReason` over `applicationViolationReasons` | refuses `LABEL_VIOLATION` with `blocks[]` | booking + activation | none (no violation posted before refusal) | `blocks[{zoneId,reason}]` | none | `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS`, `#isBlockingLabelReason`, `#checkZoneSprayBlocks` | source-verified |
+| Strict additions | `spray_field` with `strict`/`strictLabelMode` (boolean in schema) | same | `STRICT_BLOCKING_LABEL_REASONS` ORed in when strict | refuses `LABEL_VIOLATION` | booking + activation | none | `blocks[]` | none | `src/farmbench/tools/work-order-label-checks.ts#STRICT_BLOCKING_LABEL_REASONS`, `#strictLabelPolicy` | source-verified |
+| Priced/book path | same | same | `applySprayLabelChecks` → `violationKindForLabelReason` → `recordViolation` + warnings | books order, records `extendedSystems.compliance.violations` | booking | violation rows (id `VIOL-<year>-<day>-<n>`) | warnings `over_rate:`, `high_wind`, `bloom_spray:pollinator_hazard`, `inversion:...`, `annual_rate_exceeded`, `stage_cutoff`, `under_rate:`, `streaky_coverage:` | no direct ledger debit at booking | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `#violationKindForLabelReason`; `src/farmbench/engine/compliance.ts#recordViolation` | source-verified |
+| Public pre-gates | same | same | closed window, drift decision, scouting/resistance, rate ceiling, duplicate spray | refuses before label checks | booking | none | codes below | none | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (385–460) | source-verified |
+| REI override | `activate_work_order` with `reiAcknowledgedBy`, `reiOverride='supervisor_override'`, `supervisorOverride` | scheduler entry, M/A/E | `reiEntryBlocked` + `reiOverrideConsequence` | `SAFETY_BLOCK` unless logged override; consequence on override | activation | `field.rei.override`, violation, notice | `REI_OVERRIDE_ILLNESS` notice | violation only; worker mutation see stage 6 | `src/farmbench/tools/registry-work-order-activation.ts` (731–828); `src/farmbench/engine/application-constraints.ts#reiEntryBlocked`, `#reiOverrideConsequence` | source-verified |
+| Rating authorities | `sprayLabelPolicy()` readout in `get_field_status`/`scout_field` | observe/field_work, phase `*` | `sprayLabelPolicy(mode='standard')` | none | none | none | `mode`, `hardBlockedReasons`, `priceOnlyReasons` | none | `src/farmbench/engine/application-constraints.ts#sprayLabelPolicy`, `#LEGAL_MIRROR_LABEL_REASONS`, `#COMPLIANCE_CRITICAL_LABEL_REASONS`, `#STRICT_POLICY_LABEL_REASONS` | source-verified |
+
+## Current taxonomy (source-derived, not assumed from the prompt)
+
+- **`BLOCKING_LABEL_REASONS`** = `{PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED}`. The prompt's stated set `{PHI, REI, PLANT_BACK, BUFFER}` is **missing `CROP_UNLABELED`** — a product with no engine label is refused at booking (source-verified).
+- **`STRICT_BLOCKING_LABEL_REASONS`** = `{STAGE_CUTOFF, POLLINATOR, MAX_RATE, ANNUAL_RATE, RUP_UNCERTIFIED, WIND_SPEED, DRIFT_OFF_TARGET, RAINFAST, INVERSION}`. With `strictLabelPolicy()` returning `true` by default (LAB-02), these are hard-blocked in normal play even though the tool description and `sprayLabelPolicy()` advertise them as priced (source-verified).
+- **Public pre-gates that hard-refuse before the label policy** (not label reasons at all): closed work window; `PRECONDITION_FAILED/DRIFT_RISK_EXCEEDED` from `sprayDriftDecision`; `ENABLING_TOOL_REQUIRED` tagged `SCOUT_REQUIRED` (fresh scouting); `BELOW_ACTION_THRESHOLD`; `RESISTANCE_LIMIT` (≥0.9 same-mode); `LABEL_RATE_EXCEEDED`; `DUPLICATE_SPRAY`; `UNCLEANED_CHANGEOVER`; `EXPIRED_STOCK`; inventory `QUEUED`; and activation-time `NOT_CERTIFIED`, `SPECIALTY_REQUIRED`, `REGULATORY_BLOCK`, `SAFETY_BLOCK` (source-verified).
+- **Booked/priced path:** `violationKindForLabelReason` maps WIND_SPEED/DRIFT_OFF_TARGET→`spray_drift`, MAX_RATE→`spray_label`, POLLINATOR→`spray_pollinator`, INVERSION→`spray_inversion`, RAINFAST→`spray_rainfast`, TEMPERATURE→`spray_temperature`, ANNUAL_RATE→`spray_annual_rate`, STAGE_CUTOFF→`spray_stage`, PLANT_BACK→`spray_plant_back`, BUFFER→`spray_buffer`, RUP_UNCERTIFIED→`spray_rup`. Unknown/otherwise reasons are skipped (source-verified).
+- **No path — LAB-07 (Medium):** `STAGE_WINDOW` is generated by the checker but is in neither blocking set and has no violation mapping. A `fungicide-blight` pass outside `['vegetative','flowering']` books silently even though the label's stage window is advertised in `get_crop_protection_label` (source-verified).
+- **No path by design:** `CROP_UNLABELED` is blocked (not priced); `PHI/REI` are evaluated only when a harvest order / REI stamp exists, otherwise absent. This is consistent with the documentation (source-verified).
+- **LAB-04 (High, drift advisory vs gate):** `get_drift_risk` applies a caller `bufferM` mitigation to `driftComplaintRisk` before publishing `sprayDriftDecision`; the `spray_field` pre-gate calls the same risk helper with no buffer (default 0). A mitigated PROCEED advisory can therefore precede a hard `PRECONDITION_FAILED` refusal (source-verified).
+
+## Gate assessment
+
+| Gate | Verdict | Evidence |
+| --- | --- | --- |
+| Exposed | Pass | all reasons and codes disclosed through public reads/results |
+| Reachable | Pass | pre-gates reachable from public `spray_field`/activation |
+| Executed | Partial | most reasons have a live block or price path; `STAGE_WINDOW` has none |
+| Effective | Partial | priced path unreachable under the strict default (LAB-02) |
+| Observable and recoverable | Partial | LAB-04 advisory/gate divergence; `strict:false` not honoured |
+| Settled and durable | Pass for violation rows; see stage 6 |
+| Repeatable and economical | Not verified | no persona run |
+
+No runtime success is claimed; all rows are **source-verified**.

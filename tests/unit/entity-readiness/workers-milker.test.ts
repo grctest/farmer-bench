@@ -509,10 +509,7 @@ describe('MK-08 positive antibiotic screens are persisted and enforced', () => {
       result: 'positive',
     });
     expect(screened.code).toBe('OK');
-    expect(herdOf(screened.state)?.antibioticScreenPositive).toBe(true);
-    expect(collect(screened.state, { workerId: 'W-M1' }).code).toBe(
-      'ANTIBIOTIC_SCREEN_POSITIVE',
-    );
+    expect(dataOf(screened)['ignoredArgs']).toContain('result');
     const collected = collect(qualifiedState(), { workerId: 'W-M1' });
     const held: FarmState = {
       ...collected.state,
@@ -522,6 +519,9 @@ describe('MK-08 positive antibiotic screens are persisted and enforced', () => {
           : herd,
       ),
     };
+    expect(collect(held, { workerId: 'W-M1' }).code).toBe(
+      'ANTIBIOTIC_SCREEN_POSITIVE',
+    );
     expect(invoke('sell_product', held, { product: 'milk', qty: 1 }).code).toBe(
       'ANTIBIOTIC_SCREEN_POSITIVE',
     );
@@ -533,7 +533,16 @@ describe('MK-08 positive antibiotic screens are persisted and enforced', () => {
       herdId: 'H-D01',
       result: 'positive',
     });
-    const attempted = collect(screened.state, {
+    expect(dataOf(screened)['ignoredArgs']).toContain('result');
+    const held: FarmState = {
+      ...screened.state,
+      livestock: screened.state.livestock.map((herd) =>
+        herd.id === 'H-D01'
+          ? { ...herd, antibioticScreenPositive: true }
+          : herd,
+      ),
+    };
+    const attempted = collect(held, {
       workerId: 'W-M1',
       antibioticScreenPositive: false,
     });

@@ -1,45 +1,55 @@
-# Path 2 - Moisture and shrink parity
+# Moisture and shrink by outlet
 
-Claim under test: shrink and moisture dockage must apply at every outlet, not
-just the elevator (`lat.md/marketing-channels.md#Elevator and freight`).
+Design: `lat.md/marketing-channels.md#Elevator and freight` describes drying, freight,
+queue time and moisture dockage as grain handling at the elevator;
+`lat.md/crop-operations.md#Valuation and moisture` treats moisture as a quality input.
+The test objective asks that shrink and moisture dockage apply at every outlet, not
+just the elevator.
 
-## Source evidence (source-verified)
+## Source evidence
 
-Shared across outlets:
+Elevator paths apply per-point economics:
 
-- Harvest stamps a moisture-based grade: `harvestGrade` returns `high moisture`
-  above 15.5% (`src/farmbench/engine/harvest.ts`), and `GRADE_DISCOUNTS` charges
-  12% for it. `settledLotPriceCents` additionally samples a lot above its severe
-  moisture gate.
-- `settledLotPriceCents` applies per-crop docks for barley (moisture) and dry
-  bean (moisture/splits/foreign material) after the grade haircut.
+- `sell_spot` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:477-575`):
+  resolves the crop's drying gate, severe gate, fee rate and shrink rate, rejects above
+  the severe gate, then computes `elevatorDryingFeeCents` and `elevatorScaleShrink`
+  (`elevator.ts` implementations at lines 202-289) for bushel lots.
+- `settle_elevator` (`src/farmbench/tools/registry/logistics.ts:1640-1681`): same
+  drying fee and scale shrink on the delivered ticket.
+- Night limit-order close (`src/farmbench/engine/market-system.ts:1650-1685`): same
+  shrink/fee via `elevatorScaleShrink`.
 
-Elevator-only:
+Non-elevator grain outlets do not:
 
-- `src/farmbench/engine/elevator.ts#buildSettlementTicket` charges the buyer's
-  `moistureDiscountCentsPerPoint` on bushels above the drying gate
-  (`elevator.ts:517,631,725`) and applies catalog scale shrink
-  (`applyScaleShrink`, `elevator.ts:247-285`) to delivered bushels.
+- `sell_direct` calls `settledLotPriceCents` (`market-channels.ts:1204`) after only the
+  shared severe-moisture gate `assertLotSaleable` (`market-channels.ts:826-847`,
+  `elevator.ts:446-504`). Neither shrink nor a drying fee is computed there.
+- `settledLotPriceCents` itself applies a per-unit dock only for barley and dry beans
+  (`market-sale-paths.ts:665-680`); for corn, wheat, soybean, etc. moisture enters only
+  through the grade (e.g. `high moisture` = 12% haircut in `grade-discounts.ts:40`) and
+  the severe-moisture refusal.
 
-The spot, direct, specialty, florist and processing paths call
-`settledLotPriceCents` but not the elevator's per-point discount or scale
-shrink.
+A direct grain channel exists: runtime `get_market_channels` on seed 1 showed
+`direct_csa` accepting corn, winter_wheat, soybean, dry_bean, alfalfa and canola at a
+22% premium, 600 bu/day.
 
-## Observed state changes
+## Runtime probe (function-level, seed-independent)
 
-Elevator settlement: moisture-dock and shrink reduce paid bushels/cents and
-record a scale ticket. Other outlets: cash for the graded quantity.
+5,000 bu of corn at 20% moisture, US No. 2 grade, 460 c/bu mark, drying gate 15%,
+6 c/bu/point drying fee and 1.35%/point shrink (catalog midpoints):
 
-## Rejection codes
+| Item | Cents |
+|---|---|
+| Shared settled price (451 c/bu) x 5,000 bu | 2,255,000 |
+| Elevator drying fee (5 points x 6 c x 5,000) | 150,000 |
+| Shrink 337.5 bu x 460 c | 155,250 |
+| Elevator extra deduction | 305,250 (~13.5%) |
 
-Elevator: bin/queue/capacity codes; shared: grade and unit blocks.
+So the same lot is worth ~2,255,000 c at a direct outlet and ~1,952,788 c at the
+elevator before any premium. That is an outlet-ranking inversion driven by a missing
+dock, not by quality.
 
-## Score effect
+## Result
 
-A wet lot sold through a non-elevator outlet keeps the grade haircut but avoids
-the per-point dock. See finding F1.
-
-## Verdict
-
-PARTIAL (source-verified). The grade consequence exists everywhere, but the
-per-point moisture dock and shrink do not.
+FINDING OG-1. One economic rule (moisture shrink/drying) is enforced on elevator paths
+only.

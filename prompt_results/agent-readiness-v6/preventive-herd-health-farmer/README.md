@@ -1,29 +1,39 @@
-# Preventive herd-health farmer - FarmBench agentic readiness audit
+# Audit index — The preventive herd-health farmer
 
-Prompt: `prompts/scenario-prompts/48-preventive-herd-health-farmer.md` (v6 contract).
-Opening scenario: default starting farm, ruleset `realism_v1`, fixed seed (e.g. `--seed 1`), 365-day / 1,460-tick horizon. No runtime run was executed; runtime behavior is **not re-probed** (probe not authorized).
+Audit of FarmBench's **preventive-medicine veterinarian** strategy: scheduled vaccinations, pregnancy checks, lameness scoring, faecal egg counts (FEC) and somatic-cell tests (SCC), run on time with a working vaccine cold chain, over a 365-day season.
 
-## Overall verdict
+- **Report folder:** `prompt_results/agent-readiness-v6/preventive-herd-health-farmer/`
+- **Audit mode:** source-only. No tests, no full check chain, no live model/provider call, and **no fixed-seed dispatcher probe** (operator did not authorize one). Runtime behavior was **not re-probed**; every material claim is labelled by evidence class below.
+- **Verdict:** **Partially functional** — the advertised end-to-end loop (schedule → diagnostic → vaccinate → cold chain → coverage → disease risk → sale gate → ledger → observation) is wired through the live registry and Night systems, but the specific "never-sick herd" edge is capped by several source-verified design gaps.
+- **Technical support:** functional core with identified defects (details in stage docs).
+- **Economic viability:** **not established**; source arithmetic shows an empty programme reports 100% coverage while conferring no protection, and programme vaccination is capped at 25% coverage for one of four/five pathogens. Neither seed-1 nor generic reference profitability is claimed.
 
-**Partially functional.**
+## Evidence classes used
 
-- Technical support: programme scheduling, due gating, diagnostics, vaccination and the Night cold-chain pass are registered and live; two observability/care-ledger gaps remain.
-- Economic viability: **not established**. Preventive spend is real, but no fixed-seed complete-vs-gap programme lane measures its return.
+- **source-verified** — derived by reading current source files and symbols in this repo today.
+- **committed-artifact** — from `lat.md/`, `README.md`, `CHANGELOG.md` as dated design docs; not proof of today's runtime.
+- **historical** — the "Current implementation notes" in the prompt (prior-audit leads).
+- **runtime-probed** — none in this audit.
 
-## Stage documents
+## Seed / ruleset / opening scenario / horizon
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
-| 2 Scheduling | [stage-2-scheduling.md](stage-2-scheduling.md) | Fully functional |
-| 3 Diagnostics | [stage-3-diagnostics.md](stage-3-diagnostics.md) | Fully functional |
-| 4 Vaccination routing | [stage-4-vaccination-routing.md](stage-4-vaccination-routing.md) | Partially functional |
-| 5 Cold chain | [stage-5-cold-chain.md](stage-5-cold-chain.md) | Fully functional |
-| 6 Coverage | [stage-6-coverage.md](stage-6-coverage.md) | Fully functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
+From committed artifacts and source defaults (**source-verified** where code was read, otherwise **committed-artifact**):
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Reproducibility: [verification.md](verification.md).
+- Seed: `resolveSeed` defaults to fallback `'1'` in fixed mode (`src/farmbench/settings.ts`, per `lat.md/cli-and-operations.md`) — **committed-artifact**, not re-probed.
+- Ruleset: `full` observability, `baseline` perturbation, `pragmatist` stance (`resolveRunSettings` default per `lat.md/cli-and-operations.md`) — **committed-artifact**, not re-probed.
+- Opening scenario: default seeded farm with at least one livestock herd required to expose the health tools (`herdHealthToolEntries` `available: state.livestock.length > 0`; `LIVESTOCK_ONLY_TOOLS` + `hasDomain(state,'livestock')` in `src/farmbench/tools/registry.ts`) — **source-verified**.
+- Horizon: 365 days, 4 phases/day, 1,460 ticks (`README.md`) — **committed-artifact**; `absoluteDay(yearIndex, day) = yearIndex*365 + day` in `herd-health-programme.ts` and `livestock-disease.ts` — **source-verified**.
 
-## Evidence labels
+## Documents
 
-**source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. This folder contains no runtime-probed claims.
+| File | Stage |
+| --- | --- |
+| `01-orientation.md` | Stage 3.1 — `get_herd_health_status`, `get_herd_status`, `get_observation` |
+| `02-scheduling.md` | Stage 3.2 — `schedule_health_programme` |
+| `03-diagnostics.md` | Stage 3.3 — `run_herd_diagnostic` |
+| `04-vaccination-routing.md` | Stage 3.4 — vaccinate route comparison |
+| `05-cold-chain.md` | Stage 3.5 — fridge, efficacy, Night |
+| `06-coverage.md` | Stage 3.6 — farm-wide vs per-herd coverage |
+| `07-profit.md` | Stage 3.7 — costs, disease, sales, NAV |
+| `findings-and-fixes.md` | Ranked findings, exact symbol fixes, regression scenarios, resolved-since-prior-audit |
+| `verification.md` | Verification method, gate matrix, what was and was not re-probed |

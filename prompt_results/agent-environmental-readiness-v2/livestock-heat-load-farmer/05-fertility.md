@@ -2,27 +2,35 @@
 
 ## What works (source-verified)
 
-- tMax reaches conception on all live paths: `conceptionProbability` applies
-  `heatFertilityFactor` (AI and natural service are both passed the day's
-  `tMaxC` in `registry-livestock-husbandry.ts`), and timed AI passes
-  `aiWx.tMaxC` into `syncProtocolConception`
-  (`src/farmbench/engine/advanced-reproduction.ts` line 283).
-- Pregnancy loss reads THI: `gestationLossProbability(herd, tMaxC, rhPct)` adds
-  `thiConceptionPenalty(tMaxC, rhPct)` (livestock-breeding.ts lines 350-386),
-  and `advanceHerdGestation` is the live Night authority.
-- Heat detection quality also prices conception.
+- One fertility authority now exists: `#heatFertilityFactor`
+  (`livestock-ration.ts:886-909`) is used by `#conceptionProbability`
+  (532-565) for AI and natural service (which pass `tMaxC` and `rhPct`,
+  `registry-livestock-husbandry.ts:440-446`, `532-538`) and by
+  `thiConceptionPenalty` (`livestock-breeding.ts:346-350`) for gestation loss.
+  The previous H1 (two incompatible authorities) is **resolved**.
+- `heatFertilityFactor` now has a live engine caller, so the previous L2
+  (barrel-only) is **resolved**.
+- `advanceHerdGestation` is the live Night authority and receives `tMaxC` and
+  `rhPct` (`livestock-tick.ts:783-789`, `livestock-breeding.ts:237-340`).
+- Heat detection quality, semen SKU and nitrogen tank state also price
+  conception (`livestock-ration.ts:504-565`).
 
 ## Gaps for an agent
 
-- **Two heat-fertility authorities disagree.** Conception uses a linear tMax
-  curve to a floor (`heatFertilityFactor`, livestock-ration), while gestation
-  loss uses a THI-above-threshold penalty (`thiConceptionPenalty`,
-  livestock-breeding). Same animal, same day, two incompatible heat models
-  (Medium).
-- `heatFertilityFactor` has no engine caller outside the public barrels; it is
-  used only through `conceptionProbability` (source-verified by grep), so the
-  doc's claim that it is an authority is only half true.
+- Gestation heat loss is rolled only on the calving day, inside
+  `if (advanced.calved)` (`livestock-breeding.ts:290-304`): heat during
+  pregnancy has no effect (M1).
+- Timed AI passes `tMaxC` but not `rhPct`, so it runs at the 50% reference
+  humidity (`advanced-reproduction.ts:281-285`,
+  `livestock-genetics.ts:877-914`); embryo transfer ignores heat entirely
+  (`advanced-reproduction.ts:403-411`) (M2).
+- Fertility heat stress begins at 27 C (`HEAT_BANDS.fertilityOnsetC`) but no
+  readout or alert shows it until the 32 C danger band (M3).
+- Pregnancy-loss risk is not published by any tool; the agent sees it only as
+  a missing calf.
 
 ## Verdict
 
-**Functional**: ambient heat really reduces conception and raises pregnancy loss.
+**Functional**: ambient heat really reduces conception and raises pregnancy
+loss, but the loss is evaluated at the wrong moment and the paths disagree on
+humidity input.

@@ -4,7 +4,7 @@
 
 ## Verdict
 
-**Partially supported** - the engine already produces a seeded noisy cash bid with a spread, a weight-class assessment with sell/finish/wait advice and a fully itemized live-animal settlement (`market-rhythm.ts:268-309`, `registry-livestock.ts:2705-3035`), but the dashboard has no bid board, no weight-class band, no advice chip and no net preview: the only bid and weight surfaces are fields in the generic `manage_markets` form, and the sale is a generic action dialog.
+**Partially supported** - the engine already produces a seeded noisy cash bid with a spread, a weight-class assessment with sell/finish/wait advice and a fully itemized live-animal settlement (`market-rhythm.ts:268-309`, `registry-livestock.ts:2872-3026`), and the Animals desk now shows an average weight for any herd that publishes one. But there is no bid board, no weight-class band, no advice chip and no net preview: the only bid and weight surfaces are fields in the generic `manage_markets` form, which does not even expose the lot or herd arguments the tool accepts.
 
 ## What the prompt asks for
 
@@ -23,36 +23,40 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Read a noisy cash bid | partial | partial | partial | `manage_markets` action `bid` returns `bidCents`, unit and `bidBasis` (`tools/registry/market-rhythm.ts:110-119`), or a lot quote with `spreadCentsPerUnit` (`:151-171`); the form is the only surface (`action-fields.ts:260-265,379-382`). |
-| Anchor a bid to a real lot | partial | partial | no | The tool accepts `lotId` and refuses a crop mismatch (`tools/registry/market-rhythm.ts:121-151`); no UI locks a bid to a lot. |
-| Bid freshness and time | no | no | no | `cashBidCents` returns a number only (`market-rhythm.ts:268-291`); no age or timestamp is published. |
-| Weight classes in plain words | no | no | no | `WEIGHT_CLASSES` and `weightClassAdvice` exist in the engine (`market-rhythm.ts:39-49,294-309`) but nothing projects them; a repo-wide search finds no frontend use. |
+| Read a noisy cash bid | partial | partial | partial | `manage_markets action=bid` returns `bidCents`, unit and `bidBasis` (`tools/registry/market-rhythm.ts:110-119`), or a lot quote with `spreadCentsPerUnit` (`:151-171`); the generic form is the only surface (`action-fields.ts:264-269,736-740`). |
+| Anchor a bid to a real lot | partial | partial | no | The tool accepts `lotId` and refuses a crop mismatch (`tools/registry/market-rhythm.ts:121-151`), but the form declares no `lotId`, so only the crop bid is reachable without the JSON editor (`action-fields.ts:736-740`). |
+| Bid freshness and time | no | no | no | `cashBidCents` returns a number only (`market-rhythm.ts:268-291`); no age, timestamp, buyer or source is published. |
+| Weight classes in plain words | no | no | no | `WEIGHT_CLASSES` and `weightClassAdvice` exist in the engine (`market-rhythm.ts:39-42,294-309`) but nothing projects them; no frontend file mentions `targetKg` or `WEIGHT_CLASSES`. |
 | Sell-or-wait advice with a reason | no | no | no | The `weight` action returns `cls`, `advice` and `targetKg` (`tools/registry/market-rhythm.ts:249-266`); the Animals desk never shows it. |
-| Animal weight card (band, days on feed, gain) | partial | partial | no | Average weight is printed only for feedlot/beef herds (`herd-plan.ts:1933-1937`); the batch tab hint says "Average weight, market readiness and pen conditions" (`herd-plan.ts:1009`); no class band or daily gain. |
-| Compare buyers on net, not headline | partial | partial | no | `BuyerBoard` compares standing multipliers and estimates net per buyer (`market-depth.tsx:316-381`, `lot-quality.ts:342-363`); it never compares bids, hauling or shrink. |
-| Show the gap between bid and check | partial | partial | partial | The sale settles price, commission and transport into a net (`registry-livestock.ts:2795-2810,2864-2900,3005-3025`); no pre-sale preview exists. |
-| One-step bid to sale or order | partial | partial | partial | `sell-livestock` action maps to `manage_livestock` `sell` with `head` (`action-catalog.ts:510-518`); a `limit-order` form exists separately (`action-fields.ts:399-401`). |
-| Head count bounded, live weight and net beside it | partial | partial | no | The form has a `head` field (`action-catalog.ts:516`); nothing shows live weight or net while typing. |
-| Buyer picker with unit, distance, bid age | partial | partial | no | `BuyerCard` shows id, band, score and price terms (`buyer-card.tsx:118-165`); no unit, distance or bid age. |
-| Weight or price alert | no | no | no | No alert tool exists; only market-rhythm alerts (`market-rhythm.ts:312-334`). |
+| Animal weight card (band, days on feed, gain) | partial | partial | no | Average weight is now shown for any herd that publishes it (`animals-desk.tsx:1341-1385`, `herd-plan.ts:459-469`); there is no class band, target, days on feed or daily gain. |
+| Compare buyers on net, not headline | partial | partial | no | `BuyerBoard` compares standing multipliers and estimates net per buyer (`market-depth.tsx:523-620`, `lot-quality.ts:345-367`); it never compares bids, hauling or shrink. |
+| Show the gap between bid and check | partial | partial | partial | The sale settles price, commission and transport into a net (`registry-livestock.ts:2872-3026`); there is no pre-sale preview. |
+| One-step bid to sale or order | partial | partial | partial | `sell-livestock` maps to `manage_livestock sell` with `head` (`action-catalog.ts:512-522`); a separate `limit-order` form exists (`action-fields.ts:405-408`). |
+| Head count bounded, live weight and net beside it | partial | partial | no | The form has `head` with `min: 1` and no max (`action-fields.ts:846-849`); nothing shows live weight or net while typing. |
+| Buyer picker with unit, distance, bid age | partial | partial | no | `BuyerCard` shows id, band, score and price terms (`buyer-card.tsx:120-166`); no unit, distance or bid age. |
+| Weight or price alert | no | no | no | No alert tool exists; the only market alert is the report reminder (`market-rhythm.ts:312-334`). |
 | Bid history | no | no | no | No record kind or desk section stores bids; `cashBidCents` is stateless per day (`market-rhythm.ts:283-290`). |
-| Itemized settlement ticket | yes | yes | partial | `SettlementTicketBoard` groups base, adjustments, memo, fees and net (`market-depth.tsx:468-528`) from `settlementPreview` (`settlement-preview.ts:175-217`). |
-| Herd card updates after the sale | partial | partial | no | The desk refreshes from the next observation; the receipt stage does not update head count or weight in place (`action-dialog.tsx:883-979`). |
+| Itemized settlement ticket | yes | yes | partial | `SettlementTicketBoard` groups base, adjustments, memo, fees and net (`market-depth.tsx:776-836`) from `settlementPreview` (`settlement-preview.ts:201-243`). |
+| Herd card updates after the sale | partial | partial | no | The action dialog has a receipt stage (`action-dialog.tsx:1043-1090`), but the receipt does not update head count or weight in place; the desk refreshes from the next observation. |
 | Same seed, same bids and advice | yes | yes | yes | The bid cadence is a seeded `uniform` draw (`market-rhythm.ts:283-290`); advice is deterministic from weight and species (`:294-309`). |
 
 ## Gaps
 
 - No bid surface exists: `bid` appears nowhere in `animals-desk.tsx`, `market-depth.tsx` or `market-desk.tsx`; the only route is the `manage_markets` form with an `action` dropdown.
+- The form omits the arguments that make the tool useful: `lotId` for an anchored bid and `herdId` for a herd-anchored weight read are accepted by the tool (`tools/registry/market-rhythm.ts:86,121-151,176-180`) but not declared in `action-fields.ts:736-740`. The lot bid and herd read are effectively expert-JSON-only.
 - The bid is anonymous and undated: the tool returns a price and a spread but no buyer, time or source, so "bid good 4h" cannot be shown (`tools/registry/market-rhythm.ts:151-171`).
-- `BuyerBoard` ranks standing multipliers, not cash bids, and its net estimate is `lot.netQuote × relative standing` (`lot-quality.ts:350-359`), excluding hauling, commission, shrink and transport.
-- Weight-class advice is invisible: the Animals desk prints `Avg weight` only for feedlot/beef (`herd-plan.ts:1933-1937`), never a light/target/heavy band, target, days on feed or daily gain; hogs get no weight row.
-- No kg/lb toggle exists anywhere in the dashboard.
+- `BuyerBoard` ranks standing multipliers, not cash bids, and its net estimate is `lot.netQuote x relative standing` (`lot-quality.ts:345-367`), excluding hauling, commission, shrink and transport.
+- Weight-class advice is invisible: no light/target/heavy band, target, days on feed or daily gain is rendered. Average weight is the only weight fact (`animals-desk.tsx:1341-1385`).
+- No kg/lb toggle exists anywhere in the dashboard; weights are always kg.
 - The advice carries no confidence word or threshold sentence; the engine's `targetKg` and class bounds never reach the player.
-- The sale form asks for a head count with no live weight, no estimated net and no deduction preview; commission is only computed at settlement (`registry-livestock.ts:2795-2810`).
-- A `priceCentsPerHead` typed by the player is ignored (`registry-livestock.ts:2721-2729`), which is correct but never explained on the form.
-- No stale-bid handling, no "no bid today" state, and no bid history.
-- The buyer card spends a paragraph on unpublished facts (`buyer-card.tsx:158-162`) instead of leading with what is known.
-- The sale is buried among the herd actions; the Animals desk has no "ready to sell" queue.
+- A typed weight is still accepted: when no herd is selected the tool assesses `weightKg` from the form (`tools/registry/market-rhythm.ts:230-233`), so the advice can be based on a made-up animal rather than the persisted herd.
+- When the advice is "sell", the only enabling tool offered is `send_to_processing` (`tools/registry/market-rhythm.ts:263-265`), not the live-animal sale the player is deciding about.
+- A null bid is possible (`cashBidCents` returns null without a close, `market-rhythm.ts:274-282`; the tool returns `bidCents: null`, `spreadCentsPerUnit: null`, `tools/registry/market-rhythm.ts:166-167`) and no surface says "no bid today".
+- The sale form asks for a head count with no live weight, no estimated net and no deduction preview; commission is only computed at settlement (`registry-livestock.ts:2816-2820`).
+- Caller commission/shrink marks are echoed as ignored (`registry-livestock.ts:2821-2823`), which is correct but explained nowhere on the form.
+- No stale-bid handling and no bid history.
+- The buyer card still leads with the raw counterparty id (`buyer-card.tsx:136`) and ends with a paragraph of unpublished facts (`:159-163`) instead of leading with what is known.
+- No "ready to sell" queue; the Sell tab exists inside each herd card (`animals-desk.tsx:2116-2129`) but nothing ranks animals across herds.
 
 ## Proposed UX
 
@@ -64,17 +68,18 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Sell dialog.** Head stepper bounded by the herd, with live weight and estimated net updating beside it; a deductions block (grade, shrink, hauling, commission); the receipt repeats the same numbers and offers `Do another`; the herd card updates in place.
 - **Alerts.** A target-weight or target-price alert creates a Deadline row; the weight alert uses a kg/lb toggle with the class name for the chosen value.
 - **Empty states.** "No bids for sheep today" with a `Call the buyer` action; "No animals ready to sell" links to the weight card.
-- **Primary flow.** Bid ticker → anchor lot → compare buyers on net → read advice → sell or set an alert → ticket → herd card update.
+- **Primary flow.** Bid ticker -> anchor lot -> compare buyers on net -> read advice -> sell or set an alert -> ticket -> herd card update.
 
 ## Data and server needs
 
 - Project bid rows (buyer, species, unit, price, spread, age) into the sales desk instead of returning one anonymous number from `manage_markets` (`tools/registry/market-rhythm.ts:110-171`).
-- Project `weightClassAdvice` output with `WEIGHT_CLASSES` bounds and the herd's average weight into the Animals desk (`market-rhythm.ts:39-49,294-309`).
-- Publish a sale preview (price per head, commission, shrink, transport multiplier, net) from the same values the sale settles (`registry-livestock.ts:2795-2900`), so the preview equals the receipt.
-- Unit metadata and a kg/lb preference for weights; the herd observation today carries `avgWeightKg` only (`herd-plan.ts:1933-1937`).
+- Project `weightClassAdvice` output with `WEIGHT_CLASSES` bounds and the herd's average weight into the Animals desk (`market-rhythm.ts:39-42,294-309`).
+- Publish a sale preview (price per head, commission, shrink, transport multiplier, net) from the same values the sale settles (`registry-livestock.ts:2872-3026`), so the preview equals the receipt.
+- Unit metadata and a kg/lb preference for weights; the herd observation today carries `avgWeightKg` only (`herd-plan.ts:459-469`).
 - A bid history record and a target-weight/price alert record with a tool.
 - Buyer distance and reliability if the catalog holds them; otherwise state them as not published on the row.
-- Per-delivery outcomes and payment history are not persisted (`buyer-card.tsx:104-116`); the engine gap stays out of scope.
+- Declare `lotId` and `herdId` on the `manage_markets` form so the lot bid and herd read are reachable without the JSON editor (`action-fields.ts:736-740`).
+- Per-delivery outcomes and payment history are not persisted (`buyer-card.tsx:105-117`); the engine gap stays out of scope.
 
 ## Accessibility
 
@@ -83,7 +88,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - All prices show the unit ($/lb, $/cwt, $/head) and weights show kg or lb from a settings toggle.
 - The bid table is keyboard navigable with row actions reachable by Enter.
 - Reduced motion stops ticker scrolling; the ticker becomes a static list.
-- Keyboard path: bid row → lot quote → compare → sell dialog → receipt; Escape closes with a discard guard and focus returns to the anchored lot.
+- Keyboard path: bid row -> lot quote -> compare -> sell dialog -> receipt; Escape closes with a discard guard and focus returns to the anchored lot.
 - At 360 px the bid table and animal card stack as labelled rows with no horizontal overflow, the kg/lb toggle and steppers keep 44 px targets, and axe is clean for serious/critical.
 
 ## Player mental model and learnability
@@ -101,6 +106,7 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - **Mixing two lots in one sale** - prevention: the sell dialog locks to one lot and refuses a mixed weight class; recovery: grouping offers to split the animals into lots.
 - **A missing bid shown as $0.00** - prevention: a buyer with no bid reads "no bid today" and is greyed with that reason, and the comparison excludes it instead of ranking it last as cheapest; recovery: `Call the buyer` and notify.
 - **Trust risk - the advice read as an order** - prevention: every advice chip ends with "recommendation, you can sell anyway"; recovery: the receipt and history record what the player did against what the advice said.
+- **Advice on a typed weight** - prevention: the weight read is anchored to a herd id from the picker, never a free number; recovery: the card names the herd and its recorded average weight.
 
 ## Emotional experience and pacing
 
@@ -133,14 +139,14 @@ Legend: **yes** = the mode shows or can do it today; **partial** = reachable but
 - [ ] The same seed produces the same bids and advice for the same lots.
 - [ ] No raw tool name, JSON or buyer id appears on the bid board or sale dialog; each buyer shows a name, unit and distance.
 - [ ] The sell dialog shows the anchored bid, its age and every deduction next to the head-count choice, and the previewed net equals the receipted net.
-- [ ] Head count is bounded by the lot, weight inputs are unit-labelled with a kg/lb toggle, and a buyer with no bid reads "no bid today", not $0.00.
+- [ ] Head count is bounded by the lot, weight inputs are unit-labelled with a kg/lb toggle, a herd-anchored read is the default, and a buyer with no bid reads "no bid today", not $0.00.
 - [ ] The advice is visibly a recommendation, and the history records the player's choice against it.
 - [ ] At 360 px the bid board and sale dialog have no horizontal overflow and axe is clean for serious/critical.
 
 ## Core dependencies (out of scope)
 
-- The seeded noisy bid generation and the weight-class advice engine (`market-rhythm.ts:39-49,268-309`).
+- The seeded noisy bid generation and the weight-class advice engine (`market-rhythm.ts:39-42,268-309`).
 - A real order executor that converts an accepted bid or working order into cash or a receivable; the UI can show intent and status but cannot settle.
 - Live animal weights and herd state that anchor the advice; the UI must read them rather than accept a typed weight.
 - Buyer standing data and its pricing effects.
-- Per-delivery outcomes and payment history, which the engine does not persist (`buyer-card.tsx:104-116`).
+- Per-delivery outcomes and payment history, which the engine does not persist (`buyer-card.tsx:105-117`).

@@ -1,43 +1,27 @@
-# Path 2 - Ignored arguments
+# 02 - Ignored args
 
-Claim under test: out-of-band values must appear in `ignoredArgs` with the
-engine-derived term applied (`lat.md/tool-domains.md#Ignored argument policy`).
+## Intent (docs)
 
-## Source evidence (source-verified)
+- `lat.md/tool-domains.md#Ignored argument policy`: every declared tool argument is honoured
+  by its handler, echoed in the result, or rejected - no argument may be silently ignored.
+- `lat.md/marketing-channels.md#Forward contracts and collections`: out-of-band values are
+  reported so the agent sees the engine applied its own term.
 
-- `signForwardContract` collects `ignoredArgs` (`marketing-contracts.ts:560`)
-  and attaches it to the result data only when non-empty
-  (`marketing-contracts.ts:707`).
-- A clamped `min_price` floor pushes both spellings
-  `floorPriceCentsPerUnit` and `floor` (`:590`); a clamped basis pushes
-  `basisCentsPerUnit` and `basis` (`:597`).
-- An invalid (non-positive / non-integer) floor returns `VALIDATION_ERROR`
-  with `ignoredArgs: ['floorPriceCentsPerUnit', 'floor']` (`:576`).
-- The tool handler `src/farmbench/tools/registry/markets.ts` reads
-  `floorPriceCentsPerUnit ?? floor` and `basisCentsPerUnit ?? basis` and passes
-  them truncated into the engine; it derives `unit` and
-  `basePriceCentsPerUnit` from the catalog crop row (`markets.ts:589-590`)
-  rather than from the caller, so a caller price never reaches pricing.
-- `src/farmbench/runner/tool-validation.ts#unsupportedToolArgs` enforces the
-  policy at dispatch: a declared argument must be honoured, echoed in
-  `ignoredArgs`, or rejected with `unsupportedArgs`.
+## Source truth
 
-## Observed state changes
+`src/farmbench/engine/marketing-contracts.ts#signForwardContract` returns
+`ignoredArgs` in its success data (lines 701-717) for:
 
-Result `data.ignoredArgs` lists the discarded keys; the contract stores the
-band-clamped value. No state change from the ignored argument itself.
+- `floorPriceCentsPerUnit`/`floor` when a min-price floor was clamped (lines 589-591);
+- `basisCentsPerUnit`/`basis` when a basis was clamped (lines 596-598).
 
-## Rejection codes
+`src/farmbench/tools/registry/markets.ts#sign_marketing_contract` (lines 632-657) merges
+those with caller floor/basis keys that the selected contract type does not consume, and
+returns the union once. `basePriceCentsPerUnit` is not a caller argument: the handler
+passes the catalog crop base price (line 600), so there is no silent caller drop there.
 
-`VALIDATION_ERROR` for malformed values (with `ignoredArgs` in data), otherwise
-`OK` with `ignoredArgs`.
+## Assessment
 
-## Score effect
-
-None beyond the clamped contract terms.
-
-## Verdict
-
-PASS for floor/basis (source-verified). Note: `basePriceCentsPerUnit` on the
-engine input is neither priced nor echoed - harmless at the tool boundary
-because the handler supplies catalog truth, but see finding F1.
+Pass for the prompt's forged terms: an out-of-band floor or basis is both clamped and
+reported, with the engine term in the contract data (`appliedFloorCentsPerUnit` /
+`appliedBasisCentsPerUnit`). A caller cannot get a clamp without a disclosure.

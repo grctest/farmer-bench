@@ -1,16 +1,13 @@
-# Stages: market data terminal
+# Stages index (legacy filename)
 
-All rows `source-verified`. No runtime probe. Catalog: `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG.market_terminal` (`:34-90`, 12,000c, 0.5 owner-hours, farm-wide, 1,825 days, 0.7). Multiplier: `#marketSensorMultiplier` (`:259-265`). Consumer: `src/farmbench/tools/registry/info-advice.ts:549`, `:774`.
+This file is retained for filename compatibility with the earlier audit. The current, prompt-compliant deliverable is one document per section-3 stage:
 
-| # | Stage | Evidence | Verdict |
-|---|---|---|---|
-| 1 | Catalog identity and acquisition | `buy_sensor` validates the id and prices `costCents`; no caller price (`info-economy.ts:290-369`) | Pass |
-| 2 | Farm-wide install | Null field scope even if a field is passed; duplicates refused (`info-sensors.ts:147-199`; `info-economy.ts:330-358`) | Pass |
-| 3 | Noise reduction authority | `marketSensorMultiplier` applies only to `market_terminal` kind; the hidden price draw is not published; drift is ignored (F-01) | Partial |
-| 4 | Decision reach | Tightens price-advice intervals in `info-advice` (`:192-196`, `:547-549`, `:774`), so a report-day or basis sale decision sees a narrower band | Pass |
-| 5 | Settlement and recurrence | One purchase expense; residual `sensorResidualCents('imagery'|'market_terminal')`; persists and counts once in NAV; no price authority | Pass |
+1. [Catalog identity and acquisition](stage-1-catalog-identity-and-acquisition.md) — Fully functional
+2. [Farm-wide install](stage-2-farm-wide-install.md) — Fully functional
+3. [Noise reduction authority](stage-3-noise-reduction-authority.md) — Fully functional
+4. [Decision reach](stage-4-decision-reach.md) — Fully functional
+5. [Settlement and recurrence](stage-5-settlement-and-recurrence.md) — Fully functional
 
-## Notes
+Overall verdict and severity counts: [README.md](README.md). Findings, exact fixes and resolved-since-prior-audit notes: [findings-and-fixes.md](findings-and-fixes.md). Method and claim ledger: [verification.md](verification.md).
 
-- The terminal never sets a price: quotes and settlement remain engine authorities (`lat.md/events-markets.md#Markets and prices`).
-- The advice band is advisory and labelled as such (`lat.md/information-programs.md#Sensors and subscriptions`).
+Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All source claims are `source-verified`; no dispatcher probe was run.

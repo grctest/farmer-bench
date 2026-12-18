@@ -17,9 +17,15 @@ function assertNonNegative(value: number, label: string): void {
   }
 }
 
-/** Approved species lifecycle baselines (Plan 29 §E), plus the working dog. */
+/**
+ * Approved species lifecycle baselines (Plan 29 §E), plus the working dog and
+ * the stage-scoped swine roles. A swine herd is one catalog species but three
+ * production stages, so nursery, finisher and sow each keep their own entry.
+ */
 export type CalibratedSpeciesId =
   | 'swine_finish'
+  | 'swine_nursery'
+  | 'swine_sow'
   | 'beef_feedlot'
   | 'beef_cow_calf'
   | 'broiler'
@@ -33,6 +39,12 @@ export interface SpeciesLifecycleBaseline {
   readonly feedConversionRatio: number;
   readonly dailyMortalityRate: number;
   readonly manureKgPerHeadPerDay: number;
+  /** Live weight entering the stage (kg/head); populated for swine roles. */
+  readonly entryWeightKg?: number;
+  /** Live weight completing the stage (kg/head); populated for swine roles. */
+  readonly marketWeightKg?: number;
+  /** Catalog product the cull/processing outlet mints for this role. */
+  readonly cullProductId?: string;
 }
 
 export const SPECIES_LIFECYCLE_BASELINES: Readonly<
@@ -43,6 +55,32 @@ export const SPECIES_LIFECYCLE_BASELINES: Readonly<
     feedConversionRatio: 3,
     dailyMortalityRate: 0.0003,
     manureKgPerHeadPerDay: 1.5,
+    entryWeightKg: 25,
+    marketWeightKg: 140,
+    cullProductId: 'pork',
+  },
+  // Provisional (estimate/low): the 15-55 lb nursery stage, about six weeks
+  // from weaning to finisher entry. A culled nursery pig sells as `piglet`.
+  swine_nursery: {
+    daysToMarket: 42,
+    feedConversionRatio: 1.8,
+    dailyMortalityRate: 0.0005,
+    manureKgPerHeadPerDay: 0.8,
+    entryWeightKg: 7,
+    marketWeightKg: 25,
+    cullProductId: 'piglet',
+  },
+  // Provisional (estimate/low): a breeding sow runs a 160-day farrowing
+  // interval at maintenance-heavy intake, so her FCR is far worse than a
+  // finisher's; cull sows settle through the pork outlet.
+  swine_sow: {
+    daysToMarket: 160,
+    feedConversionRatio: 6,
+    dailyMortalityRate: 0.0002,
+    manureKgPerHeadPerDay: 2.2,
+    entryWeightKg: 135,
+    marketWeightKg: 220,
+    cullProductId: 'pork',
   },
   beef_feedlot: {
     daysToMarket: 180,
@@ -100,6 +138,8 @@ const SPECIES_ID_ALIASES: Readonly<Record<string, string>> = {
   pig: 'swine',
   hog: 'swine',
   swine_finish: 'swine',
+  nursery: 'swine_nursery',
+  sow: 'swine_sow',
   hen: 'layer',
   layers: 'layer',
   chicken: 'broiler',
@@ -115,6 +155,8 @@ const ENGINE_SPECIES_TO_CALIBRATED: Readonly<
   broiler: 'broiler',
   sheep: 'sheep',
   swine: 'swine_finish',
+  swine_nursery: 'swine_nursery',
+  swine_sow: 'swine_sow',
   feedlot: 'beef_feedlot',
   beef_cow_calf: 'beef_cow_calf',
   dog: 'guardian_dog',
@@ -134,14 +176,106 @@ export function normalizeCalibratedSpeciesId(
   return ENGINE_SPECIES_TO_CALIBRATED[normalizeLivestockSpeciesId(speciesId)];
 }
 
+/**
+ * Species key behind a production role: nursery and sow herds are still swine
+ * for the species-keyed housing, ration and market tables. Purpose: a role id
+ * must resolve to its base species instead of missing the table entirely.
+ */
+export function baseLivestockSpeciesId(speciesId: string): string {
+  const normalized = normalizeLivestockSpeciesId(speciesId);
+  return normalized === 'swine_nursery' || normalized === 'swine_sow'
+    ? 'swine'
+    : normalized;
+}
+
+/** One role resolved to its stage baseline. */
+export interface ResolvedLivestockRole {
+  readonly roleId: CalibratedSpeciesId;
+  readonly baseline: SpeciesLifecycleBaseline;
+}
+
+/**
+ * The single role-to-baseline resolver. Every reader (feed conversion, growth,
+ * cull product) goes through this so nursery and sow can never silently
+ * collapse back onto the finisher entry.
+ */
+export function resolveLivestockRoleBaseline(
+  speciesId: string,
+): ResolvedLivestockRole | undefined {
+  const roleId = normalizeCalibratedSpeciesId(speciesId);
+  if (roleId === undefined) return undefined;
+  return { roleId, baseline: SPECIES_LIFECYCLE_BASELINES[roleId] };
+}
+
+/** Persisted herd facts the swine role derivation may read. */
+export interface LivestockRoleInput {
+  readonly speciesId: string;
+  readonly sowHead?: number;
+  readonly avgWeightKg?: number;
+  readonly daysSinceBirth?: number;
+}
+
+/**
+ * Derives a swine production role from persisted state only: an explicit role
+ * id wins, a herd carrying sows is a sow herd, light or young stock is nursery
+ * stock, and the rest are finishers. Callers consult the role (not the
+ * collapsed `swine` species) for housing caps and sale gates.
+ */
+export function livestockRoleForHerd(
+  input: LivestockRoleInput,
+): CalibratedSpeciesId | undefined {
+  const roleId = normalizeCalibratedSpeciesId(input.speciesId);
+  if (roleId === undefined) return undefined;
+  if (roleId !== 'swine_finish') return roleId;
+  if ((input.sowHead ?? 0) > 0) return 'swine_sow';
+  const nursery = SPECIES_LIFECYCLE_BASELINES.swine_nursery;
+  if (
+    input.avgWeightKg !== undefined &&
+    input.avgWeightKg <= (nursery.marketWeightKg ?? 0)
+  ) {
+    return 'swine_nursery';
+  }
+  if (
+    input.daysSinceBirth !== undefined &&
+    input.daysSinceBirth <= (nursery.daysToMarket ?? 0) + 21
+  ) {
+    return 'swine_nursery';
+  }
+  return 'swine_finish';
+}
+
+/** Role baseline for a persisted herd, or undefined for an unknown species. */
+export function resolveLivestockRoleForHerd(
+  input: LivestockRoleInput,
+): ResolvedLivestockRole | undefined {
+  const roleId = livestockRoleForHerd(input);
+  if (roleId === undefined) return undefined;
+  return { roleId, baseline: SPECIES_LIFECYCLE_BASELINES[roleId] };
+}
+
+/**
+ * Housing cap for a role id resolved through its base species. Callers pass
+ * their published cap table so the engine keeps its tools boundary, and a role
+ * can never fall through to an unrelated unknown-species default.
+ */
+export function housingCapForLivestockRole(
+  speciesId: string,
+  caps: Readonly<Record<string, number>>,
+  fallback = 100,
+): number {
+  return caps[baseLivestockSpeciesId(speciesId)] ?? fallback;
+}
+
 /** Returns the calibrated feed conversion ratio used by livestock ticks. */
 export function calibratedFeedConversionRatio(
   speciesId: string,
 ): number | undefined {
-  const calibratedSpecies = normalizeCalibratedSpeciesId(speciesId);
-  return calibratedSpecies === undefined
-    ? undefined
-    : SPECIES_LIFECYCLE_BASELINES[calibratedSpecies].feedConversionRatio;
+  return resolveLivestockRoleBaseline(speciesId)?.baseline.feedConversionRatio;
+}
+
+/** Catalog product the cull outlet mints for a role, when it has one. */
+export function calibratedCullProductId(speciesId: string): string | undefined {
+  return resolveLivestockRoleBaseline(speciesId)?.baseline.cullProductId;
 }
 
 /** Feed required in kg for a target gain in kg at the calibrated FCR. */

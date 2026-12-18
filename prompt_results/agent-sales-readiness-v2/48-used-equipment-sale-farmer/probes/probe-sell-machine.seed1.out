@@ -1,0 +1,149 @@
+{
+  "seed": "1",
+  "opening": {
+    "navTotalCents": 22511000,
+    "navMachineryCents": 5130000,
+    "cashCents": 10000000,
+    "equipmentLedgerCents": 0,
+    "machineCount": 10
+  },
+  "machineA": {
+    "machineId": "combine_class7",
+    "condition": 60,
+    "engineHours": 4100,
+    "acquisition": null,
+    "fullConditionValueCents": 9166667,
+    "atConditionCents": 5500000,
+    "realisticNoAsOf": 825000,
+    "realisticAsOfClock": 825000,
+    "saleQuoteNoAsOf": 825000,
+    "saleQuoteAsOfClock": 825000,
+    "bookValueCents": 9166667,
+    "storedResaleValueCents": 825000
+  },
+  "saleA": {
+    "code": "OK",
+    "status": "ok",
+    "data": {
+      "machineId": "combine_class7",
+      "proceedsCents": 785250,
+      "grossCents": 825000,
+      "commissionCents": 24750,
+      "transportCents": 15000,
+      "bookValueCents": 9166667,
+      "fullConditionValueCents": 9166667,
+      "conditionAppliedCents": 5500000,
+      "ageYears": 4,
+      "gainCents": 0,
+      "lossCents": 8381417,
+      "ignoredArgs": [
+        "priceCents"
+      ]
+    }
+  },
+  "afterA": {
+    "navTotalCents": 22471250,
+    "navMachineryCents": 4305000,
+    "cashCents": 10785250,
+    "equipmentLedgerCents": -9166667,
+    "machineCount": 9
+  },
+  "saleB": {
+    "machineId": "planter_8row",
+    "code": "OK",
+    "data": {
+      "machineId": "planter_8row",
+      "proceedsCents": 712500,
+      "grossCents": 750000,
+      "commissionCents": 22500,
+      "transportCents": 15000,
+      "bookValueCents": 1538462,
+      "fullConditionValueCents": 1538462,
+      "conditionAppliedCents": 1000000,
+      "ageYears": 0,
+      "gainCents": 0,
+      "lossCents": 825962,
+      "ignoredArgs": []
+    }
+  },
+  "afterB": {
+    "navTotalCents": 22433750,
+    "navMachineryCents": 3555000,
+    "cashCents": 11497750,
+    "equipmentLedgerCents": -10705129
+  },
+  "ageBasisProbe": {
+    "machineId": "grain_header_20ft",
+    "condition": 60,
+    "engineHours": null,
+    "stampedAcquisition": "0:1",
+    "hoursProxyAgeYears": 0,
+    "calendarAgeYears": 0,
+    "quoteNoAsOf": 600000,
+    "quoteAsOfClock": 600000
+  },
+  "conditionLadderOnA": [
+    {
+      "condition": 100,
+      "quoteCents": 9166667
+    },
+    {
+      "condition": 75,
+      "quoteCents": 6875000
+    },
+    {
+      "condition": 50,
+      "quoteCents": 4583334
+    },
+    {
+      "condition": 25,
+      "quoteCents": 2291667
+    },
+    {
+      "condition": 0,
+      "quoteCents": 0
+    }
+  ],
+  "repairEconomicsOnA": [
+    {
+      "conditionGain": 20,
+      "dealerRepairQuoteCents": 1100000,
+      "resaleGainCents": 275000
+    },
+    {
+      "conditionGain": 40,
+      "dealerRepairQuoteCents": 2200000,
+      "resaleGainCents": 550000
+    }
+  ],
+  "bookValueAtNegativeEquipmentLedger": {
+    "purchaseCostCents": 900000,
+    "equipmentLedgerCents": -10705129,
+    "bookValueCents": 0
+  },
+  "undeliveredSale": {
+    "buyCode": "OK",
+    "machineId": "M-1",
+    "deliveredAtBuyResult": false,
+    "stillUndeliveredAtSaleTime": true,
+    "availableYearIndex": 0,
+    "availableDay": 8,
+    "sellCode": "OK",
+    "sellData": {
+      "machineId": "M-1",
+      "proceedsCents": 639750,
+      "grossCents": 675000,
+      "commissionCents": 20250,
+      "transportCents": 15000,
+      "bookValueCents": 0,
+      "fullConditionValueCents": 900000,
+      "conditionAppliedCents": 900000,
+      "ageYears": 0,
+      "gainCents": 639750,
+      "lossCents": 0,
+      "ignoredArgs": []
+    },
+    "machineCountAfter": 8,
+    "cashAfter": 11237500
+  }
+}

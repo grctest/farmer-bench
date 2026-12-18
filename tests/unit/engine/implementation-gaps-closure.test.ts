@@ -1,6 +1,7 @@
 /** Implementation gaps closure: seed ordering, planting from inventory, cover crops and planting edge cases. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   createSession,
@@ -40,7 +41,7 @@ describe('implementation implementation-gaps closure', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        clock: { ...session.run.state.clock, day: 121 },
+        clock: clockAtTick((121 - 1) * 4),
       },
     };
     const ordered = await invokeTool(session, 'order_input', {
@@ -102,7 +103,7 @@ describe('implementation implementation-gaps closure', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        clock: { ...session.run.state.clock, day: 142 },
+        clock: clockAtTick((142 - 1) * 4),
       },
     };
     await invokeTool(session, 'order_input', {
@@ -264,7 +265,7 @@ describe('implementation implementation-gaps closure', () => {
     const run = await createRun({ seed: 'holes-equip-test' });
     const session = trustedSession(run);
     const lease = await invokeTool(session, 'lease_machine', {
-      equipmentId: 'planter_8row',
+      equipmentId: 'subsoiler',
     });
     expect(lease.code).toBe('OK');
     const contractor = await invokeTool(session, 'hire_contractor', {
@@ -349,7 +350,7 @@ describe('implementation implementation-gaps closure', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        clock: { ...session.run.state.clock, day: 121 },
+        clock: clockAtTick((121 - 1) * 4),
       },
     };
     // Termination now pays only for a bankable cover stand, so the fixture

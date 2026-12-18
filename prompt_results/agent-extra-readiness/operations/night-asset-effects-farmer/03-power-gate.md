@@ -1,18 +1,26 @@
 # Stage 3 — Power gate
 
-Question: does `powerAvailable` gate the night effect for powered assets only?
+**Question:** does `powerAvailable` gate the night effect for powered assets only?
+
+**Evidence:** source-verified (contract in `lat.md/land-water.md#Farm utilities`, `lat.md/scheduler.md#Capital automation`).
 
 ## What works
 
-- **source-verified** `power-system.ts#powerAvailable` (:233-242) returns true when there is no power seam, when the grid is up, or when a usable generator covers the installed automation load; otherwise false.
-- **source-verified** the Night rule loop checks `powerAvailable(next) && automationLoadWithinBackup(next)` before executing a rule-bound asset and emits a `POWER_UNAVAILABLE` notice on refusal (`automation.ts:757-775,805-830`); the irrigation branch checks power at :565 and :626.
-- **source-verified** a farm with no power seam defaults to available, so standard runs are unchanged (documented default-farm behavior).
+- **Authority.** `engine/power-system.ts#powerAvailable` (`:233-242`) returns `true` when there is no power seam, the grid is up, or `generatorUsable` and effective generator kW ≥ `installedAutomationLoadKw`. `generatorUsable` also checks the physical generator asset's condition and auto-transfer switch. Callers: `automation.ts#runNightAutomations`, `automation-assets.ts#automationLoadWithinBackup`/`installedSecurityCameras`, `farm-security.ts#theftDeterrenceFactor`, `operations.ts#report_grid_outage`/`#get_power_status`.
+- **Gate before effect and wear.** `automation.ts#runNightAutomations`:
+  - irrigation controller tuning: `if (powerAvailable(next) && automationLoadWithinBackup(next))` before `executeAutomationAsset` (`:574`);
+  - irrigation work-order proposal: `if (!powerAvailable(next))` → `IRRIGATION_POWER_UNAVAILABLE` notice + `power_unavailable` execution (`:635-661`);
+  - non-irrigation rules: `if (!powerAvailable(next) || !automationLoadWithinBackup(next))` → `POWER_UNAVAILABLE` notice + refusal, **before** `executeAutomationAsset` (`:768-783`);
+  - bound-asset sweep: same gate before execution (`:820-834`).
+- **Live caller chain:** `facade.ts#endPhase` → `tick.ts#runTick` → `systems.ts#createStandardSystems` (scheduler always) → `scheduler/index.ts#createSchedulerSystem.run` (`:2307-2314`, Night only) → `runNightAutomations`. No other live caller of `runNightAutomations` exists in `src/`.
+- **Outage bookkeeping.** `advancePowerNight` runs *after* rule evaluation (`:859`) so all executions see the down grid; it burns generator fuel, posts the cost, and emits `OUTAGE_FUEL_EXHAUSTED` naming `refuel_generator`.
 
-## Gaps
+## What is broken / missing for an agent
 
-- Power is checked per rule/asset inside the loop, not once at the top; with an outage the same asset can produce several `POWER_UNAVAILABLE` notices (one per rule) because the asset is not marked as attempted in `wornAssets` on the power-refusal path.
-- `powerAvailable` returning true without a seam means a "powered asset" on a legacy farm runs free, so the power gate is only as real as the power seam.
+- **No seam = no gate.** A default run has no `extendedSystems.power`, so `powerAvailable` is true and automation runs without power as a physical prerequisite. The negative probe only becomes meaningful after `report_grid_outage` or a generator asset is installed. This is a documented default, but it means "power-gated" is conditional on the agent creating the seam.
+- **Repeated refusal records.** On an outage the same asset can be refused once per bound rule (`POWER-UNAVAILABLE-RULE-<ruleId>`) and again in the asset sweep (`POWER-UNAVAILABLE-ASSET-<id>`); no `refusedAssets` dedupe exists.
 
 ## Fix
 
-- Mark the asset as attempted on a power refusal, or dedupe the notice by asset id (it already uses an id-keyed `appendAutomationNotice`, so the count is bounded but the execution log repeats).
+- Publish a `powerSeamActive` flag on `get_automation_status`/observation so the agent knows whether its power gate is live.
+- Dedupe power refusals per asset per Night with a `refusedAssets` set in `runNightAutomations`, mirroring `wornAssets`; keep the existing `uniqueNoticeId` idempotency as a backstop.

@@ -1,10 +1,10 @@
 # Neighbour farmer (Hansen Family Farm) - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/plan-prompt/workers-11-neighbour-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Re-audited 2026-12-18 against the current FarmBench dashboard for `gameplay_ux_prompts/plan-prompt/workers-11-neighbour-farmer.md`, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`. Every reference below was relocated this run; older line numbers are retired.
 
 ## Verdict
 
-Partially supported - the shared Counterparty panel already gives each neighbour a standing gauge, a band word, per-event causes with signed deltas, a linked history and terms warnings, and the Neighbours desk adds shared-capacity and unofficial standings tables, but the detail omits the published distance and bearing, trade and equipment-loan terms have no preview or obligation banner, complaints have no response path, and neighbours and competitors still share one table.
+Partially supported - the shared Counterparty panel already gives each neighbour a standing gauge, a band word, per-event causes with signed deltas, a linked history and terms warnings, food-bank donations appear as signed cause rows, and the Neighbours desk adds shared-capacity drawers with declared NPC owner shares and an unofficial neighbour NAV table; but the detail still omits the published distance and bearing, trade and equipment-loan terms have no preview or obligation banner, complaints have no response path beside them, and neighbours and competitors still share one table with no "Competing farm" label.
 
 ## What the prompt asks for
 
@@ -32,34 +32,36 @@ Partially supported - the shared Counterparty panel already gives each neighbour
 
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Neighbour directory with kind distinction | partial | partial | partial | Relations `neighbours-desk.tsx:32-34`; relation sentences `neighbours-desk.tsx:44-49`; kind text `counterparty-panel.tsx:174-180`; no icons |
-| Detail: name, kind, acres, crop, distance, bearing | partial | no | no | Published `observe-views.ts:2145-2156`; UI reads only scalars `neighbours-desk.tsx:204-235`; `counterparty-plan.ts:108-127` ignores distance |
-| Standing with band and "what it affects" | yes | yes | partial | `bandFor` `counterparty-plan.ts:459-466`; gauge `counterparty-panel.tsx:183-215`; outlook `neighbours-desk.tsx:92-98`; warnings `counterparty-plan.ts:584-615` |
-| Standing causes and history | yes | partial | partial | Causes `counterparty-plan.ts:358-427`; history `counterparty-panel.tsx:290-333`; row limits `counterparty-plan.ts:16-17` |
-| Separate competing farm | partial | partial | partial | Chips `neighbours-desk.tsx:267-272`; `relativeNav` `competitor-plan.ts:92-113`; neighbour rows in the same table `competitor-plan.ts:55-78`; no "Competing farm" label |
-| Trade with standing-adjusted price | partial | partial | no | Engine `community.ts:880`; generic form only; no preview case `action-summary.ts:449-490` |
-| Donate | partial | partial | no | Tool `community.ts:1386`; donations read back `counterparty-plan.ts:390-405` |
-| Lend / borrow with return obligation | partial | partial | no | `share_equipment` `community.ts:1166`; `return_equipment` `community.ts:1292`; no loan surface in the dashboard |
-| File / respond to complaints | partial | partial | no | `file_complaint` `community.ts:1616`; `respond_to_complaint` `community.ts:1772`; causes are read-only `counterparty-panel.tsx:217-261` |
-| Elevator slot contention and fairness | partial | partial | partial | Elevator queue `market-depth.tsx:398-445`; shared capacity `neighbours-desk.tsx:487-634`; booking `logistics.ts:1317` is not in the board |
-| Notify before spraying | no | no | no | No notify action; drift risk tool `community.ts:1905` unreferenced in the UI |
-| Rejected trade leaves stock and cash unchanged | partial | partial | no | Generic error banner `outcome-banner.tsx:468-540`; no trade-specific preview |
-| Empty state | partial | n/a | n/a | "No neighbour or community records match." `neighbours-desk.tsx:327-330` |
+| Neighbour directory with kind distinction | partial | partial | partial | Relations `neighbours-desk.tsx:32-49`; kind text `counterparty-panel.tsx:174-180`; no icons |
+| Detail: name, kind, acres, crop, distance, bearing | partial | no | no | Published `observe-views.ts:2158-2184` (name, kind, distanceKm, bearing, sensitiveCrop, standing, last interaction, donations); the UI reads only scalars `neighbours-desk.tsx:203-235`; `counterparty-plan.ts:105-127` ignores distance and bearing |
+| Standing with band and "what it affects" | yes | yes | partial | `bandFor` `counterparty-plan.ts:463-471`; gauge `counterparty-panel.tsx:186-215`; outlook `neighbours-desk.tsx:92-99`; warnings `counterparty-plan.ts:587-618` |
+| Standing causes and history | yes | partial | partial | Causes `counterparty-plan.ts:367-429`; history `counterparty-panel.tsx:290-340`; row limits `counterparty-plan.ts:20, 353` |
+| Separate competing farm | partial | partial | partial | Chips `neighbours-desk.tsx:267-272`; `relativeNav` `competitor-plan.ts:93-148`; neighbour rows in the same table `competitor-plan.ts:56-78`; no "Competing farm" label |
+| Trade with standing-adjusted price | partial | partial | no | Engine `community.ts:881-960`; generic form only; no preview case `action-summary.ts:468-478` |
+| Donate | partial | partial | no | Tool `community.ts:1386-1391`; donations read back as causes `counterparty-plan.ts:393-410` |
+| Lend / borrow with return obligation | partial | partial | no | `share_equipment` `community.ts:1166-1168`; `return_equipment` `community.ts:1292-1294`; no loan surface in the dashboard |
+| File / respond to complaints | partial | partial | no | `file_complaint` `community.ts:1616-1620`; `respond_to_complaint` `community.ts:1772-1855`; causes are read-only `counterparty-panel.tsx:217-261`; the only response path is a generic quick action filtered by kind `counterparty-panel.tsx:157-164, 336-352` |
+| Elevator slot contention and fairness | partial | partial | partial | Elevator queue `market-depth.tsx:707-740`; shared capacity `neighbours-desk.tsx:488-600`; `schedule_delivery` is a catalog action (`action-catalog.ts:720-725`; engine `logistics.ts:1298-1300`) but is not offered on the board |
+| Notify before spraying | no | no | no | No notify action; drift risk tool `community.ts:1904-1910` is unreferenced in the UI |
+| Rejected trade leaves stock and cash unchanged | partial | partial | no | Generic outcome banner `outcome-banner.tsx:469-618`; no trade-specific preview or bound |
+| Empty state | partial | n/a | n/a | "No neighbour or community records match." `neighbours-desk.tsx:326-330` |
 
 Legend: yes = the flow exists and is legible end to end; partial = a generic or incomplete affordance exists; no = nothing in the dashboard; n/a = the mode has no surface for it.
 
 ## Gaps
 
-- Distance and bearing are already published per neighbour (`observe-views.ts:2153-2154`) but `rowFromFacts` reads only standing, band, reputation, blacklist, cause, defaults and violations (`counterparty-plan.ts:108-127`), so the detail cannot show them.
-- Acres and main crop exist in the neighbour catalog (`src/farmbench/catalog/data/community/neighbours.json`) but are never projected into the community slice (`observe-views.ts:2145-2169`).
-- There are no kind icons anywhere; the only distinction is a relation sentence (`neighbours-desk.tsx:44-49`).
-- Trade is a schema form: no good picker, no bounded quantity from stock, no standing-adjusted unit price, no spot comparison and no cash-after line before commit (`action-summary.ts:449-490` has no trade case).
-- Equipment loans have no surface at all: `share_equipment` and `return_equipment` are reachable only through the tool index, and no dashboard row tracks an outstanding loan or due day.
-- Complaints are retrospective rows in the cause list (`counterparty-panel.tsx:217-261`); `respond_to_complaint` with its priced mitigation is never offered beside them.
-- The elevator slot board is read-only; `schedule_delivery` is reachable only from the haul wizard (`haul-settle-wizard.tsx:56-62`) and the Settlement desk, not from the board where contention is shown.
-- The competitor table mixes neighbour and competitor records by kind regex (`competitor-plan.ts:10,55-78`); only a chip and a "Kind" column separate them, and no card says "Competing farm".
-- The same `CounterpartyPanel` is mounted on both the Counterparty and Neighbours desks (`office-dialog.tsx:233-241,268`), so one surface appears twice with no stated role difference.
-- A missing stock value can render as an absent field rather than "not published" in the trade form, inviting a zero reading.
+- Distance and bearing are published per neighbour (`observe-views.ts:2166-2167`) but `rowFromFacts` reads only standing, band, reputation, blacklist, cause, defaults and violations (`counterparty-plan.ts:105-127`), so the detail cannot show them.
+- Acres and main crop exist in the neighbour catalog (`src/farmbench/catalog/data/community/neighbours.json`) but are never projected into the community slice (`observe-views.ts:2158-2184`).
+- No kind icon is rendered on either neighbour surface; the only distinction is a relation sentence (`neighbours-desk.tsx:44-49`).
+- Trade is a schema form: no good picker, no bounded quantity from stock, no standing-adjusted unit price, no spot comparison and no cash-after line before commit (`action-summary.ts:468-478` has no trade case; the form is the generic `action-dialog`).
+- Equipment loans have no surface at all: `share_equipment` and `return_equipment` are reachable only through the tool index (`community.ts:1166-1168, 1292-1294`), and no dashboard row tracks an outstanding loan or due day.
+- Complaints are retrospective rows in the cause list (`counterparty-panel.tsx:217-261`); `respond_to_complaint` with its priced mitigation (`community.ts:1772-1855`) is never offered beside them - only a generic quick action filtered by the counterparty kind (`counterparty-panel.tsx:157-164, 336-352`), with no complaint context or standing preview.
+- The elevator slot board is read-only: the queue in the Market desk (`market-depth.tsx:707-740`) and the shared-capacity drawers (`neighbours-desk.tsx:488-600`) show booked units but no Book/Cancel, although `schedule_delivery` is a catalog action (`action-catalog.ts:720-725`).
+- The competitor table mixes neighbour and competitor records by kind regex (`competitor-plan.ts:56-78`); only a chip and a "Kind" column separate them, and no card says "Competing farm".
+- The same `CounterpartyPanel` is mounted on both the Counterparty and Neighbours desks (`office-dialog.tsx:246-252`; `neighbours-desk.tsx:303-309`), so one surface appears twice with no stated role difference.
+- A missing stock value can render as an absent field rather than "not published" in the trade form, inviting a zero reading; the engine validates only a positive integer quantity up front (`community.ts:920`) and refuses stock or cash later.
+- **(new) The shared-capacity owner breakdown names shares but not standing's effect.** `bookedUnitsByOwner` lists NPC contractor shares (`neighbours-desk.tsx:286-290, 575-600`), yet nothing says whether the neighbour's standing helped or hurt the queue, which is the prompt's fairness question.
+- **(new) Donation causes show a day and a delta but the donation's amount only when the engine carries it** (`counterparty-plan.ts:393-410`); a row without `amountCents` does not say the amount is unpublished.
 
 ## Proposed UX
 
@@ -74,12 +76,12 @@ Legend: yes = the flow exists and is legible end to end; partial = a generic or 
 
 ## Data and server needs
 
-- Project the neighbour catalog's acres and crop into the community slice beside the published name, kind, distance, bearing, sensitive crop, standing and interaction day (`observe-views.ts:2145-2169`).
-- Publish a trade quote for `trade_with_neighbour`: unit price, spot, standing multiplier, quantity bounds and the expected standing delta (`community.ts:880` computes the price server-side).
-- Publish open equipment loans per machine and neighbour with direction, due day and fee, so the obligation banner has a source.
-- Project complaint notices with id, kind, magnitude, mitigation cost and the response options that `respond_to_complaint` accepts (`community.ts:1772`).
-- Expose slot booking on the elevator view (day, capacity, your units) and keep `schedule_delivery` as the committing tool (`logistics.ts:1317`).
-- Keep the bounded slices and redaction: no neighbour internal state, no seed, and absent fields labelled rather than zeroed (`counterparty-plan.ts:459-466` already does the band honestly).
+- Project the neighbour catalog's acres and crop into the community slice beside the published name, kind, distance, bearing, sensitive crop, standing and interaction day (`observe-views.ts:2158-2184`).
+- Publish a trade quote for `trade_with_neighbour`: unit price, spot, standing multiplier, quantity bounds and the expected standing delta (`community.ts:881-960` computes the price server-side).
+- Publish open equipment loans per machine and neighbour with direction, due day and fee, so the obligation banner has a source (`community.ts:1166-1168, 1292-1294`).
+- Project complaint notices with id, kind, magnitude, mitigation cost and the response options that `respond_to_complaint` accepts (`community.ts:1772-1855`).
+- Expose slot booking on the elevator view (day, capacity, your units) and keep `schedule_delivery` as the committing tool (`logistics.ts:1298-1300`).
+- Keep the bounded slices and redaction: no neighbour internal state, no seed, and absent fields labelled rather than zeroed (`counterparty-plan.ts:463-471` already does the band honestly).
 
 ## Accessibility
 

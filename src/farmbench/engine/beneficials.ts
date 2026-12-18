@@ -46,7 +46,7 @@ export const BENEFICIAL_PROFILES = {
   predatory_mite: {
     id: 'predatory_mite',
     name: 'Predatory mites',
-    targetPestIds: ['gray_leaf_spot'],
+    targetPestIds: ['two_spotted_spider_mite'],
     efficacy: 0.25,
     costCentsPerAcre: 2000,
     persistenceDays: 28,

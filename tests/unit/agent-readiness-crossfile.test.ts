@@ -8,6 +8,7 @@ import {
   contractorAdjustedRemainingPct,
   contractorWeekQuote,
 } from '../../src/farmbench/engine/contractor-capacity.ts';
+import { clockAtTick, PHASES } from '../../src/farmbench/engine/clock.ts';
 import { evaluateDisasterAid } from '../../src/farmbench/engine/disaster-aid.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { leaseRentNight } from '../../src/farmbench/engine/finance/obligations-night.ts';
@@ -211,7 +212,10 @@ describe('lease renegotiation and lender covenant', () => {
     const run = await createRun({ seed: 'crossfile-covenant' });
     const withClock: FarmState = {
       ...run.state,
-      clock: { ...run.state.clock, day: 307, yearIndex: 1 },
+      clock: clockAtTick(
+        (1 * 365 + 307 - 1) * 4 +
+          PHASES.indexOf(run.state.clock.phase),
+      ),
     };
     const loan = {
       id: 'LOAN-REAL',
@@ -281,7 +285,7 @@ describe('disaster aid and scenario library', () => {
     const run = await createRun({ seed: 'crossfile-disaster' });
     const state: FarmState = {
       ...run.state,
-      clock: { ...run.state.clock, day: 100, ticks: 400 },
+      clock: clockAtTick((100 - 1) * 4),
       events: [
         ...run.state.events,
         {

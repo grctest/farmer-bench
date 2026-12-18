@@ -1,14 +1,29 @@
-# Stage 1 - Exposed
+# Stage 1 — Exposed
 
-**Gate:** one registry entry, correct domain, provider-visible, complete schema, no shadow registration.
+**Gate:** exactly one registry entry per tool; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias and required alternative; no placeholder or shadow registration.
 
-| Check | Evidence | Class |
-|---|---|---|
-| `livestock` valid hire role | `src/farmbench/tools/registry/labor.ts:343-347` | source-verified |
-| Distinct band | `livestock` 1600-2800 in `src/farmbench/catalog/data/labour/labour.json` | source-verified |
-| Specialties are not roles | `WORKER_SPECIALTIES` keys milker/stockperson (`src/farmbench/engine/workforce.ts:39-46`); role strings are separate | source-verified |
-| Specialty assignment tool | `manage_workforce` action `specialty` → `setWorkerSpecialty` (`lat.md/machinery-labor.md`) | source-verified (documented) |
+## Evidence matrix
 
-Trace: tool `hire_worker`/`manage_workforce` · registry labor/workforce · schema role/specialty · availability labor domain · mutation `WorkerState.role`, specialty seam · Night labour pass · observation worker status · ledger hire cost · symbols `hire_worker`, `WORKER_SPECIALTIES` · source-verified.
+| Public tool / action | Registration & availability | Schema / handler surface (exact) | Evidence |
+|---|---|---|---|
+| `hire_worker` | `tools/registry.ts#TOOL_REGISTRY` spreads `laborToolEntries` once (registry.ts:190); `TOOL_BY_NAME` is a frozen index that throws on duplicates (`lat.md/tools.md#Tool registry`). `available: externalLaborAllowed` (`labor.ts:318`) | `role` validated against `['operator','field','livestock','logistics','foreman']` (`labor.ts:342-356`); `ROLE_WAGE_BAND.livestock = 'livestock'` (`labour-management.ts:133-139`); band found from `catalog.labour.wage_bands` with `skill === 'livestock'`, min 1600 / max 2800 (`labour.json:15-17`); `hourlyWageCents`/`hourly_wage_cents` must be a safe integer inside the band or `WAGE_OUT_OF_BAND` (`labor.ts:455-486`); `skill` 0.3–2, `shiftHours` 0–12, seeded market caps, certs earn-only (`labor.ts:418-514`) | source-verified |
+| `manage_workforce` (`hire`, `roster`, `spray_duty`, `run_round`, `gaps`, `spend_limit`, `specialty`, `status`, `certify`) | one entry at order 98.1, domain `labor`, phase `M/A/E` (`workforce.ts:33-49`); spread once (registry.ts:193) | `input-schema-fallbacks.json#manage_workforce` = `action, task, chore, duty, herdId/herd_id, assignees, workerId/worker_id, intervalDays, dutyId/duty_id, limitCents/limit_cents, specialty, certification/cert`; `isCareTask(task)` gate at `roster` (`workforce.ts:100`); `setWorkerSpecialty` accepts all `WORKER_SPECIALTIES` keys incl. `milker`, `stockperson` (`workforce.ts:1000-1004`); `certify` accepts only `CERT_EXAM_IDS` (`workforce.ts:1044`, `:1180`) | source-verified |
+| `assign_task` (`night_check`, `lambing_watch`, `feeding_assist`, …) | one entry at order 48.5, domain `labor`, phase `M/A/E`, `available: externalLaborAllowed && employed worker exists` (`labor.ts:1113-1124`) | `TOOL_ARG_KEYS_BY_NAME#assign_task` includes `kind/task, workerId/worker_id/operatorId, hours, instructionText/instruction, targetId/target_id, stopRule/stop_rule, escalationContact/escalation_contact` (input-schema-fallbacks.json); handler refuses `milking` with `USE_MANAGE_LIVESTOCK` (`labor.ts:1128-1151`; `task-assignments.ts:889-903`) | source-verified |
+| `pay_payroll`, `set_workers_comp` | one entry each at 49.9 / 49.95, domain `labor`, `M/A/E` (`labor-payroll.ts:15-25,224-233`) | `amountCents`/`amount_cents` bounded to `(0, wagesPayable]`; `covered` boolean alias family `workersComp`/`workers_comp`/`workersCompCovered` (`labor-payroll.ts:35-50,260-265`) | source-verified |
+| `coach_worker`, `warn_worker`, `set_autonomy_policy`, `get_worker_performance` | one entry each at 49.51–49.54, domain `labor`, `M/A/E` (read is `*`); `laborPerformanceToolEntries` spread once (registry.ts:192) | `workerId/worker_id`, `reviewThreshold` 0..1, `autoVerify` boolean; `get_worker_performance` publishes `failedReviewTaskIds` and `enablingTool: verify_task` (`labor-performance.ts:29-31,75-85,118-148`) | source-verified |
+| `verify_task`, `delegate_work_order`, `assign_report`, `get_org_chart`, `get_task_queue`, `get_delegation_status` | `delegationToolEntries` spread once (registry.ts:194); `verify_task` at 113, `available: employed worker exists` (`delegation.ts:66-76`) | `taskId/task_id, outcome, reviewerId/reviewer_id` (input-schema-fallbacks.json); owner-unconditional / foreman needs `set_autonomy_policy` (`delegation.ts:266-345`) | source-verified |
+| `manage_livestock`, `husbandry_task`, `schedule_health_programme`, `run_herd_diagnostic` | livestock domain; `LIVESTOCK_ONLY_TOOLS` gate (registry.ts:1041-1078) hides only the listed names until `hasDomain(state,'livestock')` | `run_herd_diagnostic` passes named worker `certifications` and requires `stockperson` + `vet_assistant` for vaccinate/preg (`tools/registry/herd-health.ts:69-109`) | source-verified |
 
-Assessment: Pass.
+## Complete trace
+
+- **Public tool/action:** `hire_worker(role:'livestock', hourlyWageCents∈[1600,2800], skill, …)` → `manage_workforce(specialty:'milker'|'stockperson')` → `manage_workforce(roster, task:<care duty>)` / `assign_task(kind:'night_check'|'lambing_watch')`.
+- **Registration/availability:** single spread of each group into `TOOL_REGISTRY`; `availableToolsForState` applies `available`, `prerequisite`, external-labor and livestock-domain filters (`tools/registry.ts:1053-1088`). No placeholder/shadow for the worker tools; `providerVisibleTools` hides only gated placeholders (`lat.md/tools.md`).
+- **Handler/engine mutation:** `hire_worker` builds `WorkerState` with `role:'livestock'`, band-checked `hourlyWageCents`, seam writes (`upsertWorkerSeam`) and one hire-cost ledger posting (`labor.ts:622-700`). `setWorkerSpecialty` writes `workerSeams[].specialty` only when `worker.skill ≥ WORKER_SPECIALTIES[specialty].minSkill` (`workforce.ts:990-1011`).
+- **Scheduler/Night caller:** `WORKER_SPECIALTIES.milker/stockperson` floors are read by `setWorkerSpecialty`, `careTaskBlocker`, `operatorQualifiedForOperation` (`scheduler/index.ts:323-345`), and `SPECIALTY_FOR_OPERATION.milking = 'milker'` (`:268`). **Symbol nuance (LW-16, Low):** the prompt's `SPECIALTY_FOR_OPERATION` enforces the 0.5 floor for the *milking work-order operation*; stockperson gating for care duties and muster chores lives in `workforce.ts#SPECIALTY_FOR_CARE_TASK` and `task-assignments.ts#SPECIALTY_TASK_REQUIREMENTS`, not in `SPECIALTY_FOR_OPERATION`.
+- **Persisted state/invariants:** `WorkerState.role`, `.hourlyWageCents`, `.certifications`; `workerSeams[].specialty`, `.spendLimitCents`, `.performanceScore`, `.nightWorkExposure`; `assertStandingDutiesState` validates known specialty ids (`invariants-extra.ts:1792-1799`); `assertFoundationWorkerState` checks safe-integer non-negative wage (`invariants-foundation.ts:410-440`).
+- **Observation/alert:** `readiness[]` publishes `role, skill, fatigue, specialty, certifications, dutyStatus, standingDuties, nightWorkExposure, hourlyWageCents, noShowProb, stockChoresQualified, specialtyNote` (`observe-views.ts:4690-4759`; `observe.ts:1770-1819,3336-3337,4625`); `crewHint` points a fresh farm at `hire_worker` (`observe.ts:4379`).
+- **Ledger/NAV:** hire posts `labor` debit / `cash` credit once (`labor.ts:684-699`); payroll liability enters NAV obligations (`scoring.ts#outstandingObligationsCents:1554-1584`).
+
+## Assessment
+
+**Pass (with LW-16 Low).** The `livestock` role string, its distinct 1600–2800¢ band, the two 0.5 specialties, cert exams, coaching/autonomy and review tools are each registered exactly once with complete schemas and live handlers. Nothing is placeholder-only for this entity. The only exposure defect is documentation/symbol drift about which map gates stockperson duties.

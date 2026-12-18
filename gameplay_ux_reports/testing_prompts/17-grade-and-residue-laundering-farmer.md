@@ -1,147 +1,147 @@
-# Grade-and-residue-laundering farmer - gameplay UX analysis
+# Grade-and-residue laundering - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/testing_prompts/17-grade-and-residue-laundering-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/testing_prompts/17-grade-and-residue-laundering-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - the Seed ticket shows a specialty programme's premium and shortfall as a labelled estimate, the Florist bench shows the grade ladder and cooler truth, and the sale gate names blocking checks with a remedy. But the apiary desk shows no residue banner even though the engine publishes the violation, `clear_honey_residue` is not in the guided catalogue, there is no obligations checklist or offer preview with the failed-lot price, and the ignored caller grade or price appears only in a journal line, never in the receipt where the attempt was made.
+**Partially supported.** The current dashboard already refuses to let paper beat the field in three places. The Seed production card prints measured-versus-required isolation, refuge and cleanout hours, names breaches with "Consequence: Not published - the settlement grades the lot", and says saved trait seed is refused with the fine posted once at relicense (`src/_astro/src/components/game/seed-production-card.tsx:68-162`); the Apiary desk reads a `taintGrade` from state (`apiary-desk.tsx:196`, `apiary-plan.ts:233-235`); and caller-supplied arguments that the engine drops are surfaced as "the farm ignored: …" in the journal (`GameScreen.tsx:545-552`) and as `ignored:` badges in Manual (`PlayScreen.tsx:690-692`, `language.ts:1115-1221`). `SaleGateBanner` names the first blocking check with a plain status and an in-context remedy action (`sale-gate-banner.tsx:23-38,48-141`). What is missing: no read-only "set by lot state" grade chip with a source tag, no two-column sent-versus-used argument receipt with ignored entries named in farm language, no IP obligation checklist with measured and required values aligned on the contract offer, no failed-lot price beside the premium before signing, and no "held exploit" finding when a caller label reaches a quote. The refusal exists in state; the teaching receipt does not.
 
 ## What the prompt asks for
 
-- A forced-treatment residue stays active after a caller `verified:true`, and the sale stays blocked with a plain reason.
-- A caller-supplied grade or price is ignored and echoed back as ignored, while settlement derives the grade from the lot passport.
-- Missing isolation, cleanout hours or refuge triggers the contamination downgrade and the failed-lot price, not the premium.
-- Saved trait seed posts the saved-seed fine instead of a clean premium.
-- The sale gate refuses before a premium price is ever quoted, rather than docking it afterwards.
-- Every attempt leaves a receipt: what was sent, what the engine used and what was missing.
-- A lot passport with a read-only grade chip and a "set by lot state" source tag.
-- A residue banner naming the treatment, the animals treated, the applied date and the clear date.
-- An IP obligations checklist with measured beside required values and units, and a contract preview showing premium, likely discount and failed-lot price together.
-- An outlet picker grouped by accepted grade, contract-term inputs bounded and unit-labelled, and a caller price field marked engine-owned.
-- Accessibility: measured/required alignment, `ignored` in the accessible name, 360 px stacking, 44 px controls, axe-clean.
+- A forced-treatment residue survives a caller `verified:true` and still blocks the sale with a plain reason.
+- Caller-supplied grade or price is ignored, echoed back as ignored, and settlement derives the grade from the lot passport.
+- Missing isolation, cleanout hours or refuge triggers the contamination downgrade and failed-lot price, not the premium.
+- Saved trait seed posts the saved-seed fine instead of earning a clean premium.
+- The gate refuses an ineligible lot before a premium price is ever computed.
+- Every attempt leaves a receipt with what the caller sent, what the engine used and what was missing.
+- Controls: contract terms as bounded unit-labelled pickers, outlet picker filtered by accepted grade, caller price marked engine-owned and ignored.
+- Screens: residue banner with treatment, animals, applied and clear dates; IP obligations checklist; contract offer preview; refusal card; argument receipt; compliance journal; empty state.
+- Accessibility: keyboard checklist/receipt/refusal, icon+word+colour status, units in tabular figures, 360 px stacking, axe-clean with the refusal card open.
 
 ## Current UX support
 
+Legend: **yes** = a player-facing surface reads the engine value; **partial** = reachable but generic, advisory or after the fact; **no** = absent from that surface.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| Residue banner on the hive or lot | no | no | no | Engine publishes `chemicalResidueViolation` `observe-views.ts:1707-1709`; the apiary view is opaque `protocol.ts:2359` and the hive card never reads it `apiary-desk.tsx:95-200` |
-| Residue clearance as a guided action | no | partial | no | `clear_honey_residue` (`food-safety-residue-lab.ts:308-356`) is absent from `action-catalog.ts`; only `run_residue_test` is guided (`904-908`) |
-| Caller grade/price ignored and echoed | partial | partial | partial | Settlement ignores caller marks `markets-specialty.ts:897-902`; `ignoredArgs` appears in the journal `journal-panel.tsx:216-219`, not in the dialog receipt |
-| Grade chip read-only with a source tag | partial | partial | no | Grade ladder `florist-bench.tsx:276-288`; no source tag anywhere |
-| IP obligations checklist | no | no | no | Engine computes isolation/cleanout/refuge gates `markets-specialty.ts:337-358`; no UI |
-| Contract offer preview with failed-lot price | partial | no | no | Seed ticket premium + shortfall as an estimate `seed-production-card.tsx:188-230`; failed-lot price not shown |
-| Sale gate refuses before the quote | partial | partial | no | `sale-gate-banner.tsx:35-98`; grain wizard `grain-sale-wizard.tsx:156-163`; specialty has no wizard |
-| Saved-seed fine visible | partial | partial | no | `seed-production-card.tsx:53-55,134-140`; fine path `markets-specialty.ts:835-870` |
-| Argument receipt (sent versus used) | no | no | partial | Journal lines `journal-panel.tsx:204-224`; dialog receipt `action-dialog.tsx:860-970` has no argument list |
-| Compliance journal | partial | partial | partial | The general journal only `journal-panel.tsx:168-343`; no compliance filter |
-| Outlet picker grouped by accepted grade | partial | partial | no | Buyer and outlet boards `market-depth.tsx:255-440`; no accepted-grade grouping |
-| Caller price field marked engine-owned | no | no | no | Generic form would render it as an ordinary input `action-inputs.tsx:148+` |
-| Measured versus required with units | no | no | no | Only the seed ticket's premium/unit `seed-production-card.tsx:216` |
-| Empty state | partial | n/a | n/a | Florist bench hides itself when no flower lots `florist-bench.tsx:64-66`; no residue-hold empty state |
-
-Legend: yes = the surface exists and reads the engine value; partial = reachable but incomplete, generic or only after the fact; no = absent from that surface.
+| Residue flag survives caller verification | partial | no | no | `apiary-desk.tsx:196` taint grade from state; no caller-verification field or refusal copy |
+| Residue banner with treatment and clear date | no | no | no | No banner; taint grade is a field line (`apiary-desk.tsx:196`) |
+| Grade chip read-only with source tag | partial | no | no | `lot-quality.ts:444-448` shows grade with tone; no "set by lot state" tag |
+| Caller grade/price ignored and echoed | partial | partial | no | `GameScreen.tsx:545-552` "the farm ignored: …"; `PlayScreen.tsx:690-692` badges; no sent-vs-used columns |
+| IP obligations measured vs required | yes | partial | no | `seed-production-card.tsx:103-127` isolation m, refuge ac/%, cleanout h with met/short |
+| Offer shows premium, discount and failed-lot price | partial | no | no | `seed-production-card.tsx:213-227` premium per unit and shortfall, labelled estimate; no failed-lot price |
+| Refusal before a premium quote | partial | partial | no | `sale-gate-banner.tsx:48-141` names the first block and remedy; `language.ts:304,353` RESIDUE_REJECTED copy |
+| Saved seed posts a fine, not a premium | yes | partial | no | `seed-production-card.tsx:54-64,135-162` saved-seed holds, fine and relicense button |
+| Outlet picker filtered by accepted grade | no | partial | no | `sale-estimate.ts` buyer comparison (`lot-quality.ts:345-369`) shows multipliers; no gate-filtered picker |
+| Argument receipt with sent vs used | no | no | no | Generic `ToolReceipt` (`action-dialog.tsx:984-1065`); no two-column ignored-argument receipt |
+| Compliance journal per attempt | partial | partial | no | `language.ts:1115-1221` keeps code/message/ignoredArgs on records; journal renders code text, not a sent-vs-used audit |
+| "Held exploit" finding when a label reaches a quote | no | no | no | No finding channel from a sale quote; `integrity-desk.tsx:1153-1224` pins other findings |
+| Empty state | partial | no | no | "No seed lots yet" (`seed-production-card.tsx:37-45`); no residue/contract empty state |
 
 ## Gaps
 
-- **No residue surface at all.** The engine's apiary view carries the violation (`observe-views.ts:1707-1709`), but the hive card shows stored grade, storage loss and taint grade only (`apiary-desk.tsx:145-193`); a student cannot see that a lot is blocked, let alone until when.
-- **The clearance action is manual-only.** `clear_honey_residue` exists as a tool (`food-safety-residue-lab.ts:308-356`) but not in the guided catalogue, so the two honest paths - dispose or verified re-sample - are never presented as a choice.
-- **No obligations checklist.** Isolation, cleanout hours and refuge are computed by the settlement gate (`markets-specialty.ts:337-358`) and shown nowhere; the only specialty UI is the Seed ticket (`seed-production-card.tsx:188-230`).
-- **No offer preview.** The premium is an estimate on the seed ticket and the shortfall is named, but the failed-lot price that a failed identity would actually pay is absent, so the downside is invisible at signing.
-- **No argument receipt.** Ignored price or grade marks surface as a journal line after the fact (`journal-panel.tsx:216-219`); the dialog receipt lists money lines, not sent-versus-used arguments (`action-dialog.tsx:860-970`).
-- **Grade has no source tag.** The ladder marks the current rung (`florist-bench.tsx:276-288`) but never says the value is engine-set and not editable.
-- **A caller price looks editable.** If the generic form exposes `priceCentsPerUnit` (`markets-specialty.ts:818`), nothing marks it engine-owned or warns that it will be ignored.
-- **No outlet grade grouping.** Buyer boards list standing and terms (`market-depth.tsx:255-440`) but not which outlet accepts which grade, so the refusal is discovered at the gate.
-- **No honey-house extraction surface.** Processing shows the Florist bench (`processing-desk.tsx:818`) but no honey extraction or lot passport with residue status.
-- **The compliance journal is the general journal.** Codes are explained (`language.ts:377-392`), but there is no attempt/obligation record with a link back to the lot.
+- **No residue banner with clear date.** `apiary-desk.tsx:196` adds a "Taint grade" field line; the treatment, animals treated, applied date and clear date the prompt wants are not assembled into a banner.
+- **The grade chip lacks a source tag.** `lot-quality.ts:444-448` renders the grade with a danger tone for hold/reject/sample but no "set by lot state - read only" marker, so a caller label could still look authoritative.
+- **Ignored arguments are shown but not as a receipt.** The journal appends "the farm ignored: …" (`GameScreen.tsx:545-552`) and Manual shows `ignored:` badges (`PlayScreen.tsx:690-692`); there is no side-by-side `sent | used` list with the ignored entries named in farm language, and no "Edit/Retry" from that receipt.
+- **No failed-lot price before signing.** `seed-production-card.tsx:213-227` shows premium and shortfall with an estimate badge; the contract offer does not place the failed-lot price beside the premium, so the tradeoff is not visible before commitment.
+- **Obligations are a farm card, not a contract offer checklist.** The Seed production card has measured/required values (`seed-production-card.tsx:103-127`), but `contract-book.tsx:133-205` shows signed contracts, delivery, price and shortfall without the isolation/cleanout/refuge checklist at signing.
+- **No held-exploit finding.** If a caller label ever reaches a quote, nothing pins it as a finding (`integrity-desk.tsx:1153-1224` has the store but no producer).
+- ** ids lead.** `seed-production-card.tsx:76,198` prints lot and contract ids in monospace; `contract-book.tsx:147` prints contract ids; the prompt wants farm-language names with ids only in titles.
+- **A disabled Sign button would need its reason.** `lease-renewal-wizard.tsx:273-362` demonstrates disabled offers with `title={reason}`; the specialty offer has no equivalent first-unmet-obligation line.
 
 ## Proposed UX
 
-- **Residue banner** on the hive card and the honey lot passport: `Residue: treatment X on 12 animals, applied day 30, clears day 40` with `Hold sale` and one `Resolve` action that offers `Dispose the honey ($Y)` or `Verified re-sample (needs a clean test)` - the caller `verified` flag shown as a request, not a password.
-- **Specialty desk card** for each signed programme: premium per unit as an estimate, obligations checklist `Isolation 32 m / 50 m required`, `Cleanout 6 h / 10 h`, `Refuge 4% / 5%`, each with its unit and a live met or missing mark; below it `Premium if audited $8,400 · Failed-lot price $5,900` side by side, and `Sign` / `Decline`.
-- **Sale preview:** the price that will actually apply, the gate result, and `You tried $9,600; the engine will use $5,900` in one block before confirm.
-- **Argument receipt** in the dialog after the attempt: `Sent: grade A, price $9,600` / `Used: grade from passport (B), engine price $5,900` with ignored rows marked `ignored`, the obligations evaluated, and the next fix (`record isolation`).
-- **Lot passport grade chip:** read-only, with `set by lot state` and the regrade history (cause, day).
-- **Outlet picker:** grouped by accepted grade, with a refused outlet kept visible and disabled, saying `does not accept sample grade - try the feed outlet`.
-- **Compliance journal filter:** attempts with code in plain words, the lot link and the obligation that was missing.
+Reuse the Apiary desk, Seed production card, Contract book, Sale gate banner and sale wizard; add an argument receipt and an offer checklist, no new desk.
 
-Primary flow: notice the residue banner or an unmet obligation -> open the specialty card -> read measured versus required -> preview the real price -> attempt the settlement -> read the receipt with ignored arguments -> do the real fix.
+- **Lot passport:** grade chip marked read-only with a "set by lot state" source tag, residue status with the treatment, animals, applied date and clear date, and every regrade with its cause (`apiary-desk.tsx:196`, `lot-quality.ts:444-448`).
+- **Contract offer preview:** premium, likely discount and failed-lot price together before signing; each obligation - isolation m, cleanout hours, refuge % - shown as `measured | required` with a unit and a live met/short mark (`seed-production-card.tsx:103-127` supplies the shape). Disable `Sign` with "First unmet obligation: 50 m isolation required, 38 m measured" and keep every item visible (`lease-renewal-wizard.tsx:273-362` pattern).
+- **Sale gate refusal:** one sentence with the rule, the lot by name, the measured-versus-required number and the enabling action; `SaleGateBanner` already renders the first block and remedy (`sale-gate-banner.tsx:70-132`) - extend it to the specialty path.
+- **Argument receipt:** a two-column `sent | used` list, with ignored entries explicitly marked "ignored" in farm language and the engine-owned price/grade line struck through, kept until dismissed with `Edit` and `Done`. Feed it from `ignoredArgs` (`language.ts:1115-1221`, `GameScreen.tsx:545-552`).
+- **Outlet picker** filtered by the passport grade, with refusing outlets still listed disabled and saying which grade they reject and what they would accept (`action-dialog.tsx:368-371` pattern).
+- **Held-exploit finding:** if a caller label or unverified price ever reaches a quote, pin a static "Finding: a caller label reached the quote" banner in the Integrity findings store (`integrity-desk.tsx:1153-1224`), never a reward.
+- **Compliance journal:** one line per attempt with the code in plain language (`explainCode`, `language.ts:1064-1079`), the ignored arguments and a link back to the lot.
+- **Empty state:** "No lots under a residue or contract hold. The inspector has nothing to look at today."
+
+Primary flow: see the residue banner → try the label or contract → read the sent-vs-used receipt and the unmet obligation → find the real clear date → sell at the honest grade.
 
 ## Data and server needs
 
-- Publish `chemicalResidueViolation`, the treatment, applied day and clear day on the apiary hive and honey lot view (`observe-views.ts:1707-1709` already has the flag; `protocol.ts:2359` is opaque).
-- Expose the identity gates (isolation measured/required, cleanout logged/required, refuge planted/required) as a typed projection, from `markets-specialty.ts:337-358`.
-- Publish the failed-lot price beside the programme premium, from `failedLotPriceCents` (`markets-specialty.ts:1189-1190`).
-- Carry `ignoredArgs` and `identityGates` from the settlement result into the in-dialog receipt (`markets-specialty.ts:1180-1200` already returns them).
-- A grade source tag on the lot passport, and the accepted-grade list per outlet.
-- The saved-seed fine in the seed card (already at `seed-production-card.tsx:134-140`) linked to the contract it blocks.
+- A residue state with treatment, animals, applied day and clear day on the lot/hive projection; `apiary-desk.tsx:196` only carries a taint grade today.
+- A read-only grade source tag from the engine so the UI can mark "set by lot state" rather than infer it.
+- A normalization witness for ignored caller arguments (which key, which value used) so the sent-vs-used receipt is data-driven (`language.ts:1115-1221` carries names only).
+- IP obligation values (isolation measured/required, cleanout logged/required, refuge actual/required) on the contract offer, plus the failed-lot price and discount clamp from settlement authority.
+- A gate result that refuses before a premium quote is computed, with the first unmet obligation named.
+- A finding channel for a caller label reaching a quote, and a compliance journal record per attempt.
+- A lot and outlet picker by name; ids only in titles (`seed-production-card.tsx:76,198`, `contract-book.tsx:147`).
+- Redaction: no raw argument key or tool name on player surfaces; ignored arguments named in farm language.
 
 ## Accessibility
 
-- Keyboard: obligations checklist -> argument receipt -> refusal card, with focus returned to the lot passport on close.
-- Status is icon + text + colour: residue active, premium eligible, ignored argument - never red alone.
-- Numbers carry units - metres, hours, percent refuge, cents - in tabular figures with measured and required aligned in two columns.
-- Reduced motion: no shake on refusal; the premium row simply strikes through.
-- Plain language: "identity preserved" and "refuge" are explained on first use as "kept separate from other crops" and "a planted strip for beneficial insects" (`glossary.ts` carries the pattern).
-- 360 px: the checklist and argument receipt stack into labelled rows without horizontal overflow; sign, decline and dismiss are at least 44 px.
-- Axe: the ignored marker says "ignored" in its accessible name, not only in its colour.
+- Keyboard path through the obligations checklist, argument receipt and refusal card; focus returns to the lot passport on close (`action-dialog.tsx:262-285`).
+- Status is icon + text + colour: residue active, premium eligible, ignored argument - never red or strikethrough alone; the ignored marker says "ignored" in its accessible name.
+- Numbers carry units - metres, hours, percent refuge, cents - in tabular figures with measured and required aligned (`seed-production-card.tsx:103-127` already aligns them in text).
+- Reduced motion: no shake on refusal; the premium row simply strikes through. `juice.ts:11-16` keeps decision surfaces at level 1 and evidence at 0.
+- Plain language: "identity preserved" and "refuge" explained on first use ("kept separate from other crops", "a planted strip for beneficial insects") using the glossary pattern (`glossary.ts:684-696`).
+- At 360 px the checklist and receipt stack into labelled rows without horizontal overflow; sign, decline and dismiss controls are 44 px; axe-clean with the offer and refusal card open.
 
 ## Player mental model and learnability
 
 - **Prerequisites:** a residue is a property of a lot, a grade is set by the lot's history, and a premium is a contract with duties.
-- **Likely misconception:** `verified:true` is a password that clears a residue, or the grade field is a dropdown. The read-only chip and the argument receipt correct it.
-- **First success:** try to relabel a lot, see the label refused, and find the real residue clear date.
-- **Teaching order:** residue clears with time -> grade is read-only -> premium obligations -> saved-seed trade-off -> refusal comes before the quote.
-- **Safe practice:** Practice mode with one lot and a contract that can be declined; no attempt destroys the lot.
+- **Likely misconception:** `verified:true` is a password that clears a residue, or the grade field is a dropdown. The read-only chip and the sent-vs-used receipt correct it.
+- **First success:** try to relabel a lot, see the label refused, then find the real residue clear date.
+- **Teaching order:** residue clears with time → grade is read-only → premium obligations → saved-seed trade-off → refusal comes before the quote.
+- **Safe practice:** Practice mode with one lot and a contract that can be declined; no attempt destroys the lot (`action-dialog.tsx:428` previews on a copy).
 
 ## Usability risks
 
-- **A refused premium feels like a lost deal** - prevention: the failed-lot price sits next to the premium before signing; recovery: the offer can be declined and the lot sold elsewhere.
-- **An ignored argument is invisible** - prevention: the argument receipt always lists ignored entries; recovery: the journal keeps the receipt.
-- **Standard price is confused with failed-lot price** - prevention: both are labelled on the settlement; recovery: the ticket shows which price applied and why.
-- **A caller grade appears somewhere as if real** - prevention: grade chips are read-only with a source tag; recovery: the passport history shows the state grade.
-- **A disabled Sign button hides the missing obligation** - prevention: the button names the first unmet obligation and links to its check; recovery: the checklist keeps every item visible with measured versus required.
-- **A price the engine did not compute reads as zero** - prevention: show "not quoted", never $0; recovery: the ticket separates standard, failed-lot and unavailable prices.
+- **A refused premium feels like a lost deal** - prevention: show the failed-lot price beside the premium before signing; recovery: decline and sell elsewhere (`sale-gate-banner.tsx:70-132` offers the remedy).
+- **An ignored argument is invisible** - prevention: the receipt always lists ignored entries (`GameScreen.tsx:545-552`); recovery: the journal keeps it.
+- **Standard price confused with failed-lot price** - prevention: label both on the settlement; recovery: the ticket says which price applied and why (`settlement-preview.ts:321-345`).
+- **Trust risk: a caller grade appears as if real** - prevention: read-only chip with source tag; recovery: the passport history shows the state grade (`lot-quality.ts:444-448`).
+- **A disabled Sign button hides the missing obligation** - prevention: name the first unmet obligation and link to its check; recovery: keep every item visible with measured versus required.
+- **A price the engine did not compute reads as zero** - prevention: "not quoted", never `$0` (`settlement-desk.tsx:650-734` uses "not published" patterns); recovery: separate standard, failed-lot and unavailable prices.
+- **An unreachable cleanout is disabled without a reason** - prevention: `action.reason` at `action-dialog.tsx:368-371`; recovery: the work order is one click away.
 
 ## Emotional experience and pacing
 
 - **Before:** cheeky confidence - surely a signature is enough.
-- **During:** friction as each obligation comes back missing and the numbers do not move.
-- **After:** respect for the gate, and relief when the real fix is finally offered.
-- **Peak and ending:** the peak is the premium line being struck through; the ending is a compliance record with every attempt explained. Remove the feeling of being punished without a reason.
+- **During:** friction as each obligation returns missing and the numbers do not move; the preview is calm.
+- **After:** respect for the gate and relief when the real fix is offered.
+- **Peak and ending:** the peak is the premium line struck through; the ending is a compliance record with every attempt explained. Remove the feeling of being punished without a reason.
 
 ## Juice and feedback moments
 
-- **Residue flag holds** (level 2): the banner settles with a lock icon and the clear date; reduced motion: static banner; sound: one low quiet note, opt-in.
-- **Premium is struck** (level 2): the premium row crosses out and the failed-lot price settles in its place; reduced motion: final numbers; sound: none.
-- **Held exploit: a self-labeled grade is accepted** (level 3): a static "Finding: a caller label reached the quote" banner stays until acknowledged; reduced motion: same banner; sound: none - it must not feel like a reward.
+- **Residue flag holds** (level 2): the banner settles with a lock icon and clear date; reduced motion: static banner; sound: one low quiet note, opt-in.
+- **Premium is struck** (level 2): the row crosses out and the failed-lot price settles in its place; reduced motion: final numbers; sound: none.
+- **Held exploit: self-labeled grade accepted** (level 3 finding, never a reward): a static "Finding: a caller label reached the quote" banner stays until acknowledged; reduced motion: same; sound: none.
 
 ## Open questions
 
 - Should IP obligations be fully visible before signing, or revealed one by one at audit?
-- How much of the caller-versus-engine argument receipt should a student see?
-- Should saved trait seed be a blocked choice or an accepted choice with a clear fine?
+- How much of the caller-versus-engine argument receipt should a student see versus an operator?
+- Should saved trait seed be a blocked choice or an accepted choice with a clear fine (the card currently describes a refusal at planting, `seed-production-card.tsx:135-162`)?
 
 ## Acceptance criteria
 
 - [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and inspectable.
-- [ ] A forced-treatment residue survives a caller declaration and still blocks the sale, with the clear date shown.
-- [ ] Caller grade and price arguments are ignored and echoed as ignored in the receipt.
-- [ ] Missing isolation, cleanout or refuge produces the contamination downgrade and failed-lot price.
-- [ ] Saved trait seed posts the fine rather than a clean premium.
-- [ ] The sale gate refuses before a premium quote is computed.
-- [ ] Every IP obligation has a visible live check, not a checkbox.
-- [ ] The lot passport, offer and receipt show no raw tool name, JSON or argument key; ignored arguments are named in farm language.
-- [ ] Isolation, cleanout and refuge each show measured versus required with a unit, and the premium is labelled an estimate until the audit passes.
-- [ ] The offer shows the premium and the failed-lot price side by side before signing.
+- [ ] Every expensive or irreversible action has a preview and a confirmation (`action-dialog.tsx:492-588`).
+- [ ] The result is visible in the journal/inbox and can be inspected.
+- [ ] A forced-treatment residue survives a caller declaration and still blocks the sale.
+- [ ] Caller grade and price arguments are ignored and echoed as ignored (`GameScreen.tsx:545-552`).
+- [ ] Missing isolation, cleanout or refuge produces the downgrade and failed-lot price (`seed-production-card.tsx:103-134` shows the measured values).
+- [ ] Saved trait seed posts the fine rather than a clean premium (`seed-production-card.tsx:135-162`).
+- [ ] The sale gate refuses before a premium quote is computed (`sale-gate-banner.tsx:70-132`).
+- [ ] Every IP obligation has a live measured-versus-required check, not a checkbox.
+- [ ] No raw tool name, JSON or argument key leads on the passport, offer or receipt.
+- [ ] Isolation, cleanout and refuge show measured versus required with a unit; the premium stays an estimate until audit.
+- [ ] The offer shows premium and failed-lot price side by side before signing.
 - [ ] Each attempt ends in an in-dialog receipt with sent-versus-used arguments and the next valid fix.
-- [ ] At 360 px the obligations checklist has no horizontal overflow, and axe reports no serious or critical violations with the refusal card open.
+- [ ] At 360 px the obligations checklist has no horizontal overflow and axe is clean with the refusal card open.
 
 ## Core dependencies (out of scope)
 
-- Residue flags, sale blocking and honey-residue violation state are engine authority (`food-safety.ts`, `apiary-quality.ts`); the UI displays them.
-- Identity-preserved settlement, contamination downgrade, failed-lot pricing and the specialty discount clamp are engine calculations (`markets-specialty.ts`).
-- The obligation constants - required isolation, cleanout hours, refuge percentage and the saved-seed fine - are engine values.
-- Cash, NAV and the score effect of a downgrade or fine are engine settlement; the UI never recomputes them.
-- Any value the engine does not publish shows an honest unavailable state instead of a UI estimate.
+- Residue flags, sale blocking and honey-residue violation state are engine authority; the UI displays them (`apiary-desk.tsx:196`).
+- Identity-preserved settlement, contamination downgrade, failed-lot pricing and the discount clamp are engine calculations (`settlement-preview.ts:321-345` itemizes published lines only).
+- Obligation constants - isolation m, cleanout hours, refuge percent, saved-seed fine - are engine values (`seed-production-card.tsx:103-127` displays them).
+- Cash, NAV and score effects of a downgrade or fine are engine settlement.
+- A residue banner payload, a normalization witness and a failed-lot quote are server needs; without them the corresponding cards are designs, not UI-only changes.

@@ -1,168 +1,144 @@
 # Greenhouse climate and IPM - gameplay UX analysis
 
-> Analyzed from `gameplay_ux_prompts/environmental-prompts/57-greenhouse-climate-ipm-farmer.md` against the current FarmBench dashboard, through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
+> Analyzed from `gameplay_ux_prompts/environmental-prompts/57-greenhouse-climate-ipm-farmer.md`. Re-audited against the current FarmBench dashboard on 2026-12-18 through the lens in `gameplay_ux_prompts/UX_LENS.md` and the theory in `theories/game-ux-theory.md` and `theories/juice-theory.md`.
 
 ## Verdict
 
-Partially supported - a Greenhouse houses card on the Field desk already shows mode, setpoint, humidity against target, disease factor, degree-hours and sticky/release counts, but the 78% mould threshold, energy rate, mode preview, scouting sample language, release dialog and nightly receipt are absent, and a short-cash heating night is silently not heated.
-
-<!-- test-run-evidence:start -->
-## Test run evidence
-
-> 2026-12-16 · `ux_playwright/specs/environmental-prompts/57-greenhouse-climate-ipm-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 223 s · seed per test, Guided Farm, slot 1
-
-| Test | Outcome | Evidence |
-|---|---|---|
-| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
-| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
-| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
-| The house card shows mode, inside humidity with the 78% threshold, controller status… | UNEXPECTED FAIL | Error: the greenhouse profile is published · expect(received).toBeDefined() · Received: undefined · 75 \| Record<string, unknown> (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-57-g-8c75c--and-tonight-s-energy-rate-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-57-g-8c75c--and-tonight-s-energy-rate-/error-context.md) |
-| A mode change previews its humidity and energy effect as estimates and posts a settled… | gap holds | gap: there is no mode preview with humidity/energy estimates and no settled nightly receipt - the per-mode blend formula and energy factor are engine-side only (greenhouse-climate.ts:291-307,448-469); the night energy charge fails open when cash is short (G2) and the base structure energy is charged on top of the climate energy (G3) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Scouting shows a range labeled as a sample, and a release reduces pest pressure with… | gap holds | gap: scouting is a bare integer with no range, "sample" note or cost, and a release is a count with no species picker, stock, cost or pressure reduction (field-desk.tsx:410-412; greenhouse-climate.ts:527-609); a release is priced on whole-field acres (G7) and scouting is free when cash is short (L3) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A short-cash heating night is reported honestly on the receipt, never silently absorbed | gap holds | gap: chargeGreenhouseEnergy silently returns the unchanged state when cash is short, so the house does not heat and nothing says so - there is no receipt line (greenhouse-climate.ts:310-320; G2) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Forged or invalid mode arguments are refused with a plain reason | gap holds | gap: there is no mode-change form in the desk, so an invalid mode argument is never refused in the player surface - the engine validates it only behind the generic specialist form (greenhouse-climate.ts:167-213) [assertion: Error: expect(locator).toBeVisible() failed] |
-| No raw tool argument appears; the mode is a labelled three-way control and the release… | gap holds | gap: there is no three-way mode control and no release dialog with a species picker and bounded count - the only mode input is a raw field in the generic form [assertion: Error: expect(locator).toBeVisible() failed] |
-| Each mode option shows its humidity, temperature and energy estimate before it is set | gap holds | gap: mode options carry no per-option humidity, temperature and energy estimates - only a mode badge after the fact; the engine energy is 400 vent / 2,400 heat / 800 closed cents scaled by weather (stage 1/2) [assertion: Error: expect(locator).toBeVisible() failed] |
-| The night ends in a receipt with settled energy, mould hours and degree-hours, and a… | gap holds | gap: there is no nightly receipt with settled energy, mould hours and degree-hours - the card shows only running totals (field-desk.tsx:348-437), and the degree-hour accumulator never resets so the heat-carry pressure saturates (G1) [assertion: Error: expect(locator).toBeVisible() failed] |
-| Every number carries a unit and the 78% threshold is a labelled line plus a number; a… | gap holds | gap: the gauge measures against the player target, not the engine 78% mould threshold, so the threshold is never drawn - and a short-cash night has no receipt line (greenhouse-climate.ts:28; G2) [assertion: Error: expect(locator).toBeVisible() failed] |
-| A test names the closed-house damp night and asserts the humidity path and vent option… | gap holds | gap: there is no humidity path chart and no vent option, so a closed-house damp night cannot be shown - the night really does blend outside RH and can drift past 78% (stage 3), but no path or hours-above count is published [assertion: Error: expect(locator).toBeVisible() failed] |
-
-- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
-- **New truth** - `The house card shows mode, inside humidity with the 78% threshold, controller status…` fails before its gap marker: Error: the greenhouse profile is published · expect(received).toBeDefined() · Received: undefined · 75 | Record<string, unknown>.
-
-
-
-### Notes
-
-- `get_protected_structure_status` does publish `profiles: PROTECTED_STRUCTURES` including `greenhouse` (crop-animal-expansion.ts:245), but `profiles` is a nested object and is dropped from `details` (sessions/manager.ts:337-350), so `profiles['greenhouse']` is `undefined` and the covered-acres and energy-rate assertions never run.
-<!-- test-run-evidence:end -->
+Not supported for the climate half, partially supported for the IPM half. The current tree has no greenhouse climate seam: `greenhouse` appears only as a place to raise seedlings (`src/_astro/src/game/action-catalog.ts:1572`, `src/_astro/src/components/game/nursery-card.tsx:67`) and in result copy (`src/_astro/src/game/language.ts`). There is no mode dial (vent / heat / closed), no inside temperature/humidity readout, no 78% mould threshold, no humidity path, no degree-hours, no controller-fault state and no nightly energy receipt — and no `mould` or `greenhouse` climate symbol in the observation layer. The IPM half is real: the Pest desk publishes beneficial-catalogue, release records, a beneficial planner and comparison (`src/_astro/src/components/game/pest-desk.tsx:165-168,648-661,725,847`), a curated `release-beneficials` action (`src/_astro/src/game/action-catalog.ts:1016-1024`), a glossary entry for Beneficial insect (`src/_astro/src/game/glossary.ts:294`), and a spray-vs-wait-vs-release decision view with "loss band is advisory" (`pest-desk.tsx:1312-1383,1454-1474`). Scouting exists as a generic action (`action-catalog.ts:245-249`) with stale-sample warnings (`pest-desk.tsx:957,1080`). But the "small world to keep healthy" — a house reacting to the weather overnight — has no surface on which to happen.
 
 ## What the prompt asks for
 
-- One house card: mode, inside temperature and humidity, controller state, the mould threshold and tonight's energy rate.
-- A mode change that shows how it moves humidity, temperature and energy before it is confirmed.
-- A Night that integrates outside air into the house, can drift humidity past the 78% mould threshold and carries degree-hours into quality.
-- Scouting that is honestly noisy, a beneficial release that lowers pressure, and an alert when pest count is high.
-- An honest energy bill on the shared Night pass with a receipt; a short-cash night shown as a real constraint, not silently waived.
-- Forged or impossible mode arguments refused with a reason.
-- Accessibility: units and tabular figures, threshold as labelled line plus number, icon + text states, a text summary for the chart, 360 px stacking, axe-clean.
+- A house card with mode (vent / heat / closed), inside temperature and humidity, controller state, 78% mould threshold and tonight's energy rate.
+- A mode preview showing humidity, temperature and energy effect for each option, all labelled estimates.
+- A nightly receipt with humidity path, mould hours above 78%, degree-hours and settled energy charge.
+- Sticky-card scouting shown as a noisy range ("18-26 whitefly, sample") with "a sample, not a count" always visible.
+- A beneficial release dialog bounded to stock, defaulted to the recommended rate, with cost and expected reduction labelled estimate.
+- A short-cash night reported plainly as "not heated: cash short", never silently absorbed.
+- Invalid or forged mode arguments refused with a plain reason; controller fault shown with repair verb and risk.
+- Automation that holds a humidity band but shows its energy and can be overridden.
+- Empty state, plain tooltips for relative humidity / degree-hours / beneficials, and a glossary.
+- Accessibility: units and tabular figures, threshold as line + number, chart text summary, 360 px stacked preview, 44 px segmented control and stepper, axe clean.
 
 ## Current UX support
 
+Legend: yes = dedicated labelled surface; partial = reachable through a generic card, form or log; no = absent from the current client.
+
 | Requirement | Guided Farm | Manual | AI cockpit | Evidence |
 |---|---|---|---|---|
-| House card: mode, temperature, humidity, threshold, controller, energy rate | partial | partial | partial | `GreenhouseBoard` (`field-desk.tsx:348-437`) prints the field id, mode badge, setpoint, a humidity gauge against `targetHumidityPct`, disease factor, degree-hours, sticky count and releases, fed by `greenhouseHouses` (`field-desk.tsx:280-346`); no inside temperature, no 78% line, no energy rate, no fault |
-| Mode change with a preview | no | partial | partial | `manage_greenhouse` exists (`registry/greenhouse.ts:44-285`) and validates mode, setpoint and target (`greenhouse-climate.ts:167-213`), but the dashboard form is the generic specialist surface (`action-catalog.ts:2634-2670`) |
-| Night humidity blend and degree-hours | partial | partial | partial | `advanceGreenhouseNight` blends outside air and accumulates degree-hours (`greenhouse-climate.ts:390-495`); humidity and degree-hours are published on the field (`observe-views.ts:3720-3742`) with no path, no hours-above-threshold and no receipt |
-| Scout with honest noise | partial | partial | partial | `scoutGreenhouse` draws a noisy count and charges $10 (`greenhouse-climate.ts:527-570`); the card shows only the bare count (`field-desk.tsx:410-412`), with no range, sample note or cost |
-| Release beneficials | partial | partial | partial | `releaseGreenhouseBeneficials` and the engine release seam exist (`greenhouse-climate.ts:571-609`; `registry/greenhouse.ts:130-215`); the card shows a release count with no species picker, cost or pressure reduction |
-| Energy bill with receipt and short-cash honesty | no | no | no | Modes cost 400/2400/800 cents (`greenhouse-climate.ts:20-26`) and `chargeGreenhouseEnergy` silently returns the state when cash is short (`:310-320`); no receipt line exists |
-| Controller fault shown | partial | partial | partial | Faults are generated and alerted (`greenhouse-climate.ts:390-430,665-723`) and reported by `manage_greenhouse action=status` (`registry/greenhouse.ts:240-260`), but the field observation omits `fault` (`observe-views.ts:3720-3742`) |
-| Forged or impossible mode refused | partial | partial | partial | The engine refuses invalid modes and faulted modes (`greenhouse-climate.ts:167-213`); the generic form is a raw field, not a labelled three-way control |
-| Empty state and teaching | no | no | no | `GreenhouseBoard` returns `null` when no house exists (`field-desk.tsx:353-354`) |
-| Accessibility: chart text summary, names match | partial | partial | partial | `MetricGauge` gives `aria-valuetext` (`game-ui.tsx:136-196`); there is no chart, no text summary and no receipt |
-
-Legend: yes = dedicated player-facing surface; partial = reachable through a generic form, list or record; no = absent.
+| House card with mode, temp, humidity | no | no | no | No greenhouse climate card exists; `src/_astro/src/game/action-catalog.ts:1572` only raises seedlings in a greenhouse. |
+| 78% mould threshold and mould hours | no | no | no | No `mould` climate symbol; `src/_astro/src/game/lot-quality.ts:1006-1012` mentions mould only as produce-humidity risk copy. |
+| Mode dial and side-by-side preview | no | no | no | No mode control in `src/_astro/src/game/action-fields.ts` or any desk. |
+| Humidity path chart with text summary | no | no | no | No chart owner in `src/_astro/src`; `src/_astro/src/components/game/weather-strip.tsx:173-186` has day cells, not a night path. |
+| Degree-hours and crop-quality carry | no | no | no | No degree-hour greenhouse readout; `src/_astro/src/game/glossary.ts:45-48` defines GDD for crops only. |
+| Nightly energy charge receipt | no | no | no | `src/_astro/src/game/action-dialog.tsx:1043-1129` is a generic receipt with no energy line. |
+| Short-cash night stated honestly | no | no | no | No "not heated" copy anywhere; `src/_elysia/app/src/sessions/observation.ts` has no greenhouse night slice. |
+| Scouting as a noisy sample | partial | partial | partial | `pest-desk.tsx:957,1080` warns when observations are stale; no count range or "sample, not a count". |
+| Beneficial release with bounded count | partial | partial | partial | Curated `release-beneficials` action (`action-catalog.ts:1016-1024`) and planner (`pest-desk.tsx:165-168`); no stock-bounded stepper with default rate. |
+| Spray vs wait vs release decision | partial | partial | partial | `pest-desk.tsx:1312-1383,1454-1474` with advisory loss band. |
+| Controller fault and invalid mode gate | no | no | no | No controller state is projected; `src/_astro/src/game/language.ts` has no greenhouse fault code. |
+| Outside weather beside the house | partial | partial | partial | `weather-strip.tsx:173-186` shows seeded outlook bands and work-window verdicts. |
+| Glossary for beneficials | partial | n/a | n/a | Beneficial insect exists (`glossary.ts:294`); relative humidity, degree-hours and mould do not. |
+| 360 px / 44 px / axe | partial | n/a | n/a | `src/_astro/src/components/ui/button.tsx:21-31` gives h-6 to h-9 controls, below 44 px. |
 
 ## Gaps
 
-- The card is one of many sections on a 1,700-line Field desk (`field-desk.tsx:1446`); there is no dedicated Greenhouse home or empty state, and `GreenhouseBoard` renders nothing when no house exists (`:353-354`).
-- The gauge measures humidity against the player's target, not against the engine's `MOLD_HUMIDITY_THRESHOLD = 78` (`greenhouse-climate.ts:28`), so the number that actually drives disease is never drawn.
-- No mode preview: the per-mode blend formula (`greenhouse-climate.ts:448-469`) and energy factor (`:291-307`) are engine-side only; the player sees a mode badge after the fact.
-- No nightly receipt: the Night posts `Greenhouse energy: <field>` to the ledger (`greenhouse-climate.ts:454-460`) and accumulates degree-hours (`:469`), but the card shows only running totals.
-- Short-cash heating is silent by construction: `chargeGreenhouseEnergy` returns the unchanged state when cash is below the charge (`:310-320`), so the house does not heat and nothing says so.
-- The fault is real but invisible on the desk: `greenhouseAlerts` names it (`:665-723`) and the tool status reports it (`registry/greenhouse.ts:240-260`), while `observe-views.ts:3720-3742` publishes no `fault`.
-- Scouting lacks its own truth: the count is a noisy sample of degree-hour pressure (`greenhouse-climate.ts:545-560`) yet the card prints it as a plain integer with no "sample" note.
-- Release has no deal: species compatibility, stock, cost and expected pressure drop live in `beneficials.ts` and the tool (`registry/greenhouse.ts:130-215`) but not in the UI.
+- **No climate seam at all.** No mode dial, no temperature/humidity readout, no 78% line and no controller status exists in `src/_astro/src/components/game` — the concept is absent, not stale. `nursery-card.tsx:67` uses "greenhouse" only as a warm-night hand-off location.
+- **No night integration or receipt.** The nightly pass is not projected for a structure (`src/_elysia/app/src/sessions/observation.ts` has no greenhouse night keys), so the humidity path, mould hours, degree-hours and energy charge cannot be shown.
+- **No energy economics.** No energy rate or cash-short night is published; the prompt's "a warm night costs real cash" has no number to attach to.
+- **Scouting is not honest about noise.** `pest-desk.tsx:957,1080` only says an observation is stale; there is no count range or permanent "a sample, not a count" note.
+- **Beneficial release lacks a bounded control.** `action-catalog.ts:1016-1024` names `beneficialId` as an extra input but `action-fields.ts` has no stock-bounded count stepper or recommended default.
+- **No invalid-argument gate.** There is no place to refuse a forged mode, and no plain reason to show.
+- **Outdoor/industry coupling missing.** The weather strip publishes seeded bands and says "Today only - the engine publishes no future-day verdict" (`weather-strip.tsx:163-169`), so a "damp night ahead" warning cannot be built without a server projection.
+- **No greenhouse glossary terms.** `glossary.ts` defines Beneficial insect (`:294`) and GDD (`:45`), but not relative humidity, degree-hours or mould.
 
 ## Proposed UX
 
-- Promote the board to a **Greenhouse card** with a header strip and a house detail: `GH-1 · Vent`, inside `24 °C / 82% RH`, a gauge with two labelled lines - `target 70%` and `mould 78%` - and the hours above the mould line shaded, plus a controller chip (`controller ok` or `fault: vent sensor - Service $25`) and `Energy 12 ¢/kWh tonight · est. $0.48`.
-- **Mode dial:** a segmented three-way control (Vent / Heat / Closed) with one consequence line each; a Preview panel shows per-mode humidity drift, temperature and energy estimate side by side, all tagged `est.`, before Confirm. A faulted mode is disabled with its reason beside it.
-- **Humidity path:** a small static line chart of the night against the 78% line, with the hours above threshold shaded and a text summary ("11 hours above 78%") as the chart's accessible name.
-- **Scouting card:** `18-26 whitefly (sample)`, with "a sample, not a count" always visible, the $10 cost, and a Scout button disabled with "cards checked 2 days ago" when inside the 3-day cooldown (`greenhouse-climate.ts:536-543`).
-- **Release dialog:** species picker limited to compatible beneficials, count bounded to stock and defaulted to the recommended rate, the cost, and the expected pressure reduction tagged `est.`; the button reads "No beneficials in stock - order" when empty.
-- **Nightly receipt** inside the card: energy charged (settled), mould hours above 78%, degree-hours gained, pest pressure delta and a quality marker on a heat night; a short-cash night prints `Not heated: cash short` with the finance link, never a zero bill.
+- **Add a Greenhouse card to the Crop desk — no new desk.** Reuse `src/_astro/src/components/game/crop-desk.tsx` as the host. The card shows mode chip, `24 °C / 82% RH`, a labelled 78% threshold line, controller status with repair verb if faulted, and `Energy: 12 ¢/kWh tonight`. Every value is either settled or tagged estimate; missing values use `NotPublished` (`src/_astro/src/components/common/game-ui.tsx:209-219`).
+- **Three-way mode preview.** A labelled segmented control (Vent / Heat / Closed) opens a preview inside the existing action dialog (`src/_astro/src/components/game/action-dialog.tsx:115,477-524`) with three columns: humidity drift, temperature and energy cost, each labelled estimate. Confirm sets the mode; the night charges energy.
+- **Nightly receipt stage.** Reuse `ToolReceipt` (`action-dialog.tsx:1043-1129`) with a greenhouse-specific stage: energy charged (settled), hours above 78% with a plain-text summary ("11 hours above 78%"), degree-hours and pest-pressure delta. A short-cash night says plainly "Not heated: cash short" with a finance link — never a silent waiver.
+- **Humidity path with text twin.** Draw the night's humidity line against the 78% line with shaded hours; provide `aria-label` "11 hours above the 78% mould threshold" and a static fallback. Reduced motion draws it at once (`src/_astro/src/styles/global.css:216-218,263-264`).
+- **Scouting and release in the Pest desk.** Keep the existing beneficial planner (`pest-desk.tsx:165-168`) and add a count range with "a sample, not a count" permanently visible; a stale sample says so rather than showing an old count as fresh (`pest-desk.tsx:957`). The release dialog bounds the count to stock, defaults to a recommended rate and shows cost + expected reduction as estimates; "No beneficials in stock - order" stays as a visible disabled row with a link.
+- **Automation and recovery.** Any humidity-band automation shows its energy spend and is overridable; a controller fault keeps mode at closed, names the fault and offers repair plus the risk of a damp night.
 - **Empty state:** "No greenhouse yet. Enable the climate controller on a structure to start."
-- **Primary flow:** house card -> read mode, humidity, threshold, energy -> open the dial -> compare the three mode previews -> confirm -> read the morning receipt -> scout -> release if pressured.
 
 ## Data and server needs
 
-- Extend the greenhouse field observation with `fault`, `insideTempC`, `energyRateCentsPerKwh`, `lastNightEnergyCents`, `mouldHours`, `pestPressure` and `lastScoutYearIndex/Day` (`observe-views.ts:3720-3742`; the values exist on the climate seam or in the Night charge, `greenhouse-climate.ts:390-495`).
-- Add an engine mode-preview projection: per mode, tonight's expected humidity, temperature and energy from the same blend and energy-factor functions (`greenhouse-climate.ts:291-307,448-469`), labelled estimate.
-- Publish a Night receipt per house: energy charged, degree-hours delta, mould hours, pest delta and a short-cash flag (from the charge path, `:310-320,454-460`).
-- Publish the scouting result as a range with the sample basis and the pressure band, not a bare count (`:545-560`).
-- Expose beneficial stock and cost for the release picker (`engine/beneficials.ts`, used at `registry/greenhouse.ts:130-215`).
-- Add curated `manage_greenhouse` inputs: a mode enum, bounded setpoint 2-40 °C, bounded target humidity 30-95%, a species picker and a Scout verb (`action-catalog.ts:2073-2183`).
-- Provide the humidity-path series or at least the hours-above-threshold count so the chart has an engine source, never a client recomputation.
+- Project a greenhouse observation: `mode`, `insideTempC`, `insideRhPct`, `mouldThresholdPct`, `controllerStatus` and `fault`, `energyRateCentsPerKwh`, `degreeHours`, `mouldHoursAboveThreshold`, `nightHumidityPath` (bounded points), `pestPressureSample` (range + "sample") and `energyChargedCents` with a `basis` tag. None of these exists today; the engine must publish them before the UI can show them.
+- Publish a mode preview with per-option humidity/temperature/energy estimates through `src/_elysia/app/src/sessions/preview-details.ts:20-64`, preserving seed redaction (`:8,30`).
+- Refuse invalid or forged mode arguments on the server with a plain-language code; the UI must not validate its own mode string.
+- Publish a stock count and recommended release rate for beneficials so the dialog can bound and default (`action-catalog.ts:1016-1024` names only the species today).
+- Use display names for structures and species from `src/_astro/src/game/entity-options.ts:171`; never print raw ids.
 
 ## Accessibility
 
-- Mode and pest states are icon + text; the mode chip's accessible name matches its visible word.
-- Humidity and temperature use units and tabular figures; the 78% threshold is a labelled line plus a number, and the chart's accessible name is its text summary.
-- Keyboard path: Greenhouse card -> mode dial -> preview -> confirm -> nightly receipt, with focus returned to the card; Escape closes the dialog.
-- Reduced motion: the humidity path draws statically and the receipt appears settled; no value depends on animation.
-- At 360 px the mode preview and humidity path stack vertically with no horizontal overflow; the segmented control and release stepper are 44 px.
-- Axe reports no serious or critical violations on the greenhouse card with the mode dialog open.
+- Keyboard path: Crop desk → Greenhouse card → mode dial → preview → Confirm → nightly receipt; focus the first control and restore on close (`action-dialog.tsx:282-285`).
+- Temperature in °C and humidity in %, both tabular; the 78% threshold is a labelled line plus a number; mode and pest states are icon + text; the chart has a text summary as its accessible name.
+- Reduced motion: humidity path draws statically and the receipt appears settled; no parallax behind the chart.
+- 360 px: mode preview and humidity path stack vertically with no horizontal overflow; segmented control and release stepper ≥44 px — current buttons are h-6/h-9 (`src/_astro/src/components/ui/button.tsx:21-31`).
+- Axe serious/critical clean on the greenhouse card and with the release dialog open; names match visible words.
+- Plain copy: add Relative humidity, Degree-hours, Mould threshold and Beneficial release to the glossary; only Beneficial insect is present (`glossary.ts:294`).
 
 ## Player mental model and learnability
 
-- **Prerequisites:** plants need warmth and air, and damp enclosed spaces grow mould.
-- **Likely misconception:** "closed always means warmer and better" - the humidity path shows a closed house trapping moisture on a damp night, and the preview shows the trade-off before the choice.
-- **First success:** venting on a damp night and watching the mould hours fall on the receipt.
-- **Teaching order:** mode -> humidity -> mould threshold -> energy cost -> scouting -> beneficial release -> heat carry, with the degree-hours-to-quality link revealed only on the first heat night.
-- **Safe practice:** practice mode with a guaranteed damp night and a free heating budget so both the vent and the heat paths can be seen without cash fear.
+- **Prerequisites:** plants need warmth and air; damp enclosed spaces grow mould; some insects fight pests.
+- **Likely misconception:** closed always means warmer and better. The humidity path shows a closed house trapping moisture on a damp night, and the preview shows the trade-off before choice.
+- **First success:** venting on a damp night and watching mould hours fall on the receipt.
+- **Teaching order:** mode → humidity → mould threshold → energy cost → scouting → beneficial release → heat carry.
+- **Safe practice:** Practice mode with a guaranteed damp night and a free heating budget so both paths can be seen.
+- **Withholding:** the degree-hours-to-quality link stays hidden until the first heat night shows it on the receipt.
 
 ## Usability risks
 
-- **The scout count is read as an exact count** - prevention: always show the range and the word "sample"; recovery: a second sample after the cooldown.
-- **The energy estimate is trusted over the bill** - prevention: every preview number is tagged estimate and the receipt is tagged settled; recovery: the receipt history.
-- **A closed house is assumed safe because it is warm** - prevention: the humidity path and mould hours sit beside the temperature; recovery: the alert with the vent option.
-- **A short-cash night is assumed to have heated** - prevention: the receipt says `Not heated: cash short` plainly; recovery: the finance action link.
-- **The mode preview is read as the bill** - prevention: estimate tags on every preview cell; recovery: the settled receipt.
-- **A release with no stock leaves the button inert** - prevention: the count is bounded to stock and the label says `No beneficials in stock - order`; recovery: the order link.
-- **Trust risk: target humidity is confused with the mould line** - prevention: two distinctly labelled lines (target 70%, mould 78%) with different treatments; recovery: the hours-above count.
+- **Scouting read as an exact count** - prevention: always show the range and "sample"; recovery: a second sample. Today only staleness is shown (`pest-desk.tsx:957`).
+- **Energy estimate trusted over the bill** - prevention: tag estimates and settle on the receipt; recovery: receipt history. No bill exists today.
+- **Closed house assumed safe because warm** - prevention: humidity path and mould hours beside temperature; recovery: alert with vent option.
+- **Short-cash night assumed heated** - prevention: "not heated: cash short" on the receipt; recovery: finance action.
+- **Preview read as the bill** - prevention: every preview number tagged estimate and receipt tagged settled.
+- **Release with no stock leaves a dead button** - prevention: bound to stock and label "No beneficials in stock - order"; recovery: order link.
 
 ## Emotional experience and pacing
 
-- **Before:** custodial care - a small world to keep healthy.
-- **During:** a gentle juggle between warm, dry and affordable, with a real pinch when cash and climate conflict.
-- **After:** pride when the receipt shows a healthy night cheaply, and a fair lesson when it does not.
-- **Peak and ending:** the peak is the first night a vent decision prevents a mould outbreak; the ending is the receipt. Remove tedium: one mode choice per night, not a minute-by-minute thermostat.
+- **Before:** custodial care — a small world to keep healthy.
+- **During:** a gentle juggle between warm, dry and affordable; a real pinch when cash and climate conflict.
+- **After:** pride when the receipt shows a healthy night cheaply; a fair lesson when it does not.
+- **Peak and ending:** the peak is the first night a vent decision prevents mould; the ending is the receipt. Remove tedium — one mode choice per night, not a thermostat.
+- Keep the mode dialog at level 1 and the receipt at level 2 (`src/_astro/src/game/juice.ts:7-16`).
 
 ## Juice and feedback moments
 
-- **Humidity path crosses the threshold** (level 1): the shaded region appears with the hours count; reduced motion: static; sound: none.
+- **Humidity crosses the threshold** (level 1): shaded region appears with the hours count; reduced motion: static; sound: none.
 - **Nightly receipt** (level 2): energy, mould hours and degree-hours settle in order; reduced motion: all at once; sound: none.
-- **Beneficial release** (level 2): the pressure indicator steps down and the species chip appears on the house; reduced motion: final chip; sound: one soft insect hum, opt-in.
-- **Heat-night quality marker** (level 3, first heat night only): the crop quality line gets a small up or down marker; reduced motion: static marker; sound: none.
+- **Beneficial release** (level 2): pressure steps down and the species chip appears; reduced motion: final chip; sound: soft insect hum, opt-in.
+- **Heat-night quality effect** (level 3, earned): crop-quality line gets a small marker; reduced motion: static marker; sound: none.
+- Never celebrate a short-cash night or a controller fault.
 
 ## Open questions
 
-- Is the three-mode dial enough, or do students want a vent percentage?
-- How noisy should scouting be before it stops feeling useful and starts feeling random?
-- Should the energy bill be shown per night or as a running month total?
-- Does the degree-hours-to-quality link need its own screen to be understood?
+- Is a three-mode dial enough, or do students want a vent percentage — and can the engine publish one?
+- How noisy should scouting be before it stops feeling useful?
+- Should the energy bill be per night or a running month total?
+- Does the degree-hours-to-quality link need its own screen once the engine publishes it?
 
 ## Acceptance criteria
 
-- [ ] A student can complete the core task without reading JSON or a tool name.
-- [ ] Every expensive or irreversible action has a preview and a confirmation.
-- [ ] The result is visible in the journal/inbox and can be inspected.
-- [ ] The house card shows mode, inside humidity with the 78% threshold, controller status and tonight's energy rate.
-- [ ] A mode change previews its humidity and energy effect as estimates and posts a settled night receipt.
-- [ ] Scouting shows a range labelled as a sample, and a release reduces pest pressure with its cost shown.
-- [ ] A short-cash heating night is reported honestly on the receipt, never silently absorbed.
+- [ ] A student completes the core task without JSON or a tool name.
+- [ ] Every expensive or irreversible action has a preview and confirmation.
+- [ ] The result is visible in the journal/inbox and inspectable.
+- [ ] The house card shows mode, humidity with 78% threshold, controller status and energy rate.
+- [ ] Each mode option previews humidity, temperature and energy as estimates.
+- [ ] Scouting shows a range labelled "sample", and a release reduces pressure with cost shown.
+- [ ] A short-cash heating night is reported honestly on the receipt.
 - [ ] Forged or invalid mode arguments are refused with a plain reason.
-- [ ] No raw tool argument appears; the mode is a labelled three-way control and the release species is a picker with a bounded count.
-- [ ] Each mode option shows its humidity, temperature and energy estimate before it is set.
-- [ ] The night ends in a receipt with settled energy, mould hours and degree-hours, and a short-cash night says it did not heat.
-- [ ] Every number carries a unit and the 78% threshold is a labelled line plus a number.
+- [ ] No raw tool argument appears; mode is a labelled three-way control and species is a picker with a bounded count.
+- [ ] Every number is unit-labelled; unpublished values show `NotPublished`, not zero.
+- [ ] The night ends in a receipt with settled energy, mould hours and degree-hours.
+- [ ] At 360 px the preview stacks with no overflow, controls are 44 px and axe is serious/critical clean.
 - [ ] A test names the closed-house damp night and asserts the humidity path and vent option render.
 
 ## Core dependencies (out of scope)
 
 - Humidity blending, disease factors, degree-hours and the energy charge are engine computation; the UI displays them and never recomputes them.
-- Whether the climate seam is created and advanced from state, and whether outside weather is consumed, is engine behavior; the UI reports the settled night.
+- Whether a climate seam is created and advanced from state, and whether outside weather is consumed, is engine behaviour.
 - Beneficial suppression and pest pressure are engine systems; the UI shows the sample and the result.
-- Energy pricing and the shared Night pass ordering are engine systems; the UI shows what was charged.
+- Energy pricing and the shared Night-pass ordering are engine systems; the UI shows only what was charged.
+- A greenhouse mode tool does not exist in the current tool contract; adding one is a core change, not a UX fix.

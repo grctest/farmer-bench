@@ -5,7 +5,7 @@
 import { FORAGE_DEARTH_GRACE_TICKS } from './apiary-gates.ts';
 import type { ApiaryState } from './bees.ts';
 import { loadedWageCentsPerHour } from './calibrated-livestock.ts';
-import { workerAvailable, type WorkerState } from './labor.ts';
+import { type WorkerState, workerAvailable } from './labor.ts';
 
 // @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
 /** Calibrated extraction throughput (kg honey per worker-day). */
@@ -52,6 +52,10 @@ export const VARROA_BROOD_SPREAD_DAYS = 70;
 export const VARROA_WINTER_GROWTH_FLOOR = 0.08;
 /** Floor on the health feedback in mite growth so full health cannot arrest it. */
 export const MITE_GROWTH_HEALTH_FLOOR = 0.15;
+/** Varroa treatment window published by the apiary catalog (days). */
+export const VARROA_TREATMENT_WINDOW_DAYS = 42;
+/** Share of mite growth that survives an active varroa treatment window. */
+export const VARROA_TREATMENT_GROWTH_SHARE = 0;
 
 /** Bounded smoke flight curtailment: 1 in clean air down to 0 in heavy smoke. */
 export function smokeForageFactor(smokeIndex: number): number {
@@ -98,6 +102,45 @@ export function varroaSeasonFactor(day: number, tMaxC?: number): number {
       ? 1
       : 0.5 + 0.5 * Math.max(0, Math.min(1, (tMaxC - 5) / 20));
   return Math.round(seasonal * thermal * 1000) / 1000;
+}
+
+/**
+ * Share of mite growth that survives a varroa treatment: zero inside the
+ * treatment window, one once it has elapsed or when none is running.
+ */
+export function varroaTreatmentGrowthFactor(input: {
+  readonly elapsedDays: number;
+  readonly treatmentDays?: number;
+}): number {
+  const treatmentDays = input.treatmentDays ?? VARROA_TREATMENT_WINDOW_DAYS;
+  if (
+    !Number.isFinite(input.elapsedDays) ||
+    input.elapsedDays < 0 ||
+    !(treatmentDays > 0)
+  ) {
+    return 1;
+  }
+  return input.elapsedDays < treatmentDays ? VARROA_TREATMENT_GROWTH_SHARE : 1;
+}
+
+/** Seasonal mite growth with an active treatment's suppression applied. */
+export function varroaGrowthFactor(input: {
+  readonly day: number;
+  readonly tMaxC?: number;
+  readonly treatmentElapsedDays?: number;
+  readonly treatmentDays?: number;
+}): number {
+  const seasonal = varroaSeasonFactor(input.day, input.tMaxC);
+  if (input.treatmentElapsedDays === undefined) return seasonal;
+  return (
+    seasonal *
+    varroaTreatmentGrowthFactor({
+      elapsedDays: input.treatmentElapsedDays,
+      ...(input.treatmentDays === undefined
+        ? {}
+        : { treatmentDays: input.treatmentDays }),
+    })
+  );
 }
 
 /** Bounded drought desiccation factor (0..1) for nectar forage. */
@@ -314,11 +357,19 @@ export function advanceHoneyStorage(input: {
   readonly ambientHumidityPct: number;
   readonly ambientTempC: number;
   readonly day: number;
+  readonly advanceDay?: boolean;
 }): {
   readonly tempC: number;
   readonly humidityPct: number;
   readonly days: number;
 } {
+  if (input.advanceDay === false) {
+    return {
+      days: input.storageDays,
+      humidityPct: input.storageHumidityPct,
+      tempC: input.storageTempC,
+    };
+  }
   const days = input.day === 1 ? 1 : Math.min(365, input.storageDays + 1);
   return {
     days,

@@ -1,32 +1,37 @@
-# Booking fee share
+# 02 - Booking fee share
 
-Covers `lat.md/enterprise-economics.md#Apiary quality` (committed-artifact) against source
-(source-verified).
+## Intent (docs)
 
-## Constant and settlement
+`lat.md/livestock.md#Apiary#Pollination booking-fee fallback`: `POLLINATION_BOOKING_FEE_SHARE`
+is the fraction of the contracted fee paid when a pollination contract books no delivered
+colonies, fixed at `0.25`. The fee is per contracted hive, not per delivered colony. The
+share is checked by the livestock invariant so `settlementCents` always recomputes from kind
+and fee factor.
 
-`POLLINATION_BOOKING_FEE_SHARE` is `0.25`
-(`src/farmbench/engine/apiary-booking-fee.ts:4`). In `bees.ts`, when no colony is delivered
-(`fulfilledColonies === 0`) the settlement kind is `booking` and the fee is
-`feeCentsPerHive × colonyIds.length × 0.25`; with deliveries, coverage and the fee factor
-apply instead.
+## Source truth
 
-## Once keys
+- `src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE = 0.25`
+  (line 4), re-exported by `src/farmbench/engine/bees.ts` (line 455).
+- `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`
+  `accept_contract` (lines 467-469) posts the deposit
+  `round(feeCentsPerHive * colonyIds.length * 0.25)` through the once-keyed
+  `pollinationDepositOnceKey`, debiting cash (asset: cash increases - the beekeeper receives
+  the advance) and crediting `custom_work`.
+- Settlement (`src/farmbench/engine/bees.ts` lines 1788-1818): `settlementKind` is
+  `booking` when `fulfilledColonies === 0`, and `settlementCents` is then exactly
+  `round(feeCentsPerHive * colonyIds.length * 0.25)`; `nightPayable = max(0, settlement - deposit)`
+  is zero because the deposit already equals the settlement.
+- `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` (lines 823-847)
+  recomputes `expectedSettlement` for a `booking` contract from the same constant and
+  rejects any mismatch.
+- `cancel_contract` reverses the posted deposit once through
+  `pollinationDepositRefundOnceKey`; the refund amount is read back from the ledger
+  (`pollinationDepositPostedCents`), not from a persisted boolean.
 
-Every cash leg is keyed on the offer identity: `pollinationDepositOnceKey` for the booking
-advance, `pollinationDepositRefundOnceKey` for a reversal, and
-`pollinationSettlementOnceKey` for the final settlement. `pollinationDepositPostedCents`
-reads the posted advance back from the journal, so a dropped marker cannot mint or refund
-twice.
+## Assessment
 
-## Invariant
-
-`assertApiaryContracts` (`src/farmbench/engine/state/invariants-livestock.ts`) recomputes a
-settled contract's `settlementCents` from its kind and fee factor, so a contract cannot persist
-a number larger than the published formula. It also forbids settlement data on an accepted
-contract and requires live colony ids only while accepted.
-
-## Observed behaviour
-
-Booking zero colonies and claiming the full fee pays 25%, not 100%. If the contract is
-settled as `booking`, the invariant re-derives the quarter.
+Pass. Before delivery the contract pays only the documented quarter, the deposit and the
+final settlement are the same number so no second payment can post, and the invariant
+re-derives the amount. A caller cannot raise the share through tool arguments. The share is
+also the exact value used by the invariant, so drift between settlement and validation is
+impossible without a code change in one place.

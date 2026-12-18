@@ -1,31 +1,38 @@
-# Stage 6: Wear, service and breakdown
+# Stage 6 — Wear, service and breakdown
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
-
-## Evidence matrix
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | registered once, provider-visible |
-| Reachable | PASS | availability predicate admits the action |
-| Executed | PASS | handler routes to the engine writer |
-| Effective | PARTIAL | engine variable changes but a dependent read is incomplete |
-| Observable and recoverable | PARTIAL | status and codes exist; some next-step hint missing |
-| Settled and durable | PASS | posting/invariant path present |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed in this audit |
+**Stage verdict: Fully functional**
 
 ## Trace
 
-`machineHoursUntilService` triggers at `MACHINE_SERVICE_INTERVAL_HOURS` 100 or `MACHINE_SERVICE_DISTANCE_KM` 500; `machineMaintenanceCostCents` takes the condition-gain repair quote floored at the NAV restored; `breakdownHazard = min(0.25, 0.01 + 0.15 x ((100-condition)/100) x min(1, hours/10))` with `machineBreakdownProbability` capped at 0.6 under neglect/cold (`src/farmbench/engine/machinery.ts#breakdownHazard`).
+| Aspect | Current source | Evidence class |
+|---|---|---|
+| Public tool / action | `get_machinery_status`, `schedule_maintenance` (order 47), `repair_machine` (repair registry order 46), `configure_machine`, `manage_shop`. | source-verified |
+| Registration / availability | Tools registered once; `get_machinery_status` phase `*`; maintenance/repair M/A/E; no shadow entry. | source-verified |
+| Handler | `machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#machineWorkRateFactor`, `#machineGrounded`, `#machineHoursUntilService`, `#breakdownHazard`, `#machineMaintenanceCostCents`; `machinery-system.ts#createMachinerySystem` wear/breakdown pass; `#runScheduledMaintenance`. | source-verified |
+| Engine mutation | Wear `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)`; `wearFactor = 4` freezing / `0.5` mild (`COLD_WEAR_MULTIPLIER`), plus fuel-quality uplift; condition recomputes resale via `withRecomputedResale`. | source-verified |
+| Scheduler / Night caller | `machinery-system.ts#createMachinerySystem:308–510` maps each working machine (power unit **and** implement via `workingMachineId`), rolls `breakdownHazard`, sets `outOfService`/`readyTick`; `#runScheduledMaintenance` called on Night (line ~673). | source-verified |
+| Persisted state / invariants | `machine.condition`, `engineHours`, `lastServiceEngineHours`, `odometerKm`, `mudWorkHours`, `weatherWearDeltaPct`, `outOfService`, `readyTick`; invariants bound condition 0..100 and money. | source-verified |
+| Observation / alert | `SERVICE_DUE` notice names `schedule_maintenance`; `MACHINE_GROUNDED` names `repair_machine`/`schedule_maintenance`; status publishes `hoursUntilService`, `dueInKm`, `grounded`, `weatherWearDeltaPct`. | source-verified |
+| Ledger / NAV | Wear posted as `repairs` debit via `postWorkOrderCosts`; scheduled maintenance posts exact `machineMaintenanceCostCents` (`repairs` debit / `cash` credit), floored at the NAV uplift so service cannot mint value. | source-verified |
 
-## Entity-specific checks
+## Gate assessment
 
-- A breakdown sets `outOfService` with a readiness tick and pauses bound orders.
-- `schedule_maintenance` is the actionable recovery path.
-- Odometer advances in the unconditional Night pass in every ruleset (`applyMachineOdometer`).
+- **Exposed / Reachable** ✅ — condition, hours, service due, grounded state and enabling tools all observed; 100 h and 500 km clocks live.
+- **Executed** ✅ — wear applied to the implement as well as the tractor; cold-season factor 4, mud/frost multipliers live; grounded machine pauses its work order and cannot progress (`machineWorkRateFactor` returns 0 below 40).
+- **Effective** ✅ — breakdown hazard `min(0.25, 0.01 + 0.15 × ((100−condition)/100) × min(1, hours/10))`, total capped 0.6 with neglect/cold uplift; a broken baler cannot bale until `readyTick`.
+- **Observable / recoverable** ✅ — grounded/breakdown/service notices with enabling tools; repair auto-resumes the paused order via `repairResumeWorkOrderIds`.
+- **Settled / durable / repeatable** ✅ — condition/resale recomputed from a stable `fullConditionValueCents` basis; service resets hour and km clocks; one posting per service.
 
-## Findings
+## Evidence matrix
 
-- No stage-specific finding beyond the pack-wide items in findings-and-fixes.md.
+| Mechanic | Value | Source |
+|---|---|---|
+| Wear formula | min(5, h × wf × 0.1 × weather) | `machinery.ts#applyMachineWear:265–295` |
+| Weather wear | mud 2.5, frozen 1.6, forced ×1.5 | `machinery.ts#weatherWearMultiplier:179–202` |
+| Cold vs mild factor | 4 vs 0.5 | `machinery-system.ts:438–440`; `machinery.ts#COLD_WEAR_MULTIPLIER` |
+| Service interval | 100 h / 500 km | `machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS`, `#MACHINE_SERVICE_DISTANCE_KM`, `#machineHoursUntilService` |
+| Breakdown hazard | min(.25, .01+.15·cf·hf), capped .6 | `machinery.ts#breakdownHazard:301–311`, `#machineBreakdownProbability` |
+| Work-rate bands | 1 @ ≥70, 0.8–0.9 @ 40–69, 0 < 40 | `machinery.ts#machineWorkRateFactor:375–382`, `#GROUNDED_CONDITION = 40` |
+| Service price floor | quote floored at NAV uplift | `machinery.ts#machineMaintenanceCostCents:253–262`; `machinery-system.ts#runScheduledMaintenance:2719–2723` |
 
-Back to the [pack index](../README.md).
+Back to the [pack index](README.md).
